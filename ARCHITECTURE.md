@@ -1,0 +1,190 @@
+# Compiler Architecture (Sovereign Option C)
+
+This document defines the architecture of the sovereign **C++23** compiler for **x86-64** (`x86_64-unknown-posixos`).
+Every design choice enforces [GOAL.md](GOAL.md) and aligns with [AGENTS.md](AGENTS.md).
+
+---
+
+## 1. Architectural Decision Record: ADR-001 (Sovereign Vertical Stack)
+
+* **Decision:** Build **Option C — Full Clean-Room Vertical Stack** (Front-End + SSA Optimizer + Native x86-64 Back-End + Freestanding/Hosted Runtime).
+* **Context:** This compiler supports the clean-sheet operating system in `../posixos`. Both projects require full supply-chain and technical sovereignty with zero third-party compiler dependencies.
+* **Evidence Base:** See [docs/reports/cpp23-compiler-proposal.pdf](docs/reports/cpp23-compiler-proposal.pdf) for the comparative complexity analysis across Options A, B, and C.
+* **Consequence:** We absorb full cross-layer complexity across C++23 semantics, SSA optimization, and x86-64 code generation. To prevent silent miscompilations and architectural bloat, we enforce strict UML boundaries, mandatory IR verifiers at every stage, and `linux-amd64` differential oracles.
+
+---
+
+## 2. Host, Target Triple, and Dual Compilation Modes
+
+* **Host Environment:** `linux-amd64` (`x86_64-unknown-linux-gnu`)
+* **Target Triple:** `x86_64-unknown-posixos`
+* **ABI Contract:** **System V AMD64 ABI** + **LP64** + **Itanium C++ ABI** + **ELF64**
+
+Sharing System V AMD64, LP64, Itanium C++ ABI, and ELF64 with `linux-amd64` allows host `clang++` and `g++` to act as exact external differential oracles for user-mode semantics and object layout.
+
+| Property | Freestanding Kernel Mode (`../posixos` kernel) | Hosted Userspace Mode (`../posixos` apps) |
+| :--- | :--- | :--- |
+| **Target Flags** | `-ffreestanding -mno-red-zone -mcmodel=kernel` | Hosted default (`-mcmodel=small`) |
+| **Runtime Subset** | `-fno-exceptions -fno-rtti` (configurable) | Full Itanium EH (`.eh_frame`) + RTTI |
+| **Machine Features** | Privileged inline asm (`CR3`, `MSR`, `IDT`, `LGDT`) | Full SSE/AVX scalar and vector codegen |
+| **Standard Library** | Freestanding C++23 core (`<cstdint>`, `<type_traits>`, `<bit>`, `<span>`) | Sovereign C++23 stdlib + `posixos` sysroot + `libc` |
+| **Output Artifact** | ELF64 relocatable objects & static kernel image | ELF64 userspace executables & CRT (`crt0.o`, `crti.o`, `crtn.o`) |
+
+---
+
+## 3. End-to-End Compiler Pipeline
+
+Every stage below is self-contained and ends with a mandatory structural verifier before the next stage runs.
+
+```mermaid
+flowchart TD
+    Src["C++23 Source + posixos Sysroot"] --> Drv["Driver & TargetInfo (x86_64-unknown-posixos)"]
+    Drv --> Lex["Preprocessor & Lexer (Phases 1–4)"]
+    Lex --> Par["Recursive-Descent Parser & AST"]
+    Par --> V1["ASTVerifier"]
+    V1 --> Sema["Sema, Templates, Concepts & ConstEval"]
+    Sema --> HIR["Sovereign HIR (Itanium ABI, Lifetime, EH)"]
+    HIR --> V2["HIRVerifier"]
+    V2 --> SSA["SSA Optimizer (Mem2Reg, Alias, Inliner, DCE)"]
+    SSA --> V3["SSAVerifier"]
+    V3 --> MIR["x86-64 MIR (ISel, RegAlloc, -mno-red-zone Prologue)"]
+    MIR --> V4["MIRVerifier"]
+    V4 --> Enc["Native x86-64 Machine Encoder (REX/VEX/ModR/M/SIB)"]
+    Enc --> ELF["ELF64 Object & Executable Writer (.text, .eh_frame, relocs)"]
+```
+
+---
+
+## 4. Core Component UML Dependency Graph
+
+Dependencies form a strict Directed Acyclic Graph (DAG). Lower layers never depend on upper layers.
+
+```mermaid
+classDiagram
+    class TargetInfo {
+        +Triple arch_os_abi
+        +bool is_freestanding
+        +bool disable_red_zone
+        +CodeModel code_model
+        +DataLayout lp64_layout()
+    }
+    class Diagnostics {
+        +emit_ste100_error(SourceLoc, DiagId)
+        +uint32_t error_count()
+    }
+    class SourceManager {
+        +load_file(Path)
+        +resolve_loc(SourceLoc)
+    }
+    class Lexer {
+        +next_token() Token
+    }
+    class ASTContext {
+        +allocate_node()
+    }
+    class Parser {
+        +parse_translation_unit()
+    }
+    class Sema {
+        +resolve_two_phase_lookup()
+        +check_concept_subsumption()
+        +evaluate_constexpr()
+    }
+    class ABIInfo {
+        +compute_itanium_layout()
+        +mangle_itanium_symbol()
+        +classify_sysv_arg()
+    }
+    class HIRModule {
+        +lower_from_ast()
+        +verify() bool
+    }
+    class SSAModule {
+        +construct_ssa()
+        +run_passes()
+        +verify() bool
+    }
+    class X64Machine {
+        +select_instructions()
+        +allocate_registers()
+        +verify_red_zone_invariant() bool
+    }
+    class X64Encoder {
+        +encode_instruction()
+    }
+    class ELF64Writer {
+        +emit_object_or_executable()
+    }
+
+    Lexer --> SourceManager
+    Lexer --> Diagnostics
+    Parser --> Lexer
+    Parser --> ASTContext
+    Sema --> ASTContext
+    Sema --> TargetInfo
+    Sema --> Diagnostics
+    ABIInfo --> TargetInfo
+    HIRModule --> ASTContext
+    HIRModule --> ABIInfo
+    SSAModule --> HIRModule
+    X64Machine --> SSAModule
+    X64Machine --> TargetInfo
+    X64Encoder --> X64Machine
+    ELF64Writer --> X64Encoder
+```
+
+---
+
+## 5. Complexity Containment and Anti-Double-Debugging Strategy
+
+Option C absorbs full-stack complexity across C++23 semantics, SSA optimization, and x86-64 code generation. Without strict barriers, a subtle x86-64 miscompilation looks identical to a `posixos` kernel fault. We enforce five mandatory defenses:
+
+1. **Mandatory IR Boundary Verifiers:** `ASTVerifier`, `HIRVerifier`, `SSAVerifier`, and `MIRVerifier` run in all debug and CI builds. Each verifier asserts type consistency, dominance, SSA single-definition rules, and calling-convention invariants.
+2. **`linux-amd64` Differential Oracle:** Run hosted C++23 test programs through both our compiler and host `clang++`/`g++` (`-std=c++23`). Compare runtime outputs, return codes, and ABI layouts automatically.
+3. **Static Kernel-Invariant Verification:** `MIRVerifier` statically asserts that `-mno-red-zone` functions never address negative stack offsets below `RSP` before frame allocation, and that `-mcmodel=kernel` emits valid 32-bit sign-extended relocations.
+4. **Independent Machine-Byte Audit:** Disassemble emitted `.o` and ELF64 binaries using an external disassembler (`objdump -d -M intel`) inside CI tests to verify exact opcode, ModR/M, SIB, and REX/VEX encodings against the Intel SDM.
+5. **Two-Tier Cognitive Partition:** Gemini 4 Neon High designs all global UML contracts, Sema invariants, and IR verifiers; Gemini 4 Hydrogen High implements isolated modules under TDD and escalates on any semantic or ABI mismatch.
+
+---
+
+## 6. Planned Repository Structure
+
+```text
+standard/
+├── GOAL.md                         # Authoritative project goal & technical requirements
+├── README.md                       # Project overview, standards & quick-start guide
+├── AGENTS.md                       # Operating rules for Neon High & Hydrogen High
+├── ARCHITECTURE.md                 # Sovereign Option C blueprint & UML seeds
+├── Doxyfile                        # Strict Doxygen config (WARN_AS_ERROR, UML_LOOK)
+├── .clang-format                   # WebKit style configuration
+├── docs/
+│   ├── reports/
+│   │   └── cpp23-compiler-proposal.pdf
+│   └── uml/                        # Approved UML 2.5 PlantUML/SysML specifications
+├── include/compiler/               # Public module headers (Doxygen-documented)
+├── src/
+│   ├── driver/                     # CLI, TargetInfo (posixos), pipeline runner
+│   ├── diag/                       # ASD-STE100 diagnostics & SourceManager
+│   ├── lex/                        # Preprocessor & C++23 lexer
+│   ├── parse/                      # Recursive-descent parser & AST
+│   ├── sema/                       # Two-phase lookup, concepts, templates, ConstEval
+│   ├── hir/                        # ABIInfo (SysV/Itanium) & AST-to-HIR lowering
+│   ├── ssa/                        # SSA IR, SSAVerifier, Mem2Reg & optimization passes
+│   └── x64/                        # x86-64 ISel, RegAlloc, Encoder & ELF64Writer
+├── stdlib/                         # Sovereign freestanding & hosted C++23 headers
+├── tests/
+│   ├── unit/                       # Component-level TDD suites
+│   ├── clauses/                    # ISO/IEC 14882:2024 clause-by-clause tests
+│   ├── differential/               # linux-amd64 Clang/GCC oracle comparison tests
+│   └── freestanding/               # QEMU x86-64 kernel-mode smoke tests
+└── tools/                          # STE100 XML linter & CI verification scripts
+```
+
+---
+
+## 7. Bring-Up Phases
+
+1. **Phase 0 — Architecture & Governance Spike:** Lock `x86_64-unknown-posixos` `TargetInfo`, approve initial UML 2.5 models, enforce WebKit/Doxygen/STE100 CI gates, and verify a vertical slice from lexer to `objdump`-audited ELF64 binary.
+2. **Phase 1 — Freestanding `posixos` Kernel Bring-Up:** Deliver C++23 core subset, `-ffreestanding`, `-mno-red-zone`, `-mcmodel=kernel`, inline assembly, freestanding headers, and QEMU `../posixos` kernel boot tests.
+3. **Phase 2 — Full Core C++23 Front-End & Itanium ABI:** Deliver two-phase template lookup, C++20/23 concepts subsumption, `deducing this`, `if consteval`, full `constexpr` evaluation, and Itanium vtables/RTTI/unwinding.
+4. **Phase 3 — SSA Optimizer, Modules, and Hosted Self-Hosting:** Deliver full SSA optimization passes, C++20/23 modules and coroutines, sovereign hosted C++23 standard library, and `posixos` userspace compilation.
