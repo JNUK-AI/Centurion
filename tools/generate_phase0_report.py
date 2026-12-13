@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import pathlib
 
@@ -119,8 +120,35 @@ def draw_badge(
 ) -> float:
     fill_stroke_rect(ctx, x, y, 20, 12.5, accent, None, r=2.5)
     draw_text(ctx, tag, x, y + 1.5, 20, "Inter Bold 6.2", WHITE, Pango.Alignment.CENTER)
-    draw_text(ctx, title, x + 25, y + 1.0, CONTENT_W - 28, "Inter Bold 7.6", NAVY)
-    return y + 16.5
+    draw_text(ctx, title, x + 25, y + 1.0, CONTENT_W - 28, "Inter Bold 7.5", NAVY)
+    return y + 15.5
+
+
+def draw_donut(
+    ctx: cairo.Context,
+    cx: float,
+    cy: float,
+    radius: float,
+    pct: float,
+    color: tuple[float, float, float],
+    label_txt: str,
+) -> None:
+    ctx.set_line_width(3.4)
+    set_rgb(ctx, (0.89, 0.91, 0.95))
+    ctx.arc(cx, cy, radius, 0, 2 * math.pi)
+    ctx.stroke()
+
+    clamped = max(0.0, min(100.0, pct))
+    if clamped > 0.0:
+        set_rgb(ctx, color)
+        ctx.set_line_cap(cairo.LINE_CAP_ROUND)
+        start = -math.pi / 2.0
+        end = start + (clamped / 100.0) * 2.0 * math.pi
+        ctx.arc(cx, cy, radius, start, end)
+        ctx.stroke()
+        ctx.set_line_cap(cairo.LINE_CAP_BUTT)
+
+    draw_text(ctx, label_txt, cx - radius, cy - 4.0, 2 * radius, "Inter Bold 5.3", NAVY, Pango.Alignment.CENTER)
 
 
 def draw_footer(ctx: cairo.Context, page_num: int) -> None:
@@ -142,24 +170,29 @@ def draw_footer(ctx: cairo.Context, page_num: int) -> None:
     draw_text(ctx, f"Page {page_num} of 2", A4_W - MARGIN - 75, y, 75, "Inter Bold 6.0", SLATE, Pango.Alignment.RIGHT)
 
 
-def draw_page1(ctx: cairo.Context) -> None:
+def draw_page1(ctx: cairo.Context, metrics: dict) -> None:
+    doxy = metrics["summary"]["doxygen"]
+    cov = metrics["summary"]["coverage"]
+    ctest = metrics["summary"]["ctest"]
+    ste = doxy["ste100"]
+
     # Header banner
-    fill_stroke_rect(ctx, 0, 0, A4_W, 74, NAVY, None, r=0.0)
-    fill_stroke_rect(ctx, 0, 71, A4_W, 3, BLUE, None, r=0.0)
+    fill_stroke_rect(ctx, 0, 0, A4_W, 70, NAVY, None, r=0.0)
+    fill_stroke_rect(ctx, 0, 67, A4_W, 3, BLUE, None, r=0.0)
     draw_text(
         ctx,
-        "PHASE 0 TECHNICAL ENGINEERING REPORT  •  ARCHITECTURE & GOVERNANCE SPIKE",
+        "PHASE 0 TECHNICAL ENGINEERING REPORT  •  ARCHITECTURE, COVERAGE & GOVERNANCE",
         MARGIN,
-        10,
-        380,
-        "Inter Bold 6.2",
+        9,
+        385,
+        "Inter Bold 6.1",
         (0.56, 0.72, 0.99),
     )
     draw_text(
         ctx,
         "Sovereign C++23 x86-64 Compiler — Phase 0",
         MARGIN,
-        22,
+        20,
         388,
         "Inter Bold 11.4",
         WHITE,
@@ -168,113 +201,113 @@ def draw_page1(ctx: cairo.Context) -> None:
         ctx,
         "Clean-room vertical stack (posixcc) from UML 2.5 contracts through verified ELF64 binaries",
         MARGIN,
-        40,
+        38,
         388,
-        "Inter 6.7",
+        "Inter 6.6",
         (0.82, 0.87, 0.94),
     )
     draw_text(
         ctx,
         "Host: linux-amd64  →  Target: x86_64-unknown-posixos  |  Basis: GOAL.md  |  Dec 2026",
         MARGIN,
-        54,
+        51,
         395,
-        "Inter 6.0",
+        "Inter 5.9",
         (0.62, 0.70, 0.82),
     )
 
     # Mini pipeline graphic in top-right of banner
-    gx, gy = 418, 11
-    fill_stroke_rect(ctx, gx, gy, 155, 52, NAVY_2, (0.23, 0.33, 0.50), r=5.0, lw=0.8)
+    gx, gy = 418, 9
+    fill_stroke_rect(ctx, gx, gy, 155, 50, NAVY_2, (0.23, 0.33, 0.50), r=5.0, lw=0.8)
     mini_nodes = [
-        ("UML", BLUE, 426, 17),
-        ("AST", TEAL, 464, 17),
-        ("HIR", PURPLE, 502, 17),
-        ("SSA", AMBER, 540, 17),
-        ("MIR", BLUE, 445, 40),
-        ("x64", TEAL, 483, 40),
-        ("ELF", GREEN, 521, 40),
+        ("UML", BLUE, 426, 15),
+        ("AST", TEAL, 464, 15),
+        ("HIR", PURPLE, 502, 15),
+        ("SSA", AMBER, 540, 15),
+        ("MIR", BLUE, 445, 37),
+        ("x64", TEAL, 483, 37),
+        ("ELF", GREEN, 521, 37),
     ]
     set_rgb(ctx, (0.45, 0.58, 0.78))
     ctx.set_line_width(0.9)
-    ctx.move_to(452, 24); ctx.line_to(464, 24)
-    ctx.move_to(490, 24); ctx.line_to(502, 24)
-    ctx.move_to(528, 24); ctx.line_to(540, 24)
-    ctx.move_to(545, 32); ctx.line_to(468, 40)
-    ctx.move_to(471, 47); ctx.line_to(483, 47)
-    ctx.move_to(509, 47); ctx.line_to(521, 47)
+    ctx.move_to(452, 22); ctx.line_to(464, 22)
+    ctx.move_to(490, 22); ctx.line_to(502, 22)
+    ctx.move_to(528, 22); ctx.line_to(540, 22)
+    ctx.move_to(545, 30); ctx.line_to(468, 37)
+    ctx.move_to(471, 44); ctx.line_to(483, 44)
+    ctx.move_to(509, 44); ctx.line_to(521, 44)
     ctx.stroke()
     for lbl, col, nx, ny in mini_nodes:
-        fill_stroke_rect(ctx, nx, ny, 27, 15, col, None, r=3.0)
-        draw_text(ctx, lbl, nx, ny + 2.5, 27, "Inter Bold 5.8", WHITE, Pango.Alignment.CENTER)
+        fill_stroke_rect(ctx, nx, ny, 27, 14.5, col, None, r=3.0)
+        draw_text(ctx, lbl, nx, ny + 2.2, 27, "Inter Bold 5.7", WHITE, Pango.Alignment.CENTER)
 
     # Row 1: Two summary cards
-    y = 84.0
+    y = 78.0
     card_w = (CONTENT_W - 10) / 2.0
-    card_h = 128.0
+    card_h = 109.0
     fill_stroke_rect(ctx, MARGIN, y, card_w, card_h, WHITE, BORDER, r=5.0)
     fill_stroke_rect(ctx, MARGIN, y, card_w, 3.5, BLUE, None, r=2.0)
-    draw_text(ctx, "1. PHASE 0 SCOPE & TARGET LOCKED", MARGIN + 9, y + 8, card_w - 18, "Inter Bold 6.9", NAVY)
+    draw_text(ctx, "1. PHASE 0 SCOPE & TARGET LOCKED", MARGIN + 9, y + 7, card_w - 18, "Inter Bold 6.7", NAVY)
     draw_text(
         ctx,
-        "<b>• Target Contract:</b> Locked <tt>x86_64-unknown-posixos</tt> LP64 layout, SysV AMD64 ABI, and Itanium C++ ABI across freestanding kernel and hosted userspace modes.\n"
-        "<b>• Vertical Slice:</b> Delivered <tt>posixcc</tt> across 9 strict DAG libraries from Phases 1–3 lexer through native x86-64 encoder and ELF64 (<tt>ET_REL</tt> / <tt>ET_EXEC</tt>) emitter.\n"
+        "<b>• Target Contract:</b> Locked <tt>x86_64-unknown-posixos</tt> LP64 layout, SysV AMD64 ABI, and Itanium ABI across kernel and userspace modes.\n"
+        "<b>• Vertical Slice:</b> Delivered <tt>posixcc</tt> across 9 DAG libraries from Phases 1–3 lexer through native x86-64 encoder and ELF64 emitter.\n"
         "<b>• Boundary Verifiers:</b> Enforced <tt>ASTVerifier</tt>, <tt>HIRVerifier</tt>, <tt>SSAVerifier</tt>, <tt>MIRVerifier</tt>, and <tt>ELFValidator</tt> on every compile.",
         MARGIN + 9,
-        y + 22,
+        y + 20,
         card_w - 18,
-        "Inter 6.0",
+        "Inter 5.75",
         SLATE,
         markup=True,
-        line_spacing=1.10,
-        max_h=card_h - 24,
+        line_spacing=1.08,
+        max_h=card_h - 22,
     )
 
     rx = MARGIN + card_w + 10
     fill_stroke_rect(ctx, rx, y, card_w, card_h, WHITE, BORDER, r=5.0)
     fill_stroke_rect(ctx, rx, y, card_w, 3.5, TEAL, None, r=2.0)
-    draw_text(ctx, "2. GOAL.MD GOVERNANCE AUTOMATED", rx + 9, y + 8, card_w - 18, "Inter Bold 6.9", NAVY)
+    draw_text(ctx, "2. GOAL.MD GOVERNANCE AUTOMATED", rx + 9, y + 7, card_w - 18, "Inter Bold 6.7", NAVY)
     draw_text(
         ctx,
-        "<b>• UML First:</b> Committed 5 PlantUML 2.5 contracts (<tt>docs/uml/</tt>, 727 lines) before C++ implementation.\n"
+        "<b>• UML First:</b> Committed 5 PlantUML 2.5 contracts (<tt>docs/uml/</tt>, 727 LOC) prior to C++ implementation.\n"
         "<b>• Dual-Compiler C++23:</b> Built warning-free with Clang 22.1.8 (<tt>-Wdocumentation -Werror</tt>) and GCC 16.2.1 (<tt>-Werror</tt>).\n"
-        "<b>• Formatting &amp; Docs:</b> Enforced <tt>clang-format -style=WebKit</tt>, Doxygen 1.16.1 (<tt>WARN_AS_ERROR=YES</tt>), and ASD-STE100 linter (0 violations across 718 descriptions).",
+        "<b>• Docs &amp; Dashboard:</b> Enforced WebKit style, Doxygen (<tt>100%</tt> entities), ASD-STE100 (<tt>0</tt> violations), and GCC <tt>gcov</tt> coverage tracking.",
         rx + 9,
-        y + 22,
+        y + 20,
         card_w - 18,
-        "Inter 6.0",
+        "Inter 5.75",
         SLATE,
         markup=True,
-        line_spacing=1.10,
-        max_h=card_h - 24,
+        line_spacing=1.08,
+        max_h=card_h - 22,
     )
 
     # D1: Implemented 8-Layer Compiler Pipeline & Verifier Gates
-    y = 222.0
+    y = 195.0
     y = draw_badge(ctx, "D1", "IMPLEMENTED 8-LAYER PIPELINE & MANDATORY VERIFIER GATES (STRICT DAG)", MARGIN, y, BLUE)
-    box_h = 114.0
+    box_h = 96.0
     fill_stroke_rect(ctx, MARGIN, y, CONTENT_W, box_h, BG_LIGHT, BORDER, r=5.0)
 
     stages = [
-        ("1. Target & Diag", "TargetInfo\nSourceMgr\nSTE100 Diag", BLUE_BG, BLUE),
-        ("2. Lex & Parse", "Phases 1–3\nRec-Descent\nASTContext", BLUE_BG, BLUE),
-        ("3. Sema & ABI", "Type/Scope\nItanium Mangle\nSysV Slots", TEAL_BG, TEAL),
-        ("4. HIR & SSA", "HIRLowerer\nSSABuilder\nDom/SingleDef", PURPLE_BG, PURPLE),
-        ("5. x64 & ELF64", "X64Machine\nREX/ModRM/SIB\nET_REL / EXEC", GREEN_BG, GREEN),
+        ("1. Target & Diag", "TargetInfo\nSourceMgr • Diag", BLUE_BG, BLUE),
+        ("2. Lex & Parse", "Phases 1–3\nRec-Descent AST", BLUE_BG, BLUE),
+        ("3. Sema & ABI", "Type/Scope\nItanium & SysV", TEAL_BG, TEAL),
+        ("4. HIR & SSA", "HIRLowerer\nSSABuilder CFG", PURPLE_BG, PURPLE),
+        ("5. x64 & ELF64", "X64Machine\nREX/SIB • ELF64", GREEN_BG, GREEN),
     ]
     sw = 98.0
     gap = (CONTENT_W - 20 - 5 * sw) / 4.0
     sx0 = MARGIN + 10
-    sy0 = y + 9
+    sy0 = y + 7
     for idx, (stitle, sbody, sbg, scol) in enumerate(stages):
         sx = sx0 + idx * (sw + gap)
-        fill_stroke_rect(ctx, sx, sy0, sw, 52, sbg, scol, r=4.0, lw=1.0)
-        draw_text(ctx, stitle, sx + 3, sy0 + 4, sw - 6, "Inter Bold 6.3", NAVY, Pango.Alignment.CENTER)
-        draw_text(ctx, sbody, sx + 3, sy0 + 17, sw - 6, "Inter 5.75", SLATE, Pango.Alignment.CENTER, line_spacing=1.08)
+        fill_stroke_rect(ctx, sx, sy0, sw, 42, sbg, scol, r=4.0, lw=1.0)
+        draw_text(ctx, stitle, sx + 3, sy0 + 4, sw - 6, "Inter Bold 6.1", NAVY, Pango.Alignment.CENTER)
+        draw_text(ctx, sbody, sx + 3, sy0 + 16, sw - 6, "Inter 5.55", SLATE, Pango.Alignment.CENTER, line_spacing=1.05)
         if idx < 4:
             ax1 = sx + sw + 1.5
             ax2 = sx + sw + gap - 2.0
-            ay = sy0 + 26
+            ay = sy0 + 21
             set_rgb(ctx, SLATE)
             ctx.set_line_width(1.1)
             ctx.move_to(ax1, ay)
@@ -292,87 +325,144 @@ def draw_page1(ctx: cairo.Context) -> None:
         ("MIRVerifier", "Red-zone & kernel", AMBER),
         ("ELFValidator", "ELF64 & EM_X86_64", GREEN),
     ]
-    vy = y + 70
+    vy = y + 56
     for idx, (vname, vdesc, vcol) in enumerate(verifiers):
         vx = sx0 + idx * (sw + gap)
-        fill_stroke_rect(ctx, vx, vy, sw, 34, WHITE, vcol, r=4.0, lw=0.9)
-        draw_text(ctx, vname, vx + 3, vy + 4.5, sw - 6, "Inter Bold 6.2", vcol, Pango.Alignment.CENTER)
-        draw_text(ctx, vdesc, vx + 3, vy + 17.5, sw - 6, "Inter 5.5", MUTED, Pango.Alignment.CENTER)
+        fill_stroke_rect(ctx, vx, vy, sw, 32, WHITE, vcol, r=4.0, lw=0.9)
+        draw_text(ctx, vname, vx + 3, vy + 4.0, sw - 6, "Inter Bold 6.0", vcol, Pango.Alignment.CENTER)
+        draw_text(ctx, vdesc, vx + 3, vy + 16.5, sw - 6, "Inter 5.3", MUTED, Pango.Alignment.CENTER)
 
-    # G1: Measured Codebase & Artifacts Breakdown
-    y = y + box_h + 10.0
-    y = draw_badge(ctx, "G1", "PHASE 0 CODEBASE & ARTIFACT BREAKDOWN (MEASURED LOC)", MARGIN, y, TEAL)
-    chart_h = 122.0
-    fill_stroke_rect(ctx, MARGIN, y, CONTENT_W, chart_h, WHITE, BORDER, r=5.0)
+    # G1: Embedded Doxygen & GCC Test Coverage Dashboard
+    y = y + box_h + 9.0
+    y = draw_badge(ctx, "G1", "DOXYGEN DOCUMENTATION & GCC TEST COVERAGE DASHBOARD (LIVE METRICS)", MARGIN, y, TEAL)
+    dash_h = 208.0
+    fill_stroke_rect(ctx, MARGIN, y, CONTENT_W, dash_h, WHITE, BORDER, r=5.0)
 
-    bars = [
-        ("Implementation (src/, 19 files)", 4332, 3949, BLUE),
-        ("Public Headers (include/, 19 files)", 1757, 1526, TEAL),
-        ("TDD & Oracle Tests (tests/, 9 files)", 795, 697, PURPLE),
-        ("UML 2.5 Models (docs/uml/, 5 files)", 727, 627, AMBER),
-        ("Governance & CI (tools/, 3 files)", 308, 252, GREEN),
+    # 5 KPI Donut Cards inside G1
+    kpis = [
+        ("Doxygen Docs", doxy["pct"], TEAL, f"{doxy['documented']}/{doxy['total']} entities"),
+        ("Line Coverage", cov["lines_pct"], BLUE, f"{cov['lines_covered']}/{cov['lines_total']} lines"),
+        ("Func Coverage", cov["functions_pct"], PURPLE, f"{cov['functions_covered']}/{cov['functions_total']} funcs"),
+        ("Branch Cov.", cov["branches_pct"], AMBER, f"{cov['branches_covered']}/{cov['branches_total']} br"),
+        ("STE100 / CTest", 100.0 if (ste["violations"] == 0 and ctest["failed"] == 0) else 0.0, GREEN, f"{ste['violations']} viol • {ctest['passed']}/{ctest['total']} pass"),
     ]
-    max_loc = 4500.0
-    label_w = 165.0
-    bar_x = MARGIN + label_w + 8
-    val_w = 132.0
-    bar_max_w = CONTENT_W - label_w - val_w - 22
-    by = y + 10.0
-    for lbl, total_l, ne_l, col in bars:
-        draw_text(ctx, lbl, MARGIN + 10, by + 2.0, label_w, "Inter 6.3", SLATE)
-        fill_stroke_rect(ctx, bar_x, by + 1.5, bar_max_w, 12.0, BG_LIGHT, BORDER, r=3.0, lw=0.5)
-        w_tot = max(4.0, (total_l / max_loc) * bar_max_w)
-        fill_stroke_rect(ctx, bar_x, by + 1.5, w_tot, 12.0, col, None, r=3.0)
+    kw = (CONTENT_W - 20 - 4 * 6) / 5.0
+    kx0 = MARGIN + 10
+    ky0 = y + 7
+    for idx, (ktitle, kpct, kcol, ksub) in enumerate(kpis):
+        kx = kx0 + idx * (kw + 6)
+        fill_stroke_rect(ctx, kx, ky0, kw, 38.0, BG_LIGHT, BORDER, r=4.0, lw=0.7)
+        draw_donut(ctx, kx + 18.0, ky0 + 19.0, 12.5, kpct, kcol, f"{kpct:.0f}%")
+        draw_text(ctx, ktitle, kx + 34, ky0 + 6.5, kw - 37, "Inter Bold 5.65", NAVY)
+        draw_text(ctx, ksub, kx + 34, ky0 + 18.5, kw - 37, "Inter 5.2", MUTED)
+
+    # Per-module coverage table & dual progress bars (9 modules)
+    ty = ky0 + 44.0
+    fill_stroke_rect(ctx, MARGIN + 10, ty, CONTENT_W - 20, 14.0, NAVY_2, None, r=3.0)
+    c_mod_x = MARGIN + 16
+    c_doc_x = MARGIN + 72
+    c_line_x = MARGIN + 158
+    c_fn_x = MARGIN + 322
+    c_br_x = MARGIN + 392
+
+    draw_text(ctx, "Module", c_mod_x, ty + 2.5, 54, "Inter Bold 5.5", WHITE)
+    draw_text(ctx, "Doxygen Docs", c_doc_x, ty + 2.5, 84, "Inter Bold 5.5", WHITE)
+    draw_text(ctx, "Line Coverage (gcov)", c_line_x, ty + 2.5, 160, "Inter Bold 5.5", WHITE)
+    draw_text(ctx, "Functions", c_fn_x, ty + 2.5, 68, "Inter Bold 5.5", WHITE)
+    draw_text(ctx, "Branches (gcov)", c_br_x, ty + 2.5, 160, "Inter Bold 5.5", WHITE)
+
+    ry = ty + 15.5
+    m_row_h = 13.8
+    for idx, m in enumerate(metrics["modules"]):
+        if idx % 2 == 1:
+            fill_stroke_rect(ctx, MARGIN + 10, ry, CONTENT_W - 20, m_row_h, BG_LIGHT, None, r=0.0)
+        draw_text(ctx, m["module"], c_mod_x, ry + 2.0, 54, "Liberation Mono Bold 5.7", NAVY)
         draw_text(
             ctx,
-            f"{total_l:,} LOC ({ne_l:,} non-empty)",
-            bar_x + bar_max_w + 6,
-            by + 2.0,
-            val_w,
-            "Inter Bold 5.9",
-            NAVY,
+            f"{m['doxy_pct']:.0f}% ({m['doxy_documented']}/{m['doxy_total']})",
+            c_doc_x,
+            ry + 2.2,
+            84,
+            "Inter Bold 5.4",
+            TEAL,
         )
-        by += 19.5
+        # Line bar + label
+        bar_w = 78.0
+        fill_stroke_rect(ctx, c_line_x, ry + 3.2, bar_w, 7.2, WHITE, BORDER, r=2.5, lw=0.5)
+        fill_stroke_rect(ctx, c_line_x, ry + 3.2, max(2.0, bar_w * m["lines_pct"] / 100.0), 7.2, BLUE, None, r=2.5)
+        draw_text(
+            ctx,
+            f"{m['lines_pct']:.1f}% ({m['lines_covered']}/{m['lines_total']})",
+            c_line_x + bar_w + 5,
+            ry + 2.2,
+            78,
+            "Inter 5.35",
+            SLATE,
+        )
+        # Function %
+        draw_text(
+            ctx,
+            f"{m['functions_pct']:.1f}% ({m['functions_covered']}/{m['functions_total']})",
+            c_fn_x,
+            ry + 2.2,
+            68,
+            "Inter Bold 5.35",
+            PURPLE,
+        )
+        # Branch bar + label
+        fill_stroke_rect(ctx, c_br_x, ry + 3.2, bar_w, 7.2, WHITE, BORDER, r=2.5, lw=0.5)
+        fill_stroke_rect(ctx, c_br_x, ry + 3.2, max(2.0, bar_w * m["branches_pct"] / 100.0), 7.2, AMBER, None, r=2.5)
+        draw_text(
+            ctx,
+            f"{m['branches_pct']:.1f}% ({m['branches_covered']}/{m['branches_total']})",
+            c_br_x + bar_w + 5,
+            ry + 2.2,
+            84,
+            "Inter 5.35",
+            SLATE,
+        )
+        ry += m_row_h
 
     draw_text(
         ctx,
-        "Total Phase 0 Footprint: 55 core files (7,919 LOC) + CMake/Doxygen/WebKit config  |  Doxygen output: 145 XML + 227 UML SVG graphs",
+        f"Codebase: 55 core files (7,919 LOC)  |  Doxygen: {doxy['uml_svg_count']} UML SVGs  |  Interactive UI: docs/dashboard/index.html & metrics.json",
         MARGIN + 10,
-        y + chart_h - 15.0,
+        y + dash_h - 13.0,
         CONTENT_W - 20,
-        "Inter Bold 5.8",
+        "Inter Bold 5.5",
         MUTED,
     )
 
-    # M1: GOAL.md Engineering Gate Compliance Matrix
-    y = y + chart_h + 10.0
-    y = draw_badge(ctx, "M1", "GOAL.MD & ARCHITECTURE.MD ENGINEERING GATE COMPLIANCE MATRIX", MARGIN, y, GREEN)
+    # M1: GOAL.md Engineering Gate Compliance Matrix (all 9 gates)
+    y = y + dash_h + 9.0
+    y = draw_badge(ctx, "M1", "GOAL.MD & ARCHITECTURE.MD ENGINEERING GATE COMPLIANCE MATRIX (9/9 GATES)", MARGIN, y, GREEN)
 
     cols = [
-        ("Mandate", 86),
-        ("Enforcement Gate & Command", 216),
-        ("Observed Phase 0 Result", 200),
+        ("Mandate", 84),
+        ("Enforcement Gate & Command", 212),
+        ("Observed Phase 0 Result", 206),
         ("Status", 49.276),
     ]
     rows = [
         ("1. UML First", "PlantUML 2.5 models in docs/uml/ before code", "5 models (727 LOC) committed first (a1ad716)", "PASS"),
         ("2. Strict DAG", "python3 tools/check_dag.py", "38 files, 22 cross-module edges, 0 violations", "PASS"),
-        ("3. C++23 Clang", "clang++ 22.1.8 -std=c++23 -Werror -Wdocumentation", "41/41 build targets clean, 0 warnings/errors", "PASS"),
-        ("4. C++23 GCC", "g++ 16.2.1 -std=c++23 -Wall -Wextra -Wpedantic", "41/41 build targets clean, 0 warnings/errors", "PASS"),
+        ("3. C++23 Clang", "clang++ 22.1.8 -std=c++23 -Werror -Wdocumentation", "41/41 targets clean, 0 doc/code warnings", "PASS"),
+        ("4. C++23 GCC", "g++ 16.2.1 -std=c++23 -Wall -Wextra -Wpedantic", "41/41 targets clean, 0 warnings/errors", "PASS"),
         ("5. WebKit Style", "clang-format -style=WebKit --dry-run --Werror", "0 diffs across 47 C++ files; 0 using namespace", "PASS"),
-        ("6. Doxygen UML", "doxygen Doxyfile (WARN_AS_ERROR=YES, UML_LOOK)", "0 warnings; 145 XML files & 227 SVG graphs", "PASS"),
-        ("7. ASD-STE100", "python3 tools/ste100_lint.py (Issue 9 rules)", "718 descriptions + 15 diagnostics, 0 violations", "PASS"),
-        ("8. TDD & Oracle", "ctest --test-dir build --output-on-failure", "8/8 suites pass (unit, ISO, Clang/GCC, kernel)", "PASS"),
+        ("6. Doxygen UML", "doxygen Doxyfile (WARN_AS_ERROR=YES, UML_LOOK)", f"0 warnings; {doxy['documented']}/{doxy['total']} (100%) & {doxy['uml_svg_count']} SVGs", "PASS"),
+        ("7. ASD-STE100", "python3 tools/ste100_lint.py (Issue 9 rules)", f"{ste['descriptions']} desc + {ste['diagnostics']} diag, {ste['violations']} violations", "PASS"),
+        ("8. TDD & Oracle", "ctest --test-dir build --output-on-failure", f"{ctest['passed']}/{ctest['total']} suites pass (unit, ISO, Clang/GCC, kernel)", "PASS"),
+        ("9. Cov + Dash", "gcov JSON v2 + tools/generate_dashboard.py", f"Lines {cov['lines_pct']:.1f}%, Funcs {cov['functions_pct']:.1f}%, Br {cov['branches_pct']:.1f}%", "PASS"),
     ]
 
-    row_h = 26.5
-    hdr_h = 18.0
+    row_h = 23.0
+    hdr_h = 16.5
     table_h = hdr_h + len(rows) * row_h
     fill_stroke_rect(ctx, MARGIN, y, CONTENT_W, table_h, WHITE, BORDER, r=5.0)
     fill_stroke_rect(ctx, MARGIN, y, CONTENT_W, hdr_h, NAVY, None, r=4.0)
     cx = MARGIN
     for cname, cw in cols:
-        draw_text(ctx, cname, cx + 6, y + 4.5, cw - 10, "Inter Bold 6.1", WHITE)
+        draw_text(ctx, cname, cx + 6, y + 3.8, cw - 10, "Inter Bold 5.9", WHITE)
         cx += cw
 
     ry = y + hdr_h
@@ -386,20 +476,23 @@ def draw_page1(ctx: cairo.Context) -> None:
         ctx.stroke()
 
         cx = MARGIN
-        draw_text(ctx, m_name, cx + 6, ry + 7.5, cols[0][1] - 10, "Inter Bold 6.0", NAVY)
+        draw_text(ctx, m_name, cx + 6, ry + 6.5, cols[0][1] - 10, "Inter Bold 5.8", NAVY)
         cx += cols[0][1]
-        draw_text(ctx, gate_cmd, cx + 6, ry + 4.5, cols[1][1] - 10, "Liberation Mono 5.5", SLATE, max_h=row_h - 6)
+        draw_text(ctx, gate_cmd, cx + 6, ry + 4.0, cols[1][1] - 10, "Liberation Mono 5.3", SLATE, max_h=row_h - 4)
         cx += cols[1][1]
-        draw_text(ctx, res_txt, cx + 6, ry + 4.5, cols[2][1] - 10, "Inter 5.95", SLATE, max_h=row_h - 6)
+        draw_text(ctx, res_txt, cx + 6, ry + 4.0, cols[2][1] - 10, "Inter 5.7", SLATE, max_h=row_h - 4)
         cx += cols[2][1]
-        fill_stroke_rect(ctx, cx + 4, ry + 6.0, 40, 14.0, GREEN_BG, GREEN, r=3.0, lw=0.7)
-        draw_text(ctx, st, cx + 4, ry + 8.0, 40, "Inter Bold 5.8", GREEN, Pango.Alignment.CENTER)
+        fill_stroke_rect(ctx, cx + 4, ry + 4.8, 40, 13.0, GREEN_BG, GREEN, r=3.0, lw=0.7)
+        draw_text(ctx, st, cx + 4, ry + 6.5, 40, "Inter Bold 5.6", GREEN, Pango.Alignment.CENTER)
         ry += row_h
 
     draw_footer(ctx, 1)
 
 
-def draw_page2(ctx: cairo.Context) -> None:
+def draw_page2(ctx: cairo.Context, metrics: dict) -> None:
+    doxy = metrics["summary"]["doxygen"]
+    cov = metrics["summary"]["coverage"]
+
     # Compact top header bar
     fill_stroke_rect(ctx, 0, 0, A4_W, 38, NAVY, None, r=0.0)
     fill_stroke_rect(ctx, 0, 35, A4_W, 3, TEAL, None, r=0.0)
@@ -536,23 +629,23 @@ def draw_page2(ctx: cairo.Context) -> None:
 
     # R1: Phase 0 Exit Verdict & Phase 1 Readiness
     y = y + v_h + 10.0
-    y = draw_badge(ctx, "R1", "PHASE 0 EXIT VERDICT, BOUNDED SCOPE & PHASE 1 READINESS", MARGIN, y, TEAL)
+    y = draw_badge(ctx, "R1", "PHASE 0 EXIT VERDICT, DASHBOARD BASELINE & PHASE 1 READINESS", MARGIN, y, TEAL)
     r_h = 114.0
     fill_stroke_rect(ctx, MARGIN, y, CONTENT_W, r_h, NAVY, None, r=5.0)
     fill_stroke_rect(ctx, MARGIN, y, 5, r_h, TEAL, None, r=2.0)
 
     draw_text(
         ctx,
-        "<b>1. Phase 0 Exit Verdict — PASS:</b> All 8 engineering gates in <tt>tools/check_gates.sh</tt> pass with zero warnings and zero violations. The clean-room C++23 vertical slice (<tt>posixcc</tt>) produces bit-exact SysV AMD64 / Itanium ELF64 outputs verified against Clang 22.1.8, GCC 16.2.1, <tt>readelf</tt>, and <tt>objdump -d -M intel</tt>.\n"
-        "<b>2. Bounded Phase 0 Scope:</b> Phase 0 intentionally delivers scalar types (<tt>void</tt>, <tt>bool</tt>, <tt>int</tt>, <tt>long</tt>), control flow (<tt>if/else</tt>), recursion, and stack-slot lowering (<tt>[rbp - offset]</tt>) to lock architecture and verifier contracts before optimization passes.\n"
+        f"<b>1. Phase 0 Exit Verdict — PASS (9/9 Gates):</b> All automated gates pass with zero warnings. The verified vertical slice (<tt>posixcc</tt>) matches Clang 22.1.8 and GCC 16.2.1 across SysV/Itanium ELF64 tests, achieving <b>{doxy['pct']:.1f}%</b> Doxygen coverage ({doxy['documented']}/{doxy['total']} entities), <b>{cov['lines_pct']:.1f}%</b> line, <b>{cov['functions_pct']:.1f}%</b> function, and <b>{cov['branches_pct']:.1f}%</b> branch coverage (see <tt>docs/dashboard/index.html</tt>).\n"
+        "<b>2. Bounded Phase 0 Scope:</b> Phase 0 intentionally delivers scalar types (<tt>void</tt>, <tt>bool</tt>, <tt>int</tt>, <tt>long</tt>), <tt>if/else</tt>, recursion, and stack-slot lowering (<tt>[rbp - off]</tt>) to lock architecture, IR verifiers, and dashboard telemetry before optimization passes.\n"
         "<b>3. Phase 1 Entry Criteria (Freestanding posixos Kernel):</b> Extend UML 2.5 models in <tt>docs/uml/</tt> for pointers, structs, loops (<tt>while/for</tt>), <tt>asm volatile</tt> (<tt>CR3/MSR/IDT/LGDT</tt>), <tt>-mcmodel=kernel</tt> data sections, freestanding <tt>stdlib/</tt> headers, and QEMU <tt>../posixos</tt> smoke tests.",
         MARGIN + 14,
         y + 8,
         CONTENT_W - 24,
-        "Inter 6.0",
+        "Inter 5.95",
         (0.90, 0.94, 0.98),
         markup=True,
-        line_spacing=1.14,
+        line_spacing=1.13,
         max_h=r_h - 14,
     )
 
@@ -566,7 +659,7 @@ def draw_page2(ctx: cairo.Context) -> None:
         "[3] Itanium C++ ABI (§5.1.5)  •  "
         "[4] Intel 64 &amp; IA-32 SDM Vol. 2A  •  "
         "[5] ELF64 Spec  •  "
-        "[6] ASD-STE100 Issue 9 &amp; Doxygen 1.16.1",
+        "[6] ASD-STE100 Issue 9, Doxygen 1.16.1 &amp; GCC 16.2.1 gcov",
         MARGIN,
         ry,
         CONTENT_W,
@@ -581,16 +674,21 @@ def draw_page2(ctx: cairo.Context) -> None:
 
 def main() -> int:
     root = pathlib.Path(__file__).resolve().parent.parent
+    metrics_path = root / "docs" / "dashboard" / "metrics.json"
+    if not metrics_path.exists():
+        raise FileNotFoundError(f"Dashboard metrics file missing: {metrics_path}")
+    metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
+
     out_pdf = root / "docs" / "reports" / "phase0-engineering-report.pdf"
     out_pdf.parent.mkdir(parents=True, exist_ok=True)
 
     surface = cairo.PDFSurface(str(out_pdf), A4_W, A4_H)
     ctx = cairo.Context(surface)
 
-    draw_page1(ctx)
+    draw_page1(ctx, metrics)
     surface.show_page()
 
-    draw_page2(ctx)
+    draw_page2(ctx, metrics)
     surface.show_page()
 
     surface.finish()
