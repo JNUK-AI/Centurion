@@ -1,14 +1,63 @@
 /**
  * @file TargetInfo.cpp
- * @brief Stub implementation for TDD red phase.
+ * @brief Target ABI, code model, and LP64 layout implementation for x86_64-unknown-posixos.
  */
 #include "compiler/target/TargetInfo.hpp"
 
 namespace compiler {
 
-DataLayout DataLayout::lp64(bool) { return DataLayout { }; }
-TargetInfo TargetInfo::forPosixOSKernel() { return TargetInfo { }; }
-TargetInfo TargetInfo::forPosixOSUserspace() { return TargetInfo { }; }
-bool TargetInfo::isKernelMode() const { return false; }
+DataLayout DataLayout::lp64(bool disableRedZone)
+{
+    // [SysV AMD64 ABI §3.1.2] LP64 fundamental type sizes and alignments.
+    // [SysV AMD64 ABI §3.2.2] Stack alignment is 16 bytes; red zone is 128 bytes unless disabled.
+    DataLayout layout { };
+    layout.pointerSizeBytes = 8;
+    layout.pointerAlignBytes = 8;
+    layout.intSizeBytes = 4;
+    layout.intAlignBytes = 4;
+    layout.longSizeBytes = 8;
+    layout.longAlignBytes = 8;
+    layout.boolSizeBytes = 1;
+    layout.boolAlignBytes = 1;
+    layout.stackAlignBytes = 16;
+    layout.redZoneBytes = disableRedZone ? 0 : 128;
+    return layout;
+}
+
+TargetInfo TargetInfo::forPosixOSKernel()
+{
+    // [SysV AMD64 ABI §3.2.2] Disable 128-byte red zone for kernel interrupt safety.
+    // [SysV AMD64 ABI §3.5.1] Kernel code model places symbols in the upper 2 GiB range.
+    TargetInfo info { };
+    info.triple = "x86_64-unknown-posixos";
+    info.mode = TargetMode::FreestandingKernel;
+    info.codeModel = CodeModel::Kernel;
+    info.isFreestanding = true;
+    info.disableRedZone = true;
+    info.noExceptions = true;
+    info.noRtti = true;
+    info.layout = DataLayout::lp64(true);
+    return info;
+}
+
+TargetInfo TargetInfo::forPosixOSUserspace()
+{
+    // [SysV AMD64 ABI §3.5.1] Small code model places userspace symbols in the lower 2 GiB range.
+    TargetInfo info { };
+    info.triple = "x86_64-unknown-posixos";
+    info.mode = TargetMode::HostedUserspace;
+    info.codeModel = CodeModel::Small;
+    info.isFreestanding = false;
+    info.disableRedZone = false;
+    info.noExceptions = false;
+    info.noRtti = false;
+    info.layout = DataLayout::lp64(false);
+    return info;
+}
+
+bool TargetInfo::isKernelMode() const
+{
+    return mode == TargetMode::FreestandingKernel;
+}
 
 } // namespace compiler

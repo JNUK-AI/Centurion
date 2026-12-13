@@ -47,8 +47,9 @@ private:
     void skipWhitespaceAndComments();
 
     /**
-     * @brief Return the current character without advancing.
-     * @return Current byte or null character at end.
+     * @brief Return a character at lookahead offset without advancing.
+     * @param lookahead Zero-based offset from current cursor.
+     * @return Byte at offset or null character at end.
      */
     char peek(size_t lookahead = 0) const;
 

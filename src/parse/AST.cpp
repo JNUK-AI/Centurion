@@ -1,11 +1,14 @@
 /**
  * @file AST.cpp
- * @brief Stub implementation for TDD red phase.
+ * @brief ASTContext node arena implementation.
  */
 #include "compiler/parse/AST.hpp"
 
 namespace compiler {
 
-size_t ASTContext::nodeCount() const { return nodes_.size(); }
+size_t ASTContext::nodeCount() const
+{
+    return nodes_.size();
+}
 
 } // namespace compiler

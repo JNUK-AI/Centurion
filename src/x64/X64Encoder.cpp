@@ -1,11 +1,406 @@
 /**
  * @file X64Encoder.cpp
- * @brief Stub implementation for TDD red phase.
+ * @brief Native x86-64 machine encoder emitting REX, ModR/M, SIB, and relocations.
  */
 #include "compiler/x64/X64Encoder.hpp"
 
+#include <cstdint>
+#include <limits>
+#include <unordered_map>
+#include <vector>
+
 namespace compiler {
 
-EncodedModule X64Encoder::encode(const X64Module&, DiagnosticsEngine&) { return EncodedModule { }; }
+namespace {
+
+    /**
+     * @brief Append an integer value in little-endian byte order.
+     * @tparam T Unsigned or signed fixed-width integer type.
+     * @param out Destination byte buffer.
+     * @param val Value to serialize.
+     */
+    template <typename T>
+    void appendLE(std::vector<uint8_t>& out, T val)
+    {
+        for (size_t idx = 0; idx < sizeof(T); ++idx) {
+            out.push_back(static_cast<uint8_t>((static_cast<uint64_t>(val) >> (idx * 8)) & 0xFFu));
+        }
+    }
+
+    /**
+     * @brief Patch a signed 32-bit little-endian displacement at offset.
+     * @param out Target byte buffer.
+     * @param offset Byte index in out.
+     * @param value Signed 32-bit value to write.
+     */
+    void patchLE32(std::vector<uint8_t>& out, size_t offset, int32_t value)
+    {
+        const uint32_t bits = static_cast<uint32_t>(value);
+        out[offset + 0] = static_cast<uint8_t>(bits & 0xFFu);
+        out[offset + 1] = static_cast<uint8_t>((bits >> 8) & 0xFFu);
+        out[offset + 2] = static_cast<uint8_t>((bits >> 16) & 0xFFu);
+        out[offset + 3] = static_cast<uint8_t>((bits >> 24) & 0xFFu);
+    }
+
+    /**
+     * @brief Return the low 3-bit hardware register code.
+     * @param reg Target X64Register.
+     * @return Value in 0..7.
+     */
+    uint8_t regCode(X64Register reg)
+    {
+        return static_cast<uint8_t>(reg) & 0x07u;
+    }
+
+    /**
+     * @brief Check if a register requires REX extension bit (R8..R15).
+     * @param reg Target X64Register.
+     * @return True for R8 through R15.
+     */
+    bool isExt(X64Register reg)
+    {
+        return static_cast<uint8_t>(reg) >= 8u;
+    }
+
+    /**
+     * @brief Emit an x86-64 REX prefix byte if any flag bit is active.
+     * @param out Destination byte buffer.
+     * @param w 64-bit operand size flag.
+     * @param r Extension of ModR/M reg field.
+     * @param x Extension of SIB index field.
+     * @param b Extension of ModR/M r/m or opcode reg field.
+     */
+    void emitRex(std::vector<uint8_t>& out, bool w, bool r, bool x, bool b)
+    {
+        // [Intel SDM Vol. 2A §2.2.1] REX prefix encoding: 0100 W R X B.
+        if (!w && !r && !x && !b) {
+            return;
+        }
+        uint8_t byte = 0x40u;
+        if (w) {
+            byte |= 0x08u;
+        }
+        if (r) {
+            byte |= 0x04u;
+        }
+        if (x) {
+            byte |= 0x02u;
+        }
+        if (b) {
+            byte |= 0x01u;
+        }
+        out.push_back(byte);
+    }
+
+    /**
+     * @brief Construct an x86-64 ModR/M byte.
+     * @param mod Addressing mode bits (0..3).
+     * @param reg Register or opcode extension bits (0..7).
+     * @param rm Register/memory operand bits (0..7).
+     * @return Encoded ModR/M byte.
+     */
+    uint8_t makeModRM(uint8_t mod, uint8_t reg, uint8_t rm)
+    {
+        return static_cast<uint8_t>(((mod & 3u) << 6) | ((reg & 7u) << 3) | (rm & 7u));
+    }
+
+    /**
+     * @brief Emit ModR/M, optional SIB, and displacement for a [base + disp] operand.
+     * @param out Destination byte buffer.
+     * @param regField 3-bit reg or opcode extension field.
+     * @param base Base register.
+     * @param disp Signed displacement in bytes.
+     */
+    void emitMemModRM(std::vector<uint8_t>& out, uint8_t regField, X64Register base, int64_t disp)
+    {
+        // [Intel SDM Vol. 2A §2.1.5] RBP/R13 require disp8/disp32; RSP/R12 require SIB 0x24.
+        const uint8_t base3 = regCode(base);
+        uint8_t mod = 0;
+        if (disp == 0 && base3 != 5u) {
+            mod = 0;
+        } else if (disp >= -128 && disp <= 127) {
+            mod = 1;
+        } else {
+            mod = 2;
+        }
+
+        out.push_back(makeModRM(mod, regField, base3));
+        if (base3 == 4u) {
+            out.push_back(0x24u);
+        }
+        if (mod == 1) {
+            out.push_back(static_cast<uint8_t>(static_cast<int8_t>(disp)));
+        } else if (mod == 2) {
+            appendLE<int32_t>(out, static_cast<int32_t>(disp));
+        }
+    }
+
+    /**
+     * @brief Return the 4-bit condition nibble for Jcc (0x80+cc) and Setcc (0x90+cc).
+     * @param cond Condition code.
+     * @return x86-64 condition code nibble.
+     */
+    uint8_t condCode(X64Condition cond)
+    {
+        switch (cond) {
+        case X64Condition::Equal:
+            return 0x04u;
+        case X64Condition::NotEqual:
+            return 0x05u;
+        case X64Condition::Less:
+            return 0x0Cu;
+        case X64Condition::LessEqual:
+            return 0x0Eu;
+        case X64Condition::Greater:
+            return 0x0Fu;
+        case X64Condition::GreaterEqual:
+            return 0x0Du;
+        }
+        return 0x04u;
+    }
+
+    /**
+     * @brief Recorded branch or call patch awaiting offset resolution.
+     */
+    struct PendingFixup {
+        size_t rel32Offset; ///< Byte offset of the 4-byte displacement inside textBytes.
+        std::string target; ///< Local label or ELF symbol name.
+        bool isLocalLabel; ///< True for local Jmp/Jcc labels, false for Call symbols.
+        RelocationKind relocKind; ///< Relocation kind if target remains external.
+    };
+
+} // namespace
+
+EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
+{
+    EncodedModule encoded;
+    std::unordered_map<std::string, uint64_t> labelOffsets;
+    std::vector<PendingFixup> fixups;
+
+    for (const X64Function& fn : mir.functions) {
+        EncodedFunction fnMeta;
+        fnMeta.symbolName = fn.symbolName;
+        fnMeta.hasBody = fn.hasBody;
+
+        if (!fn.hasBody) {
+            encoded.functions.push_back(std::move(fnMeta));
+            continue;
+        }
+
+        // Align each function start on a 16-byte boundary using 0x90 NOP padding.
+        while ((encoded.textBytes.size() % 16u) != 0) {
+            encoded.textBytes.push_back(0x90u);
+        }
+
+        const uint64_t fnStart = encoded.textBytes.size();
+        fnMeta.textOffset = fnStart;
+        encoded.symbolOffsets[fn.symbolName] = fnStart;
+
+        for (const X64Instruction& inst : fn.instructions) {
+            const bool is64 = (inst.width == X64Width::Bits64);
+            auto& out = encoded.textBytes;
+
+            switch (inst.mnemonic) {
+            case X64Mnemonic::Label:
+                labelOffsets[inst.dst.symbol] = out.size();
+                break;
+            case X64Mnemonic::Push:
+                emitRex(out, false, false, false, isExt(inst.dst.reg));
+                out.push_back(static_cast<uint8_t>(0x50u + regCode(inst.dst.reg)));
+                break;
+            case X64Mnemonic::Pop:
+                emitRex(out, false, false, false, isExt(inst.dst.reg));
+                out.push_back(static_cast<uint8_t>(0x58u + regCode(inst.dst.reg)));
+                break;
+            case X64Mnemonic::Ret:
+                out.push_back(0xC3u);
+                break;
+            case X64Mnemonic::Cdq:
+                out.push_back(0x99u);
+                break;
+            case X64Mnemonic::Cqo:
+                out.push_back(0x48u);
+                out.push_back(0x99u);
+                break;
+            case X64Mnemonic::Mov:
+                if (inst.dst.kind == X64OperandKind::Register && inst.src.kind == X64OperandKind::Register) {
+                    emitRex(out, is64, isExt(inst.src.reg), false, isExt(inst.dst.reg));
+                    out.push_back(0x89u);
+                    out.push_back(makeModRM(3, regCode(inst.src.reg), regCode(inst.dst.reg)));
+                } else if (inst.dst.kind == X64OperandKind::Register && inst.src.kind == X64OperandKind::Immediate) {
+                    const int64_t imm = inst.src.imm;
+                    const bool fits32 = imm >= std::numeric_limits<int32_t>::min() && imm <= std::numeric_limits<int32_t>::max();
+                    if (is64 && fits32) {
+                        emitRex(out, true, false, false, isExt(inst.dst.reg));
+                        out.push_back(0xC7u);
+                        out.push_back(makeModRM(3, 0, regCode(inst.dst.reg)));
+                        appendLE<int32_t>(out, static_cast<int32_t>(imm));
+                    } else if (is64) {
+                        emitRex(out, true, false, false, isExt(inst.dst.reg));
+                        out.push_back(static_cast<uint8_t>(0xB8u + regCode(inst.dst.reg)));
+                        appendLE<int64_t>(out, imm);
+                    } else {
+                        emitRex(out, false, false, false, isExt(inst.dst.reg));
+                        out.push_back(static_cast<uint8_t>(0xB8u + regCode(inst.dst.reg)));
+                        appendLE<int32_t>(out, static_cast<int32_t>(imm));
+                    }
+                } else if (inst.dst.kind == X64OperandKind::Register && inst.src.kind == X64OperandKind::Memory) {
+                    emitRex(out, is64, isExt(inst.dst.reg), false, isExt(inst.src.reg));
+                    out.push_back(0x8Bu);
+                    emitMemModRM(out, regCode(inst.dst.reg), inst.src.reg, inst.src.imm);
+                } else if (inst.dst.kind == X64OperandKind::Memory && inst.src.kind == X64OperandKind::Register) {
+                    emitRex(out, is64, isExt(inst.src.reg), false, isExt(inst.dst.reg));
+                    out.push_back(0x89u);
+                    emitMemModRM(out, regCode(inst.src.reg), inst.dst.reg, inst.dst.imm);
+                } else {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Unsupported Mov operand form");
+                }
+                break;
+            case X64Mnemonic::Movsxd:
+                emitRex(out, true, isExt(inst.dst.reg), false, isExt(inst.src.reg));
+                out.push_back(0x63u);
+                out.push_back(makeModRM(3, regCode(inst.dst.reg), regCode(inst.src.reg)));
+                break;
+            case X64Mnemonic::Movzx8To64:
+                emitRex(out, true, isExt(inst.dst.reg), false, isExt(inst.src.reg));
+                out.push_back(0x0Fu);
+                out.push_back(0xB6u);
+                out.push_back(makeModRM(3, regCode(inst.dst.reg), regCode(inst.src.reg)));
+                break;
+            case X64Mnemonic::Add:
+            case X64Mnemonic::Sub:
+            case X64Mnemonic::And:
+            case X64Mnemonic::Or:
+            case X64Mnemonic::Xor:
+            case X64Mnemonic::Cmp: {
+                uint8_t regOpcode = 0x01u;
+                uint8_t immSlash = 0;
+                if (inst.mnemonic == X64Mnemonic::Sub) {
+                    regOpcode = 0x29u;
+                    immSlash = 5;
+                } else if (inst.mnemonic == X64Mnemonic::And) {
+                    regOpcode = 0x21u;
+                    immSlash = 4;
+                } else if (inst.mnemonic == X64Mnemonic::Or) {
+                    regOpcode = 0x09u;
+                    immSlash = 1;
+                } else if (inst.mnemonic == X64Mnemonic::Xor) {
+                    regOpcode = 0x31u;
+                    immSlash = 6;
+                } else if (inst.mnemonic == X64Mnemonic::Cmp) {
+                    regOpcode = 0x39u;
+                    immSlash = 7;
+                }
+
+                if (inst.src.kind == X64OperandKind::Register) {
+                    emitRex(out, is64, isExt(inst.src.reg), false, isExt(inst.dst.reg));
+                    out.push_back(regOpcode);
+                    out.push_back(makeModRM(3, regCode(inst.src.reg), regCode(inst.dst.reg)));
+                } else {
+                    emitRex(out, is64, false, false, isExt(inst.dst.reg));
+                    if (inst.src.imm >= -128 && inst.src.imm <= 127) {
+                        out.push_back(0x83u);
+                        out.push_back(makeModRM(3, immSlash, regCode(inst.dst.reg)));
+                        out.push_back(static_cast<uint8_t>(static_cast<int8_t>(inst.src.imm)));
+                    } else {
+                        out.push_back(0x81u);
+                        out.push_back(makeModRM(3, immSlash, regCode(inst.dst.reg)));
+                        appendLE<int32_t>(out, static_cast<int32_t>(inst.src.imm));
+                    }
+                }
+                break;
+            }
+            case X64Mnemonic::Imul:
+                emitRex(out, is64, isExt(inst.dst.reg), false, isExt(inst.src.reg));
+                out.push_back(0x0Fu);
+                out.push_back(0xAFu);
+                out.push_back(makeModRM(3, regCode(inst.dst.reg), regCode(inst.src.reg)));
+                break;
+            case X64Mnemonic::Idiv:
+                emitRex(out, is64, false, false, isExt(inst.dst.reg));
+                out.push_back(0xF7u);
+                out.push_back(makeModRM(3, 7, regCode(inst.dst.reg)));
+                break;
+            case X64Mnemonic::Not:
+                emitRex(out, is64, false, false, isExt(inst.dst.reg));
+                out.push_back(0xF7u);
+                out.push_back(makeModRM(3, 2, regCode(inst.dst.reg)));
+                break;
+            case X64Mnemonic::Neg:
+                emitRex(out, is64, false, false, isExt(inst.dst.reg));
+                out.push_back(0xF7u);
+                out.push_back(makeModRM(3, 3, regCode(inst.dst.reg)));
+                break;
+            case X64Mnemonic::ShlCl:
+                emitRex(out, is64, false, false, isExt(inst.dst.reg));
+                out.push_back(0xD3u);
+                out.push_back(makeModRM(3, 4, regCode(inst.dst.reg)));
+                break;
+            case X64Mnemonic::SarCl:
+                emitRex(out, is64, false, false, isExt(inst.dst.reg));
+                out.push_back(0xD3u);
+                out.push_back(makeModRM(3, 7, regCode(inst.dst.reg)));
+                break;
+            case X64Mnemonic::Test:
+                emitRex(out, is64, isExt(inst.src.reg), false, isExt(inst.dst.reg));
+                out.push_back(0x85u);
+                out.push_back(makeModRM(3, regCode(inst.src.reg), regCode(inst.dst.reg)));
+                break;
+            case X64Mnemonic::Setcc:
+                emitRex(out, false, false, false, isExt(inst.dst.reg));
+                out.push_back(0x0Fu);
+                out.push_back(static_cast<uint8_t>(0x90u + condCode(inst.condition)));
+                out.push_back(makeModRM(3, 0, regCode(inst.dst.reg)));
+                break;
+            case X64Mnemonic::Jmp:
+                out.push_back(0xE9u);
+                fixups.push_back(PendingFixup { out.size(), inst.dst.symbol, true, RelocationKind::None });
+                appendLE<int32_t>(out, 0);
+                break;
+            case X64Mnemonic::Jcc:
+                out.push_back(0x0Fu);
+                out.push_back(static_cast<uint8_t>(0x80u + condCode(inst.condition)));
+                fixups.push_back(PendingFixup { out.size(), inst.dst.symbol, true, RelocationKind::None });
+                appendLE<int32_t>(out, 0);
+                break;
+            case X64Mnemonic::Call:
+                out.push_back(0xE8u);
+                fixups.push_back(PendingFixup { out.size(), inst.dst.symbol, false, inst.relocKind });
+                appendLE<int32_t>(out, 0);
+                break;
+            }
+        }
+
+        fnMeta.byteSize = encoded.textBytes.size() - fnStart;
+        encoded.functions.push_back(std::move(fnMeta));
+    }
+
+    // Resolve internal branches and intra-module calls; record external relocations.
+    for (const PendingFixup& fixup : fixups) {
+        if (fixup.isLocalLabel) {
+            const auto it = labelOffsets.find(fixup.target);
+            if (it == labelOffsets.end()) {
+                diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Undefined MIR branch label");
+                continue;
+            }
+            const int64_t rel = static_cast<int64_t>(it->second) - static_cast<int64_t>(fixup.rel32Offset + 4);
+            patchLE32(encoded.textBytes, fixup.rel32Offset, static_cast<int32_t>(rel));
+        } else {
+            const auto symIt = encoded.symbolOffsets.find(fixup.target);
+            if (symIt != encoded.symbolOffsets.end()) {
+                const int64_t rel = static_cast<int64_t>(symIt->second) - static_cast<int64_t>(fixup.rel32Offset + 4);
+                patchLE32(encoded.textBytes, fixup.rel32Offset, static_cast<int32_t>(rel));
+            } else {
+                encoded.relocations.push_back(X64Relocation {
+                    fixup.rel32Offset,
+                    fixup.target,
+                    fixup.relocKind,
+                    -4 });
+            }
+        }
+    }
+
+    return encoded;
+}
 
 } // namespace compiler
