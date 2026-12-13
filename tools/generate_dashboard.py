@@ -201,6 +201,7 @@ def collect_gcov_metrics(build_cov: pathlib.Path, root: pathlib.Path) -> dict:
 
     line_counts: dict[str, dict[int, int]] = {}
     branch_counts: dict[str, dict[tuple[int, int], int]] = {}
+    eh_branch_keys: set[tuple[str, int, int]] = set()
     func_counts: dict[str, dict[str, int]] = {}
 
     for gcno in gcno_files:
@@ -234,6 +235,9 @@ def collect_gcov_metrics(build_cov: pathlib.Path, root: pathlib.Path) -> dict:
                     f_lines[lnum] = cnt
 
                 for b_idx, br in enumerate(ln.get("branches", [])):
+                    if br.get("throw", False):
+                        eh_branch_keys.add((rel, lnum, b_idx))
+                        continue
                     bcnt = int(br.get("count", 0))
                     bkey = (lnum, b_idx)
                     if bkey not in f_branches or bcnt > f_branches[bkey]:
@@ -287,6 +291,7 @@ def collect_gcov_metrics(build_cov: pathlib.Path, root: pathlib.Path) -> dict:
         "branches_total": tot_b,
         "branches_covered": cov_b,
         "branches_pct": round((cov_b / tot_b) * 100.0, 2) if tot_b else 100.0,
+        "branches_eh_excluded": len(eh_branch_keys),
         "per_file": per_file,
     }
 
@@ -440,6 +445,7 @@ def build_combined_metrics(
                 "branches_total": gcov["branches_total"],
                 "branches_covered": gcov["branches_covered"],
                 "branches_pct": gcov["branches_pct"],
+                "branches_eh_excluded": gcov["branches_eh_excluded"],
             },
             "ctest": ctest,
         },
@@ -727,7 +733,7 @@ def render_html(metrics: dict) -> str:
   <section class="panel">
     <div class="panel-header">
       <h2 class="panel-title">Module-by-Module Doxygen &amp; GCC Coverage (Strict DAG Layers)</h2>
-      <div class="meta">Doxygen 1.16.1 XML + GCC gcov JSON v2 (lines, functions, branches)</div>
+      <div class="meta">Doxygen 1.16.1 XML + GCC gcov JSON v2 (lines, functions, non-throw branches; excluding C++ EH throw edges)</div>
     </div>
     <div id="moduleBars" style="margin-bottom:16px;"></div>
     <table>
