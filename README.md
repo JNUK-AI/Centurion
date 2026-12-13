@@ -2,7 +2,7 @@
 
 A sovereign, clean-room **C++23** (`ISO/IEC 14882:2024`) compiler targeting the **x86-64** architecture (`x86_64-unknown-posixos`), developed in a **`linux-amd64`** host environment for the clean-sheet operating system in `../posixos`.
 
-**Current Status:** Phase 0 — Architecture (`Option C: Sovereign Vertical Stack`) and engineering governance initialized.
+**Current Status:** Phase 0 Complete — Architecture (`Option C: Sovereign Vertical Stack`), UML 2.5 contracts, automated gates, and verified `posixcc` C++23-to-ELF64 vertical slice delivered. See [docs/reports/phase0-engineering-report.pdf](docs/reports/phase0-engineering-report.pdf).
 
 ---
 
@@ -46,3 +46,4 @@ Development runs under a two-tier LLM workflow governed by [AGENTS.md](AGENTS.md
 * [AGENTS.md](AGENTS.md) — Mandatory rules, gates, and escalation protocol for Neon High and Hydrogen High.
 * [CONTRIBUTING.md](CONTRIBUTING.md) — Git commit convention, traceability trailers, and atomicity rules.
 * [docs/reports/cpp23-compiler-proposal.pdf](docs/reports/cpp23-compiler-proposal.pdf) — 2-page A4 architectural complexity proposal evaluating Options A, B, and C.
+* [docs/reports/phase0-engineering-report.pdf](docs/reports/phase0-engineering-report.pdf) — 2-page A4 Phase 0 technical engineering report detailing the delivered vertical slice and verification results.
