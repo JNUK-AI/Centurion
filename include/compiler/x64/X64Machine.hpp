@@ -1,0 +1,214 @@
+/**
+ * @file X64Machine.hpp
+ * @brief x86-64 Machine IR instructions, registers, and instruction selection.
+ */
+#pragma once
+
+#include "compiler/ssa/SSA.hpp"
+#include "compiler/target/TargetInfo.hpp"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace compiler {
+
+/**
+ * @brief 64-bit x86-64 general-purpose registers.
+ */
+enum class X64Register : uint8_t {
+    RAX = 0, ///< Accumulator register.
+    RCX = 1, ///< Counter and 4th SysV integer argument register.
+    RDX = 2, ///< Data and 3rd SysV integer argument register.
+    RBX = 3, ///< Callee-saved base register.
+    RSP = 4, ///< Stack pointer register.
+    RBP = 5, ///< Frame base pointer register.
+    RSI = 6, ///< Source index and 2nd SysV integer argument register.
+    RDI = 7, ///< Destination index and 1st SysV integer argument register.
+    R8 = 8, ///< 5th SysV integer argument register.
+    R9 = 9, ///< 6th SysV integer argument register.
+    R10 = 10, ///< Caller-saved scratch register.
+    R11 = 11, ///< Caller-saved scratch register.
+    R12 = 12, ///< Callee-saved extended register.
+    R13 = 13, ///< Callee-saved extended register.
+    R14 = 14, ///< Callee-saved extended register.
+    R15 = 15 ///< Callee-saved extended register.
+};
+
+/**
+ * @brief Operand width in bits for an x86-64 machine instruction.
+ */
+enum class X64Width : uint8_t {
+    Bits8 = 8, ///< 8-bit operand width.
+    Bits32 = 32, ///< 32-bit operand width.
+    Bits64 = 64 ///< 64-bit operand width.
+};
+
+/**
+ * @brief Condition code suffixes for Jcc and Setcc instructions.
+ */
+enum class X64Condition : uint8_t {
+    Equal, ///< Equal / Zero (ZF == 1).
+    NotEqual, ///< Not equal / Non-zero (ZF == 0).
+    Less, ///< Signed less (SF != OF).
+    LessEqual, ///< Signed less or equal (ZF == 1 or SF != OF).
+    Greater, ///< Signed greater (ZF == 0 and SF == OF).
+    GreaterEqual ///< Signed greater or equal (SF == OF).
+};
+
+/**
+ * @brief x86-64 MIR operand kind.
+ */
+enum class X64OperandKind {
+    None, ///< Absent operand.
+    Register, ///< General-purpose CPU register.
+    Immediate, ///< Signed 64-bit immediate constant.
+    Memory, ///< Base-plus-displacement memory reference.
+    Label, ///< Local basic block label reference.
+    Symbol ///< External or local ELF symbol reference.
+};
+
+/**
+ * @brief Single operand inside an x86-64 machine instruction.
+ */
+struct X64Operand {
+    X64OperandKind kind { X64OperandKind::None }; ///< Operand kind.
+    X64Register reg { X64Register::RAX }; ///< Register or memory base register.
+    int64_t imm { 0 }; ///< Immediate value or memory displacement.
+    std::string symbol; ///< Label or ELF symbol name.
+
+    /**
+     * @brief Create a register operand.
+     * @param r Register identifier.
+     * @return Register X64Operand.
+     */
+    static X64Operand makeReg(X64Register r);
+
+    /**
+     * @brief Create a signed immediate operand.
+     * @param value Immediate constant value.
+     * @return Immediate X64Operand.
+     */
+    static X64Operand makeImm(int64_t value);
+
+    /**
+     * @brief Create a [base + disp] memory operand.
+     * @param base Base register.
+     * @param disp Signed byte displacement.
+     * @return Memory X64Operand.
+     */
+    static X64Operand makeMem(X64Register base, int32_t disp);
+
+    /**
+     * @brief Create a local basic block label operand.
+     * @param name Block label string.
+     * @return Label X64Operand.
+     */
+    static X64Operand makeLabel(std::string name);
+
+    /**
+     * @brief Create a function symbol operand.
+     * @param name ELF symbol name.
+     * @return Symbol X64Operand.
+     */
+    static X64Operand makeSymbol(std::string name);
+};
+
+/**
+ * @brief Supported x86-64 machine instruction mnemonics.
+ */
+enum class X64Mnemonic {
+    Label, ///< Local basic block label marker.
+    Push, ///< Push 64-bit register onto stack.
+    Pop, ///< Pop 64-bit register from stack.
+    Mov, ///< Move register, immediate, or memory value.
+    Movsxd, ///< Sign-extend 32-bit value to 64-bit register.
+    Movzx8To64, ///< Zero-extend 8-bit register to 64-bit register.
+    Add, ///< Add source to destination.
+    Sub, ///< Subtract source from destination.
+    Imul, ///< Signed multiply destination by source.
+    Cdq, ///< Sign-extend EAX into EDX:EAX.
+    Cqo, ///< Sign-extend RAX into RDX:RAX.
+    Idiv, ///< Signed divide RDX:RAX or EDX:EAX by register.
+    And, ///< Bitwise AND destination with source.
+    Or, ///< Bitwise OR destination with source.
+    Xor, ///< Bitwise XOR destination with source.
+    Not, ///< Bitwise one's complement.
+    Neg, ///< Arithmetic two's complement negation.
+    ShlCl, ///< Shift left by CL register.
+    SarCl, ///< Arithmetic shift right by CL register.
+    Cmp, ///< Compare destination and source, setting RFLAGS.
+    Setcc, ///< Set byte register on condition code.
+    Test, ///< Bitwise test setting RFLAGS.
+    Jmp, ///< Unconditional relative jump to label.
+    Jcc, ///< Conditional relative jump to label.
+    Call, ///< Direct call to ELF symbol.
+    Ret ///< Near return from procedure.
+};
+
+/**
+ * @brief Relocation kinds tracked by MIR and emitted into ELF64.
+ */
+enum class RelocationKind {
+    None, ///< No relocation required.
+    PLT32, ///< 32-bit PC-relative call/branch relocation (R_X86_64_PLT32).
+    PC32, ///< 32-bit PC-relative data relocation (R_X86_64_PC32).
+    Abs32S, ///< 32-bit signed absolute kernel relocation (R_X86_64_32S).
+    Abs32, ///< 32-bit unsigned relocation (disallowed in kernel code model).
+    Abs64 ///< 64-bit absolute relocation (R_X86_64_64).
+};
+
+/**
+ * @brief Single x86-64 machine instruction in MIR.
+ */
+struct X64Instruction {
+    X64Mnemonic mnemonic { X64Mnemonic::Ret }; ///< Instruction mnemonic.
+    X64Width width { X64Width::Bits64 }; ///< Operand width in bits.
+    X64Condition condition { X64Condition::Equal }; ///< Condition code for Jcc/Setcc.
+    X64Operand dst; ///< Destination or primary operand.
+    X64Operand src; ///< Source or secondary operand.
+    RelocationKind relocKind { RelocationKind::None }; ///< Optional relocation tag.
+};
+
+/**
+ * @brief Machine-level representation of one lowered x86-64 function.
+ */
+struct X64Function {
+    std::string symbolName; ///< Mangled or extern "C" ELF symbol name.
+    uint32_t frameSizeBytes { 0 }; ///< Allocated stack frame bytes below saved RBP.
+    bool hasBody { false }; ///< True for defined functions.
+    bool usesRedZone { false }; ///< True if any instruction accesses negative RSP offsets.
+    std::vector<X64Instruction> instructions; ///< Ordered machine instructions.
+};
+
+/**
+ * @brief Complete x86-64 Machine IR module.
+ */
+struct X64Module {
+    std::vector<X64Function> functions; ///< Lowered functions in module order.
+    CodeModel relocationModel { CodeModel::Small }; ///< Target code model.
+};
+
+/**
+ * @brief Lowers SSA modules into x86-64 MIR following SysV AMD64 ABI rules.
+ */
+class X64Machine {
+public:
+    /**
+     * @brief Construct X64Machine for a target configuration.
+     * @param target Target ABI and kernel/userspace constraints.
+     */
+    explicit X64Machine(const TargetInfo& target);
+
+    /**
+     * @brief Select instructions and assign stack slots for an SSAModule.
+     * @param ssa Verified SSA module.
+     * @return Lowered X64Module ready for MIRVerifier.
+     */
+    X64Module lower(const SSAModule& ssa) const;
+
+private:
+    const TargetInfo& target_; ///< Active target configuration.
+};
+
+} // namespace compiler

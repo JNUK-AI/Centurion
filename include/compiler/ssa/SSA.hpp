@@ -1,0 +1,92 @@
+/**
+ * @file SSA.hpp
+ * @brief Static Single Assignment intermediate representation and builder.
+ */
+#pragma once
+
+#include "compiler/hir/HIR.hpp"
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace compiler {
+
+/**
+ * @brief SSA instruction opcodes.
+ */
+enum class SSAOpcode {
+    ConstInt, ///< Integer or boolean immediate value.
+    Param, ///< Incoming function parameter load.
+    Alloca, ///< Local stack slot allocation.
+    Load, ///< Load scalar value from an Alloca slot.
+    Store, ///< Store scalar value into an Alloca slot.
+    Unary, ///< Unary arithmetic or logical operation.
+    Binary, ///< Binary arithmetic, shift, bitwise, or comparison operation.
+    Call, ///< Direct function call by ELF symbol name.
+    Branch, ///< Unconditional jump to targetBlockA.
+    CondBranch, ///< Conditional branch to targetBlockA or targetBlockB.
+    Return ///< Return from function with optional operand.
+};
+
+/**
+ * @brief Single immutable SSA instruction inside a basic block.
+ */
+struct SSAInstruction {
+    uint32_t id { 0 }; ///< Unique SSA value identifier when hasResult is true.
+    SSAOpcode opcode { SSAOpcode::ConstInt }; ///< Instruction opcode.
+    TypeKind type { TypeKind::Int32 }; ///< Result or operation scalar type.
+    int64_t immValue { 0 }; ///< Immediate value or parameter index.
+    UnaryOp unaryOp { UnaryOp::Negate }; ///< Unary sub-opcode for Unary.
+    BinaryOp binaryOp { BinaryOp::Add }; ///< Binary sub-opcode for Binary.
+    std::vector<uint32_t> operands; ///< Input SSA value identifiers.
+    std::string callee; ///< Target ELF symbol for Call.
+    uint32_t targetBlockA { 0 }; ///< Jump target or true-branch block id.
+    uint32_t targetBlockB { 0 }; ///< False-branch block id for CondBranch.
+    bool hasResult { false }; ///< True if this instruction defines SSA value id.
+};
+
+/**
+ * @brief Single-entry single-exit basic block in an SSA control-flow graph.
+ */
+struct SSABasicBlock {
+    uint32_t id { 0 }; ///< Zero-based basic block index inside the function.
+    std::string label; ///< Human-readable block label.
+    std::vector<SSAInstruction> instructions; ///< Ordered instructions ending with a terminator.
+    std::vector<uint32_t> predecessors; ///< Predecessor block indices.
+    std::vector<uint32_t> successors; ///< Successor block indices.
+};
+
+/**
+ * @brief Lowered SSA function with explicit control-flow blocks.
+ */
+struct SSAFunction {
+    std::string symbolName; ///< Mangled or extern "C" ELF symbol name.
+    TypeKind returnType { TypeKind::Int32 }; ///< Function return type.
+    std::vector<TypeKind> paramTypes; ///< Ordered parameter types.
+    bool hasBody { false }; ///< True when function has executable blocks.
+    std::vector<SSABasicBlock> blocks; ///< Control-flow graph basic blocks.
+    uint32_t nextValueId { 1 }; ///< Monotonic SSA value identifier counter.
+};
+
+/**
+ * @brief Complete SSA translation unit passed to x86-64 lowering.
+ */
+struct SSAModule {
+    std::vector<SSAFunction> functions; ///< Functions in module order.
+};
+
+/**
+ * @brief Builds verified SSA CFG modules from HIR.
+ */
+class SSABuilder {
+public:
+    /**
+     * @brief Lower an HIRModule into an SSAModule.
+     * @param hir Verified HIR module.
+     * @return Lowered SSAModule.
+     */
+    static SSAModule build(const HIRModule& hir);
+};
+
+} // namespace compiler

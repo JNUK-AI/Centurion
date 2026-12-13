@@ -22,11 +22,11 @@ echo "[3/8] Verifying strict module dependency DAG..."
 python3 tools/check_dag.py
 
 echo "[4/8] Building and warning-checking with clang++ (C++23 + -Wdocumentation)..."
-cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCOMPILER_ENABLE_DOC_WARNINGS=ON
+cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DCOMPILER_ENABLE_DOC_WARNINGS=ON
 cmake --build build
 
 echo "[5/8] Building and warning-checking with g++ (C++23)..."
-cmake -S . -B build-gcc -G Ninja -DCMAKE_CXX_COMPILER=g++ -DCOMPILER_ENABLE_DOC_WARNINGS=OFF
+cmake -S . -B build-gcc -G Ninja -DCMAKE_CXX_COMPILER=/usr/bin/g++ -DCOMPILER_ENABLE_DOC_WARNINGS=OFF
 cmake --build build-gcc
 
 echo "[6/8] Running CTest suite (unit, ISO clauses, differential oracle, freestanding smoke)..."

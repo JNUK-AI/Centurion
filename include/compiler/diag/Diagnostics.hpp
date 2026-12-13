@@ -1,0 +1,107 @@
+/**
+ * @file Diagnostics.hpp
+ * @brief ASD-STE100 diagnostic catalog and emission engine.
+ */
+#pragma once
+
+#include "compiler/diag/SourceManager.hpp"
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace compiler {
+
+/**
+ * @brief Stable identifier for each compiler diagnostic message.
+ */
+enum class DiagnosticId {
+    None, ///< No diagnostic.
+    UnexpectedCharacter, ///< Unexpected character in input source.
+    UnterminatedBlockComment, ///< Unterminated block comment in input source.
+    ExpectedToken, ///< Expected syntactic token missing.
+    ExpectedExpression, ///< Expected expression missing.
+    ExpectedType, ///< Expected type specifier missing.
+    UndeclaredIdentifier, ///< Reference to an undeclared identifier.
+    DuplicateDeclaration, ///< Duplicate symbol or variable declaration.
+    ArgumentCountMismatch, ///< Function call argument count mismatch.
+    TypeMismatch, ///< Incompatible operand or return type.
+    MissingReturnStatement, ///< Non-void function misses a return path.
+    InvalidRedZoneAccess, ///< Disallowed negative RSP access in kernel mode.
+    InvalidKernelRelocation, ///< Disallowed relocation kind in kernel mode.
+    VerifierFailure ///< Internal IR or binary verifier failure.
+};
+
+/**
+ * @brief Severity level of an emitted diagnostic.
+ */
+enum class DiagnosticSeverity {
+    Note, ///< Informational note.
+    Warning, ///< Non-fatal warning.
+    Error ///< Fatal compilation error.
+};
+
+/**
+ * @brief Recorded compiler diagnostic with source position and message text.
+ */
+struct Diagnostic {
+    DiagnosticId id; ///< Diagnostic identifier.
+    DiagnosticSeverity severity; ///< Diagnostic severity.
+    SourceLocation location; ///< Origin source location.
+    std::string message; ///< Formatted ASD-STE100 diagnostic text.
+};
+
+/**
+ * @brief Collects and formats compiler diagnostics.
+ */
+class DiagnosticsEngine {
+public:
+    /**
+     * @brief Record a diagnostic message with the given severity.
+     * @param id Stable diagnostic identifier.
+     * @param severity Diagnostic severity level.
+     * @param loc Source location of the event.
+     * @param detail Optional symbol or token detail.
+     */
+    void emit(DiagnosticId id, DiagnosticSeverity severity, SourceLocation loc, std::string_view detail = "");
+
+    /**
+     * @brief Record an error diagnostic and increment the error counter.
+     * @param id Stable diagnostic identifier.
+     * @param loc Source location of the error.
+     * @param detail Optional symbol or token detail.
+     */
+    void emitError(DiagnosticId id, SourceLocation loc, std::string_view detail = "");
+
+    /**
+     * @brief Return the total count of emitted error diagnostics.
+     * @return Number of recorded errors.
+     */
+    uint32_t errorCount() const;
+
+    /**
+     * @brief Check if at least one error was recorded.
+     * @return True when errorCount() is non-zero.
+     */
+    bool hasErrors() const;
+
+    /**
+     * @brief Return all recorded diagnostics in emission order.
+     * @return Constant reference to the diagnostic list.
+     */
+    const std::vector<Diagnostic>& diagnostics() const;
+
+    /**
+     * @brief Return the ASD-STE100 message template for a diagnostic identifier.
+     * @param id Diagnostic identifier.
+     * @return Static ASD-STE100 compliant template string.
+     */
+    static std::string_view templateFor(DiagnosticId id);
+
+private:
+    std::vector<Diagnostic> diagnostics_; ///< Recorded diagnostics.
+    uint32_t errorCount_ { 0 }; ///< Total error count.
+};
+
+} // namespace compiler

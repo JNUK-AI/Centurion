@@ -1,0 +1,75 @@
+/**
+ * @file ABIInfo.hpp
+ * @brief System V AMD64 ABI and Itanium C++ ABI layout and mangling rules.
+ */
+#pragma once
+
+#include "compiler/parse/AST.hpp"
+#include "compiler/target/TargetInfo.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+namespace compiler {
+
+/**
+ * @brief System V AMD64 parameter classification.
+ */
+enum class SysVArgClass {
+    Integer, ///< Passed in general-purpose integer registers.
+    NoClass ///< Void or empty classification.
+};
+
+/**
+ * @brief Size and alignment of a lowered type in bytes.
+ */
+struct TypeLayout {
+    uint64_t sizeBytes { 0 }; ///< Storage size in bytes.
+    uint64_t alignBytes { 1 }; ///< Alignment requirement in bytes.
+};
+
+/**
+ * @brief Computes ABI layouts, Itanium C++ mangled names, and SysV register slots.
+ */
+class ABIInfo {
+public:
+    /**
+     * @brief Construct ABIInfo bound to a TargetInfo instance.
+     * @param target Target ABI configuration.
+     */
+    explicit ABIInfo(const TargetInfo& target);
+
+    /**
+     * @brief Compute Itanium ABI size and alignment for a scalar type.
+     * @param type Scalar type kind.
+     * @return Byte size and alignment under LP64.
+     */
+    TypeLayout computeItaniumLayout(TypeKind type) const;
+
+    /**
+     * @brief Mangle a function name according to Itanium C++ ABI rules.
+     * @param func Function declaration metadata.
+     * @return Mangled ELF symbol name, or unmangled name for main and extern "C".
+     */
+    std::string mangleItaniumSymbol(const FunctionDecl& func) const;
+
+    /**
+     * @brief Classify a scalar parameter under the System V AMD64 ABI.
+     * @param type Parameter type.
+     * @return SysV parameter class.
+     */
+    SysVArgClass classifySysVArg(TypeKind type) const;
+
+    /**
+     * @brief Return the SysV integer argument register index (0..5) or -1 for stack.
+     * @param paramIndex Zero-based parameter index.
+     * @return Register slot index from 0 to 5, or -1 if passed on stack.
+     */
+    static int sysVParamRegisterIndex(size_t paramIndex);
+
+private:
+    const TargetInfo& target_; ///< Active target configuration.
+};
+
+} // namespace compiler
