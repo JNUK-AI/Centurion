@@ -46,6 +46,15 @@ struct EncodedGlobal {
 };
 
 /**
+ * @brief Recorded ELF64 relocation entry inside the encoded .rodata section.
+ */
+struct X64DataRelocEntry {
+    uint64_t offsetInRodata { 0 }; ///< Byte offset in .rodata where relocation applies.
+    std::string symbolName; ///< Target ELF symbol name.
+    int64_t addend { 0 }; ///< Signed relocation addend.
+};
+
+/**
  * @brief Complete encoded sections, symbol offsets, and relocations.
  */
 struct EncodedModule {
@@ -57,6 +66,7 @@ struct EncodedModule {
     std::vector<uint8_t> rodataBytes; ///< Raw read-only data bytes (.rodata).
     std::vector<uint8_t> dataBytes; ///< Raw mutable initialized bytes (.data).
     uint64_t bssSizeBytes { 0 }; ///< Total zero-initialized .bss byte size.
+    std::vector<X64DataRelocEntry> rodataRelocations; ///< 64-bit relocations inside .rodata.
 };
 
 /**

@@ -33,6 +33,13 @@ enum class DiagnosticId {
     IncludeNotFound, ///< Preprocessor cannot locate included header file.
     StaticAssertFailed, ///< Constant assertion condition evaluated to false.
     InvalidInlineAsm, ///< Invalid inline assembly template or constraint.
+    ConstraintNotSatisfied, ///< Template argument does not satisfy a concept constraint.
+    AmbiguousOverload, ///< Overload call matches more than one candidate equally.
+    ConstEvalRequired, ///< Immediate consteval call requires constant arguments.
+    ExceptionsDisabled, ///< Target configuration disables exceptions.
+    RttiDisabled, ///< Target configuration disables runtime type information.
+    OverrideError, ///< Method override does not match a base virtual method.
+    AbstractClassInstantiation, ///< Abstract class with pure virtual methods cannot be constructed.
     VerifierFailure ///< Internal IR or binary verifier failure.
 };
 
@@ -88,6 +95,18 @@ public:
      * @return True when errorCount() is non-zero.
      */
     bool hasErrors() const;
+
+    /**
+     * @brief Save current diagnostic list size for rollback during speculative checks.
+     * @return Saved diagnostic vector size.
+     */
+    size_t snapshot() const;
+
+    /**
+     * @brief Truncate recorded diagnostics back to a saved count.
+     * @param count Saved size from snapshot().
+     */
+    void restore(size_t count);
 
     /**
      * @brief Return all recorded diagnostics in emission order.

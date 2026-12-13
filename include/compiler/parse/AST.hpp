@@ -259,6 +259,8 @@ struct CallExpr : Expr {
     std::vector<Type> templateArgs; ///< Explicit template arguments on call.
     std::vector<Expr*> args; ///< Argument expression list.
     std::string resolvedCallee; ///< Canonical function name resolved by Sema.
+    bool hasConstevalValue { false }; ///< True if consteval call folded to constant.
+    int64_t constevalValue { 0 }; ///< Constant result when hasConstevalValue is true.
 };
 
 /**
@@ -362,6 +364,15 @@ struct CompoundStmt : Stmt {
 };
 
 /**
+ * @brief C++23 if consteval or if not consteval branch statement.
+ */
+struct IfConstevalStmt : Stmt {
+    bool isNegated { false }; ///< True for if not consteval.
+    Stmt* constevalBranch { nullptr }; ///< Branch active during constant evaluation.
+    Stmt* runtimeBranch { nullptr }; ///< Optional branch active during runtime execution.
+};
+
+/**
  * @brief Function parameter descriptor.
  */
 struct ParamDecl {
@@ -369,6 +380,67 @@ struct ParamDecl {
     std::string name; ///< Parameter identifier.
     SourceLocation location; ///< Source position of parameter declaration.
     Type richType { Type::fromTypeKind(TypeKind::Int32) }; ///< Full C++23 parameter type.
+    bool isExplicitObject { false }; ///< True for C++23 explicit object this parameter.
+};
+
+/**
+ * @brief Single requirement item inside a C++20/23 requires expression.
+ */
+struct RequiresRequirement {
+    Expr* expr { nullptr }; ///< Candidate expression checked for validity.
+    bool hasReturnConstraint { false }; ///< True when compound requirement checks return concept.
+    std::string returnConceptName; ///< Target concept name when hasReturnConstraint is true.
+};
+
+/**
+ * @brief C++20/23 requires expression probing expression validity and concepts.
+ */
+struct RequiresExpr : Expr {
+    std::vector<ParamDecl> params; ///< Optional local parameter declarations.
+    std::vector<RequiresRequirement> requirements; ///< Ordered requirement items.
+};
+
+/**
+ * @brief C++ dynamic_cast<TargetType>(expr) runtime type-checked cast expression.
+ */
+struct DynamicCastExpr : Expr {
+    Type targetType; ///< Target pointer or reference type.
+    Expr* expr { nullptr }; ///< Source polymorphic expression.
+};
+
+/**
+ * @brief C++ typeid(T) or typeid(expr) query returning std::type_info reference.
+ */
+struct TypeidExpr : Expr {
+    bool isType { false }; ///< True when operand is a type specifier.
+    Type queryType; ///< Target type when isType is true.
+    Expr* queryExpr { nullptr }; ///< Operand expression when isType is false.
+};
+
+/**
+ * @brief Single catch handler inside a C++ try block.
+ */
+struct CatchClause {
+    bool isCatchAll { false }; ///< True for catch (...).
+    Type catchType; ///< Caught exception type.
+    std::string varName; ///< Bound handler variable name.
+    Stmt* body { nullptr }; ///< Handler body compound statement.
+};
+
+/**
+ * @brief C++ try statement with ordered exception catch handlers.
+ */
+struct TryStmt : Stmt {
+    Stmt* tryBody { nullptr }; ///< Guarded block statement.
+    std::vector<CatchClause> catches; ///< Ordered catch clauses.
+};
+
+/**
+ * @brief C++ throw expression raising or rethrowing an exception value.
+ */
+struct ThrowExpr : Expr {
+    Expr* value { nullptr }; ///< Thrown expression, or nullptr for rethrow.
+    bool isRethrow { false }; ///< True when no operand appears.
 };
 
 /**
@@ -394,10 +466,18 @@ struct FunctionDecl : ASTNode {
     bool isDeclarationOnly { false }; ///< True for prototype without body.
     bool isInline { false }; ///< True if declared inline.
     bool isConstexpr { false }; ///< True if declared constexpr.
+    bool isConsteval { false }; ///< True if declared consteval.
     bool isStatic { false }; ///< True if static linkage or static member.
     bool isMemberMethod { false }; ///< True for non-static struct/class method.
     bool isConstMethod { false }; ///< True if trailing const qualifier present.
     bool isConstructor { false }; ///< True for struct constructor.
+    bool isVirtual { false }; ///< True for virtual or overriding member method.
+    bool isOverride { false }; ///< True when marked override.
+    bool isFinal { false }; ///< True when marked final.
+    bool isPureVirtual { false }; ///< True when marked pure virtual (= 0).
+    bool isNoexcept { false }; ///< True when noexcept specifier is active.
+    int32_t vtableSlot { -1 }; ///< Assigned primary vtable slot index, or -1 if non-virtual.
+    Expr* requiresClause { nullptr }; ///< Optional trailing requires constraint expression.
     std::string ownerStruct; ///< Qualified owning struct name for methods.
     std::vector<std::string> scopeNamespaces; ///< Enclosing namespace components.
 };
@@ -418,11 +498,16 @@ struct StructField {
 struct StructDecl : ASTNode {
     std::string name; ///< Unqualified struct name.
     std::string qualifiedName; ///< Namespace-qualified struct name.
+    std::string baseStructName; ///< Optional qualified single-inheritance base class name.
     std::vector<Type> templateSpecArgs; ///< Optional specialization pattern arguments.
     bool isPacked { false }; ///< True when packed attribute is active.
+    bool isFinal { false }; ///< True when marked final.
+    bool isPolymorphic { false }; ///< True when class owns or inherits a vtable.
+    bool isAbstract { false }; ///< True when class retains an unimplemented pure virtual slot.
     std::vector<StructField> fields; ///< Ordered non-static data members.
     std::vector<VarDeclStmt*> staticConstants; ///< Static constexpr member constants.
     std::vector<FunctionDecl*> methods; ///< Member methods and constructors.
+    std::vector<FunctionDecl*> vtableMethods; ///< Ordered primary vtable slot dispatch targets.
     uint64_t sizeBytes { 0 }; ///< Total SysV ABI struct size in bytes.
     uint64_t alignBytes { 1 }; ///< Struct alignment requirement in bytes.
     bool isTemplateInstantiation { false }; ///< True for instantiated templates.
@@ -472,6 +557,17 @@ struct TemplateParam {
 };
 
 /**
+ * @brief C++20/23 concept definition binding a parameter list to a constraint expression.
+ */
+struct ConceptDecl : ASTNode {
+    std::string name; ///< Unqualified concept identifier.
+    std::string qualifiedName; ///< Namespace-qualified concept identifier.
+    std::vector<TemplateParam> params; ///< Concept template parameters.
+    Expr* constraintExpr { nullptr }; ///< Boolean constraint expression.
+    std::vector<std::string> scopeNamespaces; ///< Enclosing namespace components.
+};
+
+/**
  * @brief Template declaration, partial specialization, or explicit specialization.
  */
 struct TemplateDecl : ASTNode {
@@ -482,6 +578,7 @@ struct TemplateDecl : ASTNode {
     std::vector<std::string> specializationKeys; ///< Pattern parameter match keys.
     bool isPartialSpecialization { false }; ///< True for partial specialization.
     bool isExplicitSpecialization { false }; ///< True for template <> specialization.
+    Expr* requiresClause { nullptr }; ///< Optional template constraint expression.
     StructDecl* templatedStruct { nullptr }; ///< Wrapped struct template body.
     FunctionDecl* templatedFunction { nullptr }; ///< Wrapped function template body.
     TypeAliasDecl* templatedAlias { nullptr }; ///< Wrapped alias template body.
@@ -498,6 +595,7 @@ struct TranslationUnit : ASTNode {
     std::vector<StructDecl*> structs; ///< Struct and instantiated template definitions.
     std::vector<EnumDecl*> enums; ///< Enum declarations.
     std::vector<TypeAliasDecl*> aliases; ///< Type alias declarations.
+    std::vector<ConceptDecl*> concepts; ///< Declared concepts.
     std::vector<StaticAssertDecl*> staticAsserts; ///< File-scope static assertions.
     std::vector<TemplateDecl*> templates; ///< Uninstantiated templates and specializations.
     std::vector<std::unique_ptr<ASTNode>> synthesizedNodes; ///< AST nodes synthesized by template instantiation.

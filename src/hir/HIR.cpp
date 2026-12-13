@@ -5,6 +5,7 @@
 #include "compiler/hir/HIR.hpp"
 
 #include <cstring>
+#include <unordered_set>
 
 namespace compiler {
 
@@ -21,6 +22,151 @@ namespace {
         for (uint64_t i = 0; i < sizeBytes; ++i) {
             out.push_back(static_cast<uint8_t>((val >> (i * 8)) & 0xFFu));
         }
+    }
+
+    /**
+     * @brief Compute Itanium _ZTI and _ZTS ELF symbol names and NTBS string for any Type.
+     * @param type AST Type descriptor.
+     * @param abi ABI calculator for struct mangling.
+     * @param outRttiSym Output _ZTI symbol name.
+     * @param outZtsSym Output _ZTS symbol name.
+     * @param outZtsText Output null-terminated _ZTS payload without NUL.
+     */
+    void computeTypeInfoNames(
+        const Type& type,
+        const ABIInfo& abi,
+        std::string& outRttiSym,
+        std::string& outZtsSym,
+        std::string& outZtsText)
+    {
+        Type core = type;
+        core.isReference = false;
+        core.pointerDepth = 0;
+        if (core.base == BaseTypeKind::Struct) {
+            outRttiSym = abi.mangleTypeInfoSymbol(core.structName);
+            outZtsSym = abi.mangleTypeInfoNameSymbol(core.structName);
+            outZtsText = (outZtsSym.size() > 4) ? outZtsSym.substr(4) : outZtsSym;
+            return;
+        }
+        std::string code = "i";
+        switch (core.base) {
+        case BaseTypeKind::Void:
+            code = "v";
+            break;
+        case BaseTypeKind::Bool:
+            code = "b";
+            break;
+        case BaseTypeKind::Int8:
+            code = "a";
+            break;
+        case BaseTypeKind::UInt8:
+            code = "h";
+            break;
+        case BaseTypeKind::Int16:
+            code = "s";
+            break;
+        case BaseTypeKind::UInt16:
+            code = "t";
+            break;
+        case BaseTypeKind::Int32:
+            code = "i";
+            break;
+        case BaseTypeKind::UInt32:
+            code = "j";
+            break;
+        case BaseTypeKind::Int64:
+            code = "l";
+            break;
+        case BaseTypeKind::UInt64:
+            code = "m";
+            break;
+        default:
+            code = "i";
+            break;
+        }
+        outRttiSym = "_ZTI" + code;
+        outZtsSym = "_ZTS" + code;
+        outZtsText = code;
+    }
+
+    /**
+     * @brief Emit deduplicated Itanium _ZTS and _ZTI globals into .rodata for a Type.
+     * @param type Target AST Type.
+     * @param tu Enclosing TranslationUnit for base-class lookup.
+     * @param module Target HIRModule.
+     * @param emitted Set of already emitted global symbol names.
+     * @param abi ABI calculator for mangling.
+     * @return Mangled _ZTI ELF symbol name.
+     */
+    std::string ensureTypeInfoGlobals(
+        const Type& type,
+        const TranslationUnit& tu,
+        HIRModule& module,
+        std::unordered_set<std::string>& emitted,
+        const ABIInfo& abi)
+    {
+        std::string rttiSym;
+        std::string ztsSym;
+        std::string ztsText;
+        computeTypeInfoNames(type, abi, rttiSym, ztsSym, ztsText);
+
+        if (!emitted.contains(ztsSym)) {
+            emitted.insert(ztsSym);
+            std::vector<uint8_t> ztsBytes(ztsText.begin(), ztsText.end());
+            ztsBytes.push_back(0u);
+            module.globals.push_back(HIRGlobal {
+                ztsSym,
+                SectionKind::Rodata,
+                ztsBytes.size(),
+                1,
+                std::move(ztsBytes),
+                { } });
+        }
+
+        if (!emitted.contains(rttiSym)) {
+            emitted.insert(rttiSym);
+            std::string baseRttiSym;
+            if (type.base == BaseTypeKind::Struct) {
+                for (const StructDecl* sd : tu.structs) {
+                    if ((sd->qualifiedName == type.structName || sd->name == type.structName) && !sd->baseStructName.empty()) {
+                        Type baseT { };
+                        baseT.base = BaseTypeKind::Struct;
+                        baseT.structName = sd->baseStructName;
+                        baseRttiSym = ensureTypeInfoGlobals(baseT, tu, module, emitted, abi);
+                        break;
+                    }
+                }
+            }
+            const uint64_t rttiSize = 24u;
+            HIRGlobal tiGlobal;
+            tiGlobal.symbolName = rttiSym;
+            tiGlobal.section = SectionKind::Rodata;
+            tiGlobal.sizeBytes = rttiSize;
+            tiGlobal.alignBytes = 8;
+            tiGlobal.bytes.assign(rttiSize, 0u);
+            tiGlobal.relocations.push_back(HIRDataReloc { 8u, ztsSym, 0 });
+            if (!baseRttiSym.empty()) {
+                tiGlobal.relocations.push_back(HIRDataReloc { 16u, baseRttiSym, 0 });
+            }
+            module.globals.push_back(std::move(tiGlobal));
+        }
+        return rttiSym;
+    }
+
+    /**
+     * @brief Check if an AST struct declaration is marked polymorphic.
+     * @param tu Enclosing TranslationUnit.
+     * @param structName Struct name to search.
+     * @return Pointer to matching StructDecl or nullptr.
+     */
+    const StructDecl* findStructDecl(const TranslationUnit& tu, const std::string& structName)
+    {
+        for (const StructDecl* sd : tu.structs) {
+            if (sd->qualifiedName == structName || sd->name == structName) {
+                return sd;
+            }
+        }
+        return nullptr;
     }
 
     /**
@@ -41,12 +187,16 @@ namespace {
             HIRModule& module,
             const std::unordered_map<std::string, std::string>& symbols,
             const std::unordered_map<std::string, std::string>& globalSymbols,
-            HIRFunction& outFunc)
+            HIRFunction& outFunc,
+            const ABIInfo& abi,
+            std::unordered_set<std::string>& emittedRtti)
             : tu_(tu)
             , module_(module)
             , symbols_(symbols)
             , globalSymbols_(globalSymbols)
             , func_(outFunc)
+            , abi_(abi)
+            , emittedRtti_(emittedRtti)
         {
             scopes_.emplace_back();
         }
@@ -119,7 +269,7 @@ namespace {
             const std::string sym = ".Lstr_" + std::to_string(module_.globals.size());
             std::vector<uint8_t> bytes(str.begin(), str.end());
             bytes.push_back(0u);
-            module_.globals.push_back(HIRGlobal { sym, SectionKind::Rodata, bytes.size(), 1, std::move(bytes) });
+            module_.globals.push_back(HIRGlobal { sym, SectionKind::Rodata, bytes.size(), 1, std::move(bytes), { } });
             return sym;
         }
 
@@ -190,7 +340,7 @@ namespace {
                 }
             }
             if (const auto* mem = dynamic_cast<const MemberExpr*>(expr)) {
-                auto baseAddr = mem->isArrow ? lowerExpr(mem->base) : lowerLValueAddr(mem->base);
+                auto baseAddr = (mem->isArrow || mem->base->richType.isReference) ? lowerExpr(mem->base) : lowerLValueAddr(mem->base);
                 if (mem->resolvedOffsetBytes == 0) {
                     return baseAddr;
                 }
@@ -612,15 +762,173 @@ namespace {
                 node->rhs = std::move(rhsExpr);
                 return node;
             }
+            if (const auto* dc = dynamic_cast<const DynamicCastExpr*>(expr)) {
+                auto node = std::make_unique<HIRDynCastExpr>();
+                node->type = TypeKind::Int64;
+                node->richType = dc->targetType;
+                node->srcPtr = lowerExpr(dc->expr);
+                node->targetRttiSym = ensureTypeInfoGlobals(dc->targetType, tu_, module_, emittedRtti_, abi_);
+                return node;
+            }
+            if (const auto* ti = dynamic_cast<const TypeidExpr*>(expr)) {
+                if (!ti->isType && ti->queryExpr != nullptr) {
+                    Type qT = ti->queryExpr->richType;
+                    qT.isReference = false;
+                    qT.pointerDepth = 0;
+                    const StructDecl* sd = (qT.base == BaseTypeKind::Struct) ? findStructDecl(tu_, qT.structName) : nullptr;
+                    if (sd != nullptr && sd->isPolymorphic) {
+                        auto objAddr = ti->queryExpr->richType.isReference ? lowerExpr(ti->queryExpr) : lowerLValueAddr(ti->queryExpr);
+                        auto vptr = std::make_unique<HIRLoadMemExpr>();
+                        vptr->type = TypeKind::Int64;
+                        vptr->richType.base = BaseTypeKind::UInt64;
+                        vptr->address = std::move(objAddr);
+                        vptr->sizeBytes = 8;
+                        vptr->isSigned = false;
+
+                        auto eight = std::make_unique<HIRIntConst>();
+                        eight->type = TypeKind::Int64;
+                        eight->richType.base = BaseTypeKind::UInt64;
+                        eight->value = 8;
+
+                        auto rttiSlot = std::make_unique<HIRBinaryExpr>();
+                        rttiSlot->type = TypeKind::Int64;
+                        rttiSlot->richType.base = BaseTypeKind::UInt64;
+                        rttiSlot->op = BinaryOp::Sub;
+                        rttiSlot->lhs = std::move(vptr);
+                        rttiSlot->rhs = std::move(eight);
+
+                        auto rttiPtr = std::make_unique<HIRLoadMemExpr>();
+                        rttiPtr->type = TypeKind::Int64;
+                        rttiPtr->richType = ti->richType;
+                        rttiPtr->address = std::move(rttiSlot);
+                        rttiPtr->sizeBytes = 8;
+                        rttiPtr->isSigned = false;
+                        return rttiPtr;
+                    }
+                }
+                const Type targetT = ti->isType ? ti->queryType : ti->queryExpr->richType;
+                auto gaddr = std::make_unique<HIRGlobalAddrExpr>();
+                gaddr->type = TypeKind::Int64;
+                gaddr->richType = ti->richType;
+                gaddr->symbolName = ensureTypeInfoGlobals(targetT, tu_, module_, emittedRtti_, abi_);
+                return gaddr;
+            }
+            if (const auto* th = dynamic_cast<const ThrowExpr*>(expr)) {
+                auto node = std::make_unique<HIRThrowExpr>();
+                node->type = TypeKind::Void;
+                node->richType = Type::fromTypeKind(TypeKind::Void);
+                if (!th->isRethrow && th->value != nullptr) {
+                    node->value = lowerExpr(th->value);
+                    node->thrownRttiSym = ensureTypeInfoGlobals(th->value->richType, tu_, module_, emittedRtti_, abi_);
+                }
+                return node;
+            }
+            if (dynamic_cast<const RequiresExpr*>(expr) != nullptr) {
+                auto b = std::make_unique<HIRBoolConst>();
+                b->type = TypeKind::Bool;
+                b->richType = Type::fromTypeKind(TypeKind::Bool);
+                b->value = true;
+                return b;
+            }
             if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {
+                if (call->hasConstevalValue) {
+                    auto c = std::make_unique<HIRIntConst>();
+                    c->type = call->inferredType;
+                    c->richType = call->richType;
+                    c->value = call->constevalValue;
+                    return c;
+                }
+                const std::string& targetName = !call->resolvedCallee.empty() ? call->resolvedCallee : call->callee;
+                if (targetName == "std::type_info::name") {
+                    if (const auto* mem = dynamic_cast<const MemberExpr*>(call->calleeExpr)) {
+                        auto rttiPtr = (mem->isArrow || mem->base->richType.isReference) ? lowerExpr(mem->base) : lowerLValueAddr(mem->base);
+                        auto eight = std::make_unique<HIRIntConst>();
+                        eight->type = TypeKind::Int64;
+                        eight->richType.base = BaseTypeKind::UInt64;
+                        eight->value = 8;
+
+                        auto slotAddr = std::make_unique<HIRBinaryExpr>();
+                        slotAddr->type = TypeKind::Int64;
+                        slotAddr->richType.base = BaseTypeKind::UInt64;
+                        slotAddr->op = BinaryOp::Add;
+                        slotAddr->lhs = std::move(rttiPtr);
+                        slotAddr->rhs = std::move(eight);
+
+                        auto namePtr = std::make_unique<HIRLoadMemExpr>();
+                        namePtr->type = TypeKind::Int64;
+                        namePtr->richType = call->richType;
+                        namePtr->address = std::move(slotAddr);
+                        namePtr->sizeBytes = 8;
+                        namePtr->isSigned = false;
+                        return namePtr;
+                    }
+                }
+
+                // Check for virtual method dispatch through pointer or reference.
+                if (const auto* mem = dynamic_cast<const MemberExpr*>(call->calleeExpr)) {
+                    if (mem->isArrow || mem->base->richType.isReference) {
+                        const FunctionDecl* targetMethod = nullptr;
+                        for (const StructDecl* sd : tu_.structs) {
+                            for (const FunctionDecl* m : sd->methods) {
+                                if (m->qualifiedName == targetName) {
+                                    targetMethod = m;
+                                    break;
+                                }
+                            }
+                            if (targetMethod != nullptr) {
+                                break;
+                            }
+                        }
+                        if (targetMethod != nullptr && targetMethod->vtableSlot >= 0) {
+                            auto vtableBase = std::make_unique<HIRLoadMemExpr>();
+                            vtableBase->type = TypeKind::Int64;
+                            vtableBase->richType.base = BaseTypeKind::UInt64;
+                            vtableBase->address = lowerExpr(mem->base);
+                            vtableBase->sizeBytes = 8;
+                            vtableBase->isSigned = false;
+
+                            std::unique_ptr<HIRExpr> slotAddr = std::move(vtableBase);
+                            if (targetMethod->vtableSlot > 0) {
+                                auto off = std::make_unique<HIRIntConst>();
+                                off->type = TypeKind::Int64;
+                                off->richType.base = BaseTypeKind::UInt64;
+                                off->value = static_cast<int64_t>(targetMethod->vtableSlot * 8);
+                                auto add = std::make_unique<HIRBinaryExpr>();
+                                add->type = TypeKind::Int64;
+                                add->richType.base = BaseTypeKind::UInt64;
+                                add->op = BinaryOp::Add;
+                                add->lhs = std::move(slotAddr);
+                                add->rhs = std::move(off);
+                                slotAddr = std::move(add);
+                            }
+
+                            auto fnPtr = std::make_unique<HIRLoadMemExpr>();
+                            fnPtr->type = TypeKind::Int64;
+                            fnPtr->richType.base = BaseTypeKind::UInt64;
+                            fnPtr->address = std::move(slotAddr);
+                            fnPtr->sizeBytes = 8;
+                            fnPtr->isSigned = false;
+
+                            auto icall = std::make_unique<HIRCallIndirectExpr>();
+                            icall->type = call->inferredType;
+                            icall->richType = call->richType;
+                            icall->calleeAddr = std::move(fnPtr);
+                            icall->args.push_back(lowerExpr(mem->base));
+                            for (const Expr* arg : call->args) {
+                                icall->args.push_back(lowerExpr(arg));
+                            }
+                            return icall;
+                        }
+                    }
+                }
+
                 auto node = std::make_unique<HIRCallExpr>();
                 node->type = call->inferredType;
                 node->richType = call->richType;
-                const std::string& targetName = !call->resolvedCallee.empty() ? call->resolvedCallee : call->callee;
                 const auto symIt = symbols_.find(targetName);
                 node->calleeSymbol = (symIt != symbols_.end()) ? symIt->second : targetName;
                 if (const auto* mem = dynamic_cast<const MemberExpr*>(call->calleeExpr)) {
-                    node->args.push_back(mem->isArrow ? lowerExpr(mem->base) : lowerLValueAddr(mem->base));
+                    node->args.push_back((mem->isArrow || mem->base->richType.isReference) ? lowerExpr(mem->base) : lowerLValueAddr(mem->base));
                 }
                 for (const Expr* arg : call->args) {
                     node->args.push_back(lowerExpr(arg));
@@ -647,10 +955,71 @@ namespace {
                 const uint32_t slotIdx = declareLocal(varDecl->name, varDecl->richType);
                 node->localIndex = slotIdx;
                 if (varDecl->initializer != nullptr) {
-                    node->initializer = lowerExpr(varDecl->initializer);
+                    node->initializer = (varDecl->richType.isReference && !varDecl->initializer->richType.isReference)
+                        ? lowerLValueAddr(varDecl->initializer)
+                        : lowerExpr(varDecl->initializer);
                     return node;
                 }
                 if (varDecl->initValues.empty()) {
+                    if (varDecl->richType.base == BaseTypeKind::Struct && !varDecl->richType.isPointer()
+                        && !varDecl->richType.isReference && !varDecl->richType.isArray()) {
+                        const StructDecl* sd = findStructDecl(tu_, varDecl->richType.structName);
+                        const auto ctorItExact = symbols_.find(varDecl->richType.structName + "::__ctor#0");
+                        if (ctorItExact != symbols_.end()) {
+                            auto block = std::make_unique<HIRBlockStmt>();
+                            block->stmts.push_back(std::move(node));
+                            auto call = std::make_unique<HIRCallExpr>();
+                            call->type = TypeKind::Void;
+                            call->richType = Type::fromTypeKind(TypeKind::Void);
+                            call->calleeSymbol = ctorItExact->second;
+                            auto selfAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                            selfAddr->type = TypeKind::Int64;
+                            selfAddr->richType.base = BaseTypeKind::UInt64;
+                            selfAddr->localIndex = slotIdx;
+                            call->args.push_back(std::move(selfAddr));
+                            auto es = std::make_unique<HIRExprStmt>();
+                            es->expr = std::move(call);
+                            block->stmts.push_back(std::move(es));
+                            return block;
+                        }
+                        if (sd != nullptr && sd->isPolymorphic) {
+                            auto block = std::make_unique<HIRBlockStmt>();
+                            block->stmts.push_back(std::move(node));
+                            auto selfAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                            selfAddr->type = TypeKind::Int64;
+                            selfAddr->richType.base = BaseTypeKind::UInt64;
+                            selfAddr->localIndex = slotIdx;
+
+                            auto ztvAddr = std::make_unique<HIRGlobalAddrExpr>();
+                            ztvAddr->type = TypeKind::Int64;
+                            ztvAddr->richType.base = BaseTypeKind::UInt64;
+                            ztvAddr->symbolName = abi_.mangleVtableSymbol(sd->qualifiedName);
+
+                            auto off = std::make_unique<HIRIntConst>();
+                            off->type = TypeKind::Int64;
+                            off->richType.base = BaseTypeKind::UInt64;
+                            off->value = 16;
+
+                            auto vptrVal = std::make_unique<HIRBinaryExpr>();
+                            vptrVal->type = TypeKind::Int64;
+                            vptrVal->richType.base = BaseTypeKind::UInt64;
+                            vptrVal->op = BinaryOp::Add;
+                            vptrVal->lhs = std::move(ztvAddr);
+                            vptrVal->rhs = std::move(off);
+
+                            auto store = std::make_unique<HIRStoreMemExpr>();
+                            store->type = TypeKind::Int64;
+                            store->richType.base = BaseTypeKind::UInt64;
+                            store->address = std::move(selfAddr);
+                            store->value = std::move(vptrVal);
+                            store->sizeBytes = 8;
+
+                            auto es = std::make_unique<HIRExprStmt>();
+                            es->expr = std::move(store);
+                            block->stmts.push_back(std::move(es));
+                            return block;
+                        }
+                    }
                     return node;
                 }
 
@@ -767,9 +1136,50 @@ namespace {
             if (const auto* ret = dynamic_cast<const ReturnStmt*>(stmt)) {
                 auto node = std::make_unique<HIRReturnStmt>();
                 if (ret->value != nullptr) {
-                    node->value = func_.returnRichType.isReference ? lowerLValueAddr(ret->value) : lowerExpr(ret->value);
+                    node->value = (func_.returnRichType.isReference && !ret->value->richType.isReference)
+                        ? lowerLValueAddr(ret->value)
+                        : lowerExpr(ret->value);
                 }
                 return node;
+            }
+            if (const auto* ic = dynamic_cast<const IfConstevalStmt*>(stmt)) {
+                const Stmt* rt = ic->isNegated ? ic->constevalBranch : ic->runtimeBranch;
+                if (rt == nullptr) {
+                    return std::make_unique<HIRBlockStmt>();
+                }
+                return lowerStmt(rt);
+            }
+            if (const auto* ts = dynamic_cast<const TryStmt*>(stmt)) {
+                if (ts->catches.empty()) {
+                    return lowerStmt(ts->tryBody);
+                }
+                std::unique_ptr<HIRStmt> current = nullptr;
+                std::vector<std::unique_ptr<HIRStmt>> innerBody;
+                lowerBranchInto(ts->tryBody, innerBody);
+                for (size_t idx = 0; idx < ts->catches.size(); ++idx) {
+                    const CatchClause& cc = ts->catches[idx];
+                    auto tryNode = std::make_unique<HIRTryStmt>();
+                    if (idx == 0) {
+                        tryNode->tryBody = std::move(innerBody);
+                    } else {
+                        tryNode->tryBody.push_back(std::move(current));
+                    }
+                    tryNode->catchIsAll = cc.isCatchAll;
+                    if (!cc.isCatchAll) {
+                        tryNode->catchRttiSym = ensureTypeInfoGlobals(cc.catchType, tu_, module_, emittedRtti_, abi_);
+                    }
+                    scopes_.emplace_back();
+                    if (!cc.isCatchAll && !cc.varName.empty()) {
+                        Type bindT = cc.catchType;
+                        bindT.isReference = false;
+                        tryNode->catchLocalIndex = declareLocal(cc.varName, bindT);
+                        tryNode->hasCatchLocal = true;
+                    }
+                    lowerBranchInto(cc.body, tryNode->catchBody);
+                    scopes_.pop_back();
+                    current = std::move(tryNode);
+                }
+                return current;
             }
             if (const auto* exprStmt = dynamic_cast<const ExprStmt*>(stmt)) {
                 auto node = std::make_unique<HIRExprStmt>();
@@ -873,6 +1283,8 @@ namespace {
         const std::unordered_map<std::string, std::string>& symbols_; ///< Source-to-ELF symbol map.
         const std::unordered_map<std::string, std::string>& globalSymbols_; ///< Global-to-ELF symbol map.
         HIRFunction& func_; ///< Output HIRFunction.
+        const ABIInfo& abi_; ///< ABI calculator for RTTI/vtable mangling.
+        std::unordered_set<std::string>& emittedRtti_; ///< Deduplicated emitted RTTI/vtable symbols.
         std::vector<std::unordered_map<std::string, uint32_t>> scopes_; ///< Active variable slot scopes.
         std::string currentOwnerStruct_; ///< Active owning struct for member methods.
     };
@@ -884,13 +1296,15 @@ namespace {
      * @param module Output HIRModule.
      * @param globalSymbols Global variable symbol map.
      * @param abi ABI calculator for Itanium symbol mangling.
+     * @param emittedRtti Deduplicated RTTI global symbol tracker.
      */
     void lowerFunctionDecl(
         const FunctionDecl* fn,
         const TranslationUnit& tu,
         HIRModule& module,
         const std::unordered_map<std::string, std::string>& globalSymbols,
-        const ABIInfo& abi)
+        const ABIInfo& abi,
+        std::unordered_set<std::string>& emittedRtti)
     {
         HIRFunction hirFn;
         hirFn.sourceName = fn->name;
@@ -899,10 +1313,11 @@ namespace {
         hirFn.returnRichType = fn->returnRichType;
         hirFn.hasBody = !fn->isDeclarationOnly && fn->body != nullptr;
 
-        LoweringState state(tu, module, module.mangledSymbols, globalSymbols, hirFn);
+        LoweringState state(tu, module, module.mangledSymbols, globalSymbols, hirFn, abi, emittedRtti);
         state.setOwnerStruct(fn->ownerStruct);
 
-        if (fn->isMemberMethod) {
+        const bool isExplicitObj = !fn->params.empty() && fn->params[0].isExplicitObject;
+        if (fn->isMemberMethod && !isExplicitObj) {
             Type thisPtr { };
             thisPtr.base = BaseTypeKind::Struct;
             thisPtr.structName = fn->ownerStruct;
@@ -922,16 +1337,85 @@ namespace {
         }
 
         if (hirFn.hasBody) {
-            // Emit constructor member initializers as stores through `this`.
-            if (fn->isConstructor && !fn->memberInits.empty()) {
-                const StructDecl* ownerSd = nullptr;
-                for (const StructDecl* sd : tu.structs) {
-                    if (sd->qualifiedName == fn->ownerStruct) {
-                        ownerSd = sd;
-                        break;
-                    }
-                }
+            // Emit base constructor call, vptr setup, and member initializers in constructors.
+            if (fn->isConstructor) {
+                const StructDecl* ownerSd = findStructDecl(tu, fn->ownerStruct);
                 if (ownerSd != nullptr) {
+                    if (!ownerSd->baseStructName.empty()) {
+                        const StructDecl* bSd = findStructDecl(tu, ownerSd->baseStructName);
+                        const MemberInit* baseInit = nullptr;
+                        for (const MemberInit& mi : fn->memberInits) {
+                            if (mi.memberName == ownerSd->baseStructName
+                                || (bSd != nullptr && mi.memberName == bSd->name)) {
+                                baseInit = &mi;
+                                break;
+                            }
+                        }
+                        const std::string argSuffix = "#" + std::to_string(baseInit != nullptr ? 1 : 0);
+                        auto bIt = module.mangledSymbols.find(ownerSd->baseStructName + "::__ctor" + argSuffix);
+                        if (bIt == module.mangledSymbols.end() && bSd != nullptr) {
+                            bIt = module.mangledSymbols.find(ownerSd->baseStructName + "::" + bSd->name + argSuffix);
+                        }
+                        if (bIt == module.mangledSymbols.end()) {
+                            bIt = module.mangledSymbols.find(ownerSd->baseStructName + "::__ctor");
+                        }
+                        if (bIt == module.mangledSymbols.end() && bSd != nullptr) {
+                            bIt = module.mangledSymbols.find(ownerSd->baseStructName + "::" + bSd->name);
+                        }
+                        if (bIt != module.mangledSymbols.end()) {
+                            auto bCall = std::make_unique<HIRCallExpr>();
+                            bCall->type = TypeKind::Void;
+                            bCall->richType = Type::fromTypeKind(TypeKind::Void);
+                            bCall->calleeSymbol = bIt->second;
+                            auto thisRef = std::make_unique<HIRLocalRef>();
+                            thisRef->type = TypeKind::Int64;
+                            thisRef->richType.base = BaseTypeKind::UInt64;
+                            thisRef->localIndex = 0;
+                            bCall->args.push_back(std::move(thisRef));
+                            if (baseInit != nullptr) {
+                                bCall->args.push_back(state.lowerExpr(baseInit->value));
+                            }
+                            auto es = std::make_unique<HIRExprStmt>();
+                            es->expr = std::move(bCall);
+                            hirFn.body.push_back(std::move(es));
+                        }
+                    }
+
+                    if (ownerSd->isPolymorphic) {
+                        auto thisRef = std::make_unique<HIRLocalRef>();
+                        thisRef->type = TypeKind::Int64;
+                        thisRef->richType.base = BaseTypeKind::UInt64;
+                        thisRef->localIndex = 0;
+
+                        auto ztvAddr = std::make_unique<HIRGlobalAddrExpr>();
+                        ztvAddr->type = TypeKind::Int64;
+                        ztvAddr->richType.base = BaseTypeKind::UInt64;
+                        ztvAddr->symbolName = abi.mangleVtableSymbol(ownerSd->qualifiedName);
+
+                        auto off = std::make_unique<HIRIntConst>();
+                        off->type = TypeKind::Int64;
+                        off->richType.base = BaseTypeKind::UInt64;
+                        off->value = 16;
+
+                        auto vptrVal = std::make_unique<HIRBinaryExpr>();
+                        vptrVal->type = TypeKind::Int64;
+                        vptrVal->richType.base = BaseTypeKind::UInt64;
+                        vptrVal->op = BinaryOp::Add;
+                        vptrVal->lhs = std::move(ztvAddr);
+                        vptrVal->rhs = std::move(off);
+
+                        auto store = std::make_unique<HIRStoreMemExpr>();
+                        store->type = TypeKind::Int64;
+                        store->richType.base = BaseTypeKind::UInt64;
+                        store->address = std::move(thisRef);
+                        store->value = std::move(vptrVal);
+                        store->sizeBytes = 8;
+
+                        auto es = std::make_unique<HIRExprStmt>();
+                        es->expr = std::move(store);
+                        hirFn.body.push_back(std::move(es));
+                    }
+
                     for (const MemberInit& mi : fn->memberInits) {
                         for (const StructField& field : ownerSd->fields) {
                             if (field.name == mi.memberName) {
@@ -1066,14 +1550,48 @@ HIRModule HIRLowerer::lower(const TranslationUnit& tu, const ABIInfo& abi)
         module.globals.push_back(std::move(hg));
     }
 
+    // 2b. Emit Itanium ABI RTTI (_ZTS, _ZTI) and vtable (_ZTV) globals for polymorphic classes.
+    std::unordered_set<std::string> emittedRtti;
+    for (const StructDecl* sd : tu.structs) {
+        if (!sd->isPolymorphic) {
+            continue;
+        }
+        Type stT { };
+        stT.base = BaseTypeKind::Struct;
+        stT.structName = sd->qualifiedName;
+        const std::string rttiSym = ensureTypeInfoGlobals(stT, tu, module, emittedRtti, abi);
+        const std::string ztvSym = abi.mangleVtableSymbol(sd->qualifiedName);
+        if (!emittedRtti.contains(ztvSym)) {
+            emittedRtti.insert(ztvSym);
+            const uint64_t vtableBytes = (2u + sd->vtableMethods.size()) * 8u;
+            HIRGlobal vtbl;
+            vtbl.symbolName = ztvSym;
+            vtbl.section = SectionKind::Rodata;
+            vtbl.sizeBytes = vtableBytes;
+            vtbl.alignBytes = 8;
+            vtbl.bytes.assign(vtableBytes, 0u);
+            vtbl.relocations.push_back(HIRDataReloc { 8u, rttiSym, 0 });
+            for (size_t i = 0; i < sd->vtableMethods.size(); ++i) {
+                const FunctionDecl* vm = sd->vtableMethods[i];
+                if (vm != nullptr && !vm->isPureVirtual) {
+                    vtbl.relocations.push_back(HIRDataReloc {
+                        static_cast<uint64_t>(16u + i * 8u),
+                        abi.mangleItaniumSymbol(*vm),
+                        0 });
+                }
+            }
+            module.globals.push_back(std::move(vtbl));
+        }
+    }
+
     // 3. Lower struct methods and free functions.
     for (const StructDecl* sd : tu.structs) {
         for (const FunctionDecl* method : sd->methods) {
-            lowerFunctionDecl(method, tu, module, globalSymbols, abi);
+            lowerFunctionDecl(method, tu, module, globalSymbols, abi, emittedRtti);
         }
     }
     for (const FunctionDecl* fn : tu.functions) {
-        lowerFunctionDecl(fn, tu, module, globalSymbols, abi);
+        lowerFunctionDecl(fn, tu, module, globalSymbols, abi, emittedRtti);
     }
 
     return module;

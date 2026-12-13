@@ -41,6 +41,23 @@ namespace {
             }
             return true;
         }
+        if (const auto* dcast = dynamic_cast<const DynamicCastExpr*>(expr)) {
+            return verifyExpr(dcast->expr, diag);
+        }
+        if (const auto* tid = dynamic_cast<const TypeidExpr*>(expr)) {
+            return tid->isType ? true : verifyExpr(tid->queryExpr, diag);
+        }
+        if (const auto* te = dynamic_cast<const ThrowExpr*>(expr)) {
+            return te->isRethrow ? true : verifyExpr(te->value, diag);
+        }
+        if (const auto* req = dynamic_cast<const RequiresExpr*>(expr)) {
+            for (const RequiresRequirement& r : req->requirements) {
+                if (!verifyExpr(r.expr, diag)) {
+                    return false;
+                }
+            }
+            return true;
+        }
         if (const auto* unary = dynamic_cast<const UnaryExpr*>(expr)) {
             return verifyExpr(unary->operand, diag);
         }
@@ -138,6 +155,26 @@ namespace {
         }
         if (const auto* exprStmt = dynamic_cast<const ExprStmt*>(stmt)) {
             return verifyExpr(exprStmt->expr, diag);
+        }
+        if (const auto* ic = dynamic_cast<const IfConstevalStmt*>(stmt)) {
+            if (!verifyStmt(ic->constevalBranch, diag)) {
+                return false;
+            }
+            if (ic->runtimeBranch != nullptr && !verifyStmt(ic->runtimeBranch, diag)) {
+                return false;
+            }
+            return true;
+        }
+        if (const auto* ts = dynamic_cast<const TryStmt*>(stmt)) {
+            if (!verifyStmt(ts->tryBody, diag)) {
+                return false;
+            }
+            for (const CatchClause& cc : ts->catches) {
+                if (!verifyStmt(cc.body, diag)) {
+                    return false;
+                }
+            }
+            return true;
         }
         if (const auto* ifStmt = dynamic_cast<const IfStmt*>(stmt)) {
             if (!verifyExpr(ifStmt->condition, diag) || !verifyStmt(ifStmt->thenBranch, diag)) {

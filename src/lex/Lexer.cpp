@@ -174,6 +174,45 @@ namespace {
         if (text == "typename") {
             return TokenKind::KwTypename;
         }
+        if (text == "concept") {
+            return TokenKind::KwConcept;
+        }
+        if (text == "requires") {
+            return TokenKind::KwRequires;
+        }
+        if (text == "consteval") {
+            return TokenKind::KwConsteval;
+        }
+        if (text == "virtual") {
+            return TokenKind::KwVirtual;
+        }
+        if (text == "override") {
+            return TokenKind::KwOverride;
+        }
+        if (text == "final") {
+            return TokenKind::KwFinal;
+        }
+        if (text == "dynamic_cast") {
+            return TokenKind::KwDynamicCast;
+        }
+        if (text == "typeid") {
+            return TokenKind::KwTypeid;
+        }
+        if (text == "try") {
+            return TokenKind::KwTry;
+        }
+        if (text == "catch") {
+            return TokenKind::KwCatch;
+        }
+        if (text == "throw") {
+            return TokenKind::KwThrow;
+        }
+        if (text == "noexcept") {
+            return TokenKind::KwNoexcept;
+        }
+        if (text == "auto") {
+            return TokenKind::KwAuto;
+        }
         if (text == "public") {
             return TokenKind::KwPublic;
         }

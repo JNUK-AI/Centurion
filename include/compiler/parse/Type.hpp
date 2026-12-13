@@ -37,7 +37,8 @@ enum class BaseTypeKind {
     NullPtr, ///< Null pointer type (std::nullptr_t).
     Struct, ///< Aggregate struct or class type.
     Enum, ///< Enumeration type.
-    TemplateParam ///< Uninstantiated template parameter placeholder.
+    TemplateParam, ///< Uninstantiated template parameter placeholder.
+    Auto ///< Deduced auto placeholder type.
 };
 
 /**

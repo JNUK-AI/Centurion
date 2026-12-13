@@ -1,0 +1,48 @@
+/**
+ * @file typeinfo
+ * @brief Sovereign C++23 runtime type identification descriptor.
+ */
+#pragma once
+
+// [ISO/IEC 14882:2024 §17.7.3] Class std::type_info per Itanium C++ ABI §2.9.5.
+
+namespace std {
+
+/**
+ * @brief Runtime type descriptor emitted as _ZTI records in .rodata.
+ */
+struct type_info {
+    const void* __vptr; ///< ABI primary vptr slot for std::type_info.
+    const char* __name; ///< Pointer to Itanium _ZTS mangled name string.
+
+    /**
+     * @brief Return the null-terminated Itanium ABI name string for this type.
+     * @return Immutable C-string pointer.
+     */
+    const char* name() const noexcept
+    {
+        return __name;
+    }
+
+    /**
+     * @brief Compare two type_info objects for type identity equality.
+     * @param other Right-hand type_info descriptor.
+     * @return True when both descriptors name the same type.
+     */
+    bool operator==(const type_info& other) const noexcept
+    {
+        return __name == other.__name;
+    }
+
+    /**
+     * @brief Compare two type_info objects for inequality.
+     * @param other Right-hand type_info descriptor.
+     * @return True when descriptors name different types.
+     */
+    bool operator!=(const type_info& other) const noexcept
+    {
+        return __name != other.__name;
+    }
+};
+
+} // namespace std

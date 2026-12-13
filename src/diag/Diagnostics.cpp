@@ -37,6 +37,21 @@ bool DiagnosticsEngine::hasErrors() const
     return errorCount_ > 0;
 }
 
+size_t DiagnosticsEngine::snapshot() const
+{
+    return diagnostics_.size();
+}
+
+void DiagnosticsEngine::restore(size_t count)
+{
+    while (diagnostics_.size() > count) {
+        if (diagnostics_.back().severity == DiagnosticSeverity::Error && errorCount_ > 0) {
+            --errorCount_;
+        }
+        diagnostics_.pop_back();
+    }
+}
+
 const std::vector<Diagnostic>& DiagnosticsEngine::diagnostics() const
 {
     return diagnostics_;
@@ -77,6 +92,20 @@ std::string_view DiagnosticsEngine::templateFor(DiagnosticId id)
         return "Static assertion failed during constant evaluation.";
     case DiagnosticId::InvalidInlineAsm:
         return "Inline assembly statement uses an unsupported template or constraint.";
+    case DiagnosticId::ConstraintNotSatisfied:
+        return "Template argument does not satisfy the concept constraint.";
+    case DiagnosticId::AmbiguousOverload:
+        return "Function call matches more than one overload.";
+    case DiagnosticId::ConstEvalRequired:
+        return "Consteval function requires compile-time constant arguments.";
+    case DiagnosticId::ExceptionsDisabled:
+        return "Target mode disables exception statements and throw expressions.";
+    case DiagnosticId::RttiDisabled:
+        return "Target mode disables dynamic_cast and typeid expressions.";
+    case DiagnosticId::OverrideError:
+        return "Virtual method override does not match a base method.";
+    case DiagnosticId::AbstractClassInstantiation:
+        return "Compiler cannot construct an abstract class with pure virtual methods.";
     case DiagnosticId::VerifierFailure:
         return "Internal verifier detected an invalid invariant.";
     }

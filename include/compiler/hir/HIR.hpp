@@ -26,6 +26,15 @@ enum class SectionKind {
 };
 
 /**
+ * @brief Pointer relocation embedded inside an HIR global data object.
+ */
+struct HIRDataReloc {
+    uint64_t offset { 0 }; ///< Byte offset inside global bytes.
+    std::string symbolName; ///< Target ELF symbol name.
+    int64_t addend { 0 }; ///< Signed byte addend added to symbol address.
+};
+
+/**
  * @brief Global variable or string literal lowered into HIR.
  */
 struct HIRGlobal {
@@ -34,6 +43,7 @@ struct HIRGlobal {
     uint64_t sizeBytes { 0 }; ///< Storage size in bytes.
     uint64_t alignBytes { 1 }; ///< Alignment requirement in bytes.
     std::vector<uint8_t> bytes; ///< Initial bytes for .rodata and .data.
+    std::vector<HIRDataReloc> relocations; ///< 64-bit pointer relocations for vtables and RTTI.
 };
 
 /**
@@ -163,6 +173,30 @@ struct HIRCallExpr : HIRExpr {
 };
 
 /**
+ * @brief Indirect virtual method call through an object vtable pointer.
+ */
+struct HIRCallIndirectExpr : HIRExpr {
+    std::unique_ptr<HIRExpr> calleeAddr; ///< Computed function pointer address expression.
+    std::vector<std::unique_ptr<HIRExpr>> args; ///< Ordered call argument expressions (receiver first).
+};
+
+/**
+ * @brief Runtime dynamic_cast expression querying Itanium RTTI inheritance chain.
+ */
+struct HIRDynCastExpr : HIRExpr {
+    std::unique_ptr<HIRExpr> srcPtr; ///< Source polymorphic object pointer expression.
+    std::string targetRttiSym; ///< Target class _ZTI ELF symbol name.
+};
+
+/**
+ * @brief Throw expression raising an exception value with its RTTI symbol.
+ */
+struct HIRThrowExpr : HIRExpr {
+    std::unique_ptr<HIRExpr> value; ///< Thrown exception value expression, or nullptr for rethrow.
+    std::string thrownRttiSym; ///< Exception type _ZTI ELF symbol name.
+};
+
+/**
  * @brief Base class for High-level IR statements.
  */
 struct HIRStmt {
@@ -247,6 +281,18 @@ struct HIRAsmStmt : HIRStmt {
     std::vector<std::string> inputConstraints; ///< Input constraint strings.
     std::vector<std::unique_ptr<HIRExpr>> inputs; ///< Input operand value expressions.
     std::vector<std::string> clobbers; ///< Clobber specifications.
+};
+
+/**
+ * @brief Structured exception try/catch statement in HIR.
+ */
+struct HIRTryStmt : HIRStmt {
+    std::vector<std::unique_ptr<HIRStmt>> tryBody; ///< Protected statements inside try block.
+    std::string catchRttiSym; ///< Matched exception _ZTI symbol, or empty for catch-all.
+    bool catchIsAll { false }; ///< True for catch(...).
+    uint32_t catchLocalIndex { 0 }; ///< Local slot index receiving caught value, if named.
+    bool hasCatchLocal { false }; ///< True when catch clause binds a named variable.
+    std::vector<std::unique_ptr<HIRStmt>> catchBody; ///< Handler statements inside catch block.
 };
 
 /**

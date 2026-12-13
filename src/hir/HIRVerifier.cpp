@@ -86,6 +86,27 @@ namespace {
             }
             return true;
         }
+        if (const auto* icall = dynamic_cast<const HIRCallIndirectExpr*>(expr)) {
+            if (!verifyHIRExpr(icall->calleeAddr.get(), localCount, diag)) {
+                return false;
+            }
+            for (const auto& arg : icall->args) {
+                if (!verifyHIRExpr(arg.get(), localCount, diag)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (const auto* dc = dynamic_cast<const HIRDynCastExpr*>(expr)) {
+            if (dc->targetRttiSym.empty()) {
+                diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Empty HIRDynCastExpr target RTTI");
+                return false;
+            }
+            return verifyHIRExpr(dc->srcPtr.get(), localCount, diag);
+        }
+        if (const auto* th = dynamic_cast<const HIRThrowExpr*>(expr)) {
+            return th->value == nullptr || verifyHIRExpr(th->value.get(), localCount, diag);
+        }
         diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Unknown HIR expression");
         return false;
     }
@@ -195,6 +216,19 @@ namespace {
             }
             for (const auto& in : asms->inputs) {
                 if (!verifyHIRExpr(in.get(), localCount, diag)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (const auto* trys = dynamic_cast<const HIRTryStmt*>(stmt)) {
+            for (const auto& s : trys->tryBody) {
+                if (!verifyHIRStmt(s.get(), returnType, localCount, diag)) {
+                    return false;
+                }
+            }
+            for (const auto& s : trys->catchBody) {
+                if (!verifyHIRStmt(s.get(), returnType, localCount, diag)) {
                     return false;
                 }
             }

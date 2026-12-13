@@ -46,6 +46,11 @@ enum class X64Section {
 };
 
 /**
+ * @brief Pointer relocation embedded inside a machine-level global data object.
+ */
+using X64DataReloc = HIRDataReloc;
+
+/**
  * @brief Machine-level global data object descriptor.
  */
 struct X64Global {
@@ -54,6 +59,7 @@ struct X64Global {
     uint64_t sizeBytes { 0 }; ///< Storage size in bytes.
     uint64_t alignBytes { 1 }; ///< Alignment requirement in bytes.
     std::vector<uint8_t> bytes; ///< Initialized data bytes for .rodata and .data.
+    std::vector<X64DataReloc> relocations; ///< 64-bit relocations for vtables and RTTI.
 };
 
 /**
@@ -158,6 +164,7 @@ enum class X64Mnemonic {
     Mov, ///< Move register, immediate, or memory value.
     Lea, ///< Load effective stack or base-relative address.
     LeaRip, ///< Load RIP-relative address of global symbol.
+    LeaLabelRip, ///< Load RIP-relative address of internal basic block label.
     Movsxd, ///< Sign-extend 32-bit value to 64-bit register.
     Movzx8To64, ///< Zero-extend 8-bit register to 64-bit register.
     Movzx16To64, ///< Zero-extend 16-bit register to 64-bit register.
@@ -184,6 +191,8 @@ enum class X64Mnemonic {
     Jmp, ///< Unconditional relative jump to label.
     Jcc, ///< Conditional relative jump to label.
     Call, ///< Direct call to ELF symbol.
+    CallReg, ///< Indirect call through a 64-bit register.
+    JmpReg, ///< Indirect jump through a 64-bit register.
     OutDxAl, ///< Output byte from AL to I/O port DX.
     OutDxAx, ///< Output word from AX to I/O port DX.
     OutDxEax, ///< Output dword from EAX to I/O port DX.

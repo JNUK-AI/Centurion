@@ -18,7 +18,7 @@ namespace {
      */
     bool isTerminator(SSAOpcode op)
     {
-        return op == SSAOpcode::Return || op == SSAOpcode::Branch || op == SSAOpcode::CondBranch;
+        return op == SSAOpcode::Return || op == SSAOpcode::Branch || op == SSAOpcode::CondBranch || op == SSAOpcode::EhThrow;
     }
 
     /**
@@ -48,6 +48,15 @@ namespace {
             stack.pop_back();
             if (fn.blocks[b].instructions.empty()) {
                 continue;
+            }
+            for (const SSAInstruction& inst : fn.blocks[b].instructions) {
+                if (inst.opcode == SSAOpcode::EhPush && inst.targetBlockA < n) {
+                    preds[inst.targetBlockA].push_back(b);
+                    if (!outReachable[inst.targetBlockA]) {
+                        outReachable[inst.targetBlockA] = true;
+                        stack.push_back(inst.targetBlockA);
+                    }
+                }
             }
             const SSAInstruction& term = fn.blocks[b].instructions.back();
             auto addSucc = [&](uint32_t target) {
@@ -179,6 +188,22 @@ bool SSAVerifier::verify(const SSAModule& module, DiagnosticsEngine& diag)
                 }
                 if (inst.opcode == SSAOpcode::GlobalAddr && inst.callee.empty()) {
                     diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "GlobalAddr lacks target symbol");
+                    return false;
+                }
+                if (inst.opcode == SSAOpcode::CallIndirect && inst.operands.empty()) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "CallIndirect lacks target address operand");
+                    return false;
+                }
+                if (inst.opcode == SSAOpcode::DynCast && (inst.operands.empty() || inst.callee.empty())) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "DynCast lacks operand or RTTI target");
+                    return false;
+                }
+                if (inst.opcode == SSAOpcode::EhPush && (inst.operands.empty() || inst.targetBlockA >= blockCount)) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "EhPush lacks frame slot or catch block");
+                    return false;
+                }
+                if (inst.opcode == SSAOpcode::EhPop && inst.operands.empty()) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "EhPop lacks frame slot");
                     return false;
                 }
                 if (inst.opcode == SSAOpcode::InlineAsm && inst.asmData.asmTemplate.empty()) {

@@ -128,6 +128,14 @@ add_executable(test_phase1_backend tests/unit/test_phase1_backend.cpp)
 target_link_libraries(test_phase1_backend PRIVATE compiler_driver)
 add_test(NAME unit.phase1_backend COMMAND test_phase1_backend)
 
+add_executable(test_phase2_cpp23_frontend tests/unit/test_phase2_cpp23_frontend.cpp)
+target_link_libraries(test_phase2_cpp23_frontend PRIVATE compiler_driver)
+add_test(NAME unit.phase2_cpp23_frontend COMMAND test_phase2_cpp23_frontend)
+
+add_executable(test_phase2_itanium_abi tests/unit/test_phase2_itanium_abi.cpp)
+target_link_libraries(test_phase2_itanium_abi PRIVATE compiler_driver)
+add_test(NAME unit.phase2_itanium_abi COMMAND test_phase2_itanium_abi)
+
 add_executable(test_iso_clauses tests/clauses/test_iso_clauses.cpp)
 target_link_libraries(test_iso_clauses PRIVATE compiler_driver)
 add_test(NAME clauses.iso14882_2024 COMMAND test_iso_clauses)

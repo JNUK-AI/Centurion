@@ -115,6 +115,147 @@ STDLIB_CASES: list[tuple[str, str]] = [
     ),
 ]
 
+PHASE2_CASES: list[tuple[str, str, list[str], list[str]]] = [
+    (
+        "concepts_subsumption",
+        "#include <concepts>\n"
+        "template <std::integral T>\n"
+        "int classify(T x) { return 10; }\n"
+        "template <std::signed_integral T>\n"
+        "int classify(T x) { return 30 + static_cast<int>(x); }\n"
+        "template <typename T>\n"
+        "requires requires(T a, T b) { a + b; }\n"
+        "T add_vals(T a, T b) { return a + b; }\n"
+        "int main() {\n"
+        "  return classify<int>(5) + classify<unsigned int>(7U) + add_vals<int>(3, 4);\n"
+        "}\n",
+        ["std"],
+        ["std"],
+    ),
+    (
+        "deducing_this",
+        "struct Counter {\n"
+        "  int val;\n"
+        "  Counter(int v) : val(v) {}\n"
+        "  int add_and_get(this auto& self, int d) {\n"
+        "    self.val = self.val + d;\n"
+        "    return self.val;\n"
+        "  }\n"
+        "};\n"
+        "struct DerivedCounter : public Counter {\n"
+        "  int extra;\n"
+        "  DerivedCounter(int v, int e) : Counter(v), extra(e) {}\n"
+        "};\n"
+        "int main() {\n"
+        "  DerivedCounter dc(12, 9);\n"
+        "  return dc.add_and_get(8) + dc.extra;\n"
+        "}\n",
+        [],
+        [],
+    ),
+    (
+        "if_consteval_constexpr",
+        "consteval int fib_ce(int n) {\n"
+        "  int a = 0;\n"
+        "  int b = 1;\n"
+        "  for (int i = 0; i < n; ++i) {\n"
+        "    int next = a + b;\n"
+        "    a = b;\n"
+        "    b = next;\n"
+        "  }\n"
+        "  return a;\n"
+        "}\n"
+        "constexpr int eval_mode(int x) {\n"
+        "  if consteval { return x + fib_ce(7); }\n"
+        "  else { return x + 2; }\n"
+        "}\n"
+        "int main() {\n"
+        "  constexpr int compileTime = eval_mode(5);\n"
+        "  int rtArg = 9;\n"
+        "  int runTime = eval_mode(rtArg);\n"
+        "  return compileTime + runTime + fib_ce(6);\n"
+        "}\n",
+        [],
+        [],
+    ),
+    (
+        "virtual_dispatch_override",
+        "struct Base {\n"
+        "  int x;\n"
+        "  Base(int v) : x(v) {}\n"
+        "  virtual int eval(int k) const { return x + k; }\n"
+        "};\n"
+        "struct Derived final : public Base {\n"
+        "  int y;\n"
+        "  Derived(int a, int b) : Base(a), y(b) {}\n"
+        "  int eval(int k) const override { return x * 4 + y + k; }\n"
+        "};\n"
+        "int call_base(Base* p) { return p->eval(5); }\n"
+        "int main() {\n"
+        "  Base b(10);\n"
+        "  Derived d(3, 7);\n"
+        "  return call_base(&b) + call_base(&d);\n"
+        "}\n",
+        [],
+        [],
+    ),
+    (
+        "rtti_dynamic_cast_typeid",
+        "#include <typeinfo>\n"
+        "struct Shape {\n"
+        "  virtual int weight() const { return 1; }\n"
+        "};\n"
+        "struct Circle : public Shape {\n"
+        "  int weight() const override { return 7; }\n"
+        "};\n"
+        "struct Square : public Shape {\n"
+        "  int weight() const override { return 11; }\n"
+        "};\n"
+        "int check_shape(Shape* s) {\n"
+        "  int acc = s->weight();\n"
+        "  Circle* c = dynamic_cast<Circle*>(s);\n"
+        "  if (c != nullptr) { acc = acc + 10; }\n"
+        "  Square* sq = dynamic_cast<Square*>(s);\n"
+        "  if (sq != nullptr) { acc = acc + 20; }\n"
+        "  if (typeid(*s) == typeid(Circle)) { acc = acc + 3; }\n"
+        "  return acc;\n"
+        "}\n"
+        "int main() {\n"
+        "  Circle c;\n"
+        "  Square sq;\n"
+        "  return check_shape(&c) + check_shape(&sq);\n"
+        "}\n",
+        ["std"],
+        [],
+    ),
+    (
+        "exceptions_try_catch_unwind",
+        "int level2(int x) {\n"
+        "  if (x < 0) { throw 40; }\n"
+        "  return x + 1;\n"
+        "}\n"
+        "int level1(int x) {\n"
+        "  return level2(x) + 100;\n"
+        "}\n"
+        "int main() {\n"
+        "  int res = 0;\n"
+        "  try {\n"
+        "    res = level1(-3);\n"
+        "  } catch (int code) {\n"
+        "    res = code + 5;\n"
+        "  }\n"
+        "  try {\n"
+        "    throw 9L;\n"
+        "  } catch (...) {\n"
+        "    res = res + 12;\n"
+        "  }\n"
+        "  return res;\n"
+        "}\n",
+        [],
+        [],
+    ),
+]
+
 
 def run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, capture_output=True, text=True, check=False)
@@ -146,6 +287,14 @@ def main() -> int:
                 ["-nostdinc++", "-I", str(stdlib_dir)],
             )
             for name, src in STDLIB_CASES
+        ] + [
+            (
+                name,
+                src,
+                ["-I", str(stdlib_dir)] if posix_std else [],
+                ["-nostdinc++", "-I", str(stdlib_dir)] if host_std else [],
+            )
+            for name, src, posix_std, host_std in PHASE2_CASES
         ]
 
         for name, src, posix_flags, host_flags in all_cases:

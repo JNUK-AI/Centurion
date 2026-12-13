@@ -88,6 +88,62 @@ private:
     bool layoutStruct(StructDecl* sd);
 
     /**
+     * @brief Lay out single-inheritance vtable slots, override checks, and abstract state.
+     * @param sd Mutable StructDecl to check and populate.
+     * @return True when inheritance and vtable rules pass.
+     */
+    bool layoutPolymorphicClass(StructDecl* sd);
+
+    /**
+     * @brief Verify non-dependent names inside a template definition before instantiation.
+     * @param tmpl Template declaration to check under two-phase rules.
+     * @return True when all non-dependent names resolve cleanly.
+     */
+    bool checkTemplateDefinitionPhase1(TemplateDecl* tmpl);
+
+    /**
+     * @brief Check if a substituted constraint expression evaluates to true.
+     * @param constraint Constraint expression AST node.
+     * @param typeBindings Active template type parameter bindings.
+     * @param valBindings Active template value parameter bindings.
+     * @return True when constraint holds.
+     */
+    bool satisfiesConstraint(
+        const Expr* constraint,
+        const std::unordered_map<std::string, Type>& typeBindings,
+        const std::unordered_map<std::string, int64_t>& valBindings);
+
+    /**
+     * @brief Test if constraint lhs logically subsumes constraint rhs after normalization.
+     * @param lhs Left candidate requires clause.
+     * @param rhs Right candidate requires clause.
+     * @return True when lhs subsumes rhs per ISO C++23 §13.7.7.3.
+     */
+    bool subsumesConstraint(const Expr* lhs, const Expr* rhs) const;
+
+    /**
+     * @brief Instantiate a member template (such as deducing this) for a receiver struct type.
+     * @param td Member function template declaration.
+     * @param explicitArgs Optional explicit template arguments.
+     * @param receiverStruct Qualified name of the receiver struct type.
+     * @param isConstReceiver True when receiver expression is const-qualified.
+     * @return Canonical instantiated function symbol name, or empty on failure.
+     */
+    std::string instantiateMemberTemplate(
+        TemplateDecl* td,
+        const std::vector<Type>& explicitArgs,
+        const std::string& receiverStruct,
+        bool isConstReceiver);
+
+    /**
+     * @brief Check if derivedStruct inherits publicly from baseStruct.
+     * @param derivedStruct Qualified name of derived struct.
+     * @param baseStruct Qualified name of candidate base struct.
+     * @return True when derivedStruct equals or derives from baseStruct.
+     */
+    bool isDerivedFrom(const std::string& derivedStruct, const std::string& baseStruct) const;
+
+    /**
      * @brief Compute byte size and alignment of any resolved Type under LP64.
      * @param type Resolved Type descriptor.
      * @return Pair of {sizeBytes, alignBytes}.
@@ -154,11 +210,14 @@ private:
     std::unordered_map<std::string, Type> aliases_; ///< Type alias definitions.
     std::unordered_map<std::string, StructDecl*> structs_; ///< Struct definitions by qualified name.
     std::unordered_map<std::string, EnumDecl*> enums_; ///< Enum definitions by qualified name.
+    std::unordered_map<std::string, ConceptDecl*> concepts_; ///< Concept definitions by qualified name.
     std::vector<TemplateDecl*> templates_; ///< Registered template declarations.
     std::vector<std::unordered_map<std::string, Type>> scopes_; ///< Lexical variable scopes.
     std::vector<std::string> activeNamespaces_; ///< Enclosing namespaces of current function.
     std::string activeStruct_; ///< Enclosing struct qualified name inside a member method.
     int loopDepth_ { 0 }; ///< Current loop nesting depth for break/continue validation.
+    bool inConstEvalContext_ { false }; ///< True inside consteval or if-consteval blocks.
+    std::unordered_map<const StructDecl*, bool> laidOutStructs_; ///< Struct layout completion cache.
 };
 
 } // namespace compiler

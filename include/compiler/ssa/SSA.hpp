@@ -29,6 +29,12 @@ enum class SSAOpcode {
     Unary, ///< Unary arithmetic or logical operation.
     Binary, ///< Binary arithmetic, shift, bitwise, or comparison operation.
     Call, ///< Direct function call by ELF symbol name.
+    CallIndirect, ///< Indirect virtual function call through computed address.
+    DynCast, ///< Runtime dynamic_cast RTTI inheritance walk.
+    EhPush, ///< Push exception try-frame onto stack unwind chain.
+    EhPop, ///< Pop exception try-frame on normal exit from try block.
+    EhThrow, ///< Raise exception and unwind to matching catch handler.
+    EhLoadValue, ///< Load caught exception payload value.
     InlineAsm, ///< Privileged or volatile inline assembly instruction.
     Branch, ///< Unconditional jump to targetBlockA.
     CondBranch, ///< Conditional branch to targetBlockA or targetBlockB.
@@ -55,6 +61,7 @@ struct SSAGlobal {
     uint64_t sizeBytes { 0 }; ///< Object size in bytes.
     uint64_t alignBytes { 1 }; ///< Object alignment in bytes.
     std::vector<uint8_t> bytes; ///< Initialized data bytes for .rodata and .data.
+    std::vector<HIRDataReloc> relocations; ///< 64-bit data relocations for vtables and RTTI.
 };
 
 /**

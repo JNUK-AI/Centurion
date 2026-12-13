@@ -227,6 +227,12 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
             while (encoded.rodataBytes.size() < meta.sectionOffset + size) {
                 encoded.rodataBytes.push_back(0u);
             }
+            for (const X64DataReloc& dr : g.relocations) {
+                encoded.rodataRelocations.push_back(X64DataRelocEntry {
+                    meta.sectionOffset + dr.offset,
+                    dr.symbolName,
+                    dr.addend });
+            }
         } else if (g.section == X64Section::Data) {
             padBufferTo(encoded.dataBytes, align);
             meta.sectionOffset = encoded.dataBytes.size();
@@ -350,6 +356,13 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                 out.push_back(0x8Du);
                 out.push_back(makeModRM(0, regCode(inst.dst.reg), 5u));
                 fixups.push_back(PendingFixup { out.size(), inst.src.symbol, false, inst.relocKind });
+                appendLE<int32_t>(out, 0);
+                break;
+            case X64Mnemonic::LeaLabelRip:
+                emitRex(out, true, isExt(inst.dst.reg), false, false);
+                out.push_back(0x8Du);
+                out.push_back(makeModRM(0, regCode(inst.dst.reg), 5u));
+                fixups.push_back(PendingFixup { out.size(), inst.src.symbol, true, RelocationKind::None });
                 appendLE<int32_t>(out, 0);
                 break;
             case X64Mnemonic::Movsxd:
@@ -491,6 +504,16 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                 out.push_back(0xE8u);
                 fixups.push_back(PendingFixup { out.size(), inst.dst.symbol, false, inst.relocKind });
                 appendLE<int32_t>(out, 0);
+                break;
+            case X64Mnemonic::CallReg:
+                emitRex(out, false, false, false, isExt(inst.dst.reg));
+                out.push_back(0xFFu);
+                out.push_back(makeModRM(3, 2, regCode(inst.dst.reg)));
+                break;
+            case X64Mnemonic::JmpReg:
+                emitRex(out, false, false, false, isExt(inst.dst.reg));
+                out.push_back(0xFFu);
+                out.push_back(makeModRM(3, 4, regCode(inst.dst.reg)));
                 break;
             case X64Mnemonic::OutDxAl:
                 out.push_back(0xEEu);

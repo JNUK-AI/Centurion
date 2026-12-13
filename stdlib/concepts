@@ -1,0 +1,92 @@
+/**
+ * @file concepts
+ * @brief Freestanding C++23 standard concept definitions.
+ */
+#pragma once
+
+#include <type_traits>
+
+// [ISO/IEC 14882:2024 §18.4] Core language concepts.
+
+namespace std {
+
+namespace detail {
+
+    /**
+     * @brief Symmetrical helper concept checking type identity in both orders.
+     * @tparam T First candidate type.
+     * @tparam U Second candidate type.
+     */
+    template <typename T, typename U>
+    concept same_as_impl = is_same_v<T, U>;
+
+} // namespace detail
+
+/**
+ * @brief Require two types T and U to be identical.
+ * @tparam T First candidate type.
+ * @tparam U Second candidate type.
+ */
+template <typename T, typename U>
+concept same_as = detail::same_as_impl<T, U> && detail::same_as_impl<U, T>;
+
+/**
+ * @brief Require T to be a fundamental integral type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept integral = is_integral_v<T>;
+
+/**
+ * @brief Require T to be a signed integral type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept signed_integral = integral<T> && is_signed_v<T>;
+
+/**
+ * @brief Require T to be an unsigned integral type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept unsigned_integral = integral<T> && !signed_integral<T>;
+
+/**
+ * @brief Require values of type T to support equality comparison.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept equality_comparable = requires(const T a, const T b) {
+    a == b;
+    a != b;
+};
+
+/**
+ * @brief Require values of type T to support total relational ordering.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept totally_ordered = equality_comparable<T> && requires(const T a, const T b) {
+    a < b;
+    a <= b;
+    a > b;
+    a >= b;
+};
+
+/**
+ * @brief Require values of type T to support copy construction and assignment.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept copyable = requires(T a, const T b) {
+    a = b;
+};
+
+/**
+ * @brief Require values of type T to be both equality-comparable and copyable.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept regular = copyable<T> && equality_comparable<T>;
+
+} // namespace std

@@ -62,6 +62,27 @@ public:
     std::string mangleItaniumSymbol(const FunctionDecl& func) const;
 
     /**
+     * @brief Mangle a class virtual table symbol (_ZTV...) under Itanium C++ ABI §2.5.2.
+     * @param qualifiedName Qualified struct or class name.
+     * @return Mangled _ZTV symbol name.
+     */
+    std::string mangleVtableSymbol(std::string_view qualifiedName) const;
+
+    /**
+     * @brief Mangle a class RTTI type_info object symbol (_ZTI...) under Itanium C++ ABI §2.9.5.
+     * @param qualifiedName Qualified struct or class name.
+     * @return Mangled _ZTI symbol name.
+     */
+    std::string mangleTypeInfoSymbol(std::string_view qualifiedName) const;
+
+    /**
+     * @brief Mangle a class RTTI type_info name string symbol (_ZTS...) under Itanium C++ ABI §2.9.5.
+     * @param qualifiedName Qualified struct or class name.
+     * @return Mangled _ZTS symbol name.
+     */
+    std::string mangleTypeInfoNameSymbol(std::string_view qualifiedName) const;
+
+    /**
      * @brief Classify a scalar parameter under the System V AMD64 ABI.
      * @param type Parameter type.
      * @return SysV parameter class.

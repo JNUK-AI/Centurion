@@ -52,6 +52,8 @@ namespace {
             return prefix + "m";
         case BaseTypeKind::NullPtr:
             return prefix + "Dn";
+        case BaseTypeKind::Auto:
+            return prefix + "Da";
         case BaseTypeKind::Struct:
         case BaseTypeKind::Enum:
         case BaseTypeKind::TemplateParam: {
@@ -67,6 +69,48 @@ namespace {
         }
         }
         return prefix + "i";
+    }
+
+    /**
+     * @brief Encode a qualified or unqualified C++ identifier using Itanium ABI length-prefixing.
+     * @param qualifiedName Source qualified name (such as "ns::Foo").
+     * @return Itanium-encoded substring (using N...E when nested).
+     */
+    std::string encodeItaniumQualifiedName(std::string_view qualifiedName)
+    {
+        std::string clean;
+        const auto sanitize = [](std::string_view part) -> std::string {
+            std::string s;
+            for (char ch : part) {
+                s.push_back((ch == '<' || ch == '>' || ch == ',' || ch == ' ' || ch == '*' || ch == '&') ? '_' : ch);
+            }
+            return s;
+        };
+
+        if (qualifiedName.find("::") == std::string_view::npos) {
+            const std::string part = sanitize(qualifiedName);
+            clean.append(std::to_string(part.size()));
+            clean.append(part);
+            return clean;
+        }
+
+        clean.push_back('N');
+        size_t pos = 0;
+        while (pos < qualifiedName.size()) {
+            const size_t sep = qualifiedName.find("::", pos);
+            const std::string_view rawPart = (sep == std::string_view::npos)
+                ? qualifiedName.substr(pos)
+                : qualifiedName.substr(pos, sep - pos);
+            const std::string part = sanitize(rawPart);
+            clean.append(std::to_string(part.size()));
+            clean.append(part);
+            if (sep == std::string_view::npos) {
+                break;
+            }
+            pos = sep + 2;
+        }
+        clean.push_back('E');
+        return clean;
     }
 
 } // namespace
@@ -107,30 +151,7 @@ std::string ABIInfo::mangleItaniumSymbol(const FunctionDecl& func) const
 
     // [Itanium C++ ABI §5.1.5] Global and nested function encoding.
     const std::string& full = func.qualifiedName.empty() ? func.name : func.qualifiedName;
-    std::string mangled = "_Z";
-
-    if (full.find("::") == std::string::npos && full.find('<') == std::string::npos) {
-        mangled.append(std::to_string(full.size()));
-        mangled.append(full);
-    } else {
-        mangled.push_back('N');
-        size_t pos = 0;
-        while (pos < full.size()) {
-            const size_t sep = full.find("::", pos);
-            std::string part = (sep == std::string::npos) ? full.substr(pos) : full.substr(pos, sep - pos);
-            std::string clean;
-            for (char ch : part) {
-                clean.push_back((ch == '<' || ch == '>' || ch == ',' || ch == ' ' || ch == '*' || ch == '&') ? '_' : ch);
-            }
-            mangled.append(std::to_string(clean.size()));
-            mangled.append(clean);
-            if (sep == std::string::npos) {
-                break;
-            }
-            pos = sep + 2;
-        }
-        mangled.push_back('E');
-    }
+    std::string mangled = "_Z" + encodeItaniumQualifiedName(full);
 
     if (func.params.empty()) {
         mangled.push_back('v');
@@ -146,6 +167,27 @@ std::string ABIInfo::mangleItaniumSymbol(const FunctionDecl& func) const
         }
     }
     return mangled;
+}
+
+std::string ABIInfo::mangleVtableSymbol(std::string_view qualifiedName) const
+{
+    (void)target_;
+    // [Itanium C++ ABI §5.1.4] Virtual table object symbol prefix _ZTV.
+    return "_ZTV" + encodeItaniumQualifiedName(qualifiedName);
+}
+
+std::string ABIInfo::mangleTypeInfoSymbol(std::string_view qualifiedName) const
+{
+    (void)target_;
+    // [Itanium C++ ABI §5.1.4] Typeinfo object symbol prefix _ZTI.
+    return "_ZTI" + encodeItaniumQualifiedName(qualifiedName);
+}
+
+std::string ABIInfo::mangleTypeInfoNameSymbol(std::string_view qualifiedName) const
+{
+    (void)target_;
+    // [Itanium C++ ABI §5.1.4] Typeinfo NTBS name symbol prefix _ZTS.
+    return "_ZTS" + encodeItaniumQualifiedName(qualifiedName);
 }
 
 SysVArgClass ABIInfo::classifySysVArg(TypeKind type) const
@@ -165,6 +207,48 @@ int ABIInfo::sysVParamRegisterIndex(size_t paramIndex)
         return static_cast<int>(paramIndex);
     }
     return -1;
+}
+
+/**
+ * @brief Encode a qualified or unqualified C++ identifier using Itanium ABI length-prefixing.
+ * @param qualifiedName Source qualified name (such as "ns::Foo").
+ * @return Itanium-encoded substring (using N...E when nested).
+ */
+std::string encodeItaniumQualifiedName(std::string_view qualifiedName)
+{
+    std::string clean;
+    const auto sanitize = [](std::string_view part) -> std::string {
+        std::string s;
+        for (char ch : part) {
+            s.push_back((ch == '<' || ch == '>' || ch == ',' || ch == ' ' || ch == '*' || ch == '&') ? '_' : ch);
+        }
+        return s;
+    };
+
+    if (qualifiedName.find("::") == std::string_view::npos) {
+        const std::string part = sanitize(qualifiedName);
+        clean.append(std::to_string(part.size()));
+        clean.append(part);
+        return clean;
+    }
+
+    clean.push_back('N');
+    size_t pos = 0;
+    while (pos < qualifiedName.size()) {
+        const size_t sep = qualifiedName.find("::", pos);
+        const std::string_view rawPart = (sep == std::string_view::npos)
+            ? qualifiedName.substr(pos)
+            : qualifiedName.substr(pos, sep - pos);
+        const std::string part = sanitize(rawPart);
+        clean.append(std::to_string(part.size()));
+        clean.append(part);
+        if (sep == std::string_view::npos) {
+            break;
+        }
+        pos = sep + 2;
+    }
+    clean.push_back('E');
+    return clean;
 }
 
 } // namespace compiler

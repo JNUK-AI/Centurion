@@ -5,6 +5,8 @@
 #include "compiler/sema/Sema.hpp"
 
 #include <algorithm>
+#include <memory>
+#include <unordered_set>
 
 namespace compiler {
 
@@ -111,6 +113,9 @@ namespace {
         case BaseTypeKind::TemplateParam:
             s.append(t.structName);
             break;
+        case BaseTypeKind::Auto:
+            s.append("auto");
+            break;
         }
         for (uint8_t i = 0; i < t.pointerDepth; ++i) {
             s.push_back('*');
@@ -142,6 +147,8 @@ namespace {
                 } else {
                     out.isConst = out.isConst || t.isConst;
                     out.isVolatile = out.isVolatile || t.isVolatile;
+                    out.isPointeeConst = out.isPointeeConst || t.isPointeeConst;
+                    out.isPointeeVolatile = out.isPointeeVolatile || t.isPointeeVolatile;
                 }
                 out.isReference = out.isReference || t.isReference;
                 if (t.arrayLength > 0) {
@@ -351,6 +358,34 @@ namespace {
             }
             return keep(std::move(n));
         }
+        if (const auto* dc = dynamic_cast<const DynamicCastExpr*>(expr)) {
+            auto n = std::make_unique<DynamicCastExpr>(*dc);
+            n->targetType = substituteType(dc->targetType, typeBindings);
+            n->expr = cloneExpr(dc->expr, typeBindings, valBindings, owner);
+            return keep(std::move(n));
+        }
+        if (const auto* ti = dynamic_cast<const TypeidExpr*>(expr)) {
+            auto n = std::make_unique<TypeidExpr>(*ti);
+            n->queryType = substituteType(ti->queryType, typeBindings);
+            n->queryExpr = cloneExpr(ti->queryExpr, typeBindings, valBindings, owner);
+            return keep(std::move(n));
+        }
+        if (const auto* th = dynamic_cast<const ThrowExpr*>(expr)) {
+            auto n = std::make_unique<ThrowExpr>(*th);
+            n->value = cloneExpr(th->value, typeBindings, valBindings, owner);
+            return keep(std::move(n));
+        }
+        if (const auto* rq = dynamic_cast<const RequiresExpr*>(expr)) {
+            auto n = std::make_unique<RequiresExpr>(*rq);
+            for (ParamDecl& p : n->params) {
+                p.richType = substituteType(p.richType, typeBindings);
+                p.type = p.richType.toTypeKind();
+            }
+            for (RequiresRequirement& r : n->requirements) {
+                r.expr = cloneExpr(r.expr, typeBindings, valBindings, owner);
+            }
+            return keep(std::move(n));
+        }
         return nullptr;
     }
 
@@ -442,6 +477,26 @@ namespace {
             n->condition = cloneExpr(sa->condition, typeBindings, valBindings, owner);
             return keep(std::move(n));
         }
+        if (const auto* ic = dynamic_cast<const IfConstevalStmt*>(stmt)) {
+            auto n = std::make_unique<IfConstevalStmt>();
+            n->location = ic->location;
+            n->isNegated = ic->isNegated;
+            n->constevalBranch = cloneStmt(ic->constevalBranch, typeBindings, valBindings, owner);
+            n->runtimeBranch = cloneStmt(ic->runtimeBranch, typeBindings, valBindings, owner);
+            return keep(std::move(n));
+        }
+        if (const auto* ts = dynamic_cast<const TryStmt*>(stmt)) {
+            auto n = std::make_unique<TryStmt>();
+            n->location = ts->location;
+            n->tryBody = cloneStmt(ts->tryBody, typeBindings, valBindings, owner);
+            for (const CatchClause& cc : ts->catches) {
+                CatchClause copy = cc;
+                copy.catchType = substituteType(cc.catchType, typeBindings);
+                copy.body = cloneStmt(cc.body, typeBindings, valBindings, owner);
+                n->catches.push_back(std::move(copy));
+            }
+            return keep(std::move(n));
+        }
         if (const auto* asms = dynamic_cast<const AsmStmt*>(stmt)) {
             auto n = std::make_unique<AsmStmt>(*asms);
             for (auto& op : n->outputs) {
@@ -453,6 +508,200 @@ namespace {
             return keep(std::move(n));
         }
         return nullptr;
+    }
+
+    /**
+     * @brief Normalized constraint tree node per ISO C++23 §13.7.7.3.
+     */
+    struct NormalizedConstraintNode {
+        enum class Kind {
+            Atom, ///< Atomic constraint predicate.
+            Conj, ///< Conjunction (lhs && rhs).
+            Disj ///< Disjunction (lhs || rhs).
+        };
+        Kind kind { Kind::Atom }; ///< Node kind.
+        const Expr* atom { nullptr }; ///< Underlying atomic constraint AST pointer.
+        std::shared_ptr<NormalizedConstraintNode> left; ///< Left child for Conj or Disj.
+        std::shared_ptr<NormalizedConstraintNode> right; ///< Right child for Conj or Disj.
+    };
+
+    /**
+     * @brief Expand a constraint expression into conjunction/disjunction normal form.
+     * @param expr Constraint AST node.
+     * @param concepts Known concept definitions by name.
+     * @param depth Recursion depth limit guard.
+     * @return Root normalized constraint node.
+     */
+    std::shared_ptr<NormalizedConstraintNode> normalizeConstraintNode(
+        const Expr* expr,
+        const std::unordered_map<std::string, ConceptDecl*>& concepts,
+        int depth = 0)
+    {
+        if (expr == nullptr || depth > 16) {
+            return nullptr;
+        }
+        if (const auto* bin = dynamic_cast<const BinaryExpr*>(expr)) {
+            if (bin->op == BinaryOp::LogicalAnd || bin->op == BinaryOp::LogicalOr) {
+                auto node = std::make_shared<NormalizedConstraintNode>();
+                node->kind = (bin->op == BinaryOp::LogicalAnd)
+                    ? NormalizedConstraintNode::Kind::Conj
+                    : NormalizedConstraintNode::Kind::Disj;
+                node->left = normalizeConstraintNode(bin->lhs, concepts, depth + 1);
+                node->right = normalizeConstraintNode(bin->rhs, concepts, depth + 1);
+                return node;
+            }
+        }
+        if (const auto* qref = dynamic_cast<const QualifiedRefExpr*>(expr)) {
+            std::string full;
+            for (size_t i = 0; i < qref->scopes.size(); ++i) {
+                if (i > 0) {
+                    full.append("::");
+                }
+                full.append(qref->scopes[i]);
+            }
+            const std::string qname = full.empty() ? qref->name : (full + "::" + qref->name);
+            auto it = concepts.find(qname);
+            if (it == concepts.end()) {
+                it = concepts.find(qref->name);
+            }
+            if (it != concepts.end() && it->second != nullptr && it->second->constraintExpr != nullptr) {
+                return normalizeConstraintNode(it->second->constraintExpr, concepts, depth + 1);
+            }
+        }
+        auto atom = std::make_shared<NormalizedConstraintNode>();
+        atom->kind = NormalizedConstraintNode::Kind::Atom;
+        atom->atom = expr;
+        return atom;
+    }
+
+    /**
+     * @brief Check if normalized constraint lhs subsumes normalized constraint rhs.
+     * @param lhs Normalized left constraint.
+     * @param rhs Normalized right constraint.
+     * @return True when lhs mathematically subsumes rhs.
+     */
+    bool subsumesNormalized(
+        const std::shared_ptr<NormalizedConstraintNode>& lhs,
+        const std::shared_ptr<NormalizedConstraintNode>& rhs)
+    {
+        // [ISO/IEC 14882:2024 §13.7.7.3] Constraint subsumption rules over normal forms.
+        if (rhs == nullptr) {
+            return true;
+        }
+        if (lhs == nullptr) {
+            return false;
+        }
+        if (lhs->kind == NormalizedConstraintNode::Kind::Disj) {
+            return subsumesNormalized(lhs->left, rhs) && subsumesNormalized(lhs->right, rhs);
+        }
+        if (rhs->kind == NormalizedConstraintNode::Kind::Conj) {
+            return subsumesNormalized(lhs, rhs->left) && subsumesNormalized(lhs, rhs->right);
+        }
+        if (lhs->kind == NormalizedConstraintNode::Kind::Conj) {
+            return subsumesNormalized(lhs->left, rhs) || subsumesNormalized(lhs->right, rhs);
+        }
+        if (rhs->kind == NormalizedConstraintNode::Kind::Disj) {
+            return subsumesNormalized(lhs, rhs->left) || subsumesNormalized(lhs, rhs->right);
+        }
+        return lhs->atom != nullptr && lhs->atom == rhs->atom;
+    }
+
+    /**
+     * @brief Compare two function parameter lists for virtual override compatibility.
+     * @param lhs First parameter list.
+     * @param rhs Second parameter list.
+     * @return True when parameter counts and types match.
+     */
+    bool paramsSignatureMatch(const std::vector<ParamDecl>& lhs, const std::vector<ParamDecl>& rhs)
+    {
+        if (lhs.size() != rhs.size()) {
+            return false;
+        }
+        for (size_t i = 0; i < lhs.size(); ++i) {
+            if (!(lhs[i].richType == rhs[i].richType)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * @brief Check if an AST expression depends on any template parameter.
+     * @param expr Expression AST node.
+     * @param tparams Active template parameter names.
+     * @return True when expression depends on a template parameter or this.
+     */
+    bool isExprDependent(const Expr* expr, const std::unordered_set<std::string>& tparams)
+    {
+        if (expr == nullptr) {
+            return false;
+        }
+        if (dynamic_cast<const ThisExpr*>(expr) != nullptr) {
+            return true;
+        }
+        if (const auto* ref = dynamic_cast<const DeclRefExpr*>(expr)) {
+            return tparams.contains(ref->name);
+        }
+        if (const auto* qref = dynamic_cast<const QualifiedRefExpr*>(expr)) {
+            for (const std::string& s : qref->scopes) {
+                if (tparams.contains(s)) {
+                    return true;
+                }
+            }
+            for (const Type& t : qref->templateArgs) {
+                if (t.base == BaseTypeKind::TemplateParam || tparams.contains(t.structName)) {
+                    return true;
+                }
+            }
+            return tparams.contains(qref->name);
+        }
+        if (const auto* un = dynamic_cast<const UnaryExpr*>(expr)) {
+            return isExprDependent(un->operand, tparams);
+        }
+        if (const auto* inc = dynamic_cast<const IncDecExpr*>(expr)) {
+            return isExprDependent(inc->operand, tparams);
+        }
+        if (const auto* bin = dynamic_cast<const BinaryExpr*>(expr)) {
+            return isExprDependent(bin->lhs, tparams) || isExprDependent(bin->rhs, tparams);
+        }
+        if (const auto* tern = dynamic_cast<const TernaryExpr*>(expr)) {
+            return isExprDependent(tern->condition, tparams)
+                || isExprDependent(tern->thenExpr, tparams)
+                || isExprDependent(tern->elseExpr, tparams);
+        }
+        if (const auto* cast = dynamic_cast<const CastExpr*>(expr)) {
+            return (cast->targetType.base == BaseTypeKind::TemplateParam)
+                || tparams.contains(cast->targetType.structName)
+                || isExprDependent(cast->expr, tparams);
+        }
+        if (const auto* sz = dynamic_cast<const SizeofExpr*>(expr)) {
+            return sz->isType
+                ? (sz->queryType.base == BaseTypeKind::TemplateParam || tparams.contains(sz->queryType.structName))
+                : isExprDependent(sz->queryExpr, tparams);
+        }
+        if (const auto* mem = dynamic_cast<const MemberExpr*>(expr)) {
+            return isExprDependent(mem->base, tparams);
+        }
+        if (const auto* sub = dynamic_cast<const SubscriptExpr*>(expr)) {
+            return isExprDependent(sub->base, tparams) || isExprDependent(sub->index, tparams);
+        }
+        if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {
+            if (isExprDependent(call->calleeExpr, tparams)) {
+                return true;
+            }
+            for (const Type& t : call->templateArgs) {
+                if (t.base == BaseTypeKind::TemplateParam || tparams.contains(t.structName)) {
+                    return true;
+                }
+            }
+            for (const Expr* a : call->args) {
+                if (isExprDependent(a, tparams)) {
+                    return true;
+                }
+            }
+            return tparams.contains(call->callee);
+        }
+        return false;
     }
 
 } // namespace
@@ -477,13 +726,22 @@ bool Sema::analyze(TranslationUnit* tu)
     aliases_.clear();
     structs_.clear();
     enums_.clear();
+    concepts_.clear();
     templates_.clear();
     scopes_.clear();
     activeNamespaces_.clear();
     activeStruct_.clear();
     loopDepth_ = 0;
+    inConstEvalContext_ = false;
+    laidOutStructs_.clear();
 
-    // 1. Register templates.
+    // 1. Register concepts and templates.
+    for (ConceptDecl* cd : tu->concepts) {
+        concepts_[cd->qualifiedName] = cd;
+        if (cd->name != cd->qualifiedName && !concepts_.contains(cd->name)) {
+            concepts_[cd->name] = cd;
+        }
+    }
     for (TemplateDecl* tmpl : tu->templates) {
         templates_.push_back(tmpl);
     }
@@ -563,7 +821,7 @@ bool Sema::analyze(TranslationUnit* tu)
                     std::move(paramTypes),
                     fn->linkage,
                     !fn->isDeclarationOnly,
-                    fn->isConstexpr,
+                    fn->isConstexpr || fn->isConsteval,
                     fn->isMemberMethod,
                     fn->ownerStruct,
                     fn });
@@ -600,10 +858,24 @@ bool Sema::analyze(TranslationUnit* tu)
                 }
             }
         }
+        if (gv->type.base == BaseTypeKind::Struct && !gv->type.isPointer() && !gv->type.isReference) {
+            const auto sit = structs_.find(gv->type.structName);
+            if (sit != structs_.end() && sit->second->isAbstract) {
+                diagnostics_.emitError(DiagnosticId::AbstractClassInstantiation, gv->location, gv->type.structName);
+                return false;
+            }
+        }
         for (Expr* elem : gv->initValues) {
             if (!analyzeExpr(elem)) {
                 return false;
             }
+        }
+    }
+
+    // 6b. Check non-dependent names inside uninstantiated templates (two-phase lookup).
+    for (TemplateDecl* tmpl : tu->templates) {
+        if (!checkTemplateDefinitionPhase1(tmpl)) {
+            return false;
         }
     }
 
@@ -866,6 +1138,11 @@ std::string Sema::instantiateStructTemplate(
         return "";
     }
 
+    if (chosen->requiresClause != nullptr && !satisfiesConstraint(chosen->requiresClause, typeBindings, valBindings)) {
+        diagnostics_.emitError(DiagnosticId::ConstraintNotSatisfied, chosen->location, chosen->qualifiedName);
+        return "";
+    }
+
     std::string instKey = chosen->qualifiedName + "<";
     for (size_t i = 0; i < args.size(); ++i) {
         if (i > 0) {
@@ -893,6 +1170,8 @@ std::string Sema::instantiateStructTemplate(
     instSd->location = tmplSd->location;
     instSd->name = instKey;
     instSd->qualifiedName = instKey;
+    instSd->baseStructName = tmplSd->baseStructName;
+    instSd->isFinal = tmplSd->isFinal;
     instSd->isPacked = tmplSd->isPacked;
     instSd->isTemplateInstantiation = true;
 
@@ -946,10 +1225,17 @@ std::string Sema::instantiateStructTemplate(
         cm->linkage = LinkageKind::CPlusPlus;
         cm->isInline = true;
         cm->isConstexpr = m->isConstexpr;
+        cm->isConsteval = m->isConsteval;
         cm->isStatic = m->isStatic;
         cm->isMemberMethod = m->isMemberMethod;
         cm->isConstMethod = m->isConstMethod;
         cm->isConstructor = m->isConstructor;
+        cm->isVirtual = m->isVirtual;
+        cm->isOverride = m->isOverride;
+        cm->isFinal = m->isFinal;
+        cm->isPureVirtual = m->isPureVirtual;
+        cm->isNoexcept = m->isNoexcept;
+        cm->vtableSlot = m->vtableSlot;
         cm->ownerStruct = instKey;
         cm->scopeNamespaces = chosen->scopeNamespaces;
         cm->isDeclarationOnly = m->isDeclarationOnly;
@@ -977,7 +1263,7 @@ std::string Sema::instantiateStructTemplate(
             std::move(pTypes),
             cm->linkage,
             !cm->isDeclarationOnly,
-            cm->isConstexpr,
+            cm->isConstexpr || cm->isConsteval,
             cm->isMemberMethod,
             cm->ownerStruct,
             cm
@@ -1010,21 +1296,66 @@ std::string Sema::instantiateFunctionTemplate(
     }
     nameCandidates.push_back(tmplName);
 
-    TemplateDecl* chosen = nullptr;
+    std::vector<TemplateDecl*> candidates;
     for (const std::string& cand : nameCandidates) {
         for (TemplateDecl* td : templates_) {
             if (td->templatedFunction != nullptr && (td->qualifiedName == cand || td->name == cand)
                 && td->params.size() == args.size()) {
-                chosen = td;
-                break;
+                candidates.push_back(td);
             }
         }
-        if (chosen != nullptr) {
+        if (!candidates.empty()) {
             break;
         }
     }
-    if (chosen == nullptr) {
+    if (candidates.empty()) {
         return "";
+    }
+
+    std::vector<TemplateDecl*> passing;
+    for (TemplateDecl* cand : candidates) {
+        std::unordered_map<std::string, Type> cTypeBindings;
+        std::unordered_map<std::string, int64_t> cValBindings;
+        for (size_t i = 0; i < args.size(); ++i) {
+            cTypeBindings[cand->params[i].name] = args[i];
+        }
+        if (cand->requiresClause == nullptr
+            || satisfiesConstraint(cand->requiresClause, cTypeBindings, cValBindings)) {
+            passing.push_back(cand);
+        }
+    }
+
+    if (passing.empty()) {
+        diagnostics_.emitError(DiagnosticId::ConstraintNotSatisfied, candidates[0]->location, tmplName);
+        return "";
+    }
+
+    TemplateDecl* chosen = nullptr;
+    if (passing.size() == 1) {
+        chosen = passing[0];
+    } else {
+        for (size_t i = 0; i < passing.size(); ++i) {
+            bool beatsAll = true;
+            for (size_t j = 0; j < passing.size(); ++j) {
+                if (i == j) {
+                    continue;
+                }
+                const bool iSubsumesJ = subsumesConstraint(passing[i]->requiresClause, passing[j]->requiresClause);
+                const bool jSubsumesI = subsumesConstraint(passing[j]->requiresClause, passing[i]->requiresClause);
+                if (!iSubsumesJ || jSubsumesI) {
+                    beatsAll = false;
+                    break;
+                }
+            }
+            if (beatsAll) {
+                chosen = passing[i];
+                break;
+            }
+        }
+        if (chosen == nullptr) {
+            diagnostics_.emitError(DiagnosticId::AmbiguousOverload, passing[0]->location, tmplName);
+            return "";
+        }
     }
 
     std::string instKey = chosen->qualifiedName + "<";
@@ -1059,6 +1390,8 @@ std::string Sema::instantiateFunctionTemplate(
     cf->linkage = LinkageKind::CPlusPlus;
     cf->isInline = true;
     cf->isConstexpr = tmplFn->isConstexpr;
+    cf->isConsteval = tmplFn->isConsteval;
+    cf->isNoexcept = tmplFn->isNoexcept;
     cf->scopeNamespaces = chosen->scopeNamespaces;
     cf->isDeclarationOnly = tmplFn->isDeclarationOnly;
 
@@ -1077,7 +1410,7 @@ std::string Sema::instantiateFunctionTemplate(
         std::move(pTypes),
         cf->linkage,
         !cf->isDeclarationOnly,
-        cf->isConstexpr,
+        cf->isConstexpr || cf->isConsteval,
         false,
         "",
         cf
@@ -1122,11 +1455,130 @@ std::pair<uint64_t, uint64_t> Sema::typeSizeAndAlign(const Type& type) const
     return { elemSize, elemAlign };
 }
 
+bool Sema::isDerivedFrom(const std::string& derivedStruct, const std::string& baseStruct) const
+{
+    std::string cur = derivedStruct;
+    int guard = 0;
+    while (!cur.empty() && guard++ < 64) {
+        if (cur == baseStruct) {
+            return true;
+        }
+        const auto it = structs_.find(cur);
+        if (it == structs_.end()) {
+            break;
+        }
+        cur = it->second->baseStructName;
+    }
+    return false;
+}
+
+bool Sema::layoutPolymorphicClass(StructDecl* sd)
+{
+    StructDecl* base = nullptr;
+    if (!sd->baseStructName.empty()) {
+        auto bit = structs_.find(sd->baseStructName);
+        if (bit == structs_.end()) {
+            const size_t nsSep = sd->qualifiedName.rfind("::");
+            if (nsSep != std::string::npos) {
+                bit = structs_.find(sd->qualifiedName.substr(0, nsSep + 2) + sd->baseStructName);
+                if (bit != structs_.end()) {
+                    sd->baseStructName = bit->second->qualifiedName;
+                }
+            }
+        }
+        if (bit == structs_.end()) {
+            diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, sd->location, sd->baseStructName);
+            return false;
+        }
+        base = bit->second;
+        if (base->isFinal) {
+            diagnostics_.emitError(DiagnosticId::OverrideError, sd->location, base->qualifiedName);
+            return false;
+        }
+        if (!layoutStruct(base)) {
+            return false;
+        }
+        sd->baseStructName = base->qualifiedName;
+    }
+
+    bool anyVirtual = (base != nullptr && base->isPolymorphic);
+    for (FunctionDecl* m : sd->methods) {
+        if (m->isVirtual || m->isOverride || m->isPureVirtual) {
+            anyVirtual = true;
+            break;
+        }
+    }
+    sd->isPolymorphic = anyVirtual;
+
+    // Prepend base fields when first laying out this derived struct.
+    if (base != nullptr && !base->fields.empty()) {
+        std::vector<StructField> merged = base->fields;
+        merged.insert(merged.end(), sd->fields.begin(), sd->fields.end());
+        sd->fields = std::move(merged);
+    }
+
+    if (base != nullptr) {
+        sd->vtableMethods = base->vtableMethods;
+    }
+
+    for (FunctionDecl* m : sd->methods) {
+        int32_t matchedSlot = -1;
+        for (size_t i = 0; i < sd->vtableMethods.size(); ++i) {
+            if (sd->vtableMethods[i]->name == m->name && paramsSignatureMatch(sd->vtableMethods[i]->params, m->params)) {
+                matchedSlot = static_cast<int32_t>(i);
+                break;
+            }
+        }
+
+        if (matchedSlot >= 0) {
+            if (sd->vtableMethods[static_cast<size_t>(matchedSlot)]->isFinal) {
+                diagnostics_.emitError(DiagnosticId::OverrideError, m->location, m->name);
+                return false;
+            }
+            m->isVirtual = true;
+            m->vtableSlot = matchedSlot;
+            sd->vtableMethods[static_cast<size_t>(matchedSlot)] = m;
+        } else {
+            if (m->isOverride) {
+                diagnostics_.emitError(DiagnosticId::OverrideError, m->location, m->name);
+                return false;
+            }
+            if (m->isVirtual) {
+                m->vtableSlot = static_cast<int32_t>(sd->vtableMethods.size());
+                sd->vtableMethods.push_back(m);
+            }
+        }
+    }
+
+    sd->isAbstract = false;
+    for (const FunctionDecl* vm : sd->vtableMethods) {
+        if (vm != nullptr && vm->isPureVirtual) {
+            sd->isAbstract = true;
+            break;
+        }
+    }
+    return true;
+}
+
 bool Sema::layoutStruct(StructDecl* sd)
 {
+    if (sd == nullptr) {
+        return false;
+    }
+    if (laidOutStructs_.contains(sd)) {
+        return laidOutStructs_[sd];
+    }
+    laidOutStructs_[sd] = true;
+
+    if (!layoutPolymorphicClass(sd)) {
+        laidOutStructs_[sd] = false;
+        return false;
+    }
+
     // [SysV AMD64 ABI §3.1.2] Aggregate struct field alignment, padding, and tail alignment.
-    uint64_t offset = 0;
-    uint64_t maxAlign = 1;
+    // [Itanium C++ ABI §2.4] Reserve 8-byte primary vptr at offset 0 for polymorphic classes.
+    uint64_t offset = sd->isPolymorphic ? 8u : 0u;
+    uint64_t maxAlign = sd->isPolymorphic ? 8u : 1u;
 
     for (StructField& field : sd->fields) {
         field.type = resolveType(field.type, { });
@@ -1169,6 +1621,334 @@ bool Sema::layoutStruct(StructDecl* sd)
     }
 
     return true;
+}
+
+bool Sema::checkTemplateDefinitionPhase1(TemplateDecl* tmpl)
+{
+    if (tmpl == nullptr || tmpl->templatedFunction == nullptr || tmpl->templatedFunction->body == nullptr) {
+        return true;
+    }
+    // [ISO/IEC 14882:2024 §13.8.3] Check non-dependent names at template definition point.
+    std::unordered_set<std::string> tparams;
+    for (const TemplateParam& tp : tmpl->params) {
+        tparams.insert(tp.name);
+    }
+    std::unordered_set<std::string> localVars;
+    for (const ParamDecl& p : tmpl->templatedFunction->params) {
+        localVars.insert(p.name);
+        if (p.richType.base == BaseTypeKind::TemplateParam) {
+            tparams.insert(p.richType.structName);
+        }
+    }
+    if (!tmpl->templatedFunction->ownerStruct.empty()) {
+        const auto sit = structs_.find(tmpl->templatedFunction->ownerStruct);
+        if (sit != structs_.end()) {
+            for (const StructField& f : sit->second->fields) {
+                localVars.insert(f.name);
+            }
+        }
+    }
+
+    auto hasNamespaceSymbol = [&](const std::string& name) -> bool {
+        if (functions_.contains(name) || globals_.contains(name) || constants_.contains(name)
+            || structs_.contains(name) || enums_.contains(name) || concepts_.contains(name)) {
+            return true;
+        }
+        for (const TemplateDecl* td : templates_) {
+            if (td->name == name || td->qualifiedName == name) {
+                return true;
+            }
+        }
+        for (size_t n = tmpl->scopeNamespaces.size(); n > 0; --n) {
+            std::string prefix;
+            for (size_t i = 0; i < n; ++i) {
+                prefix.append(tmpl->scopeNamespaces[i]);
+                prefix.append("::");
+            }
+            const std::string qn = prefix + name;
+            if (functions_.contains(qn) || globals_.contains(qn) || constants_.contains(qn)
+                || structs_.contains(qn) || enums_.contains(qn) || concepts_.contains(qn)) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    auto checkExpr = [&](auto& selfExpr, const Expr* e) -> bool {
+        if (e == nullptr) {
+            return true;
+        }
+        if (const auto* ref = dynamic_cast<const DeclRefExpr*>(e)) {
+            if (!tparams.contains(ref->name) && !localVars.contains(ref->name) && !hasNamespaceSymbol(ref->name)) {
+                diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, ref->location, ref->name);
+                return false;
+            }
+            return true;
+        }
+        if (const auto* un = dynamic_cast<const UnaryExpr*>(e)) {
+            return selfExpr(selfExpr, un->operand);
+        }
+        if (const auto* inc = dynamic_cast<const IncDecExpr*>(e)) {
+            return selfExpr(selfExpr, inc->operand);
+        }
+        if (const auto* bin = dynamic_cast<const BinaryExpr*>(e)) {
+            return selfExpr(selfExpr, bin->lhs) && selfExpr(selfExpr, bin->rhs);
+        }
+        if (const auto* tern = dynamic_cast<const TernaryExpr*>(e)) {
+            return selfExpr(selfExpr, tern->condition) && selfExpr(selfExpr, tern->thenExpr) && selfExpr(selfExpr, tern->elseExpr);
+        }
+        if (const auto* cast = dynamic_cast<const CastExpr*>(e)) {
+            return selfExpr(selfExpr, cast->expr);
+        }
+        if (const auto* call = dynamic_cast<const CallExpr*>(e)) {
+            bool anyArgDep = false;
+            for (const Expr* a : call->args) {
+                if (isExprDependent(a, tparams)) {
+                    anyArgDep = true;
+                }
+                if (!selfExpr(selfExpr, a)) {
+                    return false;
+                }
+            }
+            if (const auto* memCallee = dynamic_cast<const MemberExpr*>(call->calleeExpr)) {
+                if (!selfExpr(selfExpr, memCallee->base)) {
+                    return false;
+                }
+            } else if ((call->calleeExpr == nullptr || dynamic_cast<const DeclRefExpr*>(call->calleeExpr) != nullptr)
+                && !call->callee.empty() && !anyArgDep && !tparams.contains(call->callee) && !hasNamespaceSymbol(call->callee)) {
+                diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, call->location, call->callee);
+                return false;
+            }
+        }
+        return true;
+    };
+
+    auto checkStmt = [&](auto& selfStmt, const Stmt* st) -> bool {
+        if (st == nullptr) {
+            return true;
+        }
+        if (const auto* blk = dynamic_cast<const CompoundStmt*>(st)) {
+            for (const Stmt* s : blk->statements) {
+                if (!selfStmt(selfStmt, s)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (const auto* vd = dynamic_cast<const VarDeclStmt*>(st)) {
+            localVars.insert(vd->name);
+            return checkExpr(checkExpr, vd->initializer);
+        }
+        if (const auto* rs = dynamic_cast<const ReturnStmt*>(st)) {
+            return checkExpr(checkExpr, rs->value);
+        }
+        if (const auto* es = dynamic_cast<const ExprStmt*>(st)) {
+            return checkExpr(checkExpr, es->expr);
+        }
+        if (const auto* ifs = dynamic_cast<const IfStmt*>(st)) {
+            return checkExpr(checkExpr, ifs->condition) && selfStmt(selfStmt, ifs->thenBranch) && selfStmt(selfStmt, ifs->elseBranch);
+        }
+        if (const auto* ws = dynamic_cast<const WhileStmt*>(st)) {
+            return checkExpr(checkExpr, ws->condition) && selfStmt(selfStmt, ws->body);
+        }
+        if (const auto* fs = dynamic_cast<const ForStmt*>(st)) {
+            return selfStmt(selfStmt, fs->init) && checkExpr(checkExpr, fs->condition) && checkExpr(checkExpr, fs->increment) && selfStmt(selfStmt, fs->body);
+        }
+        return true;
+    };
+
+    return checkStmt(checkStmt, tmpl->templatedFunction->body);
+}
+
+bool Sema::satisfiesConstraint(
+    const Expr* constraint,
+    const std::unordered_map<std::string, Type>& typeBindings,
+    const std::unordered_map<std::string, int64_t>& valBindings)
+{
+    if (constraint == nullptr) {
+        return true;
+    }
+    if (const auto* bin = dynamic_cast<const BinaryExpr*>(constraint)) {
+        if (bin->op == BinaryOp::LogicalAnd) {
+            return satisfiesConstraint(bin->lhs, typeBindings, valBindings)
+                && satisfiesConstraint(bin->rhs, typeBindings, valBindings);
+        }
+        if (bin->op == BinaryOp::LogicalOr) {
+            return satisfiesConstraint(bin->lhs, typeBindings, valBindings)
+                || satisfiesConstraint(bin->rhs, typeBindings, valBindings);
+        }
+    }
+    if (const auto* un = dynamic_cast<const UnaryExpr*>(constraint)) {
+        if (un->op == UnaryOp::LogicalNot) {
+            return !satisfiesConstraint(un->operand, typeBindings, valBindings);
+        }
+    }
+    if (const auto* qref = dynamic_cast<const QualifiedRefExpr*>(constraint)) {
+        std::string full;
+        for (size_t i = 0; i < qref->scopes.size(); ++i) {
+            if (i > 0) {
+                full.append("::");
+            }
+            full.append(qref->scopes[i]);
+        }
+        const std::string qname = full.empty() ? qref->name : (full + "::" + qref->name);
+        auto cit = concepts_.find(qname);
+        if (cit == concepts_.end()) {
+            cit = concepts_.find(qref->name);
+        }
+        if (cit != concepts_.end() && cit->second != nullptr) {
+            ConceptDecl* cd = cit->second;
+            std::unordered_map<std::string, Type> nestedTypes;
+            std::unordered_map<std::string, int64_t> nestedVals;
+            for (size_t i = 0; i < cd->params.size() && i < qref->templateArgs.size(); ++i) {
+                Type argT = resolveType(substituteType(qref->templateArgs[i], typeBindings), cd->scopeNamespaces);
+                nestedTypes[cd->params[i].name] = argT;
+            }
+            return satisfiesConstraint(cd->constraintExpr, nestedTypes, nestedVals);
+        }
+    }
+    if (const auto* rq = dynamic_cast<const RequiresExpr*>(constraint)) {
+        scopes_.emplace_back();
+        for (const ParamDecl& p : rq->params) {
+            Type pT = resolveType(substituteType(p.richType, typeBindings), activeNamespaces_);
+            pT.isReference = false;
+            scopes_.back()[p.name] = pT;
+        }
+        bool ok = true;
+        for (const RequiresRequirement& req : rq->requirements) {
+            Expr* cloned = cloneExpr(req.expr, typeBindings, valBindings, tu_);
+            const size_t snap = diagnostics_.snapshot();
+            if (cloned == nullptr || !analyzeExpr(cloned)) {
+                diagnostics_.restore(snap);
+                ok = false;
+                break;
+            }
+            if (req.hasReturnConstraint && !req.returnConceptName.empty()) {
+                auto rit = concepts_.find(req.returnConceptName);
+                if (rit != concepts_.end() && rit->second != nullptr && !rit->second->params.empty()) {
+                    std::unordered_map<std::string, Type> retBind;
+                    retBind[rit->second->params[0].name] = cloned->richType;
+                    if (!satisfiesConstraint(rit->second->constraintExpr, retBind, { })) {
+                        ok = false;
+                        break;
+                    }
+                }
+            }
+        }
+        scopes_.pop_back();
+        return ok;
+    }
+
+    Expr* cloned = cloneExpr(constraint, typeBindings, valBindings, tu_);
+    if (cloned == nullptr) {
+        return false;
+    }
+    const size_t snap = diagnostics_.snapshot();
+    if (!analyzeExpr(cloned)) {
+        diagnostics_.restore(snap);
+        return false;
+    }
+    int64_t val = 0;
+    if (!evalConstExpr(cloned, val)) {
+        return false;
+    }
+    return val != 0;
+}
+
+bool Sema::subsumesConstraint(const Expr* lhs, const Expr* rhs) const
+{
+    const auto normLhs = normalizeConstraintNode(lhs, concepts_);
+    const auto normRhs = normalizeConstraintNode(rhs, concepts_);
+    return subsumesNormalized(normLhs, normRhs);
+}
+
+std::string Sema::instantiateMemberTemplate(
+    TemplateDecl* td,
+    const std::vector<Type>& explicitArgs,
+    const std::string& receiverStruct,
+    bool isConstReceiver)
+{
+    if (td == nullptr || td->templatedFunction == nullptr) {
+        return "";
+    }
+    Type selfType { };
+    selfType.base = BaseTypeKind::Struct;
+    selfType.structName = receiverStruct;
+    selfType.isConst = isConstReceiver;
+
+    std::vector<Type> args;
+    args.push_back(selfType);
+    for (const Type& a : explicitArgs) {
+        args.push_back(resolveType(a, td->scopeNamespaces));
+    }
+    while (args.size() < td->params.size()) {
+        args.push_back(selfType);
+    }
+
+    std::unordered_map<std::string, Type> typeBindings;
+    std::unordered_map<std::string, int64_t> valBindings;
+    for (size_t i = 0; i < td->params.size() && i < args.size(); ++i) {
+        typeBindings[td->params[i].name] = args[i];
+    }
+    if (td->requiresClause != nullptr && !satisfiesConstraint(td->requiresClause, typeBindings, valBindings)) {
+        diagnostics_.emitError(DiagnosticId::ConstraintNotSatisfied, td->location, td->qualifiedName);
+        return "";
+    }
+
+    std::string instKey = td->qualifiedName + "<";
+    for (size_t i = 0; i < args.size(); ++i) {
+        if (i > 0) {
+            instKey.push_back(',');
+        }
+        instKey.append(formatTypeKey(args[i]));
+    }
+    instKey.push_back('>');
+    if (functions_.contains(instKey)) {
+        return instKey;
+    }
+
+    const FunctionDecl* tmplFn = td->templatedFunction;
+    auto fnOwned = std::make_unique<FunctionDecl>();
+    FunctionDecl* cf = fnOwned.get();
+    tu_->synthesizedNodes.push_back(std::move(fnOwned));
+
+    cf->location = tmplFn->location;
+    cf->name = instKey;
+    cf->qualifiedName = instKey;
+    cf->returnRichType = resolveType(substituteType(tmplFn->returnRichType, typeBindings), td->scopeNamespaces);
+    cf->returnType = cf->returnRichType.toTypeKind();
+    cf->linkage = LinkageKind::CPlusPlus;
+    cf->isInline = true;
+    cf->isConstexpr = tmplFn->isConstexpr;
+    cf->isConsteval = tmplFn->isConsteval;
+    cf->isNoexcept = tmplFn->isNoexcept;
+    cf->isMemberMethod = true;
+    cf->ownerStruct = receiverStruct;
+    cf->scopeNamespaces = td->scopeNamespaces;
+    cf->isDeclarationOnly = tmplFn->isDeclarationOnly;
+
+    std::vector<Type> pTypes;
+    for (const ParamDecl& p : tmplFn->params) {
+        ParamDecl cp = p;
+        cp.richType = resolveType(substituteType(p.richType, typeBindings), td->scopeNamespaces);
+        cp.type = cp.richType.toTypeKind();
+        pTypes.push_back(cp.richType);
+        cf->params.push_back(std::move(cp));
+    }
+    cf->body = dynamic_cast<CompoundStmt*>(cloneStmt(tmplFn->body, typeBindings, valBindings, tu_));
+
+    functions_[instKey] = FunctionSignature {
+        cf->returnRichType,
+        std::move(pTypes),
+        cf->linkage,
+        !cf->isDeclarationOnly,
+        cf->isConstexpr || cf->isConsteval,
+        true,
+        receiverStruct,
+        cf
+    };
+    tu_->functions.push_back(cf);
+    return instKey;
 }
 
 bool Sema::evalConstExpr(
@@ -1480,6 +2260,26 @@ bool Sema::evalConstExpr(
                             localEnv[lhsRef->name] = static_cast<int64_t>(static_cast<uint64_t>(localEnv[lhsRef->name]) << (rVal & 63));
                             return true;
                         }
+                        if (be->op == BinaryOp::CompoundMul) {
+                            localEnv[lhsRef->name] *= rVal;
+                            return true;
+                        }
+                        if (be->op == BinaryOp::CompoundDiv && rVal != 0) {
+                            localEnv[lhsRef->name] /= rVal;
+                            return true;
+                        }
+                        if (be->op == BinaryOp::CompoundBitAnd) {
+                            localEnv[lhsRef->name] &= rVal;
+                            return true;
+                        }
+                        if (be->op == BinaryOp::CompoundBitOr) {
+                            localEnv[lhsRef->name] |= rVal;
+                            return true;
+                        }
+                        if (be->op == BinaryOp::CompoundBitXor) {
+                            localEnv[lhsRef->name] ^= rVal;
+                            return true;
+                        }
                     }
                 }
                 if (const auto* inc = dynamic_cast<const IncDecExpr*>(es->expr)) {
@@ -1527,6 +2327,48 @@ bool Sema::evalConstExpr(
                 }
                 return true;
             }
+            if (const auto* fs = dynamic_cast<const ForStmt*>(st)) {
+                if (fs->init != nullptr && !self(self, fs->init)) {
+                    return false;
+                }
+                while (true) {
+                    if (fs->condition != nullptr) {
+                        int64_t c = 0;
+                        if (!evalConstExpr(fs->condition, c, &localEnv)) {
+                            return false;
+                        }
+                        if (c == 0) {
+                            break;
+                        }
+                    }
+                    if (!self(self, fs->body)) {
+                        return false;
+                    }
+                    if (didReturn) {
+                        return true;
+                    }
+                    if (didBreak) {
+                        didBreak = false;
+                        break;
+                    }
+                    didContinue = false;
+                    if (fs->increment != nullptr) {
+                        if (const auto* inc = dynamic_cast<const IncDecExpr*>(fs->increment)) {
+                            if (const auto* lhsRef = dynamic_cast<const DeclRefExpr*>(inc->operand)) {
+                                localEnv[lhsRef->name] += inc->isIncrement ? 1 : -1;
+                            }
+                        } else {
+                            int64_t dummy = 0;
+                            evalConstExpr(fs->increment, dummy, &localEnv);
+                        }
+                    }
+                }
+                return true;
+            }
+            if (const auto* ic = dynamic_cast<const IfConstevalStmt*>(st)) {
+                const Stmt* chosenBranch = ic->isNegated ? ic->runtimeBranch : ic->constevalBranch;
+                return chosenBranch == nullptr || self(self, chosenBranch);
+            }
             if (dynamic_cast<const BreakStmt*>(st) != nullptr) {
                 didBreak = true;
                 return true;
@@ -1554,7 +2396,8 @@ bool Sema::analyzeFunction(FunctionDecl* func)
     activeNamespaces_ = func->scopeNamespaces;
     activeStruct_ = func->isMemberMethod ? func->ownerStruct : "";
 
-    if (func->isMemberMethod && !func->ownerStruct.empty()) {
+    const bool isExplicitObj = !func->params.empty() && func->params[0].isExplicitObject;
+    if (func->isMemberMethod && !func->ownerStruct.empty() && !isExplicitObj) {
         Type thisPtr { };
         thisPtr.base = BaseTypeKind::Struct;
         thisPtr.structName = func->ownerStruct;
@@ -1571,6 +2414,13 @@ bool Sema::analyzeFunction(FunctionDecl* func)
     }
 
     for (const ParamDecl& param : func->params) {
+        if (!param.richType.isPointer() && !param.richType.isReference && param.richType.base == BaseTypeKind::Struct) {
+            const auto sit = structs_.find(param.richType.structName);
+            if (sit != structs_.end() && sit->second->isAbstract) {
+                diagnostics_.emitError(DiagnosticId::AbstractClassInstantiation, param.location, param.richType.structName);
+                return false;
+            }
+        }
         if (!scopes_.back().emplace(param.name, param.richType).second) {
             diagnostics_.emitError(DiagnosticId::DuplicateDeclaration, param.location, param.name);
             return false;
@@ -1583,15 +2433,22 @@ bool Sema::analyzeFunction(FunctionDecl* func)
         }
     }
 
+    const bool savedConstEval = inConstEvalContext_;
+    if (func->isConsteval) {
+        inConstEvalContext_ = true;
+    }
+
     bool alwaysReturns = false;
     for (Stmt* stmt : func->body->statements) {
         bool stmtReturns = false;
         if (!analyzeStmt(stmt, func->returnRichType, stmtReturns)) {
+            inConstEvalContext_ = savedConstEval;
             return false;
         }
         alwaysReturns = alwaysReturns || stmtReturns;
     }
 
+    inConstEvalContext_ = savedConstEval;
     activeStruct_.clear();
     if (func->returnRichType.base != BaseTypeKind::Void && !func->returnRichType.isPointer() && !alwaysReturns) {
         // [ISO/IEC 14882:2024 §6.9.3.1] Falling off the end of main returns 0 implicitly.
@@ -1634,10 +2491,28 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
 
     if (auto* varDecl = dynamic_cast<VarDeclStmt*>(stmt)) {
         varDecl->richType = resolveType(varDecl->richType, activeNamespaces_);
+        if (varDecl->richType.base == BaseTypeKind::Auto) {
+            if (varDecl->initializer == nullptr || !analyzeExpr(varDecl->initializer)) {
+                diagnostics_.emitError(DiagnosticId::TypeMismatch, varDecl->location, varDecl->name);
+                return false;
+            }
+            Type deduced = varDecl->initializer->richType;
+            deduced.isConst = varDecl->richType.isConst;
+            deduced.isReference = varDecl->richType.isReference;
+            deduced.isPointeeConst = deduced.isPointeeConst || varDecl->richType.isPointeeConst;
+            varDecl->richType = deduced;
+        }
         varDecl->type = varDecl->richType.toTypeKind();
         if (varDecl->richType.base == BaseTypeKind::Void && !varDecl->richType.isPointer()) {
             diagnostics_.emitError(DiagnosticId::TypeMismatch, varDecl->location, varDecl->name);
             return false;
+        }
+        if (varDecl->richType.base == BaseTypeKind::Struct && !varDecl->richType.isPointer() && !varDecl->richType.isReference) {
+            const auto sit = structs_.find(varDecl->richType.structName);
+            if (sit != structs_.end() && sit->second->isAbstract) {
+                diagnostics_.emitError(DiagnosticId::AbstractClassInstantiation, varDecl->location, varDecl->richType.structName);
+                return false;
+            }
         }
         if (varDecl->initializer != nullptr) {
             if (!analyzeExpr(varDecl->initializer)) {
@@ -1651,6 +2526,15 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                 int64_t val = 0;
                 if (evalConstExpr(varDecl->initializer, val)) {
                     constants_[varDecl->name] = val;
+                    auto folded = std::make_unique<IntLiteralExpr>();
+                    folded->location = varDecl->initializer->location;
+                    folded->value = val;
+                    folded->richType = varDecl->richType;
+                    folded->inferredType = varDecl->richType.toTypeKind();
+                    folded->is64Bit = (varDecl->richType.scalarSizeBytes() == 8);
+                    folded->isUnsigned = varDecl->richType.isUnsigned();
+                    varDecl->initializer = folded.get();
+                    tu_->synthesizedNodes.push_back(std::move(folded));
                 }
             }
         }
@@ -1762,6 +2646,56 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
         if (loopDepth_ <= 0) {
             diagnostics_.emitError(DiagnosticId::VerifierFailure, cs->location, "continue outside loop");
             return false;
+        }
+        return true;
+    }
+
+    if (auto* ic = dynamic_cast<IfConstevalStmt*>(stmt)) {
+        const bool saved = inConstEvalContext_;
+        if (!ic->isNegated) {
+            inConstEvalContext_ = true;
+        }
+        bool thenRet = false;
+        if (!analyzeStmt(ic->constevalBranch, expectedReturn, thenRet)) {
+            inConstEvalContext_ = saved;
+            return false;
+        }
+        inConstEvalContext_ = saved;
+        bool elseRet = false;
+        if (ic->runtimeBranch != nullptr) {
+            if (!analyzeStmt(ic->runtimeBranch, expectedReturn, elseRet)) {
+                return false;
+            }
+        }
+        outAlwaysReturns = thenRet && (ic->runtimeBranch != nullptr && elseRet);
+        return true;
+    }
+
+    if (auto* ts = dynamic_cast<TryStmt*>(stmt)) {
+        if (target_.noExceptions) {
+            diagnostics_.emitError(DiagnosticId::ExceptionsDisabled, ts->location, "try");
+            return false;
+        }
+        bool tryRet = false;
+        if (!analyzeStmt(ts->tryBody, expectedReturn, tryRet)) {
+            return false;
+        }
+        for (CatchClause& cc : ts->catches) {
+            scopes_.emplace_back();
+            if (!cc.isCatchAll) {
+                cc.catchType = resolveType(cc.catchType, activeNamespaces_);
+                if (!cc.varName.empty()) {
+                    Type bindT = cc.catchType;
+                    bindT.isReference = false;
+                    scopes_.back()[cc.varName] = bindT;
+                }
+            }
+            bool catchRet = false;
+            if (!analyzeStmt(cc.body, expectedReturn, catchRet)) {
+                scopes_.pop_back();
+                return false;
+            }
+            scopes_.pop_back();
         }
         return true;
     }
@@ -2159,6 +3093,67 @@ bool Sema::analyzeExpr(Expr* expr)
         return true;
     }
 
+    if (auto* th = dynamic_cast<ThrowExpr*>(expr)) {
+        if (target_.noExceptions) {
+            diagnostics_.emitError(DiagnosticId::ExceptionsDisabled, th->location, "throw");
+            return false;
+        }
+        if (!th->isRethrow && th->value != nullptr) {
+            if (!analyzeExpr(th->value)) {
+                return false;
+            }
+        }
+        th->richType = Type::fromTypeKind(TypeKind::Void);
+        th->inferredType = TypeKind::Void;
+        return true;
+    }
+
+    if (auto* dc = dynamic_cast<DynamicCastExpr*>(expr)) {
+        if (target_.noRtti) {
+            diagnostics_.emitError(DiagnosticId::RttiDisabled, dc->location, "dynamic_cast");
+            return false;
+        }
+        if (!analyzeExpr(dc->expr)) {
+            return false;
+        }
+        dc->targetType = resolveType(dc->targetType, activeNamespaces_);
+        if (!dc->expr->richType.isPointer() || !dc->targetType.isPointer()) {
+            diagnostics_.emitError(DiagnosticId::TypeMismatch, dc->location, "dynamic_cast");
+            return false;
+        }
+        dc->richType = dc->targetType;
+        dc->inferredType = dc->targetType.toTypeKind();
+        return true;
+    }
+
+    if (auto* ti = dynamic_cast<TypeidExpr*>(expr)) {
+        if (target_.noRtti) {
+            diagnostics_.emitError(DiagnosticId::RttiDisabled, ti->location, "typeid");
+            return false;
+        }
+        if (ti->isType) {
+            ti->queryType = resolveType(ti->queryType, activeNamespaces_);
+        } else if (!analyzeExpr(ti->queryExpr)) {
+            return false;
+        }
+        Type tinfo { };
+        tinfo.base = BaseTypeKind::Struct;
+        tinfo.structName = "std::type_info";
+        tinfo.isReference = true;
+        tinfo.isPointeeConst = true;
+        ti->richType = tinfo;
+        ti->inferredType = TypeKind::Int64;
+        return true;
+    }
+
+    if (auto* rq = dynamic_cast<RequiresExpr*>(expr)) {
+        const bool ok = satisfiesConstraint(rq, { }, { });
+        rq->richType = Type::fromTypeKind(TypeKind::Bool);
+        rq->inferredType = TypeKind::Bool;
+        (void)ok;
+        return true;
+    }
+
     if (auto* binary = dynamic_cast<BinaryExpr*>(expr)) {
         if (binary->op == BinaryOp::Assign || binary->op >= BinaryOp::CompoundAdd) {
             if (!analyzeExpr(binary->lhs) || !binary->lhs->isLValue || !analyzeExpr(binary->rhs)) {
@@ -2176,6 +3171,13 @@ bool Sema::analyzeExpr(Expr* expr)
 
         if (!analyzeExpr(binary->lhs) || !analyzeExpr(binary->rhs)) {
             return false;
+        }
+        if ((binary->op == BinaryOp::Eq || binary->op == BinaryOp::Ne)
+            && binary->lhs->richType.structName == "std::type_info"
+            && binary->rhs->richType.structName == "std::type_info") {
+            binary->richType = Type::fromTypeKind(TypeKind::Bool);
+            binary->inferredType = TypeKind::Bool;
+            return true;
         }
         if (!isScalarOrPointer(binary->lhs->richType) || !isScalarOrPointer(binary->rhs->richType)) {
             diagnostics_.emitError(DiagnosticId::TypeMismatch, binary->location, "binary operand");
@@ -2232,6 +3234,7 @@ bool Sema::analyzeExpr(Expr* expr)
                 return false;
             }
             Type objT = mem->base->richType;
+            objT.isReference = false;
             if (mem->isArrow) {
                 if (!objT.isPointer()) {
                     diagnostics_.emitError(DiagnosticId::TypeMismatch, call->location, mem->memberName);
@@ -2239,17 +3242,67 @@ bool Sema::analyzeExpr(Expr* expr)
                 }
                 --objT.pointerDepth;
             }
-            const std::string methodSym = objT.structName + "::" + mem->memberName;
-            const auto fit = functions_.find(methodSym);
+            if (objT.structName == "std::type_info" && mem->memberName == "name") {
+                if (!call->args.empty()) {
+                    diagnostics_.emitError(DiagnosticId::ArgumentCountMismatch, call->location, "std::type_info::name");
+                    return false;
+                }
+                call->resolvedCallee = "std::type_info::name";
+                Type strT { };
+                strT.base = BaseTypeKind::Int8;
+                strT.pointerDepth = 1;
+                strT.isPointeeConst = true;
+                call->richType = strT;
+                call->inferredType = TypeKind::Int64;
+                return true;
+            }
+
+            std::string resolvedMethodSym;
+            auto fit = functions_.end();
+            std::string curStruct = objT.structName;
+            int depth = 0;
+            while (!curStruct.empty() && depth++ < 64) {
+                const std::string candSym = curStruct + "::" + mem->memberName;
+                fit = functions_.find(candSym);
+                if (fit != functions_.end()) {
+                    resolvedMethodSym = candSym;
+                    break;
+                }
+                for (TemplateDecl* td : templates_) {
+                    if (td->templatedFunction != nullptr && td->qualifiedName == candSym
+                        && !td->templatedFunction->params.empty() && td->templatedFunction->params[0].isExplicitObject) {
+                        const bool isConstRec = objT.isConst || objT.isPointeeConst;
+                        const std::string instSym = instantiateMemberTemplate(td, call->templateArgs, objT.structName, isConstRec);
+                        if (!instSym.empty()) {
+                            resolvedMethodSym = instSym;
+                            fit = functions_.find(instSym);
+                        }
+                        break;
+                    }
+                }
+                if (fit != functions_.end()) {
+                    break;
+                }
+                const auto sit = structs_.find(curStruct);
+                if (sit == structs_.end()) {
+                    break;
+                }
+                curStruct = sit->second->baseStructName;
+            }
+
             if (fit == functions_.end()) {
-                diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, call->location, methodSym);
+                diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, call->location, objT.structName + "::" + mem->memberName);
                 return false;
             }
-            if (call->args.size() != fit->second.paramTypes.size()) {
-                diagnostics_.emitError(DiagnosticId::ArgumentCountMismatch, call->location, methodSym);
+            const bool isExplicitObj = fit->second.decl != nullptr
+                && !fit->second.decl->params.empty()
+                && fit->second.decl->params[0].isExplicitObject;
+            const size_t expectedArgs = isExplicitObj ? (fit->second.paramTypes.size() - 1) : fit->second.paramTypes.size();
+            if (call->args.size() != expectedArgs) {
+                diagnostics_.emitError(DiagnosticId::ArgumentCountMismatch, call->location, resolvedMethodSym);
                 return false;
             }
-            call->resolvedCallee = methodSym;
+            call->resolvedCallee = resolvedMethodSym;
             call->richType = fit->second.returnType;
             call->inferredType = call->richType.toTypeKind();
             return true;
@@ -2310,6 +3363,16 @@ bool Sema::analyzeExpr(Expr* expr)
         call->resolvedCallee = lookupName;
         call->richType = it->second.returnType;
         call->inferredType = call->richType.toTypeKind();
+        if (it->second.decl != nullptr && it->second.decl->isConsteval) {
+            int64_t ceVal = 0;
+            if (evalConstExpr(call, ceVal)) {
+                call->hasConstevalValue = true;
+                call->constevalValue = ceVal;
+            } else if (!inConstEvalContext_) {
+                diagnostics_.emitError(DiagnosticId::ConstEvalRequired, call->location, lookupName);
+                return false;
+            }
+        }
         return true;
     }
 

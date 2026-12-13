@@ -56,6 +56,19 @@ enum class TokenKind {
     KwAsm, ///< Keyword asm or __asm__.
     KwTemplate, ///< Keyword template.
     KwTypename, ///< Keyword typename.
+    KwConcept, ///< Keyword concept.
+    KwRequires, ///< Keyword requires.
+    KwConsteval, ///< Keyword consteval.
+    KwVirtual, ///< Keyword virtual.
+    KwOverride, ///< Context keyword override.
+    KwFinal, ///< Context keyword final.
+    KwDynamicCast, ///< Keyword dynamic_cast.
+    KwTypeid, ///< Keyword typeid.
+    KwTry, ///< Keyword try.
+    KwCatch, ///< Keyword catch.
+    KwThrow, ///< Keyword throw.
+    KwNoexcept, ///< Keyword noexcept.
+    KwAuto, ///< Keyword auto.
     KwPublic, ///< Keyword public.
     KwPrivate, ///< Keyword private.
     KwStaticCast, ///< Keyword static_cast.

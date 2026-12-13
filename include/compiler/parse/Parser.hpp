@@ -95,6 +95,7 @@ private:
      * @param isInline True if inline specifier appeared.
      * @param isConstexpr True if constexpr specifier appeared.
      * @param isExtern True if extern specifier appeared.
+     * @param isConsteval True if consteval specifier appeared.
      * @return True on success.
      */
     bool parseFunctionOrGlobal(
@@ -103,7 +104,22 @@ private:
         bool isStatic,
         bool isInline,
         bool isConstexpr,
-        bool isExtern);
+        bool isExtern,
+        bool isConsteval = false);
+
+    /**
+     * @brief Parse a parenthesized function or method parameter list.
+     * @param outParams Output vector of parsed parameter descriptors.
+     * @param allowExplicitObject True to accept C++23 leading this parameter.
+     * @return True when the parameter list and closing ')' succeed.
+     */
+    bool parseParamList(std::vector<ParamDecl>& outParams, bool allowExplicitObject);
+
+    /**
+     * @brief Parse a concept requires clause or standalone requires expression.
+     * @return Parsed constraint expression, or nullptr on syntax error.
+     */
+    Expr* parseRequiresExpr();
 
     /**
      * @brief Parse optional [[...]] or __attribute__((...)) annotations.
@@ -327,6 +343,8 @@ private:
     size_t cursor_ { 0 }; ///< Current token index.
     std::vector<std::string> namespaceStack_; ///< Active enclosing namespaces.
     std::vector<std::string> knownTypeNames_; ///< Declared struct, enum, alias, and template names.
+    std::vector<std::string> knownConceptNames_; ///< Declared concept names for shorthand constraints.
+    std::vector<TemplateDecl*> pendingTemplates_; ///< Member templates queued inside struct definitions.
     bool insideTemplateHeader_ { false }; ///< True while parsing template parameter or pattern.
     bool silentProbe_ { false }; ///< True during speculative lookahead parsing.
 };
