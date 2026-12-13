@@ -2,7 +2,7 @@
 
 A sovereign, clean-room **C++23** (`ISO/IEC 14882:2024`) compiler targeting the **x86-64** architecture (`x86_64-unknown-posixos`), developed in a **`linux-amd64`** host environment for the clean-sheet operating system in `../posixos`.
 
-**Current Status:** Phase 1 Complete — Freestanding kernel bring-up delivered: preprocessor & freestanding CLI flags, core C++23 front-end/Sema (`namespaces`, `structs`, `[[gnu::packed]]`, `enums`, bounded templates, `constexpr`/`static_assert`), privileged x86-64 inline assembly, multi-section ELF64 (`.text`, `.rodata`, `.data`, `.bss`, `R_X86_64_PC32`/`PLT32`), 5 sovereign freestanding `stdlib/` headers (`cstdint`, `cstddef`, `type_traits`, `bit`, `span`), 16/16 Clang/GCC differential oracle parity, and live higher-half QEMU x86-64 kernel boot verified. See [docs/reports/phase0-engineering-report.pdf](docs/reports/phase0-engineering-report.pdf).
+**Current Status:** Phase 1 Complete — Freestanding kernel bring-up delivered: preprocessor & freestanding CLI flags, core C++23 front-end/Sema (`namespaces`, `structs`, `[[gnu::packed]]`, `enums`, bounded templates, `constexpr`/`static_assert`), privileged x86-64 inline assembly, multi-section ELF64 (`.text`, `.rodata`, `.data`, `.bss`, `R_X86_64_PC32`/`PLT32`), 5 sovereign freestanding `stdlib/` headers (`cstdint`, `cstddef`, `type_traits`, `bit`, `span`), 16/16 Clang/GCC differential oracle parity, and live higher-half QEMU x86-64 kernel boot verified. See [docs/reports/phase1-engineering-report.pdf](docs/reports/phase1-engineering-report.pdf).
 
 ---
 
@@ -47,6 +47,7 @@ Development runs under a two-tier LLM workflow governed by [AGENTS.md](AGENTS.md
 * [CONTRIBUTING.md](CONTRIBUTING.md) — Git commit convention, traceability trailers, and atomicity rules.
 * [docs/reports/cpp23-compiler-proposal.pdf](docs/reports/cpp23-compiler-proposal.pdf) — 2-page A4 architectural complexity proposal evaluating Options A, B, and C.
 * [docs/reports/phase0-engineering-report.pdf](docs/reports/phase0-engineering-report.pdf) — 2-page A4 Phase 0 technical engineering report detailing the delivered vertical slice and verification results.
+* [docs/reports/phase1-engineering-report.pdf](docs/reports/phase1-engineering-report.pdf) — 2-page A4 Phase 1 technical engineering report detailing freestanding kernel bring-up, `stdlib/` headers, QEMU boot audit, and telemetry dashboard.
 * [docs/dashboard/index.html](docs/dashboard/index.html) — Interactive Doxygen documentation coverage and GCC `gcov` test coverage dashboard (data in [docs/dashboard/metrics.json](docs/dashboard/metrics.json)).
 
 ---
