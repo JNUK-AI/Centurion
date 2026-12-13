@@ -1,0 +1,222 @@
+@startuml ir-and-backend
+title HIR, SSA, x86-64 MIR, Encoder, and ELF64 UML 2.5 Contract
+
+skinparam monochrome false
+skinparam shadowing false
+
+package "compiler::hir" {
+    enum SysVArgClass {
+        Integer
+        NoClass
+    }
+
+    class TypeLayout {
+        +sizeBytes : uint64_t
+        +alignBytes : uint64_t
+    }
+
+    class ABIInfo {
+        -target_ : const TargetInfo&
+        +computeItaniumLayout(type : TypeKind) : TypeLayout
+        +mangleItaniumSymbol(func : const FunctionDecl&) : std::string
+        +classifySysVArg(type : TypeKind) : SysVArgClass
+        +{static} sysVParamRegisterIndex(paramIndex : size_t) : int
+    }
+
+    class HIRModule {
+        +functions : std::vector<HIRFunction>
+        +mangledSymbols : std::unordered_map<std::string, std::string>
+    }
+
+    class HIRLowerer {
+        +lower(tu : const TranslationUnit&, abi : const ABIInfo&) : HIRModule
+    }
+
+    class HIRVerifier {
+        +verify(module : const HIRModule&, diag : DiagnosticsEngine&) : bool
+    }
+
+    HIRLowerer ..> ABIInfo
+    HIRLowerer ..> HIRModule
+    HIRVerifier ..> HIRModule
+}
+
+package "compiler::ssa" {
+    enum SSAOpcode {
+        ConstInt
+        Param
+        Alloca
+        Load
+        Store
+        Unary
+        Binary
+        Call
+        Branch
+        CondBranch
+        Return
+    }
+
+    class SSAInstruction {
+        +id : uint32_t
+        +opcode : SSAOpcode
+        +type : TypeKind
+        +immValue : int64_t
+        +operands : std::vector<uint32_t>
+        +callee : std::string
+        +targetBlockA : uint32_t
+        +targetBlockB : uint32_t
+        +hasResult : bool
+    }
+
+    class SSABasicBlock {
+        +id : uint32_t
+        +label : std::string
+        +instructions : std::vector<SSAInstruction>
+        +predecessors : std::vector<uint32_t>
+        +successors : std::vector<uint32_t>
+    }
+
+    class SSAFunction {
+        +symbolName : std::string
+        +returnType : TypeKind
+        +paramTypes : std::vector<TypeKind>
+        +blocks : std::vector<SSABasicBlock>
+        +nextValueId : uint32_t
+    }
+
+    class SSAModule {
+        +functions : std::vector<SSAFunction>
+    }
+
+    class SSABuilder {
+        +build(hir : const HIRModule&) : SSAModule
+    }
+
+    class SSAVerifier {
+        +verify(module : const SSAModule&, diag : DiagnosticsEngine&) : bool
+    }
+
+    SSAModule *-- SSAFunction
+    SSAFunction *-- SSABasicBlock
+    SSABasicBlock *-- SSAInstruction
+    SSAInstruction --> SSAOpcode
+    SSABuilder ..> HIRModule
+    SSABuilder ..> SSAModule
+    SSAVerifier ..> SSAModule
+}
+
+package "compiler::x64" {
+    enum X64Register {
+        RAX
+        RBX
+        RCX
+        RDX
+        RSI
+        RDI
+        RBP
+        RSP
+        R8
+        R9
+        R10
+        R11
+        R12
+        R13
+        R14
+        R15
+    }
+
+    enum X64Mnemonic {
+        Push
+        Pop
+        Mov
+        Movsxd
+        Lea
+        Add
+        Sub
+        Imul
+        Cdq
+        Cqo
+        Idiv
+        And
+        Or
+        Xor
+        Not
+        Neg
+        Shl
+        Sar
+        Cmp
+        Setcc
+        Movzx
+        Test
+        Jmp
+        Jcc
+        Call
+        Ret
+        Label
+    }
+
+    enum RelocationKind {
+        None
+        PLT32
+        PC32
+        Abs32S
+        Abs64
+    }
+
+    class X64Function {
+        +symbolName : std::string
+        +frameSizeBytes : uint32_t
+        +instructions : std::vector<X64Instruction>
+        +usesRedZone : bool
+    }
+
+    class X64Module {
+        +functions : std::vector<X64Function>
+        +relocationModel : CodeModel
+    }
+
+    class X64Machine {
+        -target_ : const TargetInfo&
+        +lower(ssa : const SSAModule&) : X64Module
+    }
+
+    class MIRVerifier {
+        +verify(mir : const X64Module&, target : const TargetInfo&, diag : DiagnosticsEngine&) : bool
+    }
+
+    class EncodedModule {
+        +functions : std::vector<EncodedFunction>
+        +textBytes : std::vector<uint8_t>
+        +relocations : std::vector<X64Relocation>
+        +symbolOffsets : std::unordered_map<std::string, uint64_t>
+    }
+
+    class X64Encoder {
+        +encode(mir : const X64Module&, diag : DiagnosticsEngine&) : EncodedModule
+    }
+
+    enum ELFOutputKind {
+        RelocatableObject
+        StaticExecutable
+    }
+
+    class ELF64Writer {
+        +writeObject(encoded : const EncodedModule&) : std::vector<uint8_t>
+        +writeExecutable(encoded : const EncodedModule&, entrySymbol : std::string_view) : std::vector<uint8_t>
+        +writeToFile(path : std::string_view, bytes : const std::vector<uint8_t>&, executable : bool) : bool
+    }
+
+    class ELFValidator {
+        +validate(elfBytes : const std::vector<uint8_t>&, expectedKind : ELFOutputKind, diag : DiagnosticsEngine&) : bool
+    }
+
+    X64Machine ..> SSAModule
+    X64Machine ..> X64Module
+    MIRVerifier ..> X64Module
+    X64Encoder ..> X64Module
+    X64Encoder ..> EncodedModule
+    ELF64Writer ..> EncodedModule
+    ELFValidator ..> ELFOutputKind
+}
+
+@enduml

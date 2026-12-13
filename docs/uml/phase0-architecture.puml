@@ -1,0 +1,87 @@
+@startuml phase0-architecture
+title Sovereign C++23 x86-64 Compiler - Phase 0 Package Dependency DAG
+
+skinparam packageStyle rectangle
+skinparam monochrome false
+skinparam shadowing false
+
+package "compiler::target" as target {
+    [TargetInfo]
+    [DataLayout]
+}
+
+package "compiler::diag" as diag {
+    [SourceManager]
+    [DiagnosticsEngine]
+}
+
+package "compiler::lex" as lex {
+    [Token]
+    [Lexer]
+}
+
+package "compiler::parse" as parse {
+    [AST]
+    [ASTContext]
+    [Parser]
+    [ASTVerifier]
+}
+
+package "compiler::sema" as sema {
+    [Sema]
+}
+
+package "compiler::hir" as hir {
+    [ABIInfo]
+    [HIR]
+    [HIRVerifier]
+}
+
+package "compiler::ssa" as ssa {
+    [SSA]
+    [SSAVerifier]
+}
+
+package "compiler::x64" as x64 {
+    [X64Machine]
+    [MIRVerifier]
+    [X64Encoder]
+    [ELF64Writer]
+    [ELFValidator]
+}
+
+package "compiler::driver" as driver {
+    [CompilerDriver]
+}
+
+' Strict Directed Acyclic Graph (DAG): lower layers never depend on upper layers
+lex --> diag
+
+parse --> lex
+parse --> diag
+
+sema --> parse
+sema --> target
+sema --> diag
+
+hir --> parse
+hir --> target
+hir --> diag
+
+ssa --> hir
+ssa --> diag
+
+x64 --> ssa
+x64 --> target
+x64 --> diag
+
+driver --> target
+driver --> diag
+driver --> lex
+driver --> parse
+driver --> sema
+driver --> hir
+driver --> ssa
+driver --> x64
+
+@enduml

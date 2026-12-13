@@ -1,0 +1,240 @@
+@startuml frontend-pipeline
+title Front-End Pipeline UML 2.5 Contract (Lex, Parse, AST, Sema)
+
+skinparam monochrome false
+skinparam shadowing false
+
+package "compiler::lex" {
+    enum TokenKind {
+        EndOfFile
+        Identifier
+        IntLiteral
+        StringLiteral
+        KwInt
+        KwLong
+        KwBool
+        KwVoid
+        KwReturn
+        KwIf
+        KwElse
+        KwTrue
+        KwFalse
+        KwExtern
+        LParen
+        RParen
+        LBrace
+        RBrace
+        Comma
+        Semicolon
+        Plus
+        Minus
+        Star
+        Slash
+        Percent
+        Amp
+        Pipe
+        Caret
+        Tilde
+        Bang
+        ShiftLeft
+        ShiftRight
+        Equal
+        EqualEqual
+        BangEqual
+        Less
+        LessEqual
+        Greater
+        GreaterEqual
+    }
+
+    class Token {
+        +kind : TokenKind
+        +lexeme : std::string
+        +location : SourceLocation
+        +intValue : int64_t
+        +isHex : bool
+    }
+
+    class Lexer {
+        -sourceManager_ : const SourceManager&
+        -diagnostics_ : DiagnosticsEngine&
+        -fileId_ : uint32_t
+        +tokenize() : std::vector<Token>
+        +nextToken() : Token
+    }
+
+    Lexer ..> Token
+    Token --> TokenKind
+}
+
+package "compiler::parse" {
+    enum TypeKind {
+        Void
+        Bool
+        Int32
+        Int64
+    }
+
+    enum LinkageKind {
+        CPlusPlus
+        ExternC
+    }
+
+    enum UnaryOp {
+        Negate
+        BitNot
+        LogicalNot
+    }
+
+    enum BinaryOp {
+        Add
+        Sub
+        Mul
+        Div
+        Mod
+        BitAnd
+        BitOr
+        BitXor
+        Shl
+        Shr
+        Eq
+        Ne
+        Lt
+        Le
+        Gt
+        Ge
+        Assign
+    }
+
+    abstract class ASTNode {
+        +location : SourceLocation
+    }
+
+    abstract class Expr {
+        +inferredType : TypeKind
+    }
+
+    abstract class Stmt
+
+    class IntLiteralExpr {
+        +value : int64_t
+        +is64Bit : bool
+    }
+
+    class BoolLiteralExpr {
+        +value : bool
+    }
+
+    class DeclRefExpr {
+        +name : std::string
+    }
+
+    class UnaryExpr {
+        +op : UnaryOp
+        +operand : Expr*
+    }
+
+    class BinaryExpr {
+        +op : BinaryOp
+        +lhs : Expr*
+        +rhs : Expr*
+    }
+
+    class CallExpr {
+        +callee : std::string
+        +args : std::vector<Expr*>
+    }
+
+    class VarDeclStmt {
+        +type : TypeKind
+        +name : std::string
+        +initializer : Expr*
+    }
+
+    class ReturnStmt {
+        +value : Expr*
+    }
+
+    class ExprStmt {
+        +expr : Expr*
+    }
+
+    class IfStmt {
+        +condition : Expr*
+        +thenBranch : Stmt*
+        +elseBranch : Stmt*
+    }
+
+    class CompoundStmt {
+        +statements : std::vector<Stmt*>
+    }
+
+    class ParamDecl {
+        +type : TypeKind
+        +name : std::string
+        +location : SourceLocation
+    }
+
+    class FunctionDecl {
+        +name : std::string
+        +returnType : TypeKind
+        +linkage : LinkageKind
+        +params : std::vector<ParamDecl>
+        +body : CompoundStmt*
+        +isDeclarationOnly : bool
+    }
+
+    class TranslationUnit {
+        +functions : std::vector<FunctionDecl*>
+    }
+
+    class ASTContext {
+        -nodes_ : std::vector<std::unique_ptr<ASTNode>>
+        +create<T>(args...) : T*
+        +nodeCount() : size_t
+    }
+
+    class Parser {
+        -tokens_ : const std::vector<Token>&
+        -context_ : ASTContext&
+        -diagnostics_ : DiagnosticsEngine&
+        +parseTranslationUnit() : TranslationUnit*
+    }
+
+    class ASTVerifier {
+        +verify(tu : const TranslationUnit*, diag : DiagnosticsEngine&) : bool
+    }
+
+    ASTNode <|-- Expr
+    ASTNode <|-- Stmt
+    ASTNode <|-- FunctionDecl
+    ASTNode <|-- TranslationUnit
+    Expr <|-- IntLiteralExpr
+    Expr <|-- BoolLiteralExpr
+    Expr <|-- DeclRefExpr
+    Expr <|-- UnaryExpr
+    Expr <|-- BinaryExpr
+    Expr <|-- CallExpr
+    Stmt <|-- VarDeclStmt
+    Stmt <|-- ReturnStmt
+    Stmt <|-- ExprStmt
+    Stmt <|-- IfStmt
+    Stmt <|-- CompoundStmt
+    FunctionDecl *-- ParamDecl
+    ASTContext o-- ASTNode
+    Parser ..> ASTContext
+    Parser ..> TranslationUnit
+    ASTVerifier ..> TranslationUnit
+}
+
+package "compiler::sema" {
+    class Sema {
+        -target_ : const TargetInfo&
+        -diagnostics_ : DiagnosticsEngine&
+        +analyze(tu : TranslationUnit*) : bool
+    }
+
+    Sema ..> TranslationUnit
+}
+
+@enduml

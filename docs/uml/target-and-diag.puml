@@ -1,0 +1,124 @@
+@startuml target-and-diag
+title TargetInfo and Diagnostics UML 2.5 Contract
+
+skinparam monochrome false
+skinparam shadowing false
+
+package "compiler::target" {
+    enum TargetMode {
+        FreestandingKernel
+        HostedUserspace
+    }
+
+    enum CodeModel {
+        Small
+        Kernel
+    }
+
+    class DataLayout {
+        +pointerSizeBytes : uint8_t
+        +pointerAlignBytes : uint8_t
+        +intSizeBytes : uint8_t
+        +intAlignBytes : uint8_t
+        +longSizeBytes : uint8_t
+        +longAlignBytes : uint8_t
+        +boolSizeBytes : uint8_t
+        +boolAlignBytes : uint8_t
+        +stackAlignBytes : uint8_t
+        +redZoneBytes : uint8_t
+        +{static} lp64(disableRedZone : bool) : DataLayout
+    }
+
+    class TargetInfo {
+        +triple : std::string
+        +mode : TargetMode
+        +codeModel : CodeModel
+        +isFreestanding : bool
+        +disableRedZone : bool
+        +noExceptions : bool
+        +noRtti : bool
+        +layout : DataLayout
+        +{static} forPosixOSKernel() : TargetInfo
+        +{static} forPosixOSUserspace() : TargetInfo
+        +isKernelMode() : bool
+    }
+
+    TargetInfo *-- DataLayout
+    TargetInfo --> TargetMode
+    TargetInfo --> CodeModel
+}
+
+package "compiler::diag" {
+    class SourceLocation {
+        +fileId : uint32_t
+        +offset : uint32_t
+        +line : uint32_t
+        +column : uint32_t
+        +isValid() : bool
+    }
+
+    class SourceFile {
+        +id : uint32_t
+        +path : std::string
+        +content : std::string
+        +lineOffsets : std::vector<uint32_t>
+    }
+
+    class SourceManager {
+        -files_ : std::vector<SourceFile>
+        +addFile(path : std::string, content : std::string) : uint32_t
+        +getFile(fileId : uint32_t) : const SourceFile*
+        +resolveLocation(fileId : uint32_t, offset : uint32_t) : SourceLocation
+        +fileCount() : size_t
+    }
+
+    enum DiagnosticId {
+        None
+        UnexpectedCharacter
+        UnterminatedBlockComment
+        ExpectedToken
+        ExpectedExpression
+        ExpectedType
+        UndeclaredIdentifier
+        DuplicateDeclaration
+        ArgumentCountMismatch
+        TypeMismatch
+        MissingReturnStatement
+        InvalidRedZoneAccess
+        InvalidKernelRelocation
+        VerifierFailure
+    }
+
+    enum DiagnosticSeverity {
+        Note
+        Warning
+        Error
+    }
+
+    class Diagnostic {
+        +id : DiagnosticId
+        +severity : DiagnosticSeverity
+        +location : SourceLocation
+        +message : std::string
+    }
+
+    class DiagnosticsEngine {
+        -diagnostics_ : std::vector<Diagnostic>
+        -errorCount_ : uint32_t
+        +emit(id : DiagnosticId, severity : DiagnosticSeverity, loc : SourceLocation, detail : std::string_view) : void
+        +emitError(id : DiagnosticId, loc : SourceLocation, detail : std::string_view) : void
+        +errorCount() : uint32_t
+        +hasErrors() : bool
+        +diagnostics() : const std::vector<Diagnostic>&
+        +{static} templateFor(id : DiagnosticId) : std::string_view
+    }
+
+    SourceManager o-- SourceFile
+    SourceManager ..> SourceLocation
+    DiagnosticsEngine o-- Diagnostic
+    Diagnostic --> DiagnosticId
+    Diagnostic --> DiagnosticSeverity
+    Diagnostic --> SourceLocation
+}
+
+@enduml
