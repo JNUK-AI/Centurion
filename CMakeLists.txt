@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(COMPILER_ENABLE_DOC_WARNINGS "Enable Clang documentation warnings" OFF)
+option(COMPILER_ENABLE_COVERAGE "Enable GCC gcov line and branch coverage instrumentation" OFF)
 
 add_library(compiler_options INTERFACE)
 target_include_directories(compiler_options INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -18,6 +19,12 @@ target_compile_options(
         -Wpedantic
         -Werror
         $<$<AND:$<BOOL:${COMPILER_ENABLE_DOC_WARNINGS}>,$<CXX_COMPILER_ID:Clang>>:-Wdocumentation;-Wdocumentation-unknown-command>
+        $<$<AND:$<BOOL:${COMPILER_ENABLE_COVERAGE}>,$<CXX_COMPILER_ID:GNU>>:-O0;-g;--coverage>
+)
+target_link_options(
+    compiler_options
+    INTERFACE
+        $<$<AND:$<BOOL:${COMPILER_ENABLE_COVERAGE}>,$<CXX_COMPILER_ID:GNU>>:--coverage>
 )
 
 add_library(compiler_target STATIC src/target/TargetInfo.cpp)

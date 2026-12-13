@@ -1,4 +1,5 @@
 build/
 build-gcc/
+build-cov/
 *.o
 __pycache__/
