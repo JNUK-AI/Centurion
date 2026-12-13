@@ -2,7 +2,7 @@
 
 A sovereign, clean-room **C++23** (`ISO/IEC 14882:2024`) compiler targeting the **x86-64** architecture (`x86_64-unknown-posixos`), developed in a **`linux-amd64`** host environment for the clean-sheet operating system in `../posixos`.
 
-**Current Status:** Phase 0 Complete — Architecture (`Option C: Sovereign Vertical Stack`), UML 2.5 contracts, automated gates, and verified `posixcc` C++23-to-ELF64 vertical slice delivered. See [docs/reports/phase0-engineering-report.pdf](docs/reports/phase0-engineering-report.pdf).
+**Current Status:** Phase 1 Complete — Freestanding kernel bring-up delivered: preprocessor & freestanding CLI flags, core C++23 front-end/Sema (`namespaces`, `structs`, `[[gnu::packed]]`, `enums`, bounded templates, `constexpr`/`static_assert`), privileged x86-64 inline assembly, multi-section ELF64 (`.text`, `.rodata`, `.data`, `.bss`, `R_X86_64_PC32`/`PLT32`), 5 sovereign freestanding `stdlib/` headers (`cstdint`, `cstddef`, `type_traits`, `bit`, `span`), 16/16 Clang/GCC differential oracle parity, and live higher-half QEMU x86-64 kernel boot verified. See [docs/reports/phase0-engineering-report.pdf](docs/reports/phase0-engineering-report.pdf).
 
 ---
 
@@ -58,6 +58,12 @@ Run all 9 engineering gates (WebKit style, DAG check, Clang + GCC C++23 builds, 
 ```bash
 bash tools/check_gates.sh
 ```
+
+Latest verified gate metrics (Phase 1):
+* **Doxygen Coverage:** `1044 / 1044` entities (`100.00%`, `WARN_AS_ERROR=YES`)
+* **ASD-STE100 Linter:** `0` violations across `1,312` descriptions and `18` diagnostics
+* **Test Coverage (GCC `gcov`):** `81.32%` lines (`6095/7495`), `93.94%` functions (`279/297`), `65.40%` branches (`6701/10246`)
+* **CTest Suite:** `12 / 12` passed (unit tests, ISO C++23 clauses, `16/16` differential oracle cases, higher-half QEMU `x86-64` kernel boot)
 
 ---
 

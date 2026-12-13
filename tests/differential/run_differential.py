@@ -20,6 +20,99 @@ CASES: list[tuple[str, str]] = [
     ("six_arg_sysv", "int sum6(int a, int b, int c, int d, int e, int f) { return a + b*2 + c*3 + d*4 + e*5 + f*6; }\nint main() { return sum6(1, 2, 3, 4, 5, 6); }\n"),
     ("recursion_fact_fib", "int fact(int n) { if (n <= 1) { return 1; } return n * fact(n - 1); }\nint fib(int n) { if (n <= 1) { return n; } return fib(n - 1) + fib(n - 2); }\nint main() { return fact(5) + fib(10); }\n"),
     ("long_64bit", "long mul64(long a, long b) { return (a * b) >> 32; }\nint main() { return mul64(0x20000000, 0x20); }\n"),
+    (
+        "loops_break_continue",
+        "int main() {\n"
+        "  int acc = 0;\n"
+        "  for (int i = 0; i < 12; ++i) {\n"
+        "    if (i == 3 || i == 5) { continue; }\n"
+        "    if (i == 9) { break; }\n"
+        "    acc = acc + i;\n"
+        "  }\n"
+        "  int n = 4;\n"
+        "  while (n > 0) { acc = acc + n; --n; }\n"
+        "  return acc;\n"
+        "}\n",
+    ),
+    (
+        "short_circuit_ternary",
+        "int bump(int* p) { *p = *p + 50; return 1; }\n"
+        "int main() {\n"
+        "  int side = 7;\n"
+        "  bool a = (false && bump(&side) != 0);\n"
+        "  bool b = (true || bump(&side) != 0);\n"
+        "  int res = a ? 100 : (b ? side + 11 : 2);\n"
+        "  return res;\n"
+        "}\n",
+    ),
+    (
+        "pointers_structs_methods",
+        "struct Pair {\n"
+        "  int x;\n"
+        "  int y;\n"
+        "  Pair(int a, int b) : x(a), y(b) {}\n"
+        "  int weighted() const { return x * 3 + y * 5; }\n"
+        "};\n"
+        "int main() {\n"
+        "  Pair p(4, 9);\n"
+        "  int arr[4] = { 2, 5, 8, 11 };\n"
+        "  int* ptr = arr;\n"
+        "  return p.weighted() + *(ptr + 2) + static_cast<int>(sizeof(Pair));\n"
+        "}\n",
+    ),
+    (
+        "unsigned_arith_cmp",
+        "int main() {\n"
+        "  unsigned int a = 0xFFFFFFFCU;\n"
+        "  unsigned int b = 2U;\n"
+        "  unsigned int q = a / b;\n"
+        "  unsigned int r = a % 7U;\n"
+        "  unsigned int s = a >> 28;\n"
+        "  bool high = (a > 100U);\n"
+        "  unsigned long big = 0x8000000000000004UL;\n"
+        "  unsigned long half = big >> 60;\n"
+        "  return static_cast<int>((q & 0x0FU) + r + s + (high ? 10U : 0U) + static_cast<unsigned int>(half));\n"
+        "}\n",
+    ),
+    (
+        "globals_rodata_data_bss",
+        "constexpr unsigned int kSeed = 13U;\n"
+        "unsigned int gState = 5U;\n"
+        "unsigned long gZeroBuf[3];\n"
+        "unsigned char read_tag() {\n"
+        "  const char* msg = \"PosixOS\";\n"
+        "  return static_cast<unsigned char>(msg[2]);\n"
+        "}\n"
+        "int main() {\n"
+        "  gState = gState + kSeed;\n"
+        "  gZeroBuf[1] = 21UL;\n"
+        "  return static_cast<int>(gState + static_cast<unsigned int>(gZeroBuf[1]) + static_cast<unsigned int>(read_tag()));\n"
+        "}\n",
+    ),
+]
+
+STDLIB_CASES: list[tuple[str, str]] = [
+    (
+        "stdlib_headers",
+        "#include <cstdint>\n"
+        "#include <cstddef>\n"
+        "#include <type_traits>\n"
+        "#include <bit>\n"
+        "#include <span>\n"
+        "static_assert(sizeof(std::uint64_t) == 8);\n"
+        "static_assert(std::is_same_v<std::remove_const_t<const std::uint32_t>, std::uint32_t>);\n"
+        "static_assert(std::endian::native == std::endian::little);\n"
+        "int main() {\n"
+        "  std::uint32_t arr[4] = { 10U, 20U, 30U, 40U };\n"
+        "  std::span<std::uint32_t> sp(arr, 4);\n"
+        "  std::uint32_t sum = 0U;\n"
+        "  for (std::size_t i = 0; i < sp.size(); ++i) { sum += sp[i]; }\n"
+        "  int bits = std::popcount(0xB5U) + std::countr_zero(8U);\n"
+        "  int p2 = std::has_single_bit(16U) ? static_cast<int>(std::bit_ceil(19U)) : 0;\n"
+        "  std::uint32_t rot = std::rotl(0x12345678U, 4) & 0x0FU;\n"
+        "  return static_cast<int>(sum) + bits + p2 + static_cast<int>(rot);\n"
+        "}\n",
+    ),
 ]
 
 
@@ -40,8 +133,22 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = pathlib.Path(tmp)
 
+        stdlib_dir = pathlib.Path(__file__).resolve().parents[2] / "stdlib"
+
         # 1. Compare executable outputs across posixcc, clang++, and g++.
-        for name, src in CASES:
+        all_cases: list[tuple[str, str, list[str], list[str]]] = [
+            (name, src, [], []) for name, src in CASES
+        ] + [
+            (
+                name,
+                src,
+                ["-I", str(stdlib_dir)],
+                ["-nostdinc++", "-I", str(stdlib_dir)],
+            )
+            for name, src in STDLIB_CASES
+        ]
+
+        for name, src, posix_flags, host_flags in all_cases:
             src_path = tmp_dir / f"{name}.cpp"
             src_path.write_text(src, encoding="utf-8")
 
@@ -50,9 +157,9 @@ def main() -> int:
             g_exe = tmp_dir / f"{name}.gcc"
 
             for tool_cmd in (
-                [str(posixcc), "--mode=hosted", "--emit-exe", str(src_path), "-o", str(p_exe)],
-                ["/usr/bin/clang++", "-std=c++23", str(src_path), "-o", str(c_exe)],
-                ["/usr/bin/g++", "-std=c++23", str(src_path), "-o", str(g_exe)],
+                [str(posixcc), "--mode=hosted", "--emit-exe", *posix_flags, str(src_path), "-o", str(p_exe)],
+                ["/usr/bin/clang++", "-std=c++23", *host_flags, str(src_path), "-o", str(c_exe)],
+                ["/usr/bin/g++", "-std=c++23", *host_flags, str(src_path), "-o", str(g_exe)],
             ):
                 res = run_cmd(tool_cmd)
                 if res.returncode != 0:
