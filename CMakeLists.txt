@@ -1,0 +1,117 @@
+cmake_minimum_required(VERSION 3.24)
+project(posixcc LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(COMPILER_ENABLE_DOC_WARNINGS "Enable Clang documentation warnings" OFF)
+
+add_library(compiler_options INTERFACE)
+target_include_directories(compiler_options INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_features(compiler_options INTERFACE cxx_std_23)
+target_compile_options(
+    compiler_options
+    INTERFACE
+        -Wall
+        -Wextra
+        -Wpedantic
+        -Werror
+        $<$<AND:$<BOOL:${COMPILER_ENABLE_DOC_WARNINGS}>,$<CXX_COMPILER_ID:Clang>>:-Wdocumentation;-Wdocumentation-unknown-command>
+)
+
+add_library(compiler_target STATIC src/target/TargetInfo.cpp)
+target_link_libraries(compiler_target PUBLIC compiler_options)
+
+add_library(compiler_diag STATIC
+    src/diag/SourceManager.cpp
+    src/diag/Diagnostics.cpp
+)
+target_link_libraries(compiler_diag PUBLIC compiler_options)
+
+add_library(compiler_lex STATIC src/lex/Lexer.cpp)
+target_link_libraries(compiler_lex PUBLIC compiler_options compiler_diag)
+
+add_library(compiler_parse STATIC
+    src/parse/AST.cpp
+    src/parse/Parser.cpp
+    src/parse/ASTVerifier.cpp
+)
+target_link_libraries(compiler_parse PUBLIC compiler_options compiler_lex compiler_diag)
+
+add_library(compiler_sema STATIC src/sema/Sema.cpp)
+target_link_libraries(compiler_sema PUBLIC compiler_options compiler_parse compiler_target compiler_diag)
+
+add_library(compiler_hir STATIC
+    src/hir/ABIInfo.cpp
+    src/hir/HIR.cpp
+    src/hir/HIRVerifier.cpp
+)
+target_link_libraries(compiler_hir PUBLIC compiler_options compiler_parse compiler_target compiler_diag)
+
+add_library(compiler_ssa STATIC
+    src/ssa/SSA.cpp
+    src/ssa/SSAVerifier.cpp
+)
+target_link_libraries(compiler_ssa PUBLIC compiler_options compiler_hir compiler_diag)
+
+add_library(compiler_x64 STATIC
+    src/x64/X64Machine.cpp
+    src/x64/MIRVerifier.cpp
+    src/x64/X64Encoder.cpp
+    src/x64/ELF64Writer.cpp
+)
+target_link_libraries(compiler_x64 PUBLIC compiler_options compiler_ssa compiler_target compiler_diag)
+
+add_library(compiler_driver STATIC src/driver/CompilerDriver.cpp)
+target_link_libraries(compiler_driver PUBLIC
+    compiler_options
+    compiler_target
+    compiler_diag
+    compiler_lex
+    compiler_parse
+    compiler_sema
+    compiler_hir
+    compiler_ssa
+    compiler_x64
+)
+
+add_executable(posixcc src/driver/main.cpp)
+target_link_libraries(posixcc PRIVATE compiler_driver)
+
+enable_testing()
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+add_executable(test_target_and_diag tests/unit/test_target_and_diag.cpp)
+target_link_libraries(test_target_and_diag PRIVATE compiler_target compiler_diag)
+add_test(NAME unit.target_and_diag COMMAND test_target_and_diag)
+
+add_executable(test_lexer_parser tests/unit/test_lexer_parser.cpp)
+target_link_libraries(test_lexer_parser PRIVATE compiler_parse compiler_lex compiler_diag)
+add_test(NAME unit.lexer_parser COMMAND test_lexer_parser)
+
+add_executable(test_sema_hir tests/unit/test_sema_hir.cpp)
+target_link_libraries(test_sema_hir PRIVATE compiler_sema compiler_hir compiler_parse compiler_lex compiler_target compiler_diag)
+add_test(NAME unit.sema_hir COMMAND test_sema_hir)
+
+add_executable(test_ssa_verifier tests/unit/test_ssa_verifier.cpp)
+target_link_libraries(test_ssa_verifier PRIVATE compiler_ssa compiler_hir compiler_sema compiler_parse compiler_lex compiler_target compiler_diag)
+add_test(NAME unit.ssa_verifier COMMAND test_ssa_verifier)
+
+add_executable(test_x64_mir_elf tests/unit/test_x64_mir_elf.cpp)
+target_link_libraries(test_x64_mir_elf PRIVATE compiler_x64 compiler_ssa compiler_hir compiler_sema compiler_parse compiler_lex compiler_target compiler_diag)
+add_test(NAME unit.x64_mir_elf COMMAND test_x64_mir_elf)
+
+add_executable(test_iso_clauses tests/clauses/test_iso_clauses.cpp)
+target_link_libraries(test_iso_clauses PRIVATE compiler_driver)
+add_test(NAME clauses.iso14882_2024 COMMAND test_iso_clauses)
+
+add_test(
+    NAME differential.clang_gcc_oracle
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/differential/run_differential.py $<TARGET_FILE:posixcc>
+)
+
+add_test(
+    NAME freestanding.posixos_kernel_smoke
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/test_freestanding_smoke.py $<TARGET_FILE:posixcc>
+)
