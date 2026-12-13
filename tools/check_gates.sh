@@ -33,6 +33,7 @@ echo "[6/8] Running CTest suite (unit, ISO clauses, differential oracle, freesta
 ctest --test-dir build --output-on-failure
 
 echo "[7/8] Generating Doxygen docs and UML graphs (WARN_AS_ERROR=YES)..."
+mkdir -p build/docs/doxygen
 doxygen Doxyfile
 
 echo "[8/8] Running ASD-STE100 Issue 9 linter on Doxygen XML and diagnostics..."
