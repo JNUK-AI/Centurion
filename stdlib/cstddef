@@ -1,0 +1,65 @@
+/**
+ * @file cstddef
+ * @brief Freestanding pointer difference, size, null pointer, and byte definitions.
+ */
+#pragma once
+
+// [ISO/IEC 14882:2024 §17.2.4] Standard definitions for freestanding C++23 under LP64.
+
+namespace std {
+
+/// Unsigned integer type returned by sizeof.
+using size_t = unsigned long;
+/// Signed integer type representing pointer subtraction difference.
+using ptrdiff_t = long;
+/// Type of the nullptr literal.
+using nullptr_t = decltype(nullptr);
+
+/**
+ * @brief Uninterpreted raw memory byte type.
+ */
+enum class byte : unsigned char {
+};
+
+/**
+ * @brief Convert a std::byte value into an unsigned 8-bit integer.
+ * @param b Source byte value.
+ * @return Equivalent unsigned char value.
+ */
+constexpr unsigned char to_integer_u8(byte b)
+{
+    return static_cast<unsigned char>(b);
+}
+
+/**
+ * @brief Compute bitwise OR of two std::byte values.
+ * @param lhs Left byte operand.
+ * @param rhs Right byte operand.
+ * @return Bitwise OR result as std::byte.
+ */
+constexpr byte byte_or(byte lhs, byte rhs)
+{
+    return static_cast<byte>(static_cast<unsigned char>(lhs) | static_cast<unsigned char>(rhs));
+}
+
+/**
+ * @brief Compute bitwise AND of two std::byte values.
+ * @param lhs Left byte operand.
+ * @param rhs Right byte operand.
+ * @return Bitwise AND result as std::byte.
+ */
+constexpr byte byte_and(byte lhs, byte rhs)
+{
+    return static_cast<byte>(static_cast<unsigned char>(lhs) & static_cast<unsigned char>(rhs));
+}
+
+} // namespace std
+
+/// Global unsigned size type.
+using size_t = unsigned long;
+/// Global signed pointer difference type.
+using ptrdiff_t = long;
+
+#ifndef NULL
+#define NULL 0L
+#endif

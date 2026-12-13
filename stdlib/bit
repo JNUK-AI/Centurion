@@ -1,0 +1,193 @@
+/**
+ * @file bit
+ * @brief Freestanding bit manipulation algorithms and target endianness queries.
+ */
+#pragma once
+
+#include <cstdint>
+
+// [ISO/IEC 14882:2024 §22.15] Bit manipulation utilities for freestanding C++23.
+
+namespace std {
+
+/**
+ * @brief Scalar byte order enumerators for x86_64-unknown-posixos.
+ */
+enum class endian {
+    little = 0, ///< Little-endian byte order.
+    big = 1, ///< Big-endian byte order.
+    native = 0 ///< Active target byte order (little-endian).
+};
+
+/**
+ * @brief Count the number of 1-bits in an unsigned integer value.
+ * @tparam T Unsigned integer type.
+ * @param x Input unsigned value.
+ * @return Population count of set bits.
+ */
+template <typename T>
+constexpr int popcount(T x)
+{
+    uint64_t val = static_cast<uint64_t>(x);
+    int count = 0;
+    while (val != 0UL) {
+        count = count + static_cast<int>(val & 1UL);
+        val = val >> 1;
+    }
+    return count;
+}
+
+/**
+ * @brief Check if an unsigned integer is an integral power of two.
+ * @tparam T Unsigned integer type.
+ * @param x Input unsigned value.
+ * @return True if x has exact population count 1.
+ */
+template <typename T>
+constexpr bool has_single_bit(T x)
+{
+    uint64_t val = static_cast<uint64_t>(x);
+    return val != 0UL && ((val & (val - 1UL)) == 0UL);
+}
+
+/**
+ * @brief Count consecutive zero bits starting from the least significant bit.
+ * @tparam T Unsigned integer type.
+ * @param x Input unsigned value.
+ * @return Number of trailing zero bits.
+ */
+template <typename T>
+constexpr int countr_zero(T x)
+{
+    constexpr int kBits = static_cast<int>(sizeof(T) * 8UL);
+    uint64_t val = static_cast<uint64_t>(x);
+    if (val == 0UL) {
+        return kBits;
+    }
+    int count = 0;
+    while ((val & 1UL) == 0UL) {
+        val = val >> 1;
+        count = count + 1;
+    }
+    return count;
+}
+
+/**
+ * @brief Count consecutive zero bits starting from the most significant bit.
+ * @tparam T Unsigned integer type.
+ * @param x Input unsigned value.
+ * @return Number of leading zero bits.
+ */
+template <typename T>
+constexpr int countl_zero(T x)
+{
+    constexpr int kBits = static_cast<int>(sizeof(T) * 8UL);
+    uint64_t val = static_cast<uint64_t>(x);
+    if (val == 0UL) {
+        return kBits;
+    }
+    int used = 0;
+    while (val != 0UL) {
+        val = val >> 1;
+        used = used + 1;
+    }
+    return kBits - used;
+}
+
+/**
+ * @brief Compute the minimum number of bits required to represent x.
+ * @tparam T Unsigned integer type.
+ * @param x Input unsigned value.
+ * @return Bit width of x (0 when x == 0).
+ */
+template <typename T>
+constexpr int bit_width(T x)
+{
+    uint64_t val = static_cast<uint64_t>(x);
+    int width = 0;
+    while (val != 0UL) {
+        val = val >> 1;
+        width = width + 1;
+    }
+    return width;
+}
+
+/**
+ * @brief Compute the smallest power of two greater than or equal to x.
+ * @tparam T Unsigned integer type.
+ * @param x Input unsigned value.
+ * @return Smallest power of two not less than x.
+ */
+template <typename T>
+constexpr T bit_ceil(T x)
+{
+    if (x <= static_cast<T>(1)) {
+        return static_cast<T>(1);
+    }
+    int shift = bit_width(static_cast<T>(x - static_cast<T>(1)));
+    return static_cast<T>(1UL << shift);
+}
+
+/**
+ * @brief Compute the largest power of two less than or equal to x.
+ * @tparam T Unsigned integer type.
+ * @param x Input unsigned value.
+ * @return Largest power of two not greater than x (0 for x == 0).
+ */
+template <typename T>
+constexpr T bit_floor(T x)
+{
+    if (x == static_cast<T>(0)) {
+        return static_cast<T>(0);
+    }
+    int shift = bit_width(x) - 1;
+    return static_cast<T>(1UL << shift);
+}
+
+/**
+ * @brief Compute bitwise circular left rotation of an unsigned integer.
+ * @tparam T Unsigned integer type.
+ * @param x Input unsigned value.
+ * @param s Signed rotation bit count.
+ * @return Rotated unsigned value.
+ */
+template <typename T>
+constexpr T rotl(T x, int s)
+{
+    constexpr int kBits = static_cast<int>(sizeof(T) * 8UL);
+    int r = s % kBits;
+    if (r < 0) {
+        r = r + kBits;
+    }
+    if (r == 0) {
+        return x;
+    }
+    uint64_t mask = (kBits == 64) ? ~0UL : ((1UL << kBits) - 1UL);
+    uint64_t val = static_cast<uint64_t>(x) & mask;
+    return static_cast<T>(((val << r) | (val >> (kBits - r))) & mask);
+}
+
+/**
+ * @brief Compute bitwise circular right rotation of an unsigned integer.
+ * @tparam T Unsigned integer type.
+ * @param x Input unsigned value.
+ * @param s Signed rotation bit count.
+ * @return Rotated unsigned value.
+ */
+template <typename T>
+constexpr T rotr(T x, int s)
+{
+    constexpr int kBits = static_cast<int>(sizeof(T) * 8UL);
+    int r = s % kBits;
+    if (r < 0) {
+        r = r + kBits;
+    }
+    if (r == 0) {
+        return x;
+    }
+    uint64_t mask = (kBits == 64) ? ~0UL : ((1UL << kBits) - 1UL);
+    uint64_t val = static_cast<uint64_t>(x) & mask;
+    return static_cast<T>(((val >> r) | (val << (kBits - r))) & mask);
+}
+
+} // namespace std
