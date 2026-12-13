@@ -58,3 +58,9 @@ Run all 9 engineering gates (WebKit style, DAG check, Clang + GCC C++23 builds, 
 ```bash
 bash tools/check_gates.sh
 ```
+
+---
+
+## License
+
+This project uses the MIT License. See [LICENSE](LICENSE).
