@@ -71,6 +71,12 @@ std::string_view DiagnosticsEngine::templateFor(DiagnosticId id)
         return "Kernel function accesses memory below RSP under disabled red zone.";
     case DiagnosticId::InvalidKernelRelocation:
         return "Kernel code model rejects this relocation kind.";
+    case DiagnosticId::IncludeNotFound:
+        return "Preprocessor cannot open the included file.";
+    case DiagnosticId::StaticAssertFailed:
+        return "Static assertion failed during constant evaluation.";
+    case DiagnosticId::InvalidInlineAsm:
+        return "Inline assembly statement uses an unsupported template or constraint.";
     case DiagnosticId::VerifierFailure:
         return "Internal verifier detected an invalid invariant.";
     }

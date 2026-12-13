@@ -36,10 +36,32 @@ enum class X64Register : uint8_t {
 };
 
 /**
+ * @brief ELF64 target section placement for MIR global objects.
+ */
+enum class X64Section {
+    Text, ///< Executable instructions (.text).
+    Rodata, ///< Read-only constants and strings (.rodata).
+    Data, ///< Initialized mutable global storage (.data).
+    Bss ///< Zero-initialized mutable global storage (.bss).
+};
+
+/**
+ * @brief Machine-level global data object descriptor.
+ */
+struct X64Global {
+    std::string symbolName; ///< Unique ELF symbol name.
+    X64Section section { X64Section::Rodata }; ///< Target ELF section.
+    uint64_t sizeBytes { 0 }; ///< Storage size in bytes.
+    uint64_t alignBytes { 1 }; ///< Alignment requirement in bytes.
+    std::vector<uint8_t> bytes; ///< Initialized data bytes for .rodata and .data.
+};
+
+/**
  * @brief Operand width in bits for an x86-64 machine instruction.
  */
 enum class X64Width : uint8_t {
     Bits8 = 8, ///< 8-bit operand width.
+    Bits16 = 16, ///< 16-bit operand width.
     Bits32 = 32, ///< 32-bit operand width.
     Bits64 = 64 ///< 64-bit operand width.
 };
@@ -53,7 +75,11 @@ enum class X64Condition : uint8_t {
     Less, ///< Signed less (SF != OF).
     LessEqual, ///< Signed less or equal (ZF == 1 or SF != OF).
     Greater, ///< Signed greater (ZF == 0 and SF == OF).
-    GreaterEqual ///< Signed greater or equal (SF == OF).
+    GreaterEqual, ///< Signed greater or equal (SF == OF).
+    Below, ///< Unsigned below (CF == 1).
+    BelowEqual, ///< Unsigned below or equal (CF == 1 or ZF == 1).
+    Above, ///< Unsigned above (CF == 0 and ZF == 0).
+    AboveEqual ///< Unsigned above or equal (CF == 0).
 };
 
 /**
@@ -65,7 +91,8 @@ enum class X64OperandKind {
     Immediate, ///< Signed 64-bit immediate constant.
     Memory, ///< Base-plus-displacement memory reference.
     Label, ///< Local basic block label reference.
-    Symbol ///< External or local ELF symbol reference.
+    Symbol, ///< External or local ELF symbol reference.
+    RipSymbol ///< RIP-relative PC32 global symbol reference.
 };
 
 /**
@@ -112,6 +139,13 @@ struct X64Operand {
      * @return Symbol X64Operand.
      */
     static X64Operand makeSymbol(std::string name);
+
+    /**
+     * @brief Create a RIP-relative global symbol operand.
+     * @param name ELF global or rodata symbol name.
+     * @return RipSymbol X64Operand.
+     */
+    static X64Operand makeRipSymbol(std::string name);
 };
 
 /**
@@ -122,14 +156,20 @@ enum class X64Mnemonic {
     Push, ///< Push 64-bit register onto stack.
     Pop, ///< Pop 64-bit register from stack.
     Mov, ///< Move register, immediate, or memory value.
+    Lea, ///< Load effective stack or base-relative address.
+    LeaRip, ///< Load RIP-relative address of global symbol.
     Movsxd, ///< Sign-extend 32-bit value to 64-bit register.
     Movzx8To64, ///< Zero-extend 8-bit register to 64-bit register.
+    Movzx16To64, ///< Zero-extend 16-bit register to 64-bit register.
+    Movsx8To64, ///< Sign-extend 8-bit register to 64-bit register.
+    Movsx16To64, ///< Sign-extend 16-bit register to 64-bit register.
     Add, ///< Add source to destination.
     Sub, ///< Subtract source from destination.
     Imul, ///< Signed multiply destination by source.
     Cdq, ///< Sign-extend EAX into EDX:EAX.
     Cqo, ///< Sign-extend RAX into RDX:RAX.
     Idiv, ///< Signed divide RDX:RAX or EDX:EAX by register.
+    Div, ///< Unsigned divide RDX:RAX or EDX:EAX by register.
     And, ///< Bitwise AND destination with source.
     Or, ///< Bitwise OR destination with source.
     Xor, ///< Bitwise XOR destination with source.
@@ -137,12 +177,35 @@ enum class X64Mnemonic {
     Neg, ///< Arithmetic two's complement negation.
     ShlCl, ///< Shift left by CL register.
     SarCl, ///< Arithmetic shift right by CL register.
+    ShrCl, ///< Logical shift right by CL register.
     Cmp, ///< Compare destination and source, setting RFLAGS.
     Setcc, ///< Set byte register on condition code.
     Test, ///< Bitwise test setting RFLAGS.
     Jmp, ///< Unconditional relative jump to label.
     Jcc, ///< Conditional relative jump to label.
     Call, ///< Direct call to ELF symbol.
+    OutDxAl, ///< Output byte from AL to I/O port DX.
+    OutDxAx, ///< Output word from AX to I/O port DX.
+    OutDxEax, ///< Output dword from EAX to I/O port DX.
+    InAlDx, ///< Input byte from I/O port DX to AL.
+    InAxDx, ///< Input word from I/O port DX to AX.
+    InEaxDx, ///< Input dword from I/O port DX to EAX.
+    MovFromCr, ///< Read control register CRn into general register.
+    MovToCr, ///< Write general register into control register CRn.
+    Rdmsr, ///< Read MSR indexed by ECX into EDX:EAX.
+    Wrmsr, ///< Write EDX:EAX into MSR indexed by ECX.
+    Lgdt, ///< Load Global Descriptor Table Register from memory.
+    Lidt, ///< Load Interrupt Descriptor Table Register from memory.
+    Sgdt, ///< Store Global Descriptor Table Register into memory.
+    Sidt, ///< Store Interrupt Descriptor Table Register into memory.
+    Cli, ///< Clear interrupt flag.
+    Sti, ///< Set interrupt flag.
+    Hlt, ///< Halt processor until next interrupt.
+    Nop, ///< Single-byte no-operation.
+    Pause, ///< Spin-loop pause hint.
+    Mfence, ///< Full memory fence barrier.
+    Cpuid, ///< CPU identification leaf query.
+    Rdtsc, ///< Read 64-bit time-stamp counter into EDX:EAX.
     Ret ///< Near return from procedure.
 };
 
@@ -168,6 +231,7 @@ struct X64Instruction {
     X64Operand dst; ///< Destination or primary operand.
     X64Operand src; ///< Source or secondary operand.
     RelocationKind relocKind { RelocationKind::None }; ///< Optional relocation tag.
+    uint8_t crIndex { 0 }; ///< Control register index for MovFromCr/MovToCr.
 };
 
 /**
@@ -187,6 +251,7 @@ struct X64Function {
 struct X64Module {
     std::vector<X64Function> functions; ///< Lowered functions in module order.
     CodeModel relocationModel { CodeModel::Small }; ///< Target code model.
+    std::vector<X64Global> globals; ///< Global variables and read-only literals.
 };
 
 /**

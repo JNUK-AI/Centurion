@@ -30,6 +30,9 @@ enum class DiagnosticId {
     MissingReturnStatement, ///< Non-void function misses a return path.
     InvalidRedZoneAccess, ///< Disallowed negative RSP access in kernel mode.
     InvalidKernelRelocation, ///< Disallowed relocation kind in kernel mode.
+    IncludeNotFound, ///< Preprocessor cannot locate included header file.
+    StaticAssertFailed, ///< Constant assertion condition evaluated to false.
+    InvalidInlineAsm, ///< Invalid inline assembly template or constraint.
     VerifierFailure ///< Internal IR or binary verifier failure.
 };
 

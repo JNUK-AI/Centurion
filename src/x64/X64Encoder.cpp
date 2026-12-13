@@ -63,17 +63,29 @@ namespace {
     }
 
     /**
-     * @brief Emit an x86-64 REX prefix byte if any flag bit is active.
+     * @brief Check if an 8-bit register operand needs a REX byte to select SPL/BPL/SIL/DIL.
+     * @param reg Target X64Register.
+     * @return True for RSP, RBP, RSI, and RDI.
+     */
+    bool needsByteRex(X64Register reg)
+    {
+        const uint8_t code = static_cast<uint8_t>(reg);
+        return code >= 4u && code <= 7u;
+    }
+
+    /**
+     * @brief Emit an x86-64 REX prefix byte when any flag bit is active or forced.
      * @param out Destination byte buffer.
      * @param w 64-bit operand size flag.
      * @param r Extension of ModR/M reg field.
      * @param x Extension of SIB index field.
      * @param b Extension of ModR/M r/m or opcode reg field.
+     * @param forceEmit Emit REX 0x40 even when all flags are zero.
      */
-    void emitRex(std::vector<uint8_t>& out, bool w, bool r, bool x, bool b)
+    void emitRex(std::vector<uint8_t>& out, bool w, bool r, bool x, bool b, bool forceEmit = false)
     {
         // [Intel SDM Vol. 2A §2.2.1] REX prefix encoding: 0100 W R X B.
-        if (!w && !r && !x && !b) {
+        if (!w && !r && !x && !b && !forceEmit) {
             return;
         }
         uint8_t byte = 0x40u;
@@ -155,8 +167,29 @@ namespace {
             return 0x0Fu;
         case X64Condition::GreaterEqual:
             return 0x0Du;
+        case X64Condition::Below:
+            return 0x02u;
+        case X64Condition::BelowEqual:
+            return 0x06u;
+        case X64Condition::Above:
+            return 0x07u;
+        case X64Condition::AboveEqual:
+            return 0x03u;
         }
         return 0x04u;
+    }
+
+    /**
+     * @brief Align a byte buffer size up to a power-of-two boundary with zero bytes.
+     * @param buf Byte vector to pad.
+     * @param align Alignment requirement in bytes.
+     */
+    void padBufferTo(std::vector<uint8_t>& buf, uint64_t align)
+    {
+        const uint64_t a = align == 0 ? 1u : align;
+        while ((buf.size() % a) != 0) {
+            buf.push_back(0u);
+        }
     }
 
     /**
@@ -176,6 +209,38 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
     EncodedModule encoded;
     std::unordered_map<std::string, uint64_t> labelOffsets;
     std::vector<PendingFixup> fixups;
+
+    // Pack globals into .rodata, .data, and .bss sections.
+    for (const X64Global& g : mir.globals) {
+        const uint64_t align = g.alignBytes == 0 ? 1u : g.alignBytes;
+        const uint64_t size = g.sizeBytes > g.bytes.size() ? g.sizeBytes : g.bytes.size();
+        EncodedGlobal meta;
+        meta.symbolName = g.symbolName;
+        meta.section = g.section;
+        meta.byteSize = size;
+        meta.alignBytes = align;
+
+        if (g.section == X64Section::Rodata) {
+            padBufferTo(encoded.rodataBytes, align);
+            meta.sectionOffset = encoded.rodataBytes.size();
+            encoded.rodataBytes.insert(encoded.rodataBytes.end(), g.bytes.begin(), g.bytes.end());
+            while (encoded.rodataBytes.size() < meta.sectionOffset + size) {
+                encoded.rodataBytes.push_back(0u);
+            }
+        } else if (g.section == X64Section::Data) {
+            padBufferTo(encoded.dataBytes, align);
+            meta.sectionOffset = encoded.dataBytes.size();
+            encoded.dataBytes.insert(encoded.dataBytes.end(), g.bytes.begin(), g.bytes.end());
+            while (encoded.dataBytes.size() < meta.sectionOffset + size) {
+                encoded.dataBytes.push_back(0u);
+            }
+        } else if (g.section == X64Section::Bss) {
+            encoded.bssSizeBytes = (encoded.bssSizeBytes + align - 1u) & ~(align - 1u);
+            meta.sectionOffset = encoded.bssSizeBytes;
+            encoded.bssSizeBytes += size;
+        }
+        encoded.globals.push_back(std::move(meta));
+    }
 
     for (const X64Function& fn : mir.functions) {
         EncodedFunction fnMeta;
@@ -198,6 +263,8 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
 
         for (const X64Instruction& inst : fn.instructions) {
             const bool is64 = (inst.width == X64Width::Bits64);
+            const bool is16 = (inst.width == X64Width::Bits16);
+            const bool is8 = (inst.width == X64Width::Bits8);
             auto& out = encoded.textBytes;
 
             switch (inst.mnemonic) {
@@ -245,16 +312,45 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                         appendLE<int32_t>(out, static_cast<int32_t>(imm));
                     }
                 } else if (inst.dst.kind == X64OperandKind::Register && inst.src.kind == X64OperandKind::Memory) {
-                    emitRex(out, is64, isExt(inst.dst.reg), false, isExt(inst.src.reg));
-                    out.push_back(0x8Bu);
+                    if (is8) {
+                        emitRex(out, false, isExt(inst.dst.reg), false, isExt(inst.src.reg), needsByteRex(inst.dst.reg));
+                        out.push_back(0x8Au);
+                    } else {
+                        if (is16) {
+                            out.push_back(0x66u);
+                        }
+                        emitRex(out, is64, isExt(inst.dst.reg), false, isExt(inst.src.reg));
+                        out.push_back(0x8Bu);
+                    }
                     emitMemModRM(out, regCode(inst.dst.reg), inst.src.reg, inst.src.imm);
                 } else if (inst.dst.kind == X64OperandKind::Memory && inst.src.kind == X64OperandKind::Register) {
-                    emitRex(out, is64, isExt(inst.src.reg), false, isExt(inst.dst.reg));
-                    out.push_back(0x89u);
+                    if (is8) {
+                        emitRex(out, false, isExt(inst.src.reg), false, isExt(inst.dst.reg), needsByteRex(inst.src.reg));
+                        out.push_back(0x88u);
+                    } else {
+                        if (is16) {
+                            out.push_back(0x66u);
+                        }
+                        emitRex(out, is64, isExt(inst.src.reg), false, isExt(inst.dst.reg));
+                        out.push_back(0x89u);
+                    }
                     emitMemModRM(out, regCode(inst.src.reg), inst.dst.reg, inst.dst.imm);
                 } else {
                     diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Unsupported Mov operand form");
                 }
+                break;
+            case X64Mnemonic::Lea:
+                emitRex(out, true, isExt(inst.dst.reg), false, isExt(inst.src.reg));
+                out.push_back(0x8Du);
+                emitMemModRM(out, regCode(inst.dst.reg), inst.src.reg, inst.src.imm);
+                break;
+            case X64Mnemonic::LeaRip:
+                // [Intel SDM Vol. 2A §2.1.5] RIP-relative disp32 encoding: Mod=00, R/M=101.
+                emitRex(out, true, isExt(inst.dst.reg), false, false);
+                out.push_back(0x8Du);
+                out.push_back(makeModRM(0, regCode(inst.dst.reg), 5u));
+                fixups.push_back(PendingFixup { out.size(), inst.src.symbol, false, inst.relocKind });
+                appendLE<int32_t>(out, 0);
                 break;
             case X64Mnemonic::Movsxd:
                 emitRex(out, true, isExt(inst.dst.reg), false, isExt(inst.src.reg));
@@ -265,6 +361,24 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                 emitRex(out, true, isExt(inst.dst.reg), false, isExt(inst.src.reg));
                 out.push_back(0x0Fu);
                 out.push_back(0xB6u);
+                out.push_back(makeModRM(3, regCode(inst.dst.reg), regCode(inst.src.reg)));
+                break;
+            case X64Mnemonic::Movzx16To64:
+                emitRex(out, true, isExt(inst.dst.reg), false, isExt(inst.src.reg));
+                out.push_back(0x0Fu);
+                out.push_back(0xB7u);
+                out.push_back(makeModRM(3, regCode(inst.dst.reg), regCode(inst.src.reg)));
+                break;
+            case X64Mnemonic::Movsx8To64:
+                emitRex(out, true, isExt(inst.dst.reg), false, isExt(inst.src.reg));
+                out.push_back(0x0Fu);
+                out.push_back(0xBEu);
+                out.push_back(makeModRM(3, regCode(inst.dst.reg), regCode(inst.src.reg)));
+                break;
+            case X64Mnemonic::Movsx16To64:
+                emitRex(out, true, isExt(inst.dst.reg), false, isExt(inst.src.reg));
+                out.push_back(0x0Fu);
+                out.push_back(0xBFu);
                 out.push_back(makeModRM(3, regCode(inst.dst.reg), regCode(inst.src.reg)));
                 break;
             case X64Mnemonic::Add:
@@ -321,6 +435,11 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                 out.push_back(0xF7u);
                 out.push_back(makeModRM(3, 7, regCode(inst.dst.reg)));
                 break;
+            case X64Mnemonic::Div:
+                emitRex(out, is64, false, false, isExt(inst.dst.reg));
+                out.push_back(0xF7u);
+                out.push_back(makeModRM(3, 6, regCode(inst.dst.reg)));
+                break;
             case X64Mnemonic::Not:
                 emitRex(out, is64, false, false, isExt(inst.dst.reg));
                 out.push_back(0xF7u);
@@ -341,13 +460,18 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                 out.push_back(0xD3u);
                 out.push_back(makeModRM(3, 7, regCode(inst.dst.reg)));
                 break;
+            case X64Mnemonic::ShrCl:
+                emitRex(out, is64, false, false, isExt(inst.dst.reg));
+                out.push_back(0xD3u);
+                out.push_back(makeModRM(3, 5, regCode(inst.dst.reg)));
+                break;
             case X64Mnemonic::Test:
                 emitRex(out, is64, isExt(inst.src.reg), false, isExt(inst.dst.reg));
                 out.push_back(0x85u);
                 out.push_back(makeModRM(3, regCode(inst.src.reg), regCode(inst.dst.reg)));
                 break;
             case X64Mnemonic::Setcc:
-                emitRex(out, false, false, false, isExt(inst.dst.reg));
+                emitRex(out, false, false, false, isExt(inst.dst.reg), needsByteRex(inst.dst.reg));
                 out.push_back(0x0Fu);
                 out.push_back(static_cast<uint8_t>(0x90u + condCode(inst.condition)));
                 out.push_back(makeModRM(3, 0, regCode(inst.dst.reg)));
@@ -367,6 +491,99 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                 out.push_back(0xE8u);
                 fixups.push_back(PendingFixup { out.size(), inst.dst.symbol, false, inst.relocKind });
                 appendLE<int32_t>(out, 0);
+                break;
+            case X64Mnemonic::OutDxAl:
+                out.push_back(0xEEu);
+                break;
+            case X64Mnemonic::OutDxAx:
+                out.push_back(0x66u);
+                out.push_back(0xEFu);
+                break;
+            case X64Mnemonic::OutDxEax:
+                out.push_back(0xEFu);
+                break;
+            case X64Mnemonic::InAlDx:
+                out.push_back(0xECu);
+                break;
+            case X64Mnemonic::InAxDx:
+                out.push_back(0x66u);
+                out.push_back(0xEDu);
+                break;
+            case X64Mnemonic::InEaxDx:
+                out.push_back(0xEDu);
+                break;
+            case X64Mnemonic::MovFromCr:
+                emitRex(out, false, inst.crIndex >= 8u, false, isExt(inst.dst.reg));
+                out.push_back(0x0Fu);
+                out.push_back(0x20u);
+                out.push_back(makeModRM(3, inst.crIndex & 7u, regCode(inst.dst.reg)));
+                break;
+            case X64Mnemonic::MovToCr:
+                emitRex(out, false, inst.crIndex >= 8u, false, isExt(inst.src.reg));
+                out.push_back(0x0Fu);
+                out.push_back(0x22u);
+                out.push_back(makeModRM(3, inst.crIndex & 7u, regCode(inst.src.reg)));
+                break;
+            case X64Mnemonic::Rdmsr:
+                out.push_back(0x0Fu);
+                out.push_back(0x32u);
+                break;
+            case X64Mnemonic::Wrmsr:
+                out.push_back(0x0Fu);
+                out.push_back(0x30u);
+                break;
+            case X64Mnemonic::Lgdt:
+                emitRex(out, false, false, false, isExt(inst.dst.reg));
+                out.push_back(0x0Fu);
+                out.push_back(0x01u);
+                emitMemModRM(out, 2u, inst.dst.reg, inst.dst.imm);
+                break;
+            case X64Mnemonic::Lidt:
+                emitRex(out, false, false, false, isExt(inst.dst.reg));
+                out.push_back(0x0Fu);
+                out.push_back(0x01u);
+                emitMemModRM(out, 3u, inst.dst.reg, inst.dst.imm);
+                break;
+            case X64Mnemonic::Sgdt:
+                emitRex(out, false, false, false, isExt(inst.dst.reg));
+                out.push_back(0x0Fu);
+                out.push_back(0x01u);
+                emitMemModRM(out, 0u, inst.dst.reg, inst.dst.imm);
+                break;
+            case X64Mnemonic::Sidt:
+                emitRex(out, false, false, false, isExt(inst.dst.reg));
+                out.push_back(0x0Fu);
+                out.push_back(0x01u);
+                emitMemModRM(out, 1u, inst.dst.reg, inst.dst.imm);
+                break;
+            case X64Mnemonic::Cli:
+                out.push_back(0xFAu);
+                break;
+            case X64Mnemonic::Sti:
+                out.push_back(0xFBu);
+                break;
+            case X64Mnemonic::Hlt:
+                out.push_back(0xF4u);
+                break;
+            case X64Mnemonic::Nop:
+                out.push_back(0x90u);
+                break;
+            case X64Mnemonic::Pause:
+                out.push_back(0xF3u);
+                out.push_back(0x90u);
+                break;
+            case X64Mnemonic::Mfence:
+                out.push_back(0x0Fu);
+                out.push_back(0xAEu);
+                out.push_back(0xF0u);
+                break;
+            case X64Mnemonic::Cpuid:
+                out.push_back(0x0Fu);
+                out.push_back(0xA2u);
+                break;
+            case X64Mnemonic::Rdtsc:
+                out.push_back(0x0Fu);
+                out.push_back(0x31u);
                 break;
             }
         }

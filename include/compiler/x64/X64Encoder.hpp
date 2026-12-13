@@ -35,13 +35,28 @@ struct EncodedFunction {
 };
 
 /**
- * @brief Complete encoded .text buffer, symbol offsets, and relocations.
+ * @brief Encoded global data slice placed in .rodata, .data, or .bss.
+ */
+struct EncodedGlobal {
+    std::string symbolName; ///< Global ELF symbol name.
+    X64Section section { X64Section::Rodata }; ///< ELF section containing this symbol.
+    uint64_t sectionOffset { 0 }; ///< Byte offset within the section.
+    uint64_t byteSize { 0 }; ///< Storage size in bytes.
+    uint64_t alignBytes { 1 }; ///< Section alignment in bytes.
+};
+
+/**
+ * @brief Complete encoded sections, symbol offsets, and relocations.
  */
 struct EncodedModule {
     std::vector<EncodedFunction> functions; ///< Function symbol descriptors.
     std::vector<uint8_t> textBytes; ///< Raw x86-64 machine code bytes.
-    std::vector<X64Relocation> relocations; ///< Unresolved external relocations.
+    std::vector<X64Relocation> relocations; ///< Unresolved or data relocations.
     std::unordered_map<std::string, uint64_t> symbolOffsets; ///< Defined symbol offsets in .text.
+    std::vector<EncodedGlobal> globals; ///< Global object and literal descriptors.
+    std::vector<uint8_t> rodataBytes; ///< Raw read-only data bytes (.rodata).
+    std::vector<uint8_t> dataBytes; ///< Raw mutable initialized bytes (.data).
+    uint64_t bssSizeBytes { 0 }; ///< Total zero-initialized .bss byte size.
 };
 
 /**

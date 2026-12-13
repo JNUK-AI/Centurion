@@ -1,6 +1,6 @@
 /**
  * @file HIR.hpp
- * @brief High-level Intermediate Representation with resolved ABI symbols and types.
+ * @brief High-level Intermediate Representation with resolved ABI symbols, globals, and types.
  */
 #pragma once
 
@@ -16,10 +16,32 @@
 namespace compiler {
 
 /**
+ * @brief ELF64 section placement for lowered code and static data objects.
+ */
+enum class SectionKind {
+    Text, ///< Executable machine instructions (.text).
+    Rodata, ///< Read-only constants and string literals (.rodata).
+    Data, ///< Initialized mutable global data (.data).
+    Bss ///< Zero-initialized mutable global data (.bss).
+};
+
+/**
+ * @brief Global variable or string literal lowered into HIR.
+ */
+struct HIRGlobal {
+    std::string symbolName; ///< Unique ELF symbol name.
+    SectionKind section { SectionKind::Rodata }; ///< Target ELF section.
+    uint64_t sizeBytes { 0 }; ///< Storage size in bytes.
+    uint64_t alignBytes { 1 }; ///< Alignment requirement in bytes.
+    std::vector<uint8_t> bytes; ///< Initial bytes for .rodata and .data.
+};
+
+/**
  * @brief Base class for High-level IR expressions.
  */
 struct HIRExpr {
-    TypeKind type { TypeKind::Int32 }; ///< Resolved scalar type.
+    TypeKind type { TypeKind::Int32 }; ///< Legacy Phase 0 scalar type.
+    Type richType { Type::fromTypeKind(TypeKind::Int32) }; ///< Full C++23 scalar or pointer type.
 
     /**
      * @brief Virtual destructor for polymorphic HIR expression storage.
@@ -31,7 +53,7 @@ struct HIRExpr {
  * @brief Integer constant literal in HIR.
  */
 struct HIRIntConst : HIRExpr {
-    int64_t value { 0 }; ///< Signed integer constant value.
+    int64_t value { 0 }; ///< Signed/unsigned 64-bit integer payload.
 };
 
 /**
@@ -49,6 +71,47 @@ struct HIRLocalRef : HIRExpr {
 };
 
 /**
+ * @brief Address of a local stack slot in HIR.
+ */
+struct HIRAddrOfLocalExpr : HIRExpr {
+    uint32_t localIndex { 0 }; ///< Zero-based local slot index.
+};
+
+/**
+ * @brief Address of a global object or .rodata string literal in HIR.
+ */
+struct HIRGlobalAddrExpr : HIRExpr {
+    std::string symbolName; ///< Target global ELF symbol name.
+};
+
+/**
+ * @brief Explicit memory load from an address expression.
+ */
+struct HIRLoadMemExpr : HIRExpr {
+    std::unique_ptr<HIRExpr> address; ///< Address expression.
+    uint8_t sizeBytes { 4 }; ///< Load width (1, 2, 4, or 8 bytes).
+    bool isSigned { true }; ///< True to sign-extend sub-64-bit values.
+    bool isVolatile { false }; ///< True for volatile MMIO access.
+};
+
+/**
+ * @brief Explicit memory store to an address expression.
+ */
+struct HIRStoreMemExpr : HIRExpr {
+    std::unique_ptr<HIRExpr> address; ///< Destination address expression.
+    std::unique_ptr<HIRExpr> value; ///< Stored value expression.
+    uint8_t sizeBytes { 4 }; ///< Store width (1, 2, 4, or 8 bytes).
+    bool isVolatile { false }; ///< True for volatile MMIO access.
+};
+
+/**
+ * @brief Explicit integer or pointer cast in HIR.
+ */
+struct HIRCastExpr : HIRExpr {
+    std::unique_ptr<HIRExpr> value; ///< Source expression being cast.
+};
+
+/**
  * @brief Unary operation expression in HIR.
  */
 struct HIRUnaryExpr : HIRExpr {
@@ -63,6 +126,24 @@ struct HIRBinaryExpr : HIRExpr {
     BinaryOp op { BinaryOp::Add }; ///< Binary operator.
     std::unique_ptr<HIRExpr> lhs; ///< Owned left-hand side expression.
     std::unique_ptr<HIRExpr> rhs; ///< Owned right-hand side expression.
+};
+
+/**
+ * @brief Short-circuit logical && or || expression in HIR.
+ */
+struct HIRLogicalExpr : HIRExpr {
+    bool isOr { false }; ///< True for ||, false for &&.
+    std::unique_ptr<HIRExpr> lhs; ///< Left operand evaluated first.
+    std::unique_ptr<HIRExpr> rhs; ///< Right operand evaluated conditionally.
+};
+
+/**
+ * @brief Conditional ternary expression in HIR.
+ */
+struct HIRTernaryExpr : HIRExpr {
+    std::unique_ptr<HIRExpr> condition; ///< Predicate expression.
+    std::unique_ptr<HIRExpr> thenExpr; ///< Value when condition is true.
+    std::unique_ptr<HIRExpr> elseExpr; ///< Value when condition is false.
 };
 
 /**
@@ -96,8 +177,10 @@ struct HIRStmt {
  */
 struct HIRVarDeclStmt : HIRStmt {
     uint32_t localIndex { 0 }; ///< Assigned local variable index.
-    TypeKind type { TypeKind::Int32 }; ///< Local variable type.
-    std::unique_ptr<HIRExpr> initializer; ///< Optional initializer expression.
+    TypeKind type { TypeKind::Int32 }; ///< Local variable type tag.
+    Type richType { Type::fromTypeKind(TypeKind::Int32) }; ///< Full C++23 local variable type.
+    std::unique_ptr<HIRExpr> initializer; ///< Optional scalar initializer expression.
+    std::vector<std::unique_ptr<HIRExpr>> initValues; ///< Optional aggregate element initializers.
 };
 
 /**
@@ -124,6 +207,49 @@ struct HIRIfStmt : HIRStmt {
 };
 
 /**
+ * @brief While loop statement in HIR.
+ */
+struct HIRWhileStmt : HIRStmt {
+    std::unique_ptr<HIRExpr> condition; ///< Loop guard expression.
+    std::vector<std::unique_ptr<HIRStmt>> body; ///< Loop body statements.
+};
+
+/**
+ * @brief For loop statement in HIR.
+ */
+struct HIRForStmt : HIRStmt {
+    std::unique_ptr<HIRStmt> init; ///< Optional loop initialization statement.
+    std::unique_ptr<HIRExpr> condition; ///< Optional continuation predicate.
+    std::unique_ptr<HIRExpr> increment; ///< Optional post-iteration expression.
+    std::vector<std::unique_ptr<HIRStmt>> body; ///< Loop body statements.
+};
+
+/**
+ * @brief Loop break statement in HIR.
+ */
+struct HIRBreakStmt : HIRStmt {
+};
+
+/**
+ * @brief Loop continue statement in HIR.
+ */
+struct HIRContinueStmt : HIRStmt {
+};
+
+/**
+ * @brief Privileged inline assembly statement in HIR.
+ */
+struct HIRAsmStmt : HIRStmt {
+    bool isVolatile { false }; ///< True for asm volatile.
+    std::string asmTemplate; ///< Assembly instruction template.
+    std::vector<std::string> outputConstraints; ///< Output constraint strings.
+    std::vector<std::unique_ptr<HIRExpr>> outputAddrs; ///< Output destination addresses.
+    std::vector<std::string> inputConstraints; ///< Input constraint strings.
+    std::vector<std::unique_ptr<HIRExpr>> inputs; ///< Input operand value expressions.
+    std::vector<std::string> clobbers; ///< Clobber specifications.
+};
+
+/**
  * @brief Nested block statement in HIR.
  */
 struct HIRBlockStmt : HIRStmt {
@@ -136,9 +262,13 @@ struct HIRBlockStmt : HIRStmt {
 struct HIRFunction {
     std::string sourceName; ///< Original C++ source name.
     std::string symbolName; ///< Mangled or extern "C" ELF symbol name.
-    TypeKind returnType { TypeKind::Int32 }; ///< Function return type.
-    std::vector<TypeKind> paramTypes; ///< Ordered parameter types.
+    TypeKind returnType { TypeKind::Int32 }; ///< Legacy return type tag.
+    Type returnRichType { Type::fromTypeKind(TypeKind::Int32) }; ///< Full C++23 return type.
+    std::vector<TypeKind> paramTypes; ///< Ordered parameter type tags.
+    std::vector<Type> paramRichTypes; ///< Ordered full C++23 parameter types.
     std::vector<TypeKind> localTypes; ///< Parameter and local variable types by slot.
+    std::vector<Type> localRichTypes; ///< Full types by local slot.
+    std::vector<uint64_t> localSizes; ///< Byte size allocated for each local slot.
     bool hasBody { false }; ///< True when function body exists.
     std::vector<std::unique_ptr<HIRStmt>> body; ///< Top-level body statements.
 };
@@ -147,6 +277,7 @@ struct HIRFunction {
  * @brief Complete lowered HIR translation unit.
  */
 struct HIRModule {
+    std::vector<HIRGlobal> globals; ///< Global data and string literals.
     std::vector<HIRFunction> functions; ///< Lowered functions in module order.
     std::unordered_map<std::string, std::string> mangledSymbols; ///< Source-to-ELF symbol map.
 };

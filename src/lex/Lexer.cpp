@@ -33,7 +33,34 @@ namespace {
     }
 
     /**
-     * @brief Map an identifier lexeme to a Phase 0 keyword or Identifier.
+     * @brief Decode one escape character following a backslash.
+     * @param ch Escaped character code.
+     * @return Decoded ASCII character.
+     */
+    char decodeEscape(char ch)
+    {
+        switch (ch) {
+        case 'n':
+            return '\n';
+        case 'r':
+            return '\r';
+        case 't':
+            return '\t';
+        case '0':
+            return '\0';
+        case '\\':
+            return '\\';
+        case '"':
+            return '"';
+        case '\'':
+            return '\'';
+        default:
+            return ch;
+        }
+    }
+
+    /**
+     * @brief Map an identifier lexeme to a C++23 keyword or Identifier.
      * @param text Scanned identifier text.
      * @return Matching TokenKind.
      */
@@ -44,6 +71,18 @@ namespace {
         }
         if (text == "long") {
             return TokenKind::KwLong;
+        }
+        if (text == "short") {
+            return TokenKind::KwShort;
+        }
+        if (text == "char") {
+            return TokenKind::KwChar;
+        }
+        if (text == "signed") {
+            return TokenKind::KwSigned;
+        }
+        if (text == "unsigned") {
+            return TokenKind::KwUnsigned;
         }
         if (text == "bool") {
             return TokenKind::KwBool;
@@ -60,14 +99,104 @@ namespace {
         if (text == "else") {
             return TokenKind::KwElse;
         }
+        if (text == "while") {
+            return TokenKind::KwWhile;
+        }
+        if (text == "for") {
+            return TokenKind::KwFor;
+        }
+        if (text == "break") {
+            return TokenKind::KwBreak;
+        }
+        if (text == "continue") {
+            return TokenKind::KwContinue;
+        }
         if (text == "true") {
             return TokenKind::KwTrue;
         }
         if (text == "false") {
             return TokenKind::KwFalse;
         }
+        if (text == "nullptr") {
+            return TokenKind::KwNullptr;
+        }
         if (text == "extern") {
             return TokenKind::KwExtern;
+        }
+        if (text == "struct") {
+            return TokenKind::KwStruct;
+        }
+        if (text == "class") {
+            return TokenKind::KwClass;
+        }
+        if (text == "enum") {
+            return TokenKind::KwEnum;
+        }
+        if (text == "namespace") {
+            return TokenKind::KwNamespace;
+        }
+        if (text == "using") {
+            return TokenKind::KwUsing;
+        }
+        if (text == "typedef") {
+            return TokenKind::KwTypedef;
+        }
+        if (text == "const") {
+            return TokenKind::KwConst;
+        }
+        if (text == "volatile") {
+            return TokenKind::KwVolatile;
+        }
+        if (text == "static") {
+            return TokenKind::KwStatic;
+        }
+        if (text == "inline") {
+            return TokenKind::KwInline;
+        }
+        if (text == "constexpr") {
+            return TokenKind::KwConstexpr;
+        }
+        if (text == "static_assert") {
+            return TokenKind::KwStaticAssert;
+        }
+        if (text == "sizeof") {
+            return TokenKind::KwSizeof;
+        }
+        if (text == "alignof") {
+            return TokenKind::KwAlignof;
+        }
+        if (text == "asm" || text == "__asm__") {
+            return TokenKind::KwAsm;
+        }
+        if (text == "template") {
+            return TokenKind::KwTemplate;
+        }
+        if (text == "typename") {
+            return TokenKind::KwTypename;
+        }
+        if (text == "public") {
+            return TokenKind::KwPublic;
+        }
+        if (text == "private") {
+            return TokenKind::KwPrivate;
+        }
+        if (text == "static_cast") {
+            return TokenKind::KwStaticCast;
+        }
+        if (text == "reinterpret_cast") {
+            return TokenKind::KwReinterpretCast;
+        }
+        if (text == "const_cast") {
+            return TokenKind::KwConstCast;
+        }
+        if (text == "this") {
+            return TokenKind::KwThis;
+        }
+        if (text == "decltype") {
+            return TokenKind::KwDecltype;
+        }
+        if (text == "__attribute__") {
+            return TokenKind::KwAttribute;
         }
         return TokenKind::Identifier;
     }
@@ -126,7 +255,7 @@ Token Lexer::nextToken()
     skipWhitespaceAndComments();
 
     if (cursor_ >= buffer_.size()) {
-        return Token { TokenKind::EndOfFile, "", locationAt(cursor_), 0, false };
+        return Token { TokenKind::EndOfFile, "", locationAt(cursor_), 0, false, false, false };
     }
 
     const size_t start = cursor_;
@@ -139,112 +268,252 @@ Token Lexer::nextToken()
             advance();
         }
         std::string text = buffer_.substr(start, cursor_ - start);
-        return Token { classifyKeyword(text), text, loc, 0, false };
+        return Token { classifyKeyword(text), text, loc, 0, false, false, false };
     }
 
-    // [ISO/IEC 14882:2024 §5.13.2] Decimal and hexadecimal integer literals.
+    // [ISO/IEC 14882:2024 §5.13.2] Decimal, hexadecimal, and binary integer literals with suffixes.
     if (std::isdigit(static_cast<unsigned char>(ch)) != 0) {
         bool isHex = false;
-        int64_t value = 0;
+        uint64_t value = 0;
         if (ch == '0' && (peek() == 'x' || peek() == 'X')) {
             isHex = true;
             advance();
-            while (std::isxdigit(static_cast<unsigned char>(peek())) != 0) {
+            while (std::isxdigit(static_cast<unsigned char>(peek())) != 0 || peek() == '\'') {
                 const char digit = advance();
-                int dval = 0;
-                if (digit >= '0' && digit <= '9') {
-                    dval = digit - '0';
-                } else if (digit >= 'a' && digit <= 'f') {
-                    dval = 10 + (digit - 'a');
-                } else {
-                    dval = 10 + (digit - 'A');
+                if (digit == '\'') {
+                    continue;
                 }
-                value = (value * 16) + dval;
+                uint64_t dval = 0;
+                if (digit >= '0' && digit <= '9') {
+                    dval = static_cast<uint64_t>(digit - '0');
+                } else if (digit >= 'a' && digit <= 'f') {
+                    dval = static_cast<uint64_t>(10 + (digit - 'a'));
+                } else {
+                    dval = static_cast<uint64_t>(10 + (digit - 'A'));
+                }
+                value = (value * 16ULL) + dval;
+            }
+        } else if (ch == '0' && (peek() == 'b' || peek() == 'B')) {
+            isHex = true;
+            advance();
+            while (peek() == '0' || peek() == '1' || peek() == '\'') {
+                const char digit = advance();
+                if (digit == '\'') {
+                    continue;
+                }
+                value = (value * 2ULL) + static_cast<uint64_t>(digit - '0');
             }
         } else {
-            value = ch - '0';
-            while (std::isdigit(static_cast<unsigned char>(peek())) != 0) {
+            value = static_cast<uint64_t>(ch - '0');
+            while (std::isdigit(static_cast<unsigned char>(peek())) != 0 || peek() == '\'') {
                 const char digit = advance();
-                value = (value * 10) + (digit - '0');
+                if (digit == '\'') {
+                    continue;
+                }
+                value = (value * 10ULL) + static_cast<uint64_t>(digit - '0');
             }
         }
-        return Token { TokenKind::IntLiteral, buffer_.substr(start, cursor_ - start), loc, value, isHex };
+
+        bool isUnsigned = false;
+        bool isLong = false;
+        while (peek() == 'u' || peek() == 'U' || peek() == 'l' || peek() == 'L') {
+            const char suf = advance();
+            if (suf == 'u' || suf == 'U') {
+                isUnsigned = true;
+            } else {
+                isLong = true;
+            }
+        }
+        return Token {
+            TokenKind::IntLiteral,
+            buffer_.substr(start, cursor_ - start),
+            loc,
+            static_cast<int64_t>(value),
+            isHex,
+            isUnsigned,
+            isLong
+        };
     }
 
+    // [ISO/IEC 14882:2024 §5.13.3] Character literals.
+    if (ch == '\'') {
+        char val = '\0';
+        if (cursor_ < buffer_.size() && peek() != '\'') {
+            const char c = advance();
+            if (c == '\\' && cursor_ < buffer_.size()) {
+                val = decodeEscape(advance());
+            } else {
+                val = c;
+            }
+        }
+        if (peek() == '\'') {
+            advance();
+        }
+        return Token {
+            TokenKind::CharLiteral,
+            buffer_.substr(start, cursor_ - start),
+            loc,
+            static_cast<int64_t>(static_cast<unsigned char>(val)),
+            false,
+            false,
+            false
+        };
+    }
+
+    // [ISO/IEC 14882:2024 §5.13.5] String literals with escape sequences.
     if (ch == '"') {
         std::string text;
         while (cursor_ < buffer_.size() && peek() != '"') {
-            text.push_back(advance());
+            const char c = advance();
+            if (c == '\\' && cursor_ < buffer_.size()) {
+                text.push_back(decodeEscape(advance()));
+            } else {
+                text.push_back(c);
+            }
         }
         if (peek() == '"') {
             advance();
         }
-        return Token { TokenKind::StringLiteral, text, loc, 0, false };
+        return Token { TokenKind::StringLiteral, text, loc, 0, false, false, false };
     }
 
     switch (ch) {
     case '(':
-        return Token { TokenKind::LParen, "(", loc, 0, false };
+        return Token { TokenKind::LParen, "(", loc, 0, false, false, false };
     case ')':
-        return Token { TokenKind::RParen, ")", loc, 0, false };
+        return Token { TokenKind::RParen, ")", loc, 0, false, false, false };
     case '{':
-        return Token { TokenKind::LBrace, "{", loc, 0, false };
+        return Token { TokenKind::LBrace, "{", loc, 0, false, false, false };
     case '}':
-        return Token { TokenKind::RBrace, "}", loc, 0, false };
+        return Token { TokenKind::RBrace, "}", loc, 0, false, false, false };
+    case '[':
+        return Token { TokenKind::LBracket, "[", loc, 0, false, false, false };
+    case ']':
+        return Token { TokenKind::RBracket, "]", loc, 0, false, false, false };
     case ',':
-        return Token { TokenKind::Comma, ",", loc, 0, false };
+        return Token { TokenKind::Comma, ",", loc, 0, false, false, false };
     case ';':
-        return Token { TokenKind::Semicolon, ";", loc, 0, false };
+        return Token { TokenKind::Semicolon, ";", loc, 0, false, false, false };
+    case '.':
+        return Token { TokenKind::Dot, ".", loc, 0, false, false, false };
+    case '?':
+        return Token { TokenKind::Question, "?", loc, 0, false, false, false };
+    case ':':
+        if (peek() == ':') {
+            advance();
+            return Token { TokenKind::ColonColon, "::", loc, 0, false, false, false };
+        }
+        return Token { TokenKind::Colon, ":", loc, 0, false, false, false };
     case '+':
-        return Token { TokenKind::Plus, "+", loc, 0, false };
+        if (peek() == '+') {
+            advance();
+            return Token { TokenKind::PlusPlus, "++", loc, 0, false, false, false };
+        }
+        if (peek() == '=') {
+            advance();
+            return Token { TokenKind::PlusEqual, "+=", loc, 0, false, false, false };
+        }
+        return Token { TokenKind::Plus, "+", loc, 0, false, false, false };
     case '-':
-        return Token { TokenKind::Minus, "-", loc, 0, false };
+        if (peek() == '>') {
+            advance();
+            return Token { TokenKind::Arrow, "->", loc, 0, false, false, false };
+        }
+        if (peek() == '-') {
+            advance();
+            return Token { TokenKind::MinusMinus, "--", loc, 0, false, false, false };
+        }
+        if (peek() == '=') {
+            advance();
+            return Token { TokenKind::MinusEqual, "-=", loc, 0, false, false, false };
+        }
+        return Token { TokenKind::Minus, "-", loc, 0, false, false, false };
     case '*':
-        return Token { TokenKind::Star, "*", loc, 0, false };
+        if (peek() == '=') {
+            advance();
+            return Token { TokenKind::StarEqual, "*=", loc, 0, false, false, false };
+        }
+        return Token { TokenKind::Star, "*", loc, 0, false, false, false };
     case '/':
-        return Token { TokenKind::Slash, "/", loc, 0, false };
+        if (peek() == '=') {
+            advance();
+            return Token { TokenKind::SlashEqual, "/=", loc, 0, false, false, false };
+        }
+        return Token { TokenKind::Slash, "/", loc, 0, false, false, false };
     case '%':
-        return Token { TokenKind::Percent, "%", loc, 0, false };
+        if (peek() == '=') {
+            advance();
+            return Token { TokenKind::PercentEqual, "%=", loc, 0, false, false, false };
+        }
+        return Token { TokenKind::Percent, "%", loc, 0, false, false, false };
     case '&':
-        return Token { TokenKind::Amp, "&", loc, 0, false };
+        if (peek() == '&') {
+            advance();
+            return Token { TokenKind::AmpAmp, "&&", loc, 0, false, false, false };
+        }
+        if (peek() == '=') {
+            advance();
+            return Token { TokenKind::AmpEqual, "&=", loc, 0, false, false, false };
+        }
+        return Token { TokenKind::Amp, "&", loc, 0, false, false, false };
     case '|':
-        return Token { TokenKind::Pipe, "|", loc, 0, false };
+        if (peek() == '|') {
+            advance();
+            return Token { TokenKind::PipePipe, "||", loc, 0, false, false, false };
+        }
+        if (peek() == '=') {
+            advance();
+            return Token { TokenKind::PipeEqual, "|=", loc, 0, false, false, false };
+        }
+        return Token { TokenKind::Pipe, "|", loc, 0, false, false, false };
     case '^':
-        return Token { TokenKind::Caret, "^", loc, 0, false };
+        if (peek() == '=') {
+            advance();
+            return Token { TokenKind::CaretEqual, "^=", loc, 0, false, false, false };
+        }
+        return Token { TokenKind::Caret, "^", loc, 0, false, false, false };
     case '~':
-        return Token { TokenKind::Tilde, "~", loc, 0, false };
+        return Token { TokenKind::Tilde, "~", loc, 0, false, false, false };
     case '!':
         if (peek() == '=') {
             advance();
-            return Token { TokenKind::BangEqual, "!=", loc, 0, false };
+            return Token { TokenKind::BangEqual, "!=", loc, 0, false, false, false };
         }
-        return Token { TokenKind::Bang, "!", loc, 0, false };
+        return Token { TokenKind::Bang, "!", loc, 0, false, false, false };
     case '=':
         if (peek() == '=') {
             advance();
-            return Token { TokenKind::EqualEqual, "==", loc, 0, false };
+            return Token { TokenKind::EqualEqual, "==", loc, 0, false, false, false };
         }
-        return Token { TokenKind::Equal, "=", loc, 0, false };
+        return Token { TokenKind::Equal, "=", loc, 0, false, false, false };
     case '<':
         if (peek() == '<') {
             advance();
-            return Token { TokenKind::ShiftLeft, "<<", loc, 0, false };
+            if (peek() == '=') {
+                advance();
+                return Token { TokenKind::ShiftLeftEqual, "<<=", loc, 0, false, false, false };
+            }
+            return Token { TokenKind::ShiftLeft, "<<", loc, 0, false, false, false };
         }
         if (peek() == '=') {
             advance();
-            return Token { TokenKind::LessEqual, "<=", loc, 0, false };
+            return Token { TokenKind::LessEqual, "<=", loc, 0, false, false, false };
         }
-        return Token { TokenKind::Less, "<", loc, 0, false };
+        return Token { TokenKind::Less, "<", loc, 0, false, false, false };
     case '>':
         if (peek() == '>') {
             advance();
-            return Token { TokenKind::ShiftRight, ">>", loc, 0, false };
+            if (peek() == '=') {
+                advance();
+                return Token { TokenKind::ShiftRightEqual, ">>=", loc, 0, false, false, false };
+            }
+            return Token { TokenKind::ShiftRight, ">>", loc, 0, false, false, false };
         }
         if (peek() == '=') {
             advance();
-            return Token { TokenKind::GreaterEqual, ">=", loc, 0, false };
+            return Token { TokenKind::GreaterEqual, ">=", loc, 0, false, false, false };
         }
-        return Token { TokenKind::Greater, ">", loc, 0, false };
+        return Token { TokenKind::Greater, ">", loc, 0, false, false, false };
     default:
         diagnostics_.emitError(DiagnosticId::UnexpectedCharacter, loc, std::string(1, ch));
         return nextToken();

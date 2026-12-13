@@ -9,6 +9,7 @@
 #include "compiler/hir/HIR.hpp"
 #include "compiler/hir/HIRVerifier.hpp"
 #include "compiler/lex/Lexer.hpp"
+#include "compiler/lex/Preprocessor.hpp"
 #include "compiler/parse/AST.hpp"
 #include "compiler/parse/ASTVerifier.hpp"
 #include "compiler/parse/Parser.hpp"
@@ -28,13 +29,45 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
 {
     CompileResult result;
 
-    const TargetInfo target = (options.mode == TargetMode::FreestandingKernel)
+    TargetInfo target = (options.mode == TargetMode::FreestandingKernel)
         ? TargetInfo::forPosixOSKernel()
         : TargetInfo::forPosixOSUserspace();
 
+    if (options.disableRedZone) {
+        target.disableRedZone = true;
+        target.layout.redZoneBytes = 0;
+    }
+    if (options.useKernelCodeModel) {
+        target.codeModel = CodeModel::Kernel;
+    }
+    if (options.noExceptions) {
+        target.noExceptions = true;
+    }
+    if (options.noRtti) {
+        target.noRtti = true;
+    }
+
     SourceManager sourceManager;
     DiagnosticsEngine diagnostics;
-    const uint32_t fileId = sourceManager.addFile(options.inputPath, std::move(source));
+
+    // Stage 0: Translation phase 4 preprocessing.
+    Preprocessor preprocessor(diagnostics, target.isFreestanding);
+    for (const std::string& dir : options.includeDirs) {
+        preprocessor.addIncludeDir(dir);
+    }
+    for (const std::string& dir : options.systemIncludeDirs) {
+        preprocessor.addSystemIncludeDir(dir);
+    }
+    for (const auto& [name, val] : options.defines) {
+        preprocessor.defineMacro(name, val);
+    }
+    std::string preprocessed = preprocessor.preprocess(options.inputPath, source);
+    if (diagnostics.hasErrors()) {
+        result.diagnostics = diagnostics.diagnostics();
+        return result;
+    }
+
+    const uint32_t fileId = sourceManager.addFile(options.inputPath, std::move(preprocessed));
 
     // Stage 1: Lexical analysis (Phases 1-3).
     Lexer lexer(sourceManager, diagnostics, fileId);

@@ -9,6 +9,7 @@
 #include "compiler/x64/ELF64Writer.hpp"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace compiler {
@@ -21,6 +22,13 @@ struct CompileOptions {
     ELFOutputKind outputKind { ELFOutputKind::StaticExecutable }; ///< ET_REL or ET_EXEC output.
     std::string inputPath { "input.cpp" }; ///< Logical or filesystem input path.
     std::string outputPath { "a.out" }; ///< Output binary path.
+    std::vector<std::string> includeDirs; ///< User -I header search directories.
+    std::vector<std::string> systemIncludeDirs; ///< System -isystem header search directories.
+    std::vector<std::pair<std::string, std::string>> defines; ///< Command-line -D macro definitions.
+    bool disableRedZone { false }; ///< Explicit -mno-red-zone override in hosted mode.
+    bool useKernelCodeModel { false }; ///< Explicit -mcmodel=kernel override.
+    bool noExceptions { false }; ///< Explicit -fno-exceptions flag.
+    bool noRtti { false }; ///< Explicit -fno-rtti flag.
 };
 
 /**
@@ -33,7 +41,7 @@ struct CompileResult {
 };
 
 /**
- * @brief Orchestrates Lexer, Parser, Verifiers, Sema, HIR, SSA, x86-64, and ELF64.
+ * @brief Orchestrates Preprocessor, Lexer, Parser, Verifiers, Sema, HIR, SSA, x86-64, and ELF64.
  */
 class CompilerDriver {
 public:

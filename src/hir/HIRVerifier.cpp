@@ -24,6 +24,13 @@ namespace {
         if (dynamic_cast<const HIRIntConst*>(expr) != nullptr || dynamic_cast<const HIRBoolConst*>(expr) != nullptr) {
             return true;
         }
+        if (const auto* gaddr = dynamic_cast<const HIRGlobalAddrExpr*>(expr)) {
+            if (gaddr->symbolName.empty()) {
+                diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Empty HIRGlobalAddrExpr symbol");
+                return false;
+            }
+            return true;
+        }
         if (const auto* ref = dynamic_cast<const HIRLocalRef*>(expr)) {
             if (ref->localIndex >= localCount) {
                 diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Out-of-range HIR local slot");
@@ -31,11 +38,34 @@ namespace {
             }
             return true;
         }
+        if (const auto* addr = dynamic_cast<const HIRAddrOfLocalExpr*>(expr)) {
+            if (addr->localIndex >= localCount) {
+                diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Out-of-range HIRAddrOfLocalExpr slot");
+                return false;
+            }
+            return true;
+        }
+        if (const auto* load = dynamic_cast<const HIRLoadMemExpr*>(expr)) {
+            return verifyHIRExpr(load->address.get(), localCount, diag);
+        }
+        if (const auto* store = dynamic_cast<const HIRStoreMemExpr*>(expr)) {
+            return verifyHIRExpr(store->address.get(), localCount, diag) && verifyHIRExpr(store->value.get(), localCount, diag);
+        }
+        if (const auto* cast = dynamic_cast<const HIRCastExpr*>(expr)) {
+            return verifyHIRExpr(cast->value.get(), localCount, diag);
+        }
         if (const auto* unary = dynamic_cast<const HIRUnaryExpr*>(expr)) {
             return verifyHIRExpr(unary->operand.get(), localCount, diag);
         }
         if (const auto* binary = dynamic_cast<const HIRBinaryExpr*>(expr)) {
             return verifyHIRExpr(binary->lhs.get(), localCount, diag) && verifyHIRExpr(binary->rhs.get(), localCount, diag);
+        }
+        if (const auto* log = dynamic_cast<const HIRLogicalExpr*>(expr)) {
+            return verifyHIRExpr(log->lhs.get(), localCount, diag) && verifyHIRExpr(log->rhs.get(), localCount, diag);
+        }
+        if (const auto* tern = dynamic_cast<const HIRTernaryExpr*>(expr)) {
+            return verifyHIRExpr(tern->condition.get(), localCount, diag) && verifyHIRExpr(tern->thenExpr.get(), localCount, diag)
+                && verifyHIRExpr(tern->elseExpr.get(), localCount, diag);
         }
         if (const auto* assign = dynamic_cast<const HIRAssignExpr*>(expr)) {
             if (assign->localIndex >= localCount) {
@@ -79,8 +109,13 @@ namespace {
                 diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Invalid HIRVarDeclStmt");
                 return false;
             }
-            if (varDecl->initializer != nullptr) {
-                return verifyHIRExpr(varDecl->initializer.get(), localCount, diag);
+            if (varDecl->initializer != nullptr && !verifyHIRExpr(varDecl->initializer.get(), localCount, diag)) {
+                return false;
+            }
+            for (const auto& e : varDecl->initValues) {
+                if (!verifyHIRExpr(e.get(), localCount, diag)) {
+                    return false;
+                }
             }
             return true;
         }
@@ -112,6 +147,54 @@ namespace {
             }
             for (const auto& s : ifStmt->elseStmts) {
                 if (!verifyHIRStmt(s.get(), returnType, localCount, diag)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (const auto* ws = dynamic_cast<const HIRWhileStmt*>(stmt)) {
+            if (!verifyHIRExpr(ws->condition.get(), localCount, diag)) {
+                return false;
+            }
+            for (const auto& s : ws->body) {
+                if (!verifyHIRStmt(s.get(), returnType, localCount, diag)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (const auto* fs = dynamic_cast<const HIRForStmt*>(stmt)) {
+            if (fs->init != nullptr && !verifyHIRStmt(fs->init.get(), returnType, localCount, diag)) {
+                return false;
+            }
+            if (fs->condition != nullptr && !verifyHIRExpr(fs->condition.get(), localCount, diag)) {
+                return false;
+            }
+            if (fs->increment != nullptr && !verifyHIRExpr(fs->increment.get(), localCount, diag)) {
+                return false;
+            }
+            for (const auto& s : fs->body) {
+                if (!verifyHIRStmt(s.get(), returnType, localCount, diag)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (dynamic_cast<const HIRBreakStmt*>(stmt) != nullptr || dynamic_cast<const HIRContinueStmt*>(stmt) != nullptr) {
+            return true;
+        }
+        if (const auto* asms = dynamic_cast<const HIRAsmStmt*>(stmt)) {
+            if (asms->asmTemplate.empty()) {
+                diag.emitError(DiagnosticId::InvalidInlineAsm, SourceLocation { }, "Empty HIRAsmStmt template");
+                return false;
+            }
+            for (const auto& addr : asms->outputAddrs) {
+                if (!verifyHIRExpr(addr.get(), localCount, diag)) {
+                    return false;
+                }
+            }
+            for (const auto& in : asms->inputs) {
+                if (!verifyHIRExpr(in.get(), localCount, diag)) {
                     return false;
                 }
             }

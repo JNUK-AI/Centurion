@@ -23,15 +23,20 @@ namespace {
     constexpr uint32_t kShtSymtab = 2;
     constexpr uint32_t kShtStrtab = 3;
     constexpr uint32_t kShtRela = 4;
+    constexpr uint32_t kShtNobits = 8;
 
+    constexpr uint64_t kShfWrite = 0x1;
     constexpr uint64_t kShfAlloc = 0x2;
     constexpr uint64_t kShfExecInstr = 0x4;
 
     constexpr uint32_t kPtLoad = 1;
     constexpr uint32_t kPfX = 1;
+    constexpr uint32_t kPfW = 2;
     constexpr uint32_t kPfR = 4;
 
+    constexpr uint8_t kStbLocal = 0;
     constexpr uint8_t kStbGlobal = 1;
+    constexpr uint8_t kSttObject = 1;
     constexpr uint8_t kSttFunc = 2;
 
     constexpr uint32_t kRX86_64_64 = 1;
@@ -168,6 +173,41 @@ namespace {
     }
 
     /**
+     * @brief Patch a signed 32-bit little-endian displacement at offset in an ELF buffer.
+     * @param out Destination byte vector.
+     * @param offset Byte index to overwrite.
+     * @param value Signed 32-bit displacement value.
+     */
+    void patchLE32(std::vector<uint8_t>& out, size_t offset, int32_t value)
+    {
+        const uint32_t bits = static_cast<uint32_t>(value);
+        out[offset + 0] = static_cast<uint8_t>(bits & 0xFFu);
+        out[offset + 1] = static_cast<uint8_t>((bits >> 8) & 0xFFu);
+        out[offset + 2] = static_cast<uint8_t>((bits >> 16) & 0xFFu);
+        out[offset + 3] = static_cast<uint8_t>((bits >> 24) & 0xFFu);
+    }
+
+    /**
+     * @brief Map X64Section to ELF64 relocatable object section header index.
+     * @param section Global object section placement.
+     * @return Section header index (.rodata=2, .data=3, .bss=4).
+     */
+    uint16_t objectSectionIndex(X64Section section)
+    {
+        switch (section) {
+        case X64Section::Text:
+            return 1u;
+        case X64Section::Rodata:
+            return 2u;
+        case X64Section::Data:
+            return 3u;
+        case X64Section::Bss:
+            return 4u;
+        }
+        return 2u;
+    }
+
+    /**
      * @brief Map RelocationKind to ELF64 x86-64 relocation type code.
      * @param kind MIR relocation kind.
      * @return ELF64 R_X86_64_* integer code.
@@ -213,7 +253,40 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
     // STN_UNDEF at index 0.
     symbols.push_back(SymEntry { 0, 0, 0, 0, 0 });
 
+    // [ELF64 Specification §1.6] Place all STB_LOCAL symbols before first STB_GLOBAL index in sh_info.
     std::unordered_map<std::string, uint32_t> symIndices;
+    for (const EncodedGlobal& g : encoded.globals) {
+        if (g.symbolName.rfind(".L", 0) != 0 || symIndices.contains(g.symbolName)) {
+            continue;
+        }
+        const uint32_t nameOff = addStr(strtab, g.symbolName);
+        const uint32_t symIdx = static_cast<uint32_t>(symbols.size());
+        symIndices[g.symbolName] = symIdx;
+        symbols.push_back(SymEntry {
+            nameOff,
+            static_cast<uint8_t>((kStbLocal << 4) | kSttObject),
+            objectSectionIndex(g.section),
+            g.sectionOffset,
+            g.byteSize });
+    }
+
+    const uint32_t firstGlobalIndex = static_cast<uint32_t>(symbols.size());
+
+    for (const EncodedGlobal& g : encoded.globals) {
+        if (symIndices.contains(g.symbolName)) {
+            continue;
+        }
+        const uint32_t nameOff = addStr(strtab, g.symbolName);
+        const uint32_t symIdx = static_cast<uint32_t>(symbols.size());
+        symIndices[g.symbolName] = symIdx;
+        symbols.push_back(SymEntry {
+            nameOff,
+            static_cast<uint8_t>((kStbGlobal << 4) | kSttObject),
+            objectSectionIndex(g.section),
+            g.sectionOffset,
+            g.byteSize });
+    }
+
     for (const EncodedFunction& fn : encoded.functions) {
         if (symIndices.contains(fn.symbolName)) {
             continue;
@@ -264,6 +337,9 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
 
     std::vector<uint8_t> shstrtab { 0 };
     const uint32_t shTextName = addStr(shstrtab, ".text");
+    const uint32_t shRodataName = addStr(shstrtab, ".rodata");
+    const uint32_t shDataName = addStr(shstrtab, ".data");
+    const uint32_t shBssName = addStr(shstrtab, ".bss");
     const uint32_t shRelaName = addStr(shstrtab, ".rela.text");
     const uint32_t shSymName = addStr(shstrtab, ".symtab");
     const uint32_t shStrName = addStr(shstrtab, ".strtab");
@@ -275,6 +351,16 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
     padToAlign(elf, 16);
     const uint64_t textOff = elf.size();
     elf.insert(elf.end(), encoded.textBytes.begin(), encoded.textBytes.end());
+
+    padToAlign(elf, 8);
+    const uint64_t rodataOff = elf.size();
+    elf.insert(elf.end(), encoded.rodataBytes.begin(), encoded.rodataBytes.end());
+
+    padToAlign(elf, 8);
+    const uint64_t dataOff = elf.size();
+    elf.insert(elf.end(), encoded.dataBytes.begin(), encoded.dataBytes.end());
+
+    const uint64_t bssOff = dataOff + encoded.dataBytes.size();
 
     padToAlign(elf, 8);
     const uint64_t relaOff = elf.size();
@@ -293,18 +379,21 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
     padToAlign(elf, 8);
     const uint64_t shoff = elf.size();
 
-    // [0] Null, [1] .text, [2] .rela.text, [3] .symtab, [4] .strtab, [5] .note.GNU-stack, [6] .shstrtab
+    // [0] Null, [1] .text, [2] .rodata, [3] .data, [4] .bss, [5] .rela.text, [6] .symtab, [7] .strtab, [8] .note.GNU-stack, [9] .shstrtab
     writeShdr(elf, 0, kShtNull, 0, 0, 0, 0, 0, 0, 0);
     writeShdr(elf, shTextName, kShtProgbits, kShfAlloc | kShfExecInstr, textOff, encoded.textBytes.size(), 0, 0, 16, 0);
-    writeShdr(elf, shRelaName, kShtRela, 0, relaOff, relatext.size(), 3, 1, 8, 24);
-    writeShdr(elf, shSymName, kShtSymtab, 0, symOff, symtab.size(), 4, 1, 8, 24);
+    writeShdr(elf, shRodataName, kShtProgbits, kShfAlloc, rodataOff, encoded.rodataBytes.size(), 0, 0, 8, 0);
+    writeShdr(elf, shDataName, kShtProgbits, kShfAlloc | kShfWrite, dataOff, encoded.dataBytes.size(), 0, 0, 8, 0);
+    writeShdr(elf, shBssName, kShtNobits, kShfAlloc | kShfWrite, bssOff, encoded.bssSizeBytes, 0, 0, 8, 0);
+    writeShdr(elf, shRelaName, kShtRela, 0, relaOff, relatext.size(), 6, 1, 8, 24);
+    writeShdr(elf, shSymName, kShtSymtab, 0, symOff, symtab.size(), 7, firstGlobalIndex, 8, 24);
     writeShdr(elf, shStrName, kShtStrtab, 0, strOff, strtab.size(), 0, 0, 1, 0);
     writeShdr(elf, shGnuStackName, kShtProgbits, 0, shstrOff, 0, 0, 0, 1, 0);
     writeShdr(elf, shShstrName, kShtStrtab, 0, shstrOff, shstrtab.size(), 0, 0, 1, 0);
 
     std::vector<uint8_t> hdr;
     hdr.reserve(64);
-    writeElfHeader(hdr, kElfTypeRel, 0, 0, shoff, 0, 7, 6);
+    writeElfHeader(hdr, kElfTypeRel, 0, 0, shoff, 0, 10, 9);
     std::memcpy(elf.data(), hdr.data(), 64);
 
     return elf;
@@ -313,7 +402,7 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
 std::vector<uint8_t> ELF64Writer::writeExecutable(const EncodedModule& encoded, std::string_view entrySymbol)
 {
     const auto entryIt = encoded.symbolOffsets.find(std::string(entrySymbol));
-    if (entryIt == encoded.symbolOffsets.end() || !encoded.relocations.empty()) {
+    if (entryIt == encoded.symbolOffsets.end()) {
         return { };
     }
 
@@ -321,20 +410,47 @@ std::vector<uint8_t> ELF64Writer::writeExecutable(const EncodedModule& encoded, 
     constexpr uint64_t kStartOffset = 0x80u;
     constexpr uint64_t kTextOffset = 0x90u;
 
+    const uint64_t afterText = kTextOffset + encoded.textBytes.size();
+    const uint64_t rodataOff = (afterText + 7u) & ~7u;
+    const uint64_t afterRodata = rodataOff + encoded.rodataBytes.size();
+    const uint64_t dataOff = (afterRodata + 7u) & ~7u;
+    const uint64_t filesz = dataOff + encoded.dataBytes.size();
+    const uint64_t bssOff = (filesz + 7u) & ~7u;
+    const uint64_t memsz = bssOff + encoded.bssSizeBytes;
+
+    std::unordered_map<std::string, uint64_t> localOffsets = encoded.symbolOffsets;
+    for (auto& kv : localOffsets) {
+        kv.second += kTextOffset;
+    }
+    for (const EncodedGlobal& g : encoded.globals) {
+        if (g.section == X64Section::Rodata) {
+            localOffsets[g.symbolName] = rodataOff + g.sectionOffset;
+        } else if (g.section == X64Section::Data) {
+            localOffsets[g.symbolName] = dataOff + g.sectionOffset;
+        } else if (g.section == X64Section::Bss) {
+            localOffsets[g.symbolName] = bssOff + g.sectionOffset;
+        }
+    }
+
+    for (const X64Relocation& rel : encoded.relocations) {
+        if (!localOffsets.contains(rel.symbolName)) {
+            return { };
+        }
+    }
+
     std::vector<uint8_t> elf;
-    const uint64_t totalSize = kTextOffset + encoded.textBytes.size();
-    elf.reserve(totalSize);
+    elf.reserve(filesz);
 
     // 64-byte ELF64 header + 56-byte PT_LOAD program header = 120 bytes.
     writeElfHeader(elf, kElfTypeExec, kBaseVaddr + kStartOffset, 64u, 0u, 1u, 0u, 0u);
 
     appendLE<uint32_t>(elf, kPtLoad);
-    appendLE<uint32_t>(elf, kPfR | kPfX);
+    appendLE<uint32_t>(elf, kPfR | kPfW | kPfX);
     appendLE<uint64_t>(elf, 0u);
     appendLE<uint64_t>(elf, kBaseVaddr);
     appendLE<uint64_t>(elf, kBaseVaddr);
-    appendLE<uint64_t>(elf, totalSize);
-    appendLE<uint64_t>(elf, totalSize);
+    appendLE<uint64_t>(elf, filesz);
+    appendLE<uint64_t>(elf, memsz);
     appendLE<uint64_t>(elf, 0x1000u);
 
     // Pad from 120 to 0x80 (128).
@@ -360,6 +476,23 @@ std::vector<uint8_t> ELF64Writer::writeExecutable(const EncodedModule& encoded, 
     }
 
     elf.insert(elf.end(), encoded.textBytes.begin(), encoded.textBytes.end());
+    while (elf.size() < rodataOff) {
+        elf.push_back(0u);
+    }
+    elf.insert(elf.end(), encoded.rodataBytes.begin(), encoded.rodataBytes.end());
+    while (elf.size() < dataOff) {
+        elf.push_back(0u);
+    }
+    elf.insert(elf.end(), encoded.dataBytes.begin(), encoded.dataBytes.end());
+
+    // Patch resolved intra-module PC32 and PLT32 relocations directly in the executable image.
+    for (const X64Relocation& rel : encoded.relocations) {
+        const uint64_t patchFileOff = kTextOffset + rel.offsetInText;
+        const uint64_t targetFileOff = localOffsets[rel.symbolName];
+        const int64_t disp = static_cast<int64_t>(targetFileOff) - static_cast<int64_t>(patchFileOff + 4u);
+        patchLE32(elf, static_cast<size_t>(patchFileOff), static_cast<int32_t>(disp));
+    }
+
     return elf;
 }
 

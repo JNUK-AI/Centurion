@@ -9,6 +9,7 @@
 #include "compiler/parse/AST.hpp"
 
 #include <cstddef>
+#include <string>
 #include <vector>
 
 namespace compiler {
@@ -34,17 +35,109 @@ public:
 
 private:
     /**
-     * @brief Parse a single top-level function declaration or definition.
-     * @return Parsed FunctionDecl, or nullptr on error.
+     * @brief Parse one declaration inside global or namespace scope.
+     * @param tu Output translation unit receiving parsed declarations.
+     * @param defaultLinkage Enclosing linkage (CPlusPlus or ExternC).
+     * @return True on success.
      */
-    FunctionDecl* parseFunctionDecl();
+    bool parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage);
 
     /**
-     * @brief Parse a primitive type specifier.
-     * @param outType Output parameter receiving the parsed TypeKind.
-     * @return True when a valid type keyword was consumed.
+     * @brief Parse a namespace block and qualify nested declarations.
+     * @param tu Output translation unit.
+     * @return True on success.
+     */
+    bool parseNamespaceDecl(TranslationUnit* tu);
+
+    /**
+     * @brief Parse a template declaration or specialization.
+     * @param tu Output translation unit.
+     * @return True on success.
+     */
+    bool parseTemplateDecl(TranslationUnit* tu);
+
+    /**
+     * @brief Parse a struct or class definition or forward declaration.
+     * @param isClass True when introduced by keyword class.
+     * @return Parsed StructDecl, or nullptr on error.
+     */
+    StructDecl* parseStructDecl(bool isClass);
+
+    /**
+     * @brief Parse an enum or enum class declaration.
+     * @return Parsed EnumDecl, or nullptr on error.
+     */
+    EnumDecl* parseEnumDecl();
+
+    /**
+     * @brief Parse a using type alias declaration.
+     * @return Parsed TypeAliasDecl, or nullptr on error.
+     */
+    TypeAliasDecl* parseUsingAlias();
+
+    /**
+     * @brief Parse a typedef declaration.
+     * @return Parsed TypeAliasDecl, or nullptr on error.
+     */
+    TypeAliasDecl* parseTypedefDecl();
+
+    /**
+     * @brief Parse a static_assert declaration.
+     * @return Parsed StaticAssertDecl, or nullptr on error.
+     */
+    StaticAssertDecl* parseStaticAssert();
+
+    /**
+     * @brief Parse a function or variable declaration at top-level or namespace scope.
+     * @param tu Output translation unit.
+     * @param linkage Linkage specification.
+     * @param isStatic True if static specifier appeared.
+     * @param isInline True if inline specifier appeared.
+     * @param isConstexpr True if constexpr specifier appeared.
+     * @param isExtern True if extern specifier appeared.
+     * @return True on success.
+     */
+    bool parseFunctionOrGlobal(
+        TranslationUnit* tu,
+        LinkageKind linkage,
+        bool isStatic,
+        bool isInline,
+        bool isConstexpr,
+        bool isExtern);
+
+    /**
+     * @brief Parse optional [[...]] or __attribute__((...)) annotations.
+     * @param outPacked Set to true if packed attribute is present.
+     */
+    void parseAttributes(bool& outPacked);
+
+    /**
+     * @brief Parse a C++23 type specifier with qualifiers, pointers, references, and template args.
+     * @param outType Output Type descriptor.
+     * @return True when a valid type specifier was parsed.
+     */
+    bool parseType(Type& outType);
+
+    /**
+     * @brief Parse a Phase 0 scalar TypeKind wrapper.
+     * @param outType Output TypeKind enumerator.
+     * @return True when parsed.
      */
     bool parseType(TypeKind& outType);
+
+    /**
+     * @brief Parse a qualified identifier name with optional template argument list.
+     * @param outScopes Leading namespace/struct scopes.
+     * @param outScopeArgs Template arguments on each scope component.
+     * @param outName Final identifier.
+     * @param outArgs Template arguments on final identifier.
+     * @return True on success.
+     */
+    bool parseQualifiedName(
+        std::vector<std::string>& outScopes,
+        std::vector<std::vector<Type>>& outScopeArgs,
+        std::string& outName,
+        std::vector<Type>& outArgs);
 
     /**
      * @brief Parse a braced compound statement block.
@@ -65,28 +158,40 @@ private:
     Stmt* parseVarDeclStmt();
 
     /**
-     * @brief Parse an assignment or binary expression.
+     * @brief Parse an asm or asm volatile statement.
+     * @return Parsed AsmStmt, or nullptr on error.
+     */
+    Stmt* parseAsmStmt();
+
+    /**
+     * @brief Parse an assignment, ternary, or binary expression.
      * @return Parsed Expr, or nullptr on error.
      */
     Expr* parseExpression();
 
     /**
-     * @brief Parse assignment right-associatively.
+     * @brief Parse assignment and compound assignments right-associatively.
      * @return Parsed Expr, or nullptr on error.
      */
     Expr* parseAssignment();
 
     /**
-     * @brief Parse equality operators == and !=.
+     * @brief Parse ternary conditional operator ?: right-associatively.
      * @return Parsed Expr, or nullptr on error.
      */
-    Expr* parseEquality();
+    Expr* parseTernary();
 
     /**
-     * @brief Parse relational operators <, <=, >, >=.
+     * @brief Parse logical OR '||'.
      * @return Parsed Expr, or nullptr on error.
      */
-    Expr* parseRelational();
+    Expr* parseLogicalOr();
+
+    /**
+     * @brief Parse logical AND '&&'.
+     * @return Parsed Expr, or nullptr on error.
+     */
+    Expr* parseLogicalAnd();
 
     /**
      * @brief Parse bitwise OR '|'.
@@ -107,6 +212,18 @@ private:
     Expr* parseBitAnd();
 
     /**
+     * @brief Parse equality operators == and !=.
+     * @return Parsed Expr, or nullptr on error.
+     */
+    Expr* parseEquality();
+
+    /**
+     * @brief Parse relational operators <, <=, >, >=.
+     * @return Parsed Expr, or nullptr on error.
+     */
+    Expr* parseRelational();
+
+    /**
      * @brief Parse shift operators << and >>.
      * @return Parsed Expr, or nullptr on error.
      */
@@ -125,22 +242,48 @@ private:
     Expr* parseMultiplicative();
 
     /**
-     * @brief Parse unary operators -, ~, and !.
+     * @brief Parse unary operators, casts, sizeof, and alignof.
      * @return Parsed Expr, or nullptr on error.
      */
     Expr* parseUnary();
 
     /**
-     * @brief Parse primary literals, identifiers, calls, and grouped expressions.
+     * @brief Parse postfix calls, member access, subscripting, and ++/--.
+     * @return Parsed Expr, or nullptr on error.
+     */
+    Expr* parsePostfix();
+
+    /**
+     * @brief Parse primary literals, identifiers, qualified names, and grouped expressions.
      * @return Parsed Expr, or nullptr on error.
      */
     Expr* parsePrimary();
+
+    /**
+     * @brief Build a qualified name under the active namespace stack.
+     * @param unqualified Base identifier.
+     * @return Namespace-qualified symbol name.
+     */
+    std::string qualifyName(const std::string& unqualified) const;
+
+    /**
+     * @brief Check if the current token sequence starts a variable declaration.
+     * @return True when current tokens begin a local declaration.
+     */
+    bool looksLikeDeclaration();
 
     /**
      * @brief Return the current token without advancing.
      * @return Constant reference to the current token.
      */
     const Token& current() const;
+
+    /**
+     * @brief Peek ahead by lookahead tokens without advancing.
+     * @param offset Zero-based offset from current cursor.
+     * @return Token at offset or EndOfFile token.
+     */
+    const Token& peekToken(size_t offset) const;
 
     /**
      * @brief Check if the current token matches the given kind.
@@ -170,10 +313,22 @@ private:
      */
     const Token& advance();
 
+    /**
+     * @brief Emit a parser diagnostic unless speculative probing is active.
+     * @param id Diagnostic identifier.
+     * @param loc Source location.
+     * @param detail Optional detail text.
+     */
+    void reportError(DiagnosticId id, SourceLocation loc, std::string_view detail);
+
     const std::vector<Token>& tokens_; ///< Input token stream.
     ASTContext& context_; ///< AST arena allocator.
     DiagnosticsEngine& diagnostics_; ///< Diagnostic engine.
     size_t cursor_ { 0 }; ///< Current token index.
+    std::vector<std::string> namespaceStack_; ///< Active enclosing namespaces.
+    std::vector<std::string> knownTypeNames_; ///< Declared struct, enum, alias, and template names.
+    bool insideTemplateHeader_ { false }; ///< True while parsing template parameter or pattern.
+    bool silentProbe_ { false }; ///< True during speculative lookahead parsing.
 };
 
 } // namespace compiler

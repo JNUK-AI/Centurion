@@ -20,14 +20,42 @@ int main(int argc, char** argv)
 
     for (int idx = 1; idx < argc; ++idx) {
         const std::string arg(argv[idx]);
-        if (arg == "--mode=kernel") {
+        if (arg == "--mode=kernel" || arg == "--mode=freestanding" || arg == "-ffreestanding") {
             options.mode = compiler::TargetMode::FreestandingKernel;
         } else if (arg == "--mode=hosted") {
             options.mode = compiler::TargetMode::HostedUserspace;
-        } else if (arg == "--emit-obj") {
+        } else if (arg == "--emit-obj" || arg == "-c") {
             options.outputKind = compiler::ELFOutputKind::RelocatableObject;
         } else if (arg == "--emit-exe") {
             options.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        } else if (arg == "-mno-red-zone") {
+            options.disableRedZone = true;
+        } else if (arg == "-mcmodel=kernel") {
+            options.useKernelCodeModel = true;
+        } else if (arg == "-mcmodel=small") {
+            options.useKernelCodeModel = false;
+        } else if (arg == "-fno-exceptions") {
+            options.noExceptions = true;
+        } else if (arg == "-fno-rtti") {
+            options.noRtti = true;
+        } else if (arg == "-std=c++23") {
+            // Default and mandatory language standard.
+        } else if (arg == "-I" && (idx + 1) < argc) {
+            options.includeDirs.emplace_back(argv[++idx]);
+        } else if (arg.starts_with("-I") && arg.size() > 2) {
+            options.includeDirs.emplace_back(arg.substr(2));
+        } else if (arg == "-isystem" && (idx + 1) < argc) {
+            options.systemIncludeDirs.emplace_back(argv[++idx]);
+        } else if (arg.starts_with("-isystem") && arg.size() > 8) {
+            options.systemIncludeDirs.emplace_back(arg.substr(8));
+        } else if (arg.starts_with("-D") && arg.size() > 2) {
+            const std::string def = arg.substr(2);
+            const size_t eq = def.find('=');
+            if (eq == std::string::npos) {
+                options.defines.emplace_back(def, "1");
+            } else {
+                options.defines.emplace_back(def.substr(0, eq), def.substr(eq + 1));
+            }
         } else if (arg == "-o" && (idx + 1) < argc) {
             options.outputPath = argv[++idx];
         } else if (!arg.empty() && arg[0] != '-') {
@@ -40,7 +68,7 @@ int main(int argc, char** argv)
     }
 
     if (!hasInput) {
-        std::cerr << "Usage: posixcc [--mode=kernel|hosted] [--emit-obj|--emit-exe] <input.cpp> -o <output>\n";
+        std::cerr << "Usage: posixcc [options] <input.cpp> -o <output>\n";
         return 2;
     }
 

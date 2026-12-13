@@ -41,11 +41,18 @@ public:
     explicit ABIInfo(const TargetInfo& target);
 
     /**
-     * @brief Compute Itanium ABI size and alignment for a scalar type.
+     * @brief Compute Itanium ABI size and alignment for a Phase 0 scalar type.
      * @param type Scalar type kind.
      * @return Byte size and alignment under LP64.
      */
     TypeLayout computeItaniumLayout(TypeKind type) const;
+
+    /**
+     * @brief Compute Itanium ABI size and alignment for a full Type.
+     * @param type Full C++23 Type descriptor.
+     * @return Byte size and alignment under LP64.
+     */
+    TypeLayout computeItaniumLayout(const Type& type) const;
 
     /**
      * @brief Mangle a function name according to Itanium C++ ABI rules.

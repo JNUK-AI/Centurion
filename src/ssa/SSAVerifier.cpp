@@ -111,6 +111,13 @@ namespace {
 
 bool SSAVerifier::verify(const SSAModule& module, DiagnosticsEngine& diag)
 {
+    for (const SSAGlobal& global : module.globals) {
+        if (global.symbolName.empty() || global.alignBytes == 0) {
+            diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Invalid SSA global declaration");
+            return false;
+        }
+    }
+
     for (const SSAFunction& fn : module.functions) {
         if (fn.symbolName.empty()) {
             diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Empty SSA function symbol");
@@ -159,6 +166,23 @@ bool SSAVerifier::verify(const SSAModule& module, DiagnosticsEngine& diag)
                 if (inst.opcode == SSAOpcode::CondBranch
                     && (inst.targetBlockA >= blockCount || inst.targetBlockB >= blockCount)) {
                     diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "CondBranch target out of range");
+                    return false;
+                }
+                if ((inst.opcode == SSAOpcode::LoadMem || inst.opcode == SSAOpcode::Cast || inst.opcode == SSAOpcode::AddrOf)
+                    && inst.operands.empty()) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "SSA instruction lacks required source operand");
+                    return false;
+                }
+                if (inst.opcode == SSAOpcode::StoreMem && inst.operands.size() < 2) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "StoreMem lacks address or value operand");
+                    return false;
+                }
+                if (inst.opcode == SSAOpcode::GlobalAddr && inst.callee.empty()) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "GlobalAddr lacks target symbol");
+                    return false;
+                }
+                if (inst.opcode == SSAOpcode::InlineAsm && inst.asmData.asmTemplate.empty()) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "InlineAsm lacks assembly template");
                     return false;
                 }
 

@@ -36,7 +36,10 @@ add_library(compiler_diag STATIC
 )
 target_link_libraries(compiler_diag PUBLIC compiler_options)
 
-add_library(compiler_lex STATIC src/lex/Lexer.cpp)
+add_library(compiler_lex STATIC
+    src/lex/Lexer.cpp
+    src/lex/Preprocessor.cpp
+)
 target_link_libraries(compiler_lex PUBLIC compiler_options compiler_diag)
 
 add_library(compiler_parse STATIC
@@ -97,6 +100,10 @@ add_executable(test_lexer_parser tests/unit/test_lexer_parser.cpp)
 target_link_libraries(test_lexer_parser PRIVATE compiler_parse compiler_lex compiler_diag)
 add_test(NAME unit.lexer_parser COMMAND test_lexer_parser)
 
+add_executable(test_preprocessor tests/unit/test_preprocessor.cpp)
+target_link_libraries(test_preprocessor PRIVATE compiler_lex compiler_diag)
+add_test(NAME unit.preprocessor COMMAND test_preprocessor)
+
 add_executable(test_sema_hir tests/unit/test_sema_hir.cpp)
 target_link_libraries(test_sema_hir PRIVATE compiler_sema compiler_hir compiler_parse compiler_lex compiler_target compiler_diag)
 add_test(NAME unit.sema_hir COMMAND test_sema_hir)
@@ -112,6 +119,14 @@ add_test(NAME unit.x64_mir_elf COMMAND test_x64_mir_elf)
 add_executable(test_driver tests/unit/test_driver.cpp)
 target_link_libraries(test_driver PRIVATE compiler_driver)
 add_test(NAME unit.driver COMMAND test_driver)
+
+add_executable(test_phase1_frontend tests/unit/test_phase1_frontend.cpp)
+target_link_libraries(test_phase1_frontend PRIVATE compiler_driver)
+add_test(NAME unit.phase1_frontend COMMAND test_phase1_frontend)
+
+add_executable(test_phase1_backend tests/unit/test_phase1_backend.cpp)
+target_link_libraries(test_phase1_backend PRIVATE compiler_driver)
+add_test(NAME unit.phase1_backend COMMAND test_phase1_backend)
 
 add_executable(test_iso_clauses tests/clauses/test_iso_clauses.cpp)
 target_link_libraries(test_iso_clauses PRIVATE compiler_driver)

@@ -1,0 +1,112 @@
+/**
+ * @file Preprocessor.hpp
+ * @brief C++23 translation phase 4 preprocessor for includes, guards, and macros.
+ */
+#pragma once
+
+#include "compiler/diag/Diagnostics.hpp"
+
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace compiler {
+
+/**
+ * @brief Expands include directives, conditional blocks, and object-like macros.
+ */
+class Preprocessor {
+public:
+    /**
+     * @brief Construct a preprocessor with default freestanding or hosted macros.
+     * @param diagnostics Diagnostic sink for missing includes and directive errors.
+     * @param isFreestanding True when targeting freestanding kernel mode.
+     */
+    Preprocessor(DiagnosticsEngine& diagnostics, bool isFreestanding);
+
+    /**
+     * @brief Add a user include directory searched for -I paths.
+     * @param path Directory path on disk.
+     */
+    void addIncludeDir(std::string path);
+
+    /**
+     * @brief Add a system include directory searched for angle-bracket headers.
+     * @param path System header directory path on disk.
+     */
+    void addSystemIncludeDir(std::string path);
+
+    /**
+     * @brief Define or override an object-like preprocessor macro.
+     * @param name Macro identifier.
+     * @param value Replacement text.
+     */
+    void defineMacro(std::string name, std::string value = "1");
+
+    /**
+     * @brief Preprocess a source buffer and return normalized C++23 text.
+     * @param inputPath Logical or filesystem path of the root input file.
+     * @param source Raw UTF-8 source buffer.
+     * @return Preprocessed translation unit source text.
+     */
+    std::string preprocess(std::string_view inputPath, std::string_view source);
+
+private:
+    /**
+     * @brief Active state frame for conditional directive nesting.
+     */
+    struct CondFrame {
+        bool parentActive; ///< True when all enclosing conditional blocks are active.
+        bool branchTaken; ///< True when one branch in this group was taken.
+        bool currentlyActive; ///< True when lines in the current branch emit.
+    };
+
+    /**
+     * @brief Recursively preprocess one file buffer into outText.
+     * @param filePath Path of the file being processed.
+     * @param text Raw source contents.
+     * @param outText Output buffer receiving expanded source.
+     * @param depth Current include nesting depth.
+     */
+    void processBuffer(std::string_view filePath, std::string_view text, std::string& outText, int depth);
+
+    /**
+     * @brief Locate and read an included header file on disk.
+     * @param currentFile Path of the including file.
+     * @param headerName Requested header name inside quotes or angle brackets.
+     * @param isSystem True for angle-bracket includes.
+     * @param outResolved Canonical path of the resolved header.
+     * @param outContent Loaded file contents.
+     * @return True when the header was found and read.
+     */
+    bool resolveInclude(
+        std::string_view currentFile,
+        std::string_view headerName,
+        bool isSystem,
+        std::string& outResolved,
+        std::string& outContent) const;
+
+    /**
+     * @brief Evaluate a simplified preprocessor constant condition.
+     * @param expr Condition expression after conditional directive.
+     * @return True when condition evaluates non-zero.
+     */
+    bool evaluateCondition(std::string_view expr) const;
+
+    /**
+     * @brief Expand defined object-like macros in one non-directive source line.
+     * @param line Input source line.
+     * @return Line with macros expanded outside comments and literals.
+     */
+    std::string expandMacros(std::string_view line) const;
+
+    std::vector<std::string> includeDirs_; ///< User -I search paths.
+    std::vector<std::string> systemIncludeDirs_; ///< System -isystem search paths.
+    std::unordered_map<std::string, std::string> macros_; ///< Object-like macro table.
+    std::unordered_set<std::string> pragmaOnceFiles_; ///< Canonical paths guarded by pragma once.
+    DiagnosticsEngine& diagnostics_; ///< Diagnostic output engine.
+};
+
+} // namespace compiler

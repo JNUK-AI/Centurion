@@ -20,7 +20,11 @@ namespace {
             diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Null AST expression node");
             return false;
         }
-        if (dynamic_cast<const IntLiteralExpr*>(expr) != nullptr || dynamic_cast<const BoolLiteralExpr*>(expr) != nullptr) {
+        if (dynamic_cast<const IntLiteralExpr*>(expr) != nullptr
+            || dynamic_cast<const BoolLiteralExpr*>(expr) != nullptr
+            || dynamic_cast<const NullLiteralExpr*>(expr) != nullptr
+            || dynamic_cast<const StringLiteralExpr*>(expr) != nullptr
+            || dynamic_cast<const ThisExpr*>(expr) != nullptr) {
             return true;
         }
         if (const auto* ref = dynamic_cast<const DeclRefExpr*>(expr)) {
@@ -30,15 +34,61 @@ namespace {
             }
             return true;
         }
+        if (const auto* qref = dynamic_cast<const QualifiedRefExpr*>(expr)) {
+            if (qref->name.empty()) {
+                diag.emitError(DiagnosticId::VerifierFailure, qref->location, "Empty QualifiedRefExpr name");
+                return false;
+            }
+            return true;
+        }
         if (const auto* unary = dynamic_cast<const UnaryExpr*>(expr)) {
             return verifyExpr(unary->operand, diag);
+        }
+        if (const auto* inc = dynamic_cast<const IncDecExpr*>(expr)) {
+            return verifyExpr(inc->operand, diag);
         }
         if (const auto* binary = dynamic_cast<const BinaryExpr*>(expr)) {
             return verifyExpr(binary->lhs, diag) && verifyExpr(binary->rhs, diag);
         }
+        if (const auto* tern = dynamic_cast<const TernaryExpr*>(expr)) {
+            return verifyExpr(tern->condition, diag) && verifyExpr(tern->thenExpr, diag) && verifyExpr(tern->elseExpr, diag);
+        }
+        if (const auto* cast = dynamic_cast<const CastExpr*>(expr)) {
+            return verifyExpr(cast->expr, diag);
+        }
+        if (const auto* sz = dynamic_cast<const SizeofExpr*>(expr)) {
+            if (!sz->isType) {
+                return verifyExpr(sz->queryExpr, diag);
+            }
+            return true;
+        }
+        if (dynamic_cast<const AlignofExpr*>(expr) != nullptr) {
+            return true;
+        }
+        if (const auto* mem = dynamic_cast<const MemberExpr*>(expr)) {
+            if (mem->memberName.empty()) {
+                diag.emitError(DiagnosticId::VerifierFailure, mem->location, "Empty MemberExpr field");
+                return false;
+            }
+            return verifyExpr(mem->base, diag);
+        }
+        if (const auto* sub = dynamic_cast<const SubscriptExpr*>(expr)) {
+            return verifyExpr(sub->base, diag) && verifyExpr(sub->index, diag);
+        }
+        if (const auto* init = dynamic_cast<const InitListExpr*>(expr)) {
+            for (const Expr* elem : init->elements) {
+                if (!verifyExpr(elem, diag)) {
+                    return false;
+                }
+            }
+            return true;
+        }
         if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {
-            if (call->callee.empty()) {
+            if (call->callee.empty() && call->calleeExpr == nullptr) {
                 diag.emitError(DiagnosticId::VerifierFailure, call->location, "Empty CallExpr callee");
+                return false;
+            }
+            if (call->calleeExpr != nullptr && !verifyExpr(call->calleeExpr, diag)) {
                 return false;
             }
             for (const Expr* arg : call->args) {
@@ -66,12 +116,17 @@ namespace {
             return false;
         }
         if (const auto* varDecl = dynamic_cast<const VarDeclStmt*>(stmt)) {
-            if (varDecl->name.empty() || varDecl->type == TypeKind::Void) {
+            if (varDecl->name.empty() || varDecl->type == TypeKind::Void || varDecl->richType.base == BaseTypeKind::Void) {
                 diag.emitError(DiagnosticId::VerifierFailure, varDecl->location, "Invalid VarDeclStmt");
                 return false;
             }
-            if (varDecl->initializer != nullptr) {
-                return verifyExpr(varDecl->initializer, diag);
+            if (varDecl->initializer != nullptr && !verifyExpr(varDecl->initializer, diag)) {
+                return false;
+            }
+            for (const Expr* elem : varDecl->initValues) {
+                if (!verifyExpr(elem, diag)) {
+                    return false;
+                }
             }
             return true;
         }
@@ -90,6 +145,44 @@ namespace {
             }
             if (ifStmt->elseBranch != nullptr && !verifyStmt(ifStmt->elseBranch, diag)) {
                 return false;
+            }
+            return true;
+        }
+        if (const auto* ws = dynamic_cast<const WhileStmt*>(stmt)) {
+            return verifyExpr(ws->condition, diag) && verifyStmt(ws->body, diag);
+        }
+        if (const auto* fs = dynamic_cast<const ForStmt*>(stmt)) {
+            if (fs->init != nullptr && !verifyStmt(fs->init, diag)) {
+                return false;
+            }
+            if (fs->condition != nullptr && !verifyExpr(fs->condition, diag)) {
+                return false;
+            }
+            if (fs->increment != nullptr && !verifyExpr(fs->increment, diag)) {
+                return false;
+            }
+            return verifyStmt(fs->body, diag);
+        }
+        if (dynamic_cast<const BreakStmt*>(stmt) != nullptr || dynamic_cast<const ContinueStmt*>(stmt) != nullptr) {
+            return true;
+        }
+        if (const auto* sa = dynamic_cast<const StaticAssertDecl*>(stmt)) {
+            return verifyExpr(sa->condition, diag);
+        }
+        if (const auto* asmStmt = dynamic_cast<const AsmStmt*>(stmt)) {
+            if (asmStmt->asmTemplate.empty()) {
+                diag.emitError(DiagnosticId::InvalidInlineAsm, asmStmt->location, "Empty asm template");
+                return false;
+            }
+            for (const auto& op : asmStmt->outputs) {
+                if (!verifyExpr(op.expr, diag)) {
+                    return false;
+                }
+            }
+            for (const auto& op : asmStmt->inputs) {
+                if (!verifyExpr(op.expr, diag)) {
+                    return false;
+                }
             }
             return true;
         }
@@ -115,13 +208,35 @@ bool ASTVerifier::verify(const TranslationUnit* tu, DiagnosticsEngine& diag)
         return false;
     }
 
+    for (const StaticAssertDecl* sa : tu->staticAsserts) {
+        if (sa == nullptr || !verifyExpr(sa->condition, diag)) {
+            return false;
+        }
+    }
+
+    for (const StructDecl* sd : tu->structs) {
+        if (sd == nullptr || sd->name.empty()) {
+            diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Invalid StructDecl");
+            return false;
+        }
+        for (const FunctionDecl* method : sd->methods) {
+            if (method == nullptr || method->name.empty()) {
+                diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Invalid Struct Method");
+                return false;
+            }
+            if (!method->isDeclarationOnly && (method->body == nullptr || !verifyStmt(method->body, diag))) {
+                return false;
+            }
+        }
+    }
+
     for (const FunctionDecl* fn : tu->functions) {
         if (fn == nullptr || fn->name.empty()) {
             diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Invalid FunctionDecl");
             return false;
         }
         for (const ParamDecl& param : fn->params) {
-            if (param.name.empty() || param.type == TypeKind::Void) {
+            if (param.name.empty() || param.type == TypeKind::Void || param.richType.base == BaseTypeKind::Void) {
                 diag.emitError(DiagnosticId::VerifierFailure, param.location, "Invalid ParamDecl");
                 return false;
             }

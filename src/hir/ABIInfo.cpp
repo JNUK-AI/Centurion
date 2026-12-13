@@ -6,6 +6,71 @@
 
 namespace compiler {
 
+namespace {
+
+    /**
+     * @brief Encode one C++23 Type using Itanium C++ ABI type codes.
+     * @param type Type descriptor to encode.
+     * @return Itanium mangled type substring.
+     */
+    std::string mangleItaniumType(const Type& type)
+    {
+        std::string prefix;
+        for (uint8_t i = 0; i < type.pointerDepth; ++i) {
+            prefix.push_back('P');
+        }
+        if (type.isReference) {
+            prefix.push_back('R');
+        }
+        if (type.isPointeeConst || (type.pointerDepth == 0 && !type.isReference && type.isConst)) {
+            prefix.push_back('K');
+        }
+        if (type.isPointeeVolatile || (type.pointerDepth == 0 && !type.isReference && type.isVolatile)) {
+            prefix.push_back('V');
+        }
+
+        switch (type.base) {
+        case BaseTypeKind::Void:
+            return prefix + "v";
+        case BaseTypeKind::Bool:
+            return prefix + "b";
+        case BaseTypeKind::Int8:
+            return prefix + "a";
+        case BaseTypeKind::UInt8:
+            return prefix + "h";
+        case BaseTypeKind::Int16:
+            return prefix + "s";
+        case BaseTypeKind::UInt16:
+            return prefix + "t";
+        case BaseTypeKind::Int32:
+            return prefix + "i";
+        case BaseTypeKind::UInt32:
+            return prefix + "j";
+        case BaseTypeKind::Int64:
+            return prefix + "l";
+        case BaseTypeKind::UInt64:
+            return prefix + "m";
+        case BaseTypeKind::NullPtr:
+            return prefix + "Dn";
+        case BaseTypeKind::Struct:
+        case BaseTypeKind::Enum:
+        case BaseTypeKind::TemplateParam: {
+            std::string clean;
+            for (char ch : type.structName) {
+                if (ch == ':' || ch == '<' || ch == '>' || ch == ',' || ch == ' ' || ch == '*') {
+                    clean.push_back('_');
+                } else {
+                    clean.push_back(ch);
+                }
+            }
+            return prefix + std::to_string(clean.size()) + clean;
+        }
+        }
+        return prefix + "i";
+    }
+
+} // namespace
+
 ABIInfo::ABIInfo(const TargetInfo& target)
     : target_(target)
 {
@@ -27,6 +92,12 @@ TypeLayout ABIInfo::computeItaniumLayout(TypeKind type) const
     return TypeLayout { };
 }
 
+TypeLayout ABIInfo::computeItaniumLayout(const Type& type) const
+{
+    (void)target_;
+    return TypeLayout { type.scalarSizeBytes(), type.scalarAlignBytes() };
+}
+
 std::string ABIInfo::mangleItaniumSymbol(const FunctionDecl& func) const
 {
     // [ISO/IEC 14882:2024 §6.9.3.1, §9.11] main and extern "C" symbols keep unmangled names.
@@ -34,10 +105,32 @@ std::string ABIInfo::mangleItaniumSymbol(const FunctionDecl& func) const
         return func.name;
     }
 
-    // [Itanium C++ ABI §5.1.5] Global function encoding: _Z <source-name> <bare-function-type>.
+    // [Itanium C++ ABI §5.1.5] Global and nested function encoding.
+    const std::string& full = func.qualifiedName.empty() ? func.name : func.qualifiedName;
     std::string mangled = "_Z";
-    mangled.append(std::to_string(func.name.size()));
-    mangled.append(func.name);
+
+    if (full.find("::") == std::string::npos && full.find('<') == std::string::npos) {
+        mangled.append(std::to_string(full.size()));
+        mangled.append(full);
+    } else {
+        mangled.push_back('N');
+        size_t pos = 0;
+        while (pos < full.size()) {
+            const size_t sep = full.find("::", pos);
+            std::string part = (sep == std::string::npos) ? full.substr(pos) : full.substr(pos, sep - pos);
+            std::string clean;
+            for (char ch : part) {
+                clean.push_back((ch == '<' || ch == '>' || ch == ',' || ch == ' ' || ch == '*' || ch == '&') ? '_' : ch);
+            }
+            mangled.append(std::to_string(clean.size()));
+            mangled.append(clean);
+            if (sep == std::string::npos) {
+                break;
+            }
+            pos = sep + 2;
+        }
+        mangled.push_back('E');
+    }
 
     if (func.params.empty()) {
         mangled.push_back('v');
@@ -45,19 +138,11 @@ std::string ABIInfo::mangleItaniumSymbol(const FunctionDecl& func) const
     }
 
     for (const ParamDecl& param : func.params) {
-        switch (param.type) {
-        case TypeKind::Void:
-            mangled.push_back('v');
-            break;
-        case TypeKind::Bool:
-            mangled.push_back('b');
-            break;
-        case TypeKind::Int32:
-            mangled.push_back('i');
-            break;
-        case TypeKind::Int64:
-            mangled.push_back('l');
-            break;
+        if (param.richType.base == BaseTypeKind::Int32 && param.richType == Type::fromTypeKind(TypeKind::Int32)
+            && param.type != TypeKind::Int32) {
+            mangled.append(mangleItaniumType(Type::fromTypeKind(param.type)));
+        } else {
+            mangled.append(mangleItaniumType(param.richType));
         }
     }
     return mangled;

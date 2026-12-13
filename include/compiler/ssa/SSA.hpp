@@ -21,12 +21,40 @@ enum class SSAOpcode {
     Alloca, ///< Local stack slot allocation.
     Load, ///< Load scalar value from an Alloca slot.
     Store, ///< Store scalar value into an Alloca slot.
+    AddrOf, ///< Compute stack address of an Alloca slot.
+    GlobalAddr, ///< Compute RIP-relative address of a global symbol.
+    LoadMem, ///< Load scalar value from an explicit memory address.
+    StoreMem, ///< Store scalar value into an explicit memory address.
+    Cast, ///< Integer or pointer width and signedness conversion.
     Unary, ///< Unary arithmetic or logical operation.
     Binary, ///< Binary arithmetic, shift, bitwise, or comparison operation.
     Call, ///< Direct function call by ELF symbol name.
+    InlineAsm, ///< Privileged or volatile inline assembly instruction.
     Branch, ///< Unconditional jump to targetBlockA.
     CondBranch, ///< Conditional branch to targetBlockA or targetBlockB.
     Return ///< Return from function with optional operand.
+};
+
+/**
+ * @brief Inline assembly metadata attached to an InlineAsm SSA instruction.
+ */
+struct SSAAsmPayload {
+    bool isVolatile { false }; ///< True when marked volatile.
+    std::string asmTemplate; ///< Assembly instruction template text.
+    std::vector<std::string> outputConstraints; ///< Output operand constraint strings.
+    std::vector<std::string> inputConstraints; ///< Input operand constraint strings.
+    std::vector<std::string> clobbers; ///< Clobbered register or memory names.
+};
+
+/**
+ * @brief Global data object or constant literal in an SSA module.
+ */
+struct SSAGlobal {
+    std::string symbolName; ///< Unique ELF symbol name.
+    SectionKind section { SectionKind::Rodata }; ///< Target ELF section placement.
+    uint64_t sizeBytes { 0 }; ///< Object size in bytes.
+    uint64_t alignBytes { 1 }; ///< Object alignment in bytes.
+    std::vector<uint8_t> bytes; ///< Initialized data bytes for .rodata and .data.
 };
 
 /**
@@ -36,14 +64,20 @@ struct SSAInstruction {
     uint32_t id { 0 }; ///< Unique SSA value identifier when hasResult is true.
     SSAOpcode opcode { SSAOpcode::ConstInt }; ///< Instruction opcode.
     TypeKind type { TypeKind::Int32 }; ///< Result or operation scalar type.
-    int64_t immValue { 0 }; ///< Immediate value or parameter index.
+    int64_t immValue { 0 }; ///< Immediate value, parameter index, or output count.
     UnaryOp unaryOp { UnaryOp::Negate }; ///< Unary sub-opcode for Unary.
     BinaryOp binaryOp { BinaryOp::Add }; ///< Binary sub-opcode for Binary.
     std::vector<uint32_t> operands; ///< Input SSA value identifiers.
-    std::string callee; ///< Target ELF symbol for Call.
+    std::string callee; ///< Target ELF or global symbol name.
     uint32_t targetBlockA { 0 }; ///< Jump target or true-branch block id.
     uint32_t targetBlockB { 0 }; ///< False-branch block id for CondBranch.
     bool hasResult { false }; ///< True if this instruction defines SSA value id.
+    uint64_t sizeBytes { 8 }; ///< Operation byte width (1, 2, 4, 8, or slot size).
+    bool isUnsigned { false }; ///< True when operand or value uses unsigned semantics.
+    bool isVolatile { false }; ///< True for volatile MMIO memory accesses.
+    uint8_t srcSizeBytes { 8 }; ///< Source value byte width for Cast instructions.
+    bool srcUnsigned { false }; ///< Source value signedness flag for Cast instructions.
+    SSAAsmPayload asmData { }; ///< Inline assembly payload when opcode is InlineAsm.
 };
 
 /**
@@ -73,6 +107,7 @@ struct SSAFunction {
  * @brief Complete SSA translation unit passed to x86-64 lowering.
  */
 struct SSAModule {
+    std::vector<SSAGlobal> globals; ///< Global variables and constant literals.
     std::vector<SSAFunction> functions; ///< Functions in module order.
 };
 
