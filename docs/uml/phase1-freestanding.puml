@@ -1,0 +1,203 @@
+@startuml phase1-freestanding
+title Phase 1 - Freestanding Kernel Bring-Up UML 2.5 Contracts
+
+skinparam monochrome false
+skinparam shadowing false
+
+package "compiler::lex" {
+    class Preprocessor {
+        -includeDirs_ : std::vector<std::string>
+        -systemIncludeDirs_ : std::vector<std::string>
+        -macros_ : std::unordered_map<std::string, std::string>
+        -pragmaOnceFiles_ : std::unordered_set<std::string>
+        -diagnostics_ : DiagnosticsEngine&
+        +Preprocessor(diagnostics : DiagnosticsEngine&, isFreestanding : bool)
+        +addIncludeDir(path : std::string) : void
+        +addSystemIncludeDir(path : std::string) : void
+        +defineMacro(name : std::string, value : std::string) : void
+        +preprocess(inputPath : std::string_view, source : std::string_view) : std::string
+    }
+}
+
+package "compiler::parse" {
+    enum BaseTypeKind {
+        Void
+        Bool
+        Int8
+        UInt8
+        Int16
+        UInt16
+        Int32
+        UInt32
+        Int64
+        UInt64
+        NullPtr
+        Struct
+        Enum
+    }
+
+    class Type {
+        +base : BaseTypeKind
+        +pointerDepth : uint8_t
+        +isConst : bool
+        +isVolatile : bool
+        +isPointeeConst : bool
+        +isPointeeVolatile : bool
+        +structName : std::string
+        +arrayLength : uint64_t
+        +{static} fromTypeKind(kind : TypeKind) : Type
+        +toTypeKind() : TypeKind
+        +sizeBytes() : uint64_t
+        +alignBytes() : uint64_t
+        +isSigned() : bool
+        +isUnsigned() : bool
+        +isPointer() : bool
+        +isArray() : bool
+    }
+
+    class WhileStmt {
+        +condition : Expr*
+        +body : Stmt*
+    }
+
+    class ForStmt {
+        +init : Stmt*
+        +condition : Expr*
+        +increment : Expr*
+        +body : Stmt*
+    }
+
+    class BreakStmt
+    class ContinueStmt
+
+    class AsmOperand {
+        +constraint : std::string
+        +expr : Expr*
+    }
+
+    class AsmStmt {
+        +isVolatile : bool
+        +asmTemplate : std::string
+        +outputs : std::vector<AsmOperand>
+        +inputs : std::vector<AsmOperand>
+        +clobbers : std::vector<std::string>
+    }
+
+    class StructField {
+        +type : Type
+        +name : std::string
+        +offsetBytes : uint64_t
+    }
+
+    class StructDecl {
+        +name : std::string
+        +isPacked : bool
+        +fields : std::vector<StructField>
+        +methods : std::vector<FunctionDecl*>
+        +staticConstants : std::vector<VarDeclStmt*>
+        +sizeBytes : uint64_t
+        +alignBytes : uint64_t
+    }
+
+    class EnumDecl {
+        +name : std::string
+        +isScoped : bool
+        +underlyingType : Type
+        +enumerators : std::vector<std::pair<std::string, int64_t>>
+    }
+
+    class TypeAliasDecl {
+        +name : std::string
+        +targetType : Type
+    }
+
+    class GlobalVarDecl {
+        +type : Type
+        +name : std::string
+        +initializer : Expr*
+        +initValues : std::vector<Expr*>
+        +isStatic : bool
+        +isConstexpr : bool
+    }
+
+    class StaticAssertDecl {
+        +condition : Expr*
+        +message : std::string
+    }
+
+    class TemplateDecl {
+        +templateParams : std::vector<std::string>
+        +specializationArgs : std::vector<Type>
+        +isPartialSpecialization : bool
+        +templatedStruct : StructDecl*
+        +templatedFunction : FunctionDecl*
+        +templatedAlias : TypeAliasDecl*
+    }
+
+    class CastExpr
+    class SizeofExpr
+    class AlignofExpr
+    class MemberExpr
+    class SubscriptExpr
+    class TernaryExpr
+    class StringLiteralExpr
+    class NullLiteralExpr
+    class InitListExpr
+}
+
+package "compiler::hir" {
+    enum SectionKind {
+        Text
+        Rodata
+        Data
+        Bss
+    }
+
+    class HIRGlobal {
+        +symbolName : std::string
+        +section : SectionKind
+        +sizeBytes : uint64_t
+        +alignBytes : uint64_t
+        +bytes : std::vector<uint8_t>
+        +isStringLiteral : bool
+    }
+
+    class HIRAsmStmt {
+        +isVolatile : bool
+        +asmTemplate : std::string
+        +outputSlots : std::vector<uint32_t>
+        +outputConstraints : std::vector<std::string>
+        +inputExprs : std::vector<std::unique_ptr<HIRExpr>>
+        +inputConstraints : std::vector<std::string>
+        +clobbers : std::vector<std::string>
+    }
+}
+
+package "compiler::ssa" {
+    class SSAGlobal {
+        +symbolName : std::string
+        +section : SectionKind
+        +sizeBytes : uint64_t
+        +alignBytes : uint64_t
+        +bytes : std::vector<uint8_t>
+    }
+}
+
+package "compiler::x64" {
+    enum X64Section {
+        Text
+        Rodata
+        Data
+        Bss
+    }
+
+    class X64DataObject {
+        +symbolName : std::string
+        +section : X64Section
+        +sizeBytes : uint64_t
+        +alignBytes : uint64_t
+        +bytes : std::vector<uint8_t>
+    }
+}
+
+@enduml
