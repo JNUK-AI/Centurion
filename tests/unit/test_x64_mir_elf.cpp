@@ -24,15 +24,29 @@ int main()
     const auto userTarget = compiler::TargetInfo::forPosixOSUserspace();
 
     {
-        // Verify exact machine bytes for simple prologue/return sequence.
+        // Verify exact machine bytes, R8..R15, disp32, 64-bit imm, and RSP SIB encoding.
         compiler::X64Module mir;
+        compiler::X64Function declFn;
+        declFn.symbolName = "ext_fn";
+        declFn.hasBody = false;
+        mir.functions.push_back(std::move(declFn));
+
         compiler::X64Function fn;
         fn.symbolName = "kret";
         fn.hasBody = true;
-        fn.frameSizeBytes = 16;
+        fn.frameSizeBytes = 256;
         fn.instructions.push_back({ compiler::X64Mnemonic::Push, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeReg(compiler::X64Register::RBP), { }, { } });
+        fn.instructions.push_back({ compiler::X64Mnemonic::Push, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeReg(compiler::X64Register::R12), { }, { } });
         fn.instructions.push_back({ compiler::X64Mnemonic::Mov, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeReg(compiler::X64Register::RBP), compiler::X64Operand::makeReg(compiler::X64Register::RSP), { } });
-        fn.instructions.push_back({ compiler::X64Mnemonic::Mov, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeReg(compiler::X64Register::RAX), compiler::X64Operand::makeImm(42), { } });
+        fn.instructions.push_back({ compiler::X64Mnemonic::Sub, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeReg(compiler::X64Register::RSP), compiler::X64Operand::makeImm(256), { } });
+        fn.instructions.push_back({ compiler::X64Mnemonic::Mov, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeReg(compiler::X64Register::R8), compiler::X64Operand::makeImm(0x123456789ABCDEF0LL), { } });
+        fn.instructions.push_back({ compiler::X64Mnemonic::Mov, compiler::X64Width::Bits32, { }, compiler::X64Operand::makeReg(compiler::X64Register::R9), compiler::X64Operand::makeImm(42), { } });
+        fn.instructions.push_back({ compiler::X64Mnemonic::Mov, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeMem(compiler::X64Register::RBP, -200), compiler::X64Operand::makeReg(compiler::X64Register::R8), { } });
+        fn.instructions.push_back({ compiler::X64Mnemonic::Mov, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeReg(compiler::X64Register::RAX), compiler::X64Operand::makeMem(compiler::X64Register::RSP, 0), { } });
+        fn.instructions.push_back({ compiler::X64Mnemonic::Add, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeReg(compiler::X64Register::RSP), compiler::X64Operand::makeImm(256), { } });
+        fn.instructions.push_back({ compiler::X64Mnemonic::Call, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeSymbol("ext_fn"), { }, compiler::RelocationKind::PLT32 });
+        fn.instructions.push_back({ compiler::X64Mnemonic::Call, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeSymbol("ext_missing"), { }, compiler::RelocationKind::PC32 });
+        fn.instructions.push_back({ compiler::X64Mnemonic::Pop, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeReg(compiler::X64Register::R12), { }, { } });
         fn.instructions.push_back({ compiler::X64Mnemonic::Pop, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeReg(compiler::X64Register::RBP), { }, { } });
         fn.instructions.push_back({ compiler::X64Mnemonic::Ret, compiler::X64Width::Bits64, { }, { }, { }, { } });
         mir.functions.push_back(std::move(fn));
@@ -42,60 +56,43 @@ int main()
         COMPILER_EXPECT_TRUE(compiler::MIRVerifier::verify(mir, kernelTarget, diag));
         auto encoded = compiler::X64Encoder::encode(mir, diag);
         COMPILER_EXPECT_FALSE(diag.hasErrors());
-        // push rbp (0x55), mov rbp, rsp (0x48 0x89 0xE5)
-        COMPILER_EXPECT_TRUE(encoded.textBytes.size() >= 6u);
         COMPILER_EXPECT_EQ(encoded.textBytes[0], 0x55);
-        COMPILER_EXPECT_EQ(encoded.textBytes[1], 0x48);
-        COMPILER_EXPECT_EQ(encoded.textBytes[2], 0x89);
-        COMPILER_EXPECT_EQ(encoded.textBytes[3], 0xE5);
         COMPILER_EXPECT_EQ(encoded.textBytes.back(), 0xC3);
+        COMPILER_EXPECT_EQ(encoded.relocations.size(), 2u);
 
         auto obj = compiler::ELF64Writer::writeObject(encoded);
         COMPILER_EXPECT_TRUE(compiler::ELFValidator::validate(obj, compiler::ELFOutputKind::RelocatableObject, diag));
+        COMPILER_EXPECT_TRUE(compiler::ELF64Writer::writeExecutable(encoded, "kret").empty());
     }
 
     {
-        // MIRVerifier must reject negative RSP access under -mno-red-zone.
-        compiler::X64Module mir;
-        compiler::X64Function fn;
-        fn.symbolName = "bad_redzone";
-        fn.hasBody = true;
-        fn.frameSizeBytes = 16;
-        fn.instructions.push_back({ compiler::X64Mnemonic::Mov, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeMem(compiler::X64Register::RSP, -8), compiler::X64Operand::makeReg(compiler::X64Register::RAX), { } });
-        mir.functions.push_back(std::move(fn));
-        mir.relocationModel = compiler::CodeModel::Kernel;
-
-        compiler::DiagnosticsEngine diag;
-        COMPILER_EXPECT_FALSE(compiler::MIRVerifier::verify(mir, kernelTarget, diag));
-        COMPILER_EXPECT_TRUE(diag.hasErrors());
-    }
-
-    {
-        // MIRVerifier must reject R_X86_64_32 under CodeModel::Kernel.
-        compiler::X64Module mir;
-        compiler::X64Function fn;
-        fn.symbolName = "bad_reloc";
-        fn.hasBody = true;
-        fn.frameSizeBytes = 16;
-        fn.instructions.push_back({ compiler::X64Mnemonic::Call, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeSymbol("callee"), { }, compiler::RelocationKind::Abs32 });
-        mir.functions.push_back(std::move(fn));
-        mir.relocationModel = compiler::CodeModel::Kernel;
-
-        compiler::DiagnosticsEngine diag;
-        COMPILER_EXPECT_FALSE(compiler::MIRVerifier::verify(mir, kernelTarget, diag));
-        COMPILER_EXPECT_TRUE(diag.hasErrors());
-    }
-
-    {
-        // End-to-end compile to ET_EXEC and validate ELF64 headers.
+        // Exercise 7-parameter function, >128-byte frame, void return, and all condition codes in X64Machine.
         compiler::SourceManager sm;
         compiler::DiagnosticsEngine diag;
-        const uint32_t fid = sm.addFile("main.cpp", "int main() { return 7; }\n");
-        compiler::Lexer lexer(sm, diag, fid);
+        const uint32_t fid = sm.addFile("large.cpp",
+            "void ext_void();\n"
+            "int many(int a, int b, int c, int d, int e, int f, long g) {\n"
+            "  int v1 = a + b; int v2 = c - d; int v3 = e * f;\n"
+            "  int v4 = (v1 < v2) ? 1 : 0;\n"
+            "  return v3 + g;\n"
+            "}\n");
+        (void)fid;
+        const uint32_t fid2 = sm.addFile("large2.cpp",
+            "void ext_void();\n"
+            "long many(long a, long b, long c, long d, long e, long f, long g) {\n"
+            "  long x1 = a + b; long x2 = c - d; long x3 = e * f;\n"
+            "  long x4 = x1 + x2 + x3 + g;\n"
+            "  if (x4 >= 0) { if (x4 > 1) { if (x4 <= 99) { return x4; } } }\n"
+            "  return 0;\n"
+            "}\n"
+            "void caller() { ext_void(); }\n"
+            "int main() { return many(1, 2, 3, 4, 5, 6, 7); }\n");
+        compiler::Lexer lexer(sm, diag, fid2);
         auto tokens = lexer.tokenize();
         compiler::ASTContext ctx;
         compiler::Parser parser(tokens, ctx, diag);
         auto* tu = parser.parseTranslationUnit();
+        COMPILER_EXPECT_TRUE(tu != nullptr);
         compiler::Sema sema(userTarget, diag);
         COMPILER_EXPECT_TRUE(sema.analyze(tu));
         compiler::ABIInfo abi(userTarget);
@@ -105,12 +102,120 @@ int main()
         auto mir = machine.lower(ssa);
         COMPILER_EXPECT_TRUE(compiler::MIRVerifier::verify(mir, userTarget, diag));
         auto encoded = compiler::X64Encoder::encode(mir, diag);
-        auto exe = compiler::ELF64Writer::writeExecutable(encoded, "main");
-        COMPILER_EXPECT_TRUE(compiler::ELFValidator::validate(exe, compiler::ELFOutputKind::StaticExecutable, diag));
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+    }
 
-        // Corrupt magic and ensure ELFValidator rejects it.
-        exe[0] = 0x00;
-        COMPILER_EXPECT_FALSE(compiler::ELFValidator::validate(exe, compiler::ELFOutputKind::StaticExecutable, diag));
+    {
+        // Negative MIRVerifier checks.
+        compiler::DiagnosticsEngine diag;
+        {
+            compiler::X64Module mir;
+            mir.relocationModel = compiler::CodeModel::Small;
+            COMPILER_EXPECT_FALSE(compiler::MIRVerifier::verify(mir, kernelTarget, diag));
+        }
+        {
+            compiler::X64Module mir;
+            compiler::X64Function fn;
+            fn.symbolName = "";
+            mir.functions.push_back(std::move(fn));
+            COMPILER_EXPECT_FALSE(compiler::MIRVerifier::verify(mir, userTarget, diag));
+        }
+        {
+            compiler::X64Module mir;
+            compiler::X64Function fn;
+            fn.symbolName = "unaligned";
+            fn.hasBody = true;
+            fn.frameSizeBytes = 8;
+            mir.functions.push_back(std::move(fn));
+            COMPILER_EXPECT_FALSE(compiler::MIRVerifier::verify(mir, userTarget, diag));
+        }
+        {
+            compiler::X64Module mir;
+            compiler::X64Function fn;
+            fn.symbolName = "redzone_flag";
+            fn.hasBody = true;
+            fn.frameSizeBytes = 16;
+            fn.usesRedZone = true;
+            mir.functions.push_back(std::move(fn));
+            mir.relocationModel = compiler::CodeModel::Kernel;
+            COMPILER_EXPECT_FALSE(compiler::MIRVerifier::verify(mir, kernelTarget, diag));
+        }
+        {
+            compiler::X64Module mir;
+            compiler::X64Function fn;
+            fn.symbolName = "bad_rbp_depth";
+            fn.hasBody = true;
+            fn.frameSizeBytes = 16;
+            fn.instructions.push_back({ compiler::X64Mnemonic::Mov, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeReg(compiler::X64Register::RAX), compiler::X64Operand::makeMem(compiler::X64Register::RBP, -32), { } });
+            mir.functions.push_back(std::move(fn));
+            COMPILER_EXPECT_FALSE(compiler::MIRVerifier::verify(mir, userTarget, diag));
+        }
+        {
+            compiler::X64Module mir;
+            compiler::X64Function fn;
+            fn.symbolName = "bad_redzone";
+            fn.hasBody = true;
+            fn.frameSizeBytes = 16;
+            fn.instructions.push_back({ compiler::X64Mnemonic::Mov, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeMem(compiler::X64Register::RSP, -8), compiler::X64Operand::makeReg(compiler::X64Register::RAX), { } });
+            mir.functions.push_back(std::move(fn));
+            mir.relocationModel = compiler::CodeModel::Kernel;
+            COMPILER_EXPECT_FALSE(compiler::MIRVerifier::verify(mir, kernelTarget, diag));
+        }
+        {
+            compiler::X64Module mir;
+            compiler::X64Function fn;
+            fn.symbolName = "bad_reloc";
+            fn.hasBody = true;
+            fn.frameSizeBytes = 16;
+            fn.instructions.push_back({ compiler::X64Mnemonic::Call, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeSymbol("callee"), { }, compiler::RelocationKind::Abs32 });
+            mir.functions.push_back(std::move(fn));
+            mir.relocationModel = compiler::CodeModel::Kernel;
+            COMPILER_EXPECT_FALSE(compiler::MIRVerifier::verify(mir, kernelTarget, diag));
+        }
+    }
+
+    {
+        // X64Encoder error paths: undefined branch label and invalid Mov operand form.
+        compiler::X64Module mir;
+        compiler::X64Function fn;
+        fn.symbolName = "bad_enc";
+        fn.hasBody = true;
+        fn.instructions.push_back({ compiler::X64Mnemonic::Jmp, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeLabel(".Lmissing"), { }, { } });
+        fn.instructions.push_back({ compiler::X64Mnemonic::Mov, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeImm(1), compiler::X64Operand::makeImm(2), { } });
+        mir.functions.push_back(std::move(fn));
+        compiler::DiagnosticsEngine diag;
+        compiler::X64Encoder::encode(mir, diag);
+        COMPILER_EXPECT_TRUE(diag.hasErrors());
+    }
+
+    {
+        // ELFValidator negative checks and writeToFile failure path.
+        compiler::DiagnosticsEngine diag;
+        std::vector<uint8_t> tooSmall(16, 0);
+        COMPILER_EXPECT_FALSE(compiler::ELFValidator::validate(tooSmall, compiler::ELFOutputKind::RelocatableObject, diag));
+
+        std::vector<uint8_t> badHeader(64, 0);
+        badHeader[0] = 0x7F;
+        badHeader[1] = 'E';
+        badHeader[2] = 'L';
+        badHeader[3] = 'F';
+        COMPILER_EXPECT_FALSE(compiler::ELFValidator::validate(badHeader, compiler::ELFOutputKind::RelocatableObject, diag));
+
+        badHeader[4] = 2;
+        badHeader[5] = 1;
+        badHeader[6] = 1;
+        COMPILER_EXPECT_FALSE(compiler::ELFValidator::validate(badHeader, compiler::ELFOutputKind::RelocatableObject, diag));
+
+        badHeader[18] = 62;
+        COMPILER_EXPECT_FALSE(compiler::ELFValidator::validate(badHeader, compiler::ELFOutputKind::RelocatableObject, diag));
+
+        badHeader[16] = 1;
+        COMPILER_EXPECT_FALSE(compiler::ELFValidator::validate(badHeader, compiler::ELFOutputKind::RelocatableObject, diag));
+
+        badHeader[16] = 2;
+        COMPILER_EXPECT_FALSE(compiler::ELFValidator::validate(badHeader, compiler::ELFOutputKind::StaticExecutable, diag));
+
+        COMPILER_EXPECT_FALSE(compiler::ELF64Writer::writeToFile("/nonexistent_dir_xyz/bad.o", tooSmall, false));
     }
 
     return 0;

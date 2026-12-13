@@ -109,6 +109,10 @@ add_executable(test_x64_mir_elf tests/unit/test_x64_mir_elf.cpp)
 target_link_libraries(test_x64_mir_elf PRIVATE compiler_x64 compiler_ssa compiler_hir compiler_sema compiler_parse compiler_lex compiler_target compiler_diag)
 add_test(NAME unit.x64_mir_elf COMMAND test_x64_mir_elf)
 
+add_executable(test_driver tests/unit/test_driver.cpp)
+target_link_libraries(test_driver PRIVATE compiler_driver)
+add_test(NAME unit.driver COMMAND test_driver)
+
 add_executable(test_iso_clauses tests/clauses/test_iso_clauses.cpp)
 target_link_libraries(test_iso_clauses PRIVATE compiler_driver)
 add_test(NAME clauses.iso14882_2024 COMMAND test_iso_clauses)

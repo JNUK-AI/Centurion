@@ -120,6 +120,19 @@ def main() -> int:
             return 1
         print("[ORACLE PASS] ET_REL readelf + objdump + clang++ SysV/Itanium cross-link")
 
+        # 3. Verify posixcc CLI negative argument & diagnostic paths.
+        if run_cmd([str(posixcc)]).returncode != 2:
+            print("Expected exit code 2 for missing input argument", file=sys.stderr)
+            return 1
+        if run_cmd([str(posixcc), "--bad-flag"]).returncode != 2:
+            print("Expected exit code 2 for unknown CLI option", file=sys.stderr)
+            return 1
+        bad_src = tmp_dir / "bad_diag.cpp"
+        bad_src.write_text("int main() { return nope; }\n", encoding="utf-8")
+        if run_cmd([str(posixcc), str(bad_src), "-o", str(tmp_dir / "bad.out")]).returncode != 1:
+            print("Expected exit code 1 for semantic diagnostic failure", file=sys.stderr)
+            return 1
+
     return 0
 
 

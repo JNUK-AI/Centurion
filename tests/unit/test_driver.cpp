@@ -1,0 +1,61 @@
+/**
+ * @file test_driver.cpp
+ * @brief TDD unit tests for CompilerDriver success and per-stage failure paths.
+ */
+
+#include "TestHarness.hpp"
+#include "compiler/driver/CompilerDriver.hpp"
+
+#include <filesystem>
+#include <fstream>
+
+int main()
+{
+    {
+        compiler::CompileOptions opts;
+        opts.mode = compiler::TargetMode::HostedUserspace;
+        opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+
+        // Lexer error propagation.
+        COMPILER_EXPECT_FALSE(compiler::CompilerDriver::compileSource("int main() { return @; }", opts).success);
+        // Parser error propagation.
+        COMPILER_EXPECT_FALSE(compiler::CompilerDriver::compileSource("int main() { return ; }", opts).success);
+        // Sema error propagation.
+        COMPILER_EXPECT_FALSE(compiler::CompilerDriver::compileSource("int main() { return missing; }", opts).success);
+        // ELF64 missing entry symbol propagation.
+        COMPILER_EXPECT_FALSE(compiler::CompilerDriver::compileSource("int helper() { return 1; }", opts).success);
+    }
+
+    {
+        compiler::CompileOptions opts;
+        opts.inputPath = "/nonexistent_input_path_xyz.cpp";
+        opts.outputPath = "/tmp/unused_out.o";
+        COMPILER_EXPECT_FALSE(compiler::CompilerDriver::compileFile(opts).success);
+    }
+
+    {
+        const auto tmpDir = std::filesystem::temp_directory_path();
+        const auto inFile = tmpDir / "driver_unit_test.cpp";
+        const auto outFile = tmpDir / "driver_unit_test.o";
+        {
+            std::ofstream f(inFile);
+            f << "extern \"C\" int kdrv() { return 3; }\n";
+        }
+
+        compiler::CompileOptions opts;
+        opts.mode = compiler::TargetMode::FreestandingKernel;
+        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        opts.inputPath = inFile.string();
+        opts.outputPath = outFile.string();
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileFile(opts).success);
+        COMPILER_EXPECT_TRUE(std::filesystem::exists(outFile));
+
+        opts.outputPath = "/nonexistent_dir_xyz/out.o";
+        COMPILER_EXPECT_FALSE(compiler::CompilerDriver::compileFile(opts).success);
+
+        std::filesystem::remove(inFile);
+        std::filesystem::remove(outFile);
+    }
+
+    return 0;
+}

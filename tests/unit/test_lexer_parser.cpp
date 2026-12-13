@@ -16,9 +16,9 @@ int main()
         compiler::SourceManager sm;
         compiler::DiagnosticsEngine diag;
         const uint32_t fid = sm.addFile("lex.cpp",
-            "int add(int a, int b) { // sum\n"
-            "  /* block\ncomment */ return a + \\\n"
-            "  b + 0x10;\n"
+            "int add(int a, int b) { // sum\r\n"
+            "  /* block\ncomment */ return a + \\\r\n"
+            "  b + 0x1A + 0XfF;\n"
             "}\n");
         compiler::Lexer lexer(sm, diag, fid);
         auto tokens = lexer.tokenize();
@@ -33,8 +33,49 @@ int main()
         COMPILER_EXPECT_TRUE(tu != nullptr);
         COMPILER_EXPECT_FALSE(diag.hasErrors());
         COMPILER_EXPECT_TRUE(compiler::ASTVerifier::verify(tu, diag));
+        COMPILER_EXPECT_TRUE(ctx.nodeCount() > 0u);
         COMPILER_EXPECT_EQ(tu->functions.size(), 1u);
         COMPILER_EXPECT_EQ(tu->functions[0]->params.size(), 2u);
+    }
+
+    {
+        // Lexer error paths: invalid file id, unexpected char, unterminated block comment.
+        compiler::SourceManager sm;
+        compiler::DiagnosticsEngine diag;
+        compiler::Lexer invalidLexer(sm, diag, 99);
+        COMPILER_EXPECT_TRUE(invalidLexer.nextToken().kind == compiler::TokenKind::EndOfFile);
+
+        const uint32_t fid = sm.addFile("badlex.cpp", "int main() { return @ 1; /* open");
+        compiler::Lexer lexer(sm, diag, fid);
+        auto tokens = lexer.tokenize();
+        COMPILER_EXPECT_TRUE(diag.hasErrors());
+        COMPILER_EXPECT_TRUE(tokens.back().kind == compiler::TokenKind::EndOfFile);
+    }
+
+    {
+        // Exercise forward declarations, void, bool, uninitialized locals, ExprStmt, and all operators.
+        compiler::SourceManager sm;
+        compiler::DiagnosticsEngine diag;
+        const uint32_t fid = sm.addFile("full.cpp",
+            "int helper(int x);\n"
+            "void nop() { return; }\n"
+            "int main() {\n"
+            "  bool b = true;\n"
+            "  int u;\n"
+            "  u = 4;\n"
+            "  nop();\n"
+            "  if (b != false) { u = (~u) | (1 ^ 2) & (3 << 1) >> 1; }\n"
+            "  if (u <= 0) { return 1; } else if (u >= 10) { return 2; } else { return !b; }\n"
+            "}\n");
+        compiler::Lexer lexer(sm, diag, fid);
+        auto tokens = lexer.tokenize();
+        compiler::ASTContext ctx;
+        compiler::Parser parser(tokens, ctx, diag);
+        auto* tu = parser.parseTranslationUnit();
+        COMPILER_EXPECT_TRUE(tu != nullptr);
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+        COMPILER_EXPECT_TRUE(compiler::ASTVerifier::verify(tu, diag));
+        COMPILER_EXPECT_TRUE(tu->functions[0]->isDeclarationOnly);
     }
 
     {
@@ -75,15 +116,93 @@ int main()
     }
 
     {
-        // ASTVerifier must reject malformed AST nodes.
+        // Negative parser syntax checks.
+        const char* badInputs[] = {
+            "extern \"C++\" int f() { return 0; }\n",
+            "unknown f() { return 0; }\n",
+            "int () { return 0; }\n",
+            "int f(int ) { return 0; }\n",
+            "int f(int a { return 0; }\n",
+            "int f() return 0;\n",
+            "int f() { int ; }\n",
+            "int f() { int x = ; }\n",
+            "int f() { return (1 + ); }\n",
+            "int f() { if 1) return 0; }\n",
+            "int f() { if (1 return 0; }\n",
+            "int f() { return 1 }\n",
+            "int f() { int a = f(1, ); }\n",
+            "int f() { return 1 + ; }\n",
+            "int f() { return - ; }\n",
+        };
+        for (const char* bad : badInputs) {
+            compiler::SourceManager sm;
+            compiler::DiagnosticsEngine diag;
+            const uint32_t fid = sm.addFile("bad.cpp", bad);
+            compiler::Lexer lexer(sm, diag, fid);
+            auto tokens = lexer.tokenize();
+            compiler::ASTContext ctx;
+            compiler::Parser parser(tokens, ctx, diag);
+            COMPILER_EXPECT_TRUE(parser.parseTranslationUnit() == nullptr);
+            COMPILER_EXPECT_TRUE(diag.hasErrors());
+        }
+    }
+
+    {
+        // Exhaustive ASTVerifier negative checks.
+        compiler::DiagnosticsEngine diag;
+        COMPILER_EXPECT_FALSE(compiler::ASTVerifier::verify(nullptr, diag));
+
         compiler::ASTContext ctx;
         auto* tu = ctx.create<compiler::TranslationUnit>();
         auto* fn = ctx.create<compiler::FunctionDecl>();
         fn->name = "";
         tu->functions.push_back(fn);
-        compiler::DiagnosticsEngine diag;
         COMPILER_EXPECT_FALSE(compiler::ASTVerifier::verify(tu, diag));
-        COMPILER_EXPECT_TRUE(diag.hasErrors());
+
+        fn->name = "ok";
+        fn->params.push_back({ compiler::TypeKind::Void, "p", { } });
+        COMPILER_EXPECT_FALSE(compiler::ASTVerifier::verify(tu, diag));
+
+        fn->params[0].type = compiler::TypeKind::Int32;
+        fn->isDeclarationOnly = false;
+        fn->body = nullptr;
+        COMPILER_EXPECT_FALSE(compiler::ASTVerifier::verify(tu, diag));
+
+        auto* block = ctx.create<compiler::CompoundStmt>();
+        fn->body = block;
+        block->statements.push_back(nullptr);
+        COMPILER_EXPECT_FALSE(compiler::ASTVerifier::verify(tu, diag));
+
+        auto* badVar = ctx.create<compiler::VarDeclStmt>();
+        badVar->type = compiler::TypeKind::Void;
+        badVar->name = "x";
+        block->statements[0] = badVar;
+        COMPILER_EXPECT_FALSE(compiler::ASTVerifier::verify(tu, diag));
+
+        badVar->type = compiler::TypeKind::Int32;
+        auto* badRef = ctx.create<compiler::DeclRefExpr>();
+        badRef->name = "";
+        badVar->initializer = badRef;
+        COMPILER_EXPECT_FALSE(compiler::ASTVerifier::verify(tu, diag));
+
+        auto* badCall = ctx.create<compiler::CallExpr>();
+        badCall->callee = "";
+        auto* ret = ctx.create<compiler::ReturnStmt>();
+        ret->value = badCall;
+        block->statements[0] = ret;
+        COMPILER_EXPECT_FALSE(compiler::ASTVerifier::verify(tu, diag));
+
+        badCall->callee = "g";
+        badCall->args.push_back(nullptr);
+        COMPILER_EXPECT_FALSE(compiler::ASTVerifier::verify(tu, diag));
+
+        auto* badIf = ctx.create<compiler::IfStmt>();
+        auto* lit = ctx.create<compiler::BoolLiteralExpr>();
+        badIf->condition = lit;
+        badIf->thenBranch = ctx.create<compiler::CompoundStmt>();
+        badIf->elseBranch = ctx.create<compiler::ExprStmt>();
+        block->statements[0] = badIf;
+        COMPILER_EXPECT_FALSE(compiler::ASTVerifier::verify(tu, diag));
     }
 
     return 0;

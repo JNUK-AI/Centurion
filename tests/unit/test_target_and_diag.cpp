@@ -20,8 +20,13 @@ int main()
         COMPILER_EXPECT_TRUE(kernel.noExceptions);
         COMPILER_EXPECT_TRUE(kernel.noRtti);
         COMPILER_EXPECT_EQ(kernel.layout.pointerSizeBytes, 8);
+        COMPILER_EXPECT_EQ(kernel.layout.pointerAlignBytes, 8);
         COMPILER_EXPECT_EQ(kernel.layout.intSizeBytes, 4);
+        COMPILER_EXPECT_EQ(kernel.layout.intAlignBytes, 4);
         COMPILER_EXPECT_EQ(kernel.layout.longSizeBytes, 8);
+        COMPILER_EXPECT_EQ(kernel.layout.longAlignBytes, 8);
+        COMPILER_EXPECT_EQ(kernel.layout.boolSizeBytes, 1);
+        COMPILER_EXPECT_EQ(kernel.layout.boolAlignBytes, 1);
         COMPILER_EXPECT_EQ(kernel.layout.stackAlignBytes, 16);
         COMPILER_EXPECT_EQ(kernel.layout.redZoneBytes, 0);
     }
@@ -38,9 +43,14 @@ int main()
 
     {
         compiler::SourceManager sm;
+        COMPILER_EXPECT_TRUE(sm.getFile(0) == nullptr);
+        COMPILER_EXPECT_TRUE(sm.getFile(99) == nullptr);
+        COMPILER_EXPECT_FALSE(sm.resolveLocation(0, 0).isValid());
+
         const uint32_t fid = sm.addFile("kernel.cpp", "int main() {\n    return 0;\n}\n");
         COMPILER_EXPECT_EQ(fid, 1u);
         COMPILER_EXPECT_EQ(sm.fileCount(), 1u);
+        COMPILER_EXPECT_TRUE(sm.getFile(fid) != nullptr);
         const auto locLine1 = sm.resolveLocation(fid, 4);
         COMPILER_EXPECT_TRUE(locLine1.isValid());
         COMPILER_EXPECT_EQ(locLine1.line, 1u);
@@ -49,17 +59,46 @@ int main()
         const auto locLine2 = sm.resolveLocation(fid, 17);
         COMPILER_EXPECT_EQ(locLine2.line, 2u);
         COMPILER_EXPECT_EQ(locLine2.column, 5u);
+
+        const auto clamped = sm.resolveLocation(fid, 9999);
+        COMPILER_EXPECT_TRUE(clamped.isValid());
     }
 
     {
         compiler::DiagnosticsEngine diag;
         COMPILER_EXPECT_FALSE(diag.hasErrors());
         compiler::SourceLocation loc { 1, 0, 1, 1 };
+        diag.emit(compiler::DiagnosticId::None, compiler::DiagnosticSeverity::Note, loc);
+        diag.emit(compiler::DiagnosticId::UnexpectedCharacter, compiler::DiagnosticSeverity::Warning, loc, "@");
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+        COMPILER_EXPECT_EQ(diag.errorCount(), 0u);
+
+        const compiler::DiagnosticId allIds[] = {
+            compiler::DiagnosticId::None,
+            compiler::DiagnosticId::UnexpectedCharacter,
+            compiler::DiagnosticId::UnterminatedBlockComment,
+            compiler::DiagnosticId::ExpectedToken,
+            compiler::DiagnosticId::ExpectedExpression,
+            compiler::DiagnosticId::ExpectedType,
+            compiler::DiagnosticId::UndeclaredIdentifier,
+            compiler::DiagnosticId::DuplicateDeclaration,
+            compiler::DiagnosticId::ArgumentCountMismatch,
+            compiler::DiagnosticId::TypeMismatch,
+            compiler::DiagnosticId::MissingReturnStatement,
+            compiler::DiagnosticId::InvalidRedZoneAccess,
+            compiler::DiagnosticId::InvalidKernelRelocation,
+            compiler::DiagnosticId::VerifierFailure,
+        };
+        for (const auto id : allIds) {
+            COMPILER_EXPECT_FALSE(compiler::DiagnosticsEngine::templateFor(id).empty());
+        }
+        COMPILER_EXPECT_FALSE(compiler::DiagnosticsEngine::templateFor(static_cast<compiler::DiagnosticId>(999)).empty());
+
         diag.emitError(compiler::DiagnosticId::UndeclaredIdentifier, loc, "foo");
         COMPILER_EXPECT_TRUE(diag.hasErrors());
         COMPILER_EXPECT_EQ(diag.errorCount(), 1u);
-        COMPILER_EXPECT_EQ(diag.diagnostics().size(), 1u);
-        COMPILER_EXPECT_TRUE(diag.diagnostics()[0].message.find("foo") != std::string::npos);
+        COMPILER_EXPECT_EQ(diag.diagnostics().size(), 3u);
+        COMPILER_EXPECT_TRUE(diag.diagnostics()[2].message.find("foo") != std::string::npos);
     }
 
     return 0;

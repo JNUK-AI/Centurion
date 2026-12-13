@@ -38,10 +38,13 @@ int main()
         compiler::DiagnosticsEngine diag;
         compiler::TranslationUnit* tu = nullptr;
         COMPILER_EXPECT_TRUE(compileToAST(
+            "int add(int a, int b);\n"
             "int add(int a, int b) { return a + b; }\n"
             "long sum6(long a, long b, long c, long d, long e, long f) { return a + b + c + d + e + f; }\n"
             "extern \"C\" int kentry() { return 7; }\n"
-            "int main() { return add(1, 2); }\n",
+            "void ping(bool flag) { if (flag) { return; } }\n"
+            "int empty0() { return 1; }\n"
+            "int main() { ping(true); int x = empty0(); x = x + 1; }\n",
             ctx, tu, diag));
 
         compiler::Sema sema(target, diag);
@@ -49,66 +52,157 @@ int main()
         COMPILER_EXPECT_FALSE(diag.hasErrors());
 
         compiler::ABIInfo abi(target);
+        COMPILER_EXPECT_EQ(abi.computeItaniumLayout(compiler::TypeKind::Void).sizeBytes, 0u);
+        COMPILER_EXPECT_EQ(abi.computeItaniumLayout(compiler::TypeKind::Bool).sizeBytes, 1u);
+        COMPILER_EXPECT_EQ(abi.computeItaniumLayout(compiler::TypeKind::Int32).sizeBytes, 4u);
+        COMPILER_EXPECT_EQ(abi.computeItaniumLayout(compiler::TypeKind::Int64).sizeBytes, 8u);
+        COMPILER_EXPECT_TRUE(abi.classifySysVArg(compiler::TypeKind::Void) == compiler::SysVArgClass::NoClass);
+        COMPILER_EXPECT_TRUE(abi.classifySysVArg(compiler::TypeKind::Int64) == compiler::SysVArgClass::Integer);
+
         COMPILER_EXPECT_EQ(abi.mangleItaniumSymbol(*tu->functions[0]), std::string("_Z3addii"));
-        COMPILER_EXPECT_EQ(abi.mangleItaniumSymbol(*tu->functions[1]), std::string("_Z4sum6llllll"));
-        COMPILER_EXPECT_EQ(abi.mangleItaniumSymbol(*tu->functions[2]), std::string("kentry"));
-        COMPILER_EXPECT_EQ(abi.mangleItaniumSymbol(*tu->functions[3]), std::string("main"));
+        COMPILER_EXPECT_EQ(abi.mangleItaniumSymbol(*tu->functions[2]), std::string("_Z4sum6llllll"));
+        COMPILER_EXPECT_EQ(abi.mangleItaniumSymbol(*tu->functions[3]), std::string("kentry"));
+        COMPILER_EXPECT_EQ(abi.mangleItaniumSymbol(*tu->functions[4]), std::string("_Z4pingb"));
+        COMPILER_EXPECT_EQ(abi.mangleItaniumSymbol(*tu->functions[5]), std::string("_Z6empty0v"));
+        COMPILER_EXPECT_EQ(abi.mangleItaniumSymbol(*tu->functions[6]), std::string("main"));
         COMPILER_EXPECT_EQ(compiler::ABIInfo::sysVParamRegisterIndex(0), 0);
         COMPILER_EXPECT_EQ(compiler::ABIInfo::sysVParamRegisterIndex(5), 5);
         COMPILER_EXPECT_EQ(compiler::ABIInfo::sysVParamRegisterIndex(6), -1);
 
         auto hir = compiler::HIRLowerer::lower(*tu, abi);
         COMPILER_EXPECT_TRUE(compiler::HIRVerifier::verify(hir, diag));
-        COMPILER_EXPECT_EQ(hir.functions.size(), 4u);
+        COMPILER_EXPECT_EQ(hir.functions.size(), 7u);
     }
 
     {
-        // Reject undeclared identifier.
-        compiler::ASTContext ctx;
-        compiler::DiagnosticsEngine diag;
-        compiler::TranslationUnit* tu = nullptr;
-        COMPILER_EXPECT_TRUE(compileToAST("int main() { return missing_var; }\n", ctx, tu, diag));
-        compiler::Sema sema(target, diag);
-        COMPILER_EXPECT_FALSE(sema.analyze(tu));
-        COMPILER_EXPECT_TRUE(diag.hasErrors());
-    }
-
-    {
-        // Reject wrong call arity.
-        compiler::ASTContext ctx;
-        compiler::DiagnosticsEngine diag;
-        compiler::TranslationUnit* tu = nullptr;
-        COMPILER_EXPECT_TRUE(compileToAST(
-            "int add(int a, int b) { return a + b; }\n"
-            "int main() { return add(1); }\n",
-            ctx, tu, diag));
-        compiler::Sema sema(target, diag);
-        COMPILER_EXPECT_FALSE(sema.analyze(tu));
-        COMPILER_EXPECT_TRUE(diag.hasErrors());
-    }
-
-    {
-        // Reject missing return in non-void function.
-        compiler::ASTContext ctx;
-        compiler::DiagnosticsEngine diag;
-        compiler::TranslationUnit* tu = nullptr;
-        COMPILER_EXPECT_TRUE(compileToAST(
+        // Negative Sema checks.
+        const char* badPrograms[] = {
+            "int main() { return missing_var; }\n",
+            "int add(int a, int b) { return a + b; }\nint main() { return add(1); }\n",
             "int f(bool c) { if (c) { return 1; } }\n",
-            ctx, tu, diag));
+            "int f() { return 1; }\nint f() { return 2; }\n",
+            "int f(int a);\nlong f(int a) { return 1; }\n",
+            "int f(int a, int a) { return a; }\n",
+            "int f() { int a = 1; int a = 2; return a; }\n",
+            "void f() { return 1; }\n",
+            "int f() { return; }\n",
+            "int main() { return nope(); }\n",
+            "int main() { 1 = 2; return 0; }\n",
+            "void v() {}\nint main() { int x = v(); return 0; }\n",
+            "void v() {}\nint main() { if (v()) { return 1; } return 0; }\n",
+            "void v() {}\nint main() { return -v(); }\n",
+            "void v() {}\nint main() { return 1 + v(); }\n",
+            "void v() {}\nint f(int a) { return a; }\nint main() { return f(v()); }\n",
+            "void v() {}\nint main() { int a = 1; a = v(); return a; }\n",
+        };
+        for (const char* prog : badPrograms) {
+            compiler::ASTContext ctx;
+            compiler::DiagnosticsEngine diag;
+            compiler::TranslationUnit* tu = nullptr;
+            COMPILER_EXPECT_TRUE(compileToAST(prog, ctx, tu, diag));
+            compiler::Sema sema(target, diag);
+            COMPILER_EXPECT_FALSE(sema.analyze(tu));
+            COMPILER_EXPECT_TRUE(diag.hasErrors());
+        }
+        compiler::DiagnosticsEngine diag;
         compiler::Sema sema(target, diag);
-        COMPILER_EXPECT_FALSE(sema.analyze(tu));
-        COMPILER_EXPECT_TRUE(diag.hasErrors());
+        COMPILER_EXPECT_FALSE(sema.analyze(nullptr));
     }
 
     {
-        // HIRVerifier must reject empty function symbol names.
-        compiler::HIRModule bad;
-        compiler::HIRFunction fn;
-        fn.symbolName = "";
-        bad.functions.push_back(std::move(fn));
+        // Exhaustive HIRVerifier negative checks.
         compiler::DiagnosticsEngine diag;
-        COMPILER_EXPECT_FALSE(compiler::HIRVerifier::verify(bad, diag));
-        COMPILER_EXPECT_TRUE(diag.hasErrors());
+        {
+            compiler::HIRModule bad;
+            compiler::HIRFunction fn;
+            fn.symbolName = "";
+            bad.functions.push_back(std::move(fn));
+            COMPILER_EXPECT_FALSE(compiler::HIRVerifier::verify(bad, diag));
+        }
+        {
+            compiler::HIRModule bad;
+            compiler::HIRFunction fn;
+            fn.symbolName = "f";
+            fn.paramTypes = { compiler::TypeKind::Int32 };
+            bad.functions.push_back(std::move(fn));
+            COMPILER_EXPECT_FALSE(compiler::HIRVerifier::verify(bad, diag));
+        }
+        {
+            compiler::HIRModule bad;
+            compiler::HIRFunction fn;
+            fn.symbolName = "f";
+            fn.body.push_back(nullptr);
+            bad.functions.push_back(std::move(fn));
+            COMPILER_EXPECT_FALSE(compiler::HIRVerifier::verify(bad, diag));
+        }
+        {
+            compiler::HIRModule bad;
+            compiler::HIRFunction fn;
+            fn.symbolName = "f";
+            fn.returnType = compiler::TypeKind::Void;
+            auto ret = std::make_unique<compiler::HIRReturnStmt>();
+            ret->value = std::make_unique<compiler::HIRIntConst>();
+            fn.body.push_back(std::move(ret));
+            bad.functions.push_back(std::move(fn));
+            COMPILER_EXPECT_FALSE(compiler::HIRVerifier::verify(bad, diag));
+        }
+        {
+            compiler::HIRModule bad;
+            compiler::HIRFunction fn;
+            fn.symbolName = "f";
+            fn.returnType = compiler::TypeKind::Int32;
+            fn.body.push_back(std::make_unique<compiler::HIRReturnStmt>());
+            bad.functions.push_back(std::move(fn));
+            COMPILER_EXPECT_FALSE(compiler::HIRVerifier::verify(bad, diag));
+        }
+        {
+            compiler::HIRModule bad;
+            compiler::HIRFunction fn;
+            fn.symbolName = "f";
+            fn.returnType = compiler::TypeKind::Int32;
+            auto ret = std::make_unique<compiler::HIRReturnStmt>();
+            auto ref = std::make_unique<compiler::HIRLocalRef>();
+            ref->localIndex = 99;
+            ret->value = std::move(ref);
+            fn.body.push_back(std::move(ret));
+            bad.functions.push_back(std::move(fn));
+            COMPILER_EXPECT_FALSE(compiler::HIRVerifier::verify(bad, diag));
+        }
+        {
+            compiler::HIRModule bad;
+            compiler::HIRFunction fn;
+            fn.symbolName = "f";
+            auto vd = std::make_unique<compiler::HIRVarDeclStmt>();
+            vd->localIndex = 5;
+            fn.body.push_back(std::move(vd));
+            bad.functions.push_back(std::move(fn));
+            COMPILER_EXPECT_FALSE(compiler::HIRVerifier::verify(bad, diag));
+        }
+        {
+            compiler::HIRModule bad;
+            compiler::HIRFunction fn;
+            fn.symbolName = "f";
+            auto es = std::make_unique<compiler::HIRExprStmt>();
+            auto call = std::make_unique<compiler::HIRCallExpr>();
+            call->calleeSymbol = "";
+            es->expr = std::move(call);
+            fn.body.push_back(std::move(es));
+            bad.functions.push_back(std::move(fn));
+            COMPILER_EXPECT_FALSE(compiler::HIRVerifier::verify(bad, diag));
+        }
+        {
+            compiler::HIRModule bad;
+            compiler::HIRFunction fn;
+            fn.symbolName = "f";
+            auto es = std::make_unique<compiler::HIRExprStmt>();
+            auto assign = std::make_unique<compiler::HIRAssignExpr>();
+            assign->localIndex = 3;
+            assign->value = std::make_unique<compiler::HIRIntConst>();
+            es->expr = std::move(assign);
+            fn.body.push_back(std::move(es));
+            bad.functions.push_back(std::move(fn));
+            COMPILER_EXPECT_FALSE(compiler::HIRVerifier::verify(bad, diag));
+        }
     }
 
     return 0;
