@@ -20,6 +20,35 @@ namespace compiler {
 class Parser {
 public:
     /**
+     * @brief Kind of one component inside a C++23 declarator chain.
+     */
+    enum class DeclaratorChunkKind {
+        Pointer, ///< Pointer declarator operator '*'.
+        LValueRef, ///< Lvalue reference declarator operator '&'.
+        RValueRef, ///< Rvalue reference declarator operator '&&'.
+        MemberPointer, ///< Pointer-to-member declarator operator 'Class::*'.
+        Array, ///< Array bound suffix '[N]' or '[]'.
+        Function ///< Function parameter suffix '(params...)'.
+    };
+
+    /**
+     * @brief Single parsed declarator modifier in outer-to-inner build order.
+     */
+    struct DeclaratorChunk {
+        DeclaratorChunkKind kind { DeclaratorChunkKind::Pointer }; ///< Modifier kind.
+        CVQualifiers quals; ///< Top-level or method cv-qualifiers.
+        std::string memberClass; ///< Owning class name for MemberPointer chunks.
+        uint64_t arrayLength { 0 }; ///< Fixed element count for Array chunks.
+        std::string arrayLengthParam; ///< Symbolic template parameter array length name.
+        std::vector<ParamDecl> params; ///< Parsed parameters for Function chunks.
+        bool isVariadic { false }; ///< True if function parameter list ends in '...'.
+        bool isNoexcept { false }; ///< True if function chunk specifies noexcept.
+        RefQualifier refQual { RefQualifier::None }; ///< Ref-qualifier for Function chunks.
+        bool hasTrailingReturn { false }; ///< True if trailing -> return type appeared.
+        Type trailingReturn; ///< Parsed trailing return type when present.
+    };
+
+    /**
      * @brief Construct a parser over a token sequence.
      * @param tokens Token stream produced by Lexer.
      * @param context Arena allocator for AST nodes.
@@ -43,11 +72,12 @@ private:
     bool parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage);
 
     /**
-     * @brief Parse a namespace block and qualify nested declarations.
+     * @brief Parse a namespace block, inline namespace, or namespace alias.
      * @param tu Output translation unit.
+     * @param isInline True when preceded by the inline keyword.
      * @return True on success.
      */
-    bool parseNamespaceDecl(TranslationUnit* tu);
+    bool parseNamespaceDecl(TranslationUnit* tu, bool isInline = false);
 
     /**
      * @brief Parse a template declaration or specialization.
@@ -58,11 +88,38 @@ private:
     bool parseTemplateDecl(TranslationUnit* tu, const std::string& enclosingStructName = "");
 
     /**
-     * @brief Parse a struct or class definition or forward declaration.
+     * @brief Parse a template parameter list enclosed in angle brackets.
+     * @param outParams Output parsed template parameters.
+     * @param outLocalTypeNames Output registered temporary type parameter names.
+     * @param outImplicitConstraint Optional output shorthand concept constraint expression.
+     * @return True on success.
+     */
+    bool parseTemplateParamList(
+        std::vector<TemplateParam>& outParams,
+        std::vector<std::string>& outLocalTypeNames,
+        Expr** outImplicitConstraint = nullptr);
+
+    /**
+     * @brief Parse a struct, class, or union definition or forward declaration.
      * @param isClass True when introduced by keyword class.
+     * @param isUnion True when introduced by keyword union.
      * @return Parsed StructDecl, or nullptr on error.
      */
-    StructDecl* parseStructDecl(bool isClass);
+    StructDecl* parseStructDecl(bool isClass, bool isUnion = false);
+
+    /**
+     * @brief Parse a using-declaration, using-directive, or using type alias.
+     * @param tu Output translation unit, or nullptr for local/class scope.
+     * @param allowAlias True to accept using Alias = Type; declarations.
+     * @param outAlias Optional output TypeAliasDecl when alias syntax was parsed.
+     * @param outUsing Optional output UsingDecl when declaration or directive was parsed.
+     * @return True on success.
+     */
+    bool parseUsingDeclOrAlias(
+        TranslationUnit* tu,
+        bool allowAlias,
+        TypeAliasDecl** outAlias = nullptr,
+        UsingDecl** outUsing = nullptr);
 
     /**
      * @brief Parse an enum or enum class declaration.
@@ -133,17 +190,64 @@ private:
     bool parseFunctionBodyOrEnding(FunctionDecl* fn, bool allowDefault, bool allowPureVirtual);
 
     /**
-     * @brief Parse optional [[...]] or __attribute__((...)) annotations.
-     * @param outPacked Set to true if packed attribute is present.
+     * @brief Parse a C++23 alignas(expr_or_type) alignment specifier.
+     * @param outAlign Output alignment value in bytes.
+     * @return True when alignas was absent or parsed cleanly.
      */
-    void parseAttributes(bool& outPacked);
+    bool parseAlignas(uint64_t& outAlign);
 
     /**
-     * @brief Parse a C++23 type specifier with qualifiers, pointers, references, and template args.
+     * @brief Parse optional [[...]] or GNU attribute sequences.
+     * @param outPacked Set to true if packed attribute is present.
+     * @param outNoUniqueAddress Optional flag set when no_unique_address appears.
+     */
+    void parseAttributes(bool& outPacked, bool* outNoUniqueAddress = nullptr);
+
+    /**
+     * @brief Parse a base decl-specifier-seq and trailing/reference qualifiers into outType.
      * @param outType Output Type descriptor.
      * @return True when a valid type specifier was parsed.
      */
     bool parseType(Type& outType);
+
+    /**
+     * @brief Parse a full C++23 type-id including abstract declarator chunks.
+     * @param outType Output Type descriptor.
+     * @return True when a valid type-id was parsed.
+     */
+    bool parseTypeId(Type& outType);
+
+    /**
+     * @brief Parse a recursive C++23 declarator or abstract declarator chain.
+     * @param outName Parsed declarator identifier, empty when abstract.
+     * @param outChunks Output modifier chain in base-to-declarator application order.
+     * @param allowName True to accept named declarators.
+     * @param allowAbstract True to accept unnamed abstract declarators.
+     * @param allowFuncSuffix True to parse trailing parameter lists at top level.
+     * @param outVariadic Optional output flag for trailing C variadic ellipsis.
+     * @return True on success.
+     */
+    bool parseDeclarator(
+        std::string& outName,
+        std::vector<DeclaratorChunk>& outChunks,
+        bool allowName,
+        bool allowAbstract,
+        bool allowFuncSuffix,
+        bool* outVariadic = nullptr);
+
+    /**
+     * @brief Apply parsed declarator modifier chunks onto a base Type and its QualType.
+     * @param baseType Base specifier type modified in place.
+     * @param chunks Declarator chunks from base-most to core-most order.
+     */
+    void applyDeclaratorChunks(Type& baseType, const std::vector<DeclaratorChunk>& chunks);
+
+    /**
+     * @brief Parse noexcept or noexcept(expr) exception specification.
+     * @param outIsNoexcept Set to true when noexcept specification is active.
+     * @return True if absent or parsed cleanly.
+     */
+    bool parseNoexceptSpecifier(bool& outIsNoexcept);
 
     /**
      * @brief Parse a qualified identifier name with optional template argument list.
@@ -177,9 +281,27 @@ private:
 
     /**
      * @brief Parse a local variable declaration statement.
-     * @return Parsed VarDeclStmt, or nullptr on error.
+     * @param isStatic True if static specifier was already consumed.
+     * @param isConstexpr True if constexpr specifier was already consumed.
+     * @param isConstinit True if constinit specifier was already consumed.
+     * @param isThreadLocal True if thread_local specifier was already consumed.
+     * @param alignAsBytes Alignment bytes parsed before the declaration.
+     * @return Parsed Stmt, or nullptr on error.
      */
-    Stmt* parseVarDeclStmt();
+    Stmt* parseVarDeclStmt(
+        bool isStatic = false,
+        bool isConstexpr = false,
+        bool isConstinit = false,
+        bool isThreadLocal = false,
+        uint64_t alignAsBytes = 0);
+
+    /**
+     * @brief Parse a C++17/23 structured binding declaration (auto [a, b] = expr;).
+     * @param isStatic True if static specifier applies.
+     * @param isThreadLocal True if thread_local specifier applies.
+     * @return Parsed StructuredBindingStmt, or nullptr on error.
+     */
+    Stmt* parseStructuredBindingStmt(bool isStatic, bool isThreadLocal);
 
     /**
      * @brief Parse an asm or asm volatile statement.
@@ -188,7 +310,13 @@ private:
     Stmt* parseAsmStmt();
 
     /**
-     * @brief Parse an assignment, ternary, or binary expression.
+     * @brief Parse a full expression including top-level comma operator sequences.
+     * @return Parsed Expr, or nullptr on error.
+     */
+    Expr* parseCommaExpression();
+
+    /**
+     * @brief Parse an assignment, ternary, or binary expression without comma operator.
      * @return Parsed Expr, or nullptr on error.
      */
     Expr* parseExpression();
@@ -248,6 +376,12 @@ private:
     Expr* parseRelational();
 
     /**
+     * @brief Parse C++20/23 three-way comparison operator <=>.
+     * @return Parsed Expr, or nullptr on error.
+     */
+    Expr* parseThreeWay();
+
+    /**
      * @brief Parse shift operators << and >>.
      * @return Parsed Expr, or nullptr on error.
      */
@@ -264,6 +398,26 @@ private:
      * @return Parsed Expr, or nullptr on error.
      */
     Expr* parseMultiplicative();
+
+    /**
+     * @brief Parse pointer-to-member operators .* and ->*.
+     * @return Parsed Expr, or nullptr on error.
+     */
+    Expr* parsePmExpr();
+
+    /**
+     * @brief Inspect the current token as a valid C++ fold expression binary operator.
+     * @param outOp Output BinaryOp enumerator when matched.
+     * @return True when current token can serve as a fold operator.
+     */
+    bool peekFoldOp(BinaryOp& outOp) const;
+
+    /**
+     * @brief Consume and return a valid C++ fold expression binary operator.
+     * @param outOp Output BinaryOp enumerator.
+     * @return True if matched and consumed.
+     */
+    bool consumeFoldOp(BinaryOp& outOp);
 
     /**
      * @brief Parse unary operators, casts, sizeof, and alignof.
@@ -364,6 +518,8 @@ private:
     bool insideTemplateHeader_ { false }; ///< True while parsing template parameter or pattern.
     bool silentProbe_ { false }; ///< True during speculative lookahead parsing.
     bool parsingExport_ { false }; ///< True when parsing inside a C++23 module export declaration.
+    bool insideAnonNamespace_ { false }; ///< True while inside an anonymous namespace block.
+    uint32_t anonRecordCounter_ { 0 }; ///< Monotonic counter for unnamed struct and union names.
 };
 
 } // namespace compiler

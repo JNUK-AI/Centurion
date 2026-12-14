@@ -6,6 +6,7 @@
 
 #include "compiler/diag/SourceManager.hpp"
 #include "compiler/parse/Type.hpp"
+#include "compiler/parse/TypeSystem.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -28,6 +29,7 @@ enum class LinkageKind {
  * @brief Unary expression operators.
  */
 enum class UnaryOp {
+    Plus, ///< Unary promotion '+'.
     Negate, ///< Arithmetic negation '-'.
     BitNot, ///< Bitwise complement '~'.
     LogicalNot, ///< Logical negation '!'.
@@ -55,8 +57,12 @@ enum class BinaryOp {
     Le, ///< Less or equal '<='.
     Gt, ///< Greater than '>'.
     Ge, ///< Greater or equal '>='.
+    Spaceship, ///< Three-way comparison '<=>'.
+    DotStar, ///< Object pointer-to-member access '.*'.
+    ArrowStar, ///< Pointer-to-member access '->*'.
     LogicalAnd, ///< Short-circuit logical AND '&&'.
     LogicalOr, ///< Short-circuit logical OR '||'.
+    Comma, ///< Comma sequence operator ','.
     Assign, ///< Direct assignment '='.
     CompoundAdd, ///< Compound '+='.
     CompoundSub, ///< Compound '-='.
@@ -68,6 +74,24 @@ enum class BinaryOp {
     CompoundBitXor, ///< Compound '^='.
     CompoundShl, ///< Compound '<<='.
     CompoundShr ///< Compound '>>='.
+};
+
+/**
+ * @brief Member and base-class access control specifier.
+ */
+enum class AccessSpecifier {
+    Public, ///< Accessible from any scope.
+    Protected, ///< Accessible from class and derived classes.
+    Private ///< Accessible only within declaring class and friends.
+};
+
+/**
+ * @brief Single base-class specifier in a struct or class declaration.
+ */
+struct BaseClassSpec {
+    std::string baseName; ///< Qualified base class name.
+    AccessSpecifier access { AccessSpecifier::Public }; ///< Base access specifier.
+    bool isVirtual { false }; ///< True when base is inherited virtually.
 };
 
 /**
@@ -260,13 +284,32 @@ struct MemberExpr : Expr {
 };
 
 /**
- * @brief Array or pointer subscript expression (base[index]).
+ * @brief Array, pointer, or multi-dimensional subscript expression (base[i0, i1, ...]).
  */
 struct SubscriptExpr : Expr {
     Expr* base { nullptr }; ///< Pointer, array, or span expression.
-    Expr* index { nullptr }; ///< Integer index expression.
+    Expr* index { nullptr }; ///< Primary single index expression for legacy callers.
+    std::vector<Expr*> indices; ///< Zero or more subscript index expressions per C++23.
     std::string resolvedOperatorSymbol; ///< Non-empty when calling overloaded operator[].
     FunctionDecl* resolvedDecl { nullptr }; ///< Resolved overloaded operator[] function, if any.
+};
+
+/**
+ * @brief C++23 auto(x) or auto{x} decay-copy prvalue expression.
+ */
+struct AutoDecayExpr : Expr {
+    Expr* operand { nullptr }; ///< Inner operand expression to decay-copy.
+    bool isBraced { false }; ///< True for auto{x}, false for auto(x).
+};
+
+/**
+ * @brief C++17/23 parameter pack fold expression.
+ */
+struct FoldExpr : Expr {
+    BinaryOp op { BinaryOp::Add }; ///< Binary operator folding the pack elements.
+    bool isLeftFold { false }; ///< True when ellipsis appears on the left of the operator.
+    Expr* init { nullptr }; ///< Optional initial expression for binary folds.
+    Expr* pattern { nullptr }; ///< Unexpanded pack expression pattern.
 };
 
 /**
@@ -303,6 +346,9 @@ struct VarDeclStmt : Stmt {
     Type richType { Type::fromTypeKind(TypeKind::Int32) }; ///< Full C++23 variable type.
     bool isStatic { false }; ///< True for static local declaration.
     bool isConstexpr { false }; ///< True for constexpr declaration.
+    bool isConstinit { false }; ///< True for constinit declaration.
+    bool isThreadLocal { false }; ///< True for thread_local declaration.
+    uint64_t alignAsBytes { 0 }; ///< Requested alignas byte alignment, or zero.
     std::vector<Expr*> initValues; ///< Optional brace-initializer values.
     FunctionDecl* resolvedDecl { nullptr }; ///< Resolved constructor overload declaration, if any.
 };
@@ -346,6 +392,8 @@ struct ExprStmt : Stmt {
  * @brief Conditional branch statement with optional else branch.
  */
 struct IfStmt : Stmt {
+    bool isConstexpr { false }; ///< True for if constexpr compile-time branch.
+    Stmt* init { nullptr }; ///< Optional init-statement before the condition.
     Expr* condition { nullptr }; ///< Branch predicate expression.
     Stmt* thenBranch { nullptr }; ///< Executed statement when condition is true.
     Stmt* elseBranch { nullptr }; ///< Optional else branch statement.
@@ -391,6 +439,7 @@ struct SwitchCase {
  * @brief Multi-way branch switch statement.
  */
 struct SwitchStmt : Stmt {
+    Stmt* init { nullptr }; ///< Optional init-statement before the condition.
     Expr* condition { nullptr }; ///< Switched integral or enum expression.
     std::vector<SwitchCase> cases; ///< Ordered case and default arms.
 };
@@ -414,8 +463,10 @@ struct GotoStmt : Stmt {
  * @brief C++11/23 range-based for loop statement.
  */
 struct RangeForStmt : Stmt {
+    Stmt* init { nullptr }; ///< Optional init-statement before loop variable.
     Type varType; ///< Declared loop variable type.
     std::string varName; ///< Loop element variable identifier.
+    std::vector<std::string> bindingNames; ///< Structured binding names when unpacking range elements.
     bool isRef { false }; ///< True when loop variable is a reference.
     Expr* rangeExpr { nullptr }; ///< Iterated range expression.
     Stmt* body { nullptr }; ///< Loop body statement.
@@ -426,6 +477,35 @@ struct RangeForStmt : Stmt {
     bool hasDataSize { false }; ///< True when range uses data()/size() methods.
     std::string dataCallee; ///< Resolved data() member symbol.
     std::string sizeCallee; ///< Resolved size() member symbol.
+};
+
+/**
+ * @brief C++17/23 structured binding declaration statement.
+ */
+struct StructuredBindingStmt : Stmt {
+    Type declType; ///< Auto specifier type with optional qualifiers and reference.
+    std::vector<std::string> names; ///< Bound identifier names in bracket order.
+    Expr* initializer { nullptr }; ///< Decomposed aggregate or array initializer expression.
+    bool isStatic { false }; ///< True for static structured binding.
+    bool isThreadLocal { false }; ///< True for thread_local structured binding.
+};
+
+/**
+ * @brief C++23 [[assume(expr)]] attribute assumption statement.
+ */
+struct AssumeStmt : Stmt {
+    Expr* condition { nullptr }; ///< Assumed boolean expression.
+};
+
+/**
+ * @brief C++ using-declaration or using-directive statement.
+ */
+struct UsingDecl : Stmt {
+    bool isDirective { false }; ///< True for using namespace directive.
+    bool isEnum { false }; ///< True for using enum declaration.
+    std::vector<std::string> scopes; ///< Qualified scope path components.
+    std::string name; ///< Target symbol or final namespace identifier.
+    std::vector<std::string> enclosingNamespaces; ///< Active namespace stack where declared.
 };
 
 /**
@@ -491,8 +571,21 @@ struct ParamDecl {
     std::string name; ///< Parameter identifier.
     SourceLocation location; ///< Source position of parameter declaration.
     Type richType { Type::fromTypeKind(TypeKind::Int32) }; ///< Full C++23 parameter type.
+    Expr* defaultValue { nullptr }; ///< Optional default argument expression.
     bool isExplicitObject { false }; ///< True for C++23 explicit object this parameter.
     bool isPackExpansion { false }; ///< True when parameter declares a function parameter pack.
+};
+
+/**
+ * @brief Template parameter descriptor (type or non-type parameter).
+ */
+struct TemplateParam {
+    bool isTypeParam { true }; ///< True for typename/class T, false for value param.
+    bool isParameterPack { false }; ///< True when template parameter declares a parameter pack.
+    Type nonType; ///< Value parameter type when isTypeParam is false.
+    std::string name; ///< Parameter identifier.
+    bool hasDefault { false }; ///< True when a default template type argument is present.
+    Type defaultType; ///< Default template type argument when hasDefault is true.
 };
 
 /**
@@ -570,6 +663,10 @@ enum class CaptureDefault {
 struct LambdaCapture {
     std::string name; ///< Captured enclosing variable name.
     bool byRef { false }; ///< True for reference capture [&x].
+    bool isThis { false }; ///< True for [this] pointer capture.
+    bool isCopyThis { false }; ///< True for [*this] by-value object capture.
+    bool isPackExpansion { false }; ///< True for pack capture [args...] or [...args = expr].
+    Expr* initExpr { nullptr }; ///< Optional init-capture expression [x = expr].
 };
 
 /**
@@ -578,10 +675,18 @@ struct LambdaCapture {
 struct LambdaExpr : Expr {
     CaptureDefault captureDefault { CaptureDefault::None }; ///< Implicit capture mode.
     std::vector<LambdaCapture> captures; ///< Explicit capture items.
+    std::vector<TemplateParam> templateParams; ///< Optional C++20/23 generic template parameters.
+    Expr* templateRequiresClause { nullptr }; ///< Optional requires clause after template parameters.
     std::vector<ParamDecl> params; ///< Lambda parameter declarations.
     bool isMutable { false }; ///< True when mutable specifier is present.
+    bool isStatic { false }; ///< True when C++23 static operator() specifier is present.
+    bool isConstexpr { false }; ///< True when constexpr specifier is present.
+    bool isConsteval { false }; ///< True when consteval specifier is present.
+    bool isNoexcept { false }; ///< True when noexcept specifier is present.
+    bool hasExplicitParams { false }; ///< True when parameter list parentheses were written.
     bool hasExplicitReturnType { false }; ///< True when trailing -> return type exists.
     Type returnType; ///< Explicit or deduced return type.
+    Expr* trailingRequiresClause { nullptr }; ///< Optional trailing requires constraint expression.
     CompoundStmt* body { nullptr }; ///< Lambda body block statement.
     std::string synthesizedStructName; ///< Synthesized closure struct name from Sema.
     std::vector<std::string> resolvedCaptureNames; ///< Ordered captured variable names from Sema.
@@ -644,6 +749,12 @@ struct FunctionDecl : ASTNode {
     bool isFinal { false }; ///< True when marked final.
     bool isPureVirtual { false }; ///< True when marked pure virtual (= 0).
     bool isNoexcept { false }; ///< True when noexcept specifier is active.
+    bool isExplicit { false }; ///< True when explicit specifier is active.
+    Expr* explicitCond { nullptr }; ///< Optional explicit(cond) boolean expression.
+    bool hasTrailingReturn { false }; ///< True when trailing -> return type was written.
+    RefQualifier refQualifier { RefQualifier::None }; ///< Member function ref-qualifier (& or &&).
+    bool isVolatileMethod { false }; ///< True when trailing volatile qualifier is present.
+    bool isFriend { false }; ///< True when declared as a friend inside a class.
     int32_t vtableSlot { -1 }; ///< Assigned primary vtable slot index, or -1 if non-virtual.
     Expr* requiresClause { nullptr }; ///< Optional trailing requires constraint expression.
     bool isExported { false }; ///< True when declaration is exported from a C++23 module.
@@ -661,17 +772,27 @@ struct StructField {
     std::string name; ///< Field identifier.
     Expr* defaultInit { nullptr }; ///< Optional default member initializer.
     uint64_t offsetBytes { 0 }; ///< Computed byte offset inside struct.
+    bool isMutable { false }; ///< True when field is declared mutable.
+    bool noUniqueAddress { false }; ///< True when [[no_unique_address]] attribute is active.
+    Expr* bitfieldWidth { nullptr }; ///< Bit-field width expression, or nullptr.
+    uint64_t alignAsBytes { 0 }; ///< Requested field alignas alignment, or zero.
+    AccessSpecifier access { AccessSpecifier::Public }; ///< Member access level.
 };
 
 /**
- * @brief Struct or class declaration with fields, constants, and methods.
+ * @brief Struct, class, or union declaration with fields, constants, and methods.
  */
 struct StructDecl : ASTNode {
     std::string name; ///< Unqualified struct name.
     std::string qualifiedName; ///< Namespace-qualified struct name.
     std::string baseStructName; ///< Optional qualified single-inheritance base class name.
+    std::vector<BaseClassSpec> bases; ///< Ordered base-class inheritance list.
+    std::vector<std::string> friendDecls; ///< Declared friend type or function names.
     std::vector<Type> templateSpecArgs; ///< Optional specialization pattern arguments.
     bool isPacked { false }; ///< True when packed attribute is active.
+    bool isUnion { false }; ///< True when declared with union tag keyword.
+    bool isClass { false }; ///< True when declared with class tag keyword.
+    uint64_t alignAsBytes { 0 }; ///< Requested alignas alignment, or zero.
     bool isFinal { false }; ///< True when marked final.
     bool isPolymorphic { false }; ///< True when class owns or inherits a vtable.
     bool isAbstract { false }; ///< True when class retains an unimplemented pure virtual slot.
@@ -720,20 +841,11 @@ struct GlobalVarDecl : ASTNode {
     std::vector<Expr*> initValues; ///< Optional brace initializer elements.
     bool isStatic { false }; ///< True if internal linkage.
     bool isConstexpr { false }; ///< True if constexpr constant.
+    bool isConstinit { false }; ///< True if constinit variable.
+    bool isThreadLocal { false }; ///< True if thread_local variable.
+    uint64_t alignAsBytes { 0 }; ///< Requested alignas alignment, or zero.
     bool isExtern { false }; ///< True if extern declaration without storage.
     bool isExported { false }; ///< True when declaration is exported from a C++23 module.
-};
-
-/**
- * @brief Template parameter descriptor (type or non-type parameter).
- */
-struct TemplateParam {
-    bool isTypeParam { true }; ///< True for typename/class T, false for value param.
-    bool isParameterPack { false }; ///< True when template parameter declares a parameter pack.
-    Type nonType; ///< Value parameter type when isTypeParam is false.
-    std::string name; ///< Parameter identifier.
-    bool hasDefault { false }; ///< True when a default template type argument is present.
-    Type defaultType; ///< Default template type argument when hasDefault is true.
 };
 
 /**
@@ -799,7 +911,10 @@ struct TranslationUnit : ASTNode {
     std::vector<ConceptDecl*> concepts; ///< Declared concepts.
     std::vector<StaticAssertDecl*> staticAsserts; ///< File-scope static assertions.
     std::vector<TemplateDecl*> templates; ///< Uninstantiated templates and specializations.
+    std::vector<UsingDecl*> usingDecls; ///< File-scope and namespace-scope using declarations and directives.
+    std::vector<std::string> inlineNamespaces; ///< Qualified names of inline namespaces.
     std::vector<std::unique_ptr<ASTNode>> synthesizedNodes; ///< AST nodes synthesized by template instantiation.
+    TypeSystem* typeSystem { nullptr }; ///< Non-owning pointer to canonical TypeSystem.
 };
 
 /**
@@ -829,8 +944,21 @@ public:
      */
     size_t nodeCount() const;
 
+    /**
+     * @brief Return mutable reference to the owned canonical TypeSystem.
+     * @return Mutable TypeSystem reference.
+     */
+    TypeSystem& types();
+
+    /**
+     * @brief Return constant reference to the owned canonical TypeSystem.
+     * @return Constant TypeSystem reference.
+     */
+    const TypeSystem& types() const;
+
 private:
     std::vector<std::unique_ptr<ASTNode>> nodes_; ///< Owned AST node storage.
+    TypeSystem types_; ///< Owned canonical recursive type arena.
 };
 
 } // namespace compiler

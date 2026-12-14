@@ -56,6 +56,22 @@ public:
     TypeLayout computeItaniumLayout(const Type& type) const;
 
     /**
+     * @brief Compute Itanium ABI size and alignment for a canonical QualType.
+     * @param type Canonical QualType descriptor.
+     * @param types Owning TypeSystem arena.
+     * @return Byte size and alignment under LP64.
+     */
+    TypeLayout computeItaniumLayout(QualType type, const TypeSystem& types) const;
+
+    /**
+     * @brief Mangle one canonical QualType under Itanium C++ ABI rules.
+     * @param type Canonical QualType descriptor.
+     * @param types Owning TypeSystem arena.
+     * @return Itanium-encoded type substring.
+     */
+    std::string mangleCanonicalType(QualType type, const TypeSystem& types) const;
+
+    /**
      * @brief Mangle a function name according to Itanium C++ ABI rules.
      * @param func Function declaration metadata.
      * @return Mangled ELF symbol name, or unmangled name for main and extern "C".

@@ -44,6 +44,7 @@ target_link_libraries(compiler_lex PUBLIC compiler_options compiler_diag)
 
 add_library(compiler_parse STATIC
     src/parse/AST.cpp
+    src/parse/TypeSystem.cpp
     src/parse/Parser.cpp
     src/parse/ASTVerifier.cpp
 )
@@ -100,6 +101,14 @@ add_test(NAME unit.target_and_diag COMMAND test_target_and_diag)
 add_executable(test_lexer_parser tests/unit/test_lexer_parser.cpp)
 target_link_libraries(test_lexer_parser PRIVATE compiler_parse compiler_lex compiler_diag)
 add_test(NAME unit.lexer_parser COMMAND test_lexer_parser)
+
+add_executable(test_type_system tests/unit/test_type_system.cpp)
+target_link_libraries(test_type_system PRIVATE compiler_hir compiler_parse compiler_lex compiler_target compiler_diag)
+add_test(NAME unit.type_system COMMAND test_type_system)
+
+add_executable(test_parser_cpp23 tests/unit/test_parser_cpp23.cpp)
+target_link_libraries(test_parser_cpp23 PRIVATE compiler_driver)
+add_test(NAME unit.parser_cpp23 COMMAND test_parser_cpp23)
 
 add_executable(test_preprocessor tests/unit/test_preprocessor.cpp)
 target_link_libraries(test_preprocessor PRIVATE compiler_lex compiler_diag)

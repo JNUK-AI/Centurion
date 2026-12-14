@@ -375,5 +375,170 @@ int main()
         COMPILER_EXPECT_TRUE(diag.hasErrors());
     }
 
+    {
+        // Stage 2 M2.1: C++23 keywords, operators (<=>, .*, ->*), alternative tokens, and digraphs.
+        compiler::SourceManager sm;
+        compiler::DiagnosticsEngine diag;
+        const uint32_t fid = sm.addFile("cpp23_tokens.cpp",
+            "union protected friend mutable explicit constinit thread_local alignas "
+            "char8_t char16_t char32_t wchar_t "
+            "<=> .* ->* "
+            "and or not bitand bitor xor compl and_eq or_eq xor_eq not_eq "
+            "<: :> <% %> std::vector<::Foo>\n");
+        compiler::Lexer lexer(sm, diag, fid);
+        auto tokens = lexer.tokenize();
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+        COMPILER_EXPECT_TRUE(tokens[0].kind == compiler::TokenKind::KwUnion);
+        COMPILER_EXPECT_TRUE(tokens[1].kind == compiler::TokenKind::KwProtected);
+        COMPILER_EXPECT_TRUE(tokens[2].kind == compiler::TokenKind::KwFriend);
+        COMPILER_EXPECT_TRUE(tokens[3].kind == compiler::TokenKind::KwMutable);
+        COMPILER_EXPECT_TRUE(tokens[4].kind == compiler::TokenKind::KwExplicit);
+        COMPILER_EXPECT_TRUE(tokens[5].kind == compiler::TokenKind::KwConstinit);
+        COMPILER_EXPECT_TRUE(tokens[6].kind == compiler::TokenKind::KwThreadLocal);
+        COMPILER_EXPECT_TRUE(tokens[7].kind == compiler::TokenKind::KwAlignas);
+        COMPILER_EXPECT_TRUE(tokens[8].kind == compiler::TokenKind::KwChar8);
+        COMPILER_EXPECT_TRUE(tokens[9].kind == compiler::TokenKind::KwChar16);
+        COMPILER_EXPECT_TRUE(tokens[10].kind == compiler::TokenKind::KwChar32);
+        COMPILER_EXPECT_TRUE(tokens[11].kind == compiler::TokenKind::KwWchar);
+        COMPILER_EXPECT_TRUE(tokens[12].kind == compiler::TokenKind::Spaceship);
+        COMPILER_EXPECT_TRUE(tokens[13].kind == compiler::TokenKind::DotStar);
+        COMPILER_EXPECT_TRUE(tokens[14].kind == compiler::TokenKind::ArrowStar);
+        COMPILER_EXPECT_TRUE(tokens[15].kind == compiler::TokenKind::AmpAmp);
+        COMPILER_EXPECT_TRUE(tokens[16].kind == compiler::TokenKind::PipePipe);
+        COMPILER_EXPECT_TRUE(tokens[17].kind == compiler::TokenKind::Bang);
+        COMPILER_EXPECT_TRUE(tokens[18].kind == compiler::TokenKind::Amp);
+        COMPILER_EXPECT_TRUE(tokens[19].kind == compiler::TokenKind::Pipe);
+        COMPILER_EXPECT_TRUE(tokens[20].kind == compiler::TokenKind::Caret);
+        COMPILER_EXPECT_TRUE(tokens[21].kind == compiler::TokenKind::Tilde);
+        COMPILER_EXPECT_TRUE(tokens[22].kind == compiler::TokenKind::AmpEqual);
+        COMPILER_EXPECT_TRUE(tokens[23].kind == compiler::TokenKind::PipeEqual);
+        COMPILER_EXPECT_TRUE(tokens[24].kind == compiler::TokenKind::CaretEqual);
+        COMPILER_EXPECT_TRUE(tokens[25].kind == compiler::TokenKind::BangEqual);
+        COMPILER_EXPECT_TRUE(tokens[26].kind == compiler::TokenKind::LBracket);
+        COMPILER_EXPECT_TRUE(tokens[27].kind == compiler::TokenKind::RBracket);
+        COMPILER_EXPECT_TRUE(tokens[28].kind == compiler::TokenKind::LBrace);
+        COMPILER_EXPECT_TRUE(tokens[29].kind == compiler::TokenKind::RBrace);
+        // std :: vector < :: Foo > (<:: maximal-munch exception -> Less then ColonColon)
+        COMPILER_EXPECT_TRUE(tokens[33].kind == compiler::TokenKind::Less);
+        COMPILER_EXPECT_TRUE(tokens[34].kind == compiler::TokenKind::ColonColon);
+    }
+
+    {
+        // Stage 2 M2.1: Octal, hex floats, digit separators, z/uz suffixes, and UDL suffixes.
+        compiler::SourceManager sm;
+        compiler::DiagnosticsEngine diag;
+        const uint32_t fid = sm.addFile("cpp23_num.cpp",
+            "0755 0x1.8p+2 0x1p-1f 0xAp0L 1'000'000 42z 42uz 42zu 10_km 3.5_rad \"hi\"_sv 'a'_c\n");
+        compiler::Lexer lexer(sm, diag, fid);
+        auto tokens = lexer.tokenize();
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+        COMPILER_EXPECT_EQ(tokens[0].intValue, 493);
+        COMPILER_EXPECT_TRUE(tokens[1].kind == compiler::TokenKind::FloatLiteral);
+        COMPILER_EXPECT_TRUE(tokens[1].floatValue > 5.9 && tokens[1].floatValue < 6.1);
+        COMPILER_EXPECT_TRUE(tokens[2].kind == compiler::TokenKind::FloatLiteral);
+        COMPILER_EXPECT_TRUE(tokens[2].isFloat32);
+        COMPILER_EXPECT_TRUE(tokens[3].kind == compiler::TokenKind::FloatLiteral);
+        COMPILER_EXPECT_TRUE(tokens[3].isLongDouble);
+        COMPILER_EXPECT_EQ(tokens[4].intValue, 1000000);
+        COMPILER_EXPECT_TRUE(tokens[5].isSizeSuffix);
+        COMPILER_EXPECT_FALSE(tokens[5].isUnsigned);
+        COMPILER_EXPECT_TRUE(tokens[6].isSizeSuffix);
+        COMPILER_EXPECT_TRUE(tokens[6].isUnsigned);
+        COMPILER_EXPECT_TRUE(tokens[7].isSizeSuffix);
+        COMPILER_EXPECT_TRUE(tokens[7].isUnsigned);
+        COMPILER_EXPECT_EQ(tokens[8].intValue, 10);
+        COMPILER_EXPECT_EQ(tokens[8].udlSuffix, std::string("_km"));
+        COMPILER_EXPECT_TRUE(tokens[9].kind == compiler::TokenKind::FloatLiteral);
+        COMPILER_EXPECT_EQ(tokens[9].udlSuffix, std::string("_rad"));
+        COMPILER_EXPECT_TRUE(tokens[10].kind == compiler::TokenKind::StringLiteral);
+        COMPILER_EXPECT_EQ(tokens[10].lexeme, std::string("hi"));
+        COMPILER_EXPECT_EQ(tokens[10].udlSuffix, std::string("_sv"));
+        COMPILER_EXPECT_TRUE(tokens[11].kind == compiler::TokenKind::CharLiteral);
+        COMPILER_EXPECT_EQ(tokens[11].intValue, static_cast<int64_t>('a'));
+        COMPILER_EXPECT_EQ(tokens[11].udlSuffix, std::string("_c"));
+    }
+
+    {
+        // Stage 2 M2.1: Encoded/raw strings, escapes, raw backslash-newline preservation, and UTF-8 identifiers.
+        compiler::SourceManager sm;
+        compiler::DiagnosticsEngine diag;
+        const uint32_t fid = sm.addFile("cpp23_str_utf8.cpp",
+            "u8\"hi\" u\"hi\" U\"hi\" L\"hi\" "
+            "R\"(a\\nb)\" R\"del(line1\\\nline2)del\" u8R\"(raw)\" "
+            "\"\\x41\\x{42}\\u0043\\u{44}\\N{LATIN CAPITAL LETTER E}\" "
+            "caf\\u00E9 \xC3\xA9var\n");
+        compiler::Lexer lexer(sm, diag, fid);
+        auto tokens = lexer.tokenize();
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+        COMPILER_EXPECT_TRUE(tokens[0].encoding == compiler::LiteralEncoding::Utf8);
+        COMPILER_EXPECT_TRUE(tokens[1].encoding == compiler::LiteralEncoding::Utf16);
+        COMPILER_EXPECT_TRUE(tokens[2].encoding == compiler::LiteralEncoding::Utf32);
+        COMPILER_EXPECT_TRUE(tokens[3].encoding == compiler::LiteralEncoding::Wide);
+        COMPILER_EXPECT_EQ(tokens[4].lexeme, std::string("a\\nb"));
+        COMPILER_EXPECT_EQ(tokens[5].lexeme, std::string("line1\\\nline2"));
+        COMPILER_EXPECT_TRUE(tokens[6].encoding == compiler::LiteralEncoding::Utf8);
+        COMPILER_EXPECT_EQ(tokens[6].lexeme, std::string("raw"));
+        COMPILER_EXPECT_EQ(tokens[7].lexeme, std::string("ABCDE"));
+        COMPILER_EXPECT_TRUE(tokens[8].kind == compiler::TokenKind::Identifier);
+        COMPILER_EXPECT_TRUE(tokens[9].kind == compiler::TokenKind::Identifier);
+
+        compiler::DiagnosticsEngine badDiag;
+        const uint32_t badFid = sm.addFile("bad_utf8.cpp", "int \x80x = 1;\n");
+        compiler::Lexer badLexer(sm, badDiag, badFid);
+        (void)badLexer.tokenize();
+        COMPILER_EXPECT_TRUE(badDiag.hasErrors());
+        COMPILER_EXPECT_TRUE(badDiag.diagnostics()[0].id == compiler::DiagnosticId::UnexpectedCharacter);
+    }
+
+    {
+        // Stage 2 M2.1: Parser rejects unresolved UDL suffixes and accepts operator"" declarations.
+        compiler::SourceManager sm;
+        compiler::DiagnosticsEngine badUdlDiag;
+        const uint32_t badUdlFid = sm.addFile("bad_udl.cpp", "int x = 123_x;\n");
+        compiler::Lexer badUdlLexer(sm, badUdlDiag, badUdlFid);
+        auto badUdlTokens = badUdlLexer.tokenize();
+        compiler::ASTContext badUdlCtx;
+        compiler::Parser badUdlParser(badUdlTokens, badUdlCtx, badUdlDiag);
+        auto* badUdlTu = badUdlParser.parseTranslationUnit();
+        COMPILER_EXPECT_TRUE(badUdlTu == nullptr);
+        COMPILER_EXPECT_TRUE(badUdlDiag.hasErrors());
+        COMPILER_EXPECT_TRUE(badUdlDiag.diagnostics()[0].id == compiler::DiagnosticId::UndeclaredIdentifier);
+
+        compiler::DiagnosticsEngine opDiag;
+        const uint32_t opFid = sm.addFile("op_udl.cpp", "void operator\"\"_km(double);\nvoid operator\"\" _m(double);\n");
+        compiler::Lexer opLexer(sm, opDiag, opFid);
+        auto opTokens = opLexer.tokenize();
+        compiler::ASTContext opCtx;
+        compiler::Parser opParser(opTokens, opCtx, opDiag);
+        auto* opTu = opParser.parseTranslationUnit();
+        COMPILER_EXPECT_TRUE(opTu != nullptr);
+        COMPILER_EXPECT_FALSE(opDiag.hasErrors());
+        COMPILER_EXPECT_EQ(opTu->functions.size(), 2u);
+        COMPILER_EXPECT_EQ(opTu->functions[0]->name, std::string("operator\"\"_km"));
+        COMPILER_EXPECT_EQ(opTu->functions[1]->name, std::string("operator\"\"_m"));
+    }
+
+    {
+        // Stage 2 M2.2: P2362R3 prefixed character literal validation.
+        compiler::SourceManager sm;
+        auto lexCheck = [&](const char* name, const char* code, bool expectError) {
+            compiler::DiagnosticsEngine d;
+            const uint32_t fid = sm.addFile(name, code);
+            compiler::Lexer lex(sm, d, fid);
+            (void)lex.tokenize();
+            if (expectError) {
+                COMPILER_EXPECT_TRUE(d.hasErrors());
+                COMPILER_EXPECT_TRUE(d.diagnostics()[0].id == compiler::DiagnosticId::UnexpectedCharacter);
+            } else {
+                COMPILER_EXPECT_FALSE(d.hasErrors());
+            }
+            return 0;
+        };
+        COMPILER_EXPECT_EQ(lexCheck("p2362_lmulti.cpp", "wchar_t x = L'ab';\n", true), 0);
+        COMPILER_EXPECT_EQ(lexCheck("p2362_umulti.cpp", "char16_t x = u'ab';\n", true), 0);
+        COMPILER_EXPECT_EQ(lexCheck("p2362_u16ovf.cpp", "char16_t x = u'\\U0001F525';\n", true), 0);
+        COMPILER_EXPECT_EQ(lexCheck("p2362_ok.cpp", "wchar_t w = L'a'; char16_t c16 = u'a'; char32_t c32 = U'\\U0001F525'; int m = 'ab';\n", false), 0);
+    }
+
     return 0;
 }

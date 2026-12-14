@@ -873,6 +873,8 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                             X64Operand::makeReg(X64Register::RAX),
                             { },
                             RelocationKind::None });
+                    } else if (inst.unaryOp == UnaryOp::Plus) {
+                        // Unary '+' promotes without mutating the loaded value.
                     } else {
                         emitInst(X64Instruction {
                             X64Mnemonic::Test,
@@ -1112,6 +1114,62 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                             X64Operand::makeReg(X64Register::RAX),
                             RelocationKind::None });
                         break;
+                    case BinaryOp::Spaceship:
+                        isCmp = true;
+                        emitInst(X64Instruction {
+                            X64Mnemonic::Cmp,
+                            opWidth,
+                            { },
+                            X64Operand::makeReg(X64Register::RAX),
+                            X64Operand::makeReg(X64Register::RCX),
+                            RelocationKind::None });
+                        emitInst(X64Instruction {
+                            X64Mnemonic::Setcc,
+                            X64Width::Bits8,
+                            inst.isUnsigned ? X64Condition::Above : X64Condition::Greater,
+                            X64Operand::makeReg(X64Register::RAX),
+                            { },
+                            RelocationKind::None });
+                        emitInst(X64Instruction {
+                            X64Mnemonic::Movzx8To64,
+                            X64Width::Bits64,
+                            { },
+                            X64Operand::makeReg(X64Register::RAX),
+                            X64Operand::makeReg(X64Register::RAX),
+                            RelocationKind::None });
+                        emitInst(X64Instruction {
+                            X64Mnemonic::Setcc,
+                            X64Width::Bits8,
+                            inst.isUnsigned ? X64Condition::Below : X64Condition::Less,
+                            X64Operand::makeReg(X64Register::RCX),
+                            { },
+                            RelocationKind::None });
+                        emitInst(X64Instruction {
+                            X64Mnemonic::Movzx8To64,
+                            X64Width::Bits64,
+                            { },
+                            X64Operand::makeReg(X64Register::RCX),
+                            X64Operand::makeReg(X64Register::RCX),
+                            RelocationKind::None });
+                        emitInst(X64Instruction {
+                            X64Mnemonic::Sub,
+                            X64Width::Bits64,
+                            { },
+                            X64Operand::makeReg(X64Register::RAX),
+                            X64Operand::makeReg(X64Register::RCX),
+                            RelocationKind::None });
+                        break;
+                    case BinaryOp::Comma:
+                        emitInst(X64Instruction {
+                            X64Mnemonic::Mov,
+                            X64Width::Bits64,
+                            { },
+                            X64Operand::makeReg(X64Register::RAX),
+                            X64Operand::makeReg(X64Register::RCX),
+                            RelocationKind::None });
+                        break;
+                    case BinaryOp::DotStar:
+                    case BinaryOp::ArrowStar:
                     case BinaryOp::LogicalAnd:
                     case BinaryOp::LogicalOr:
                     case BinaryOp::Assign:

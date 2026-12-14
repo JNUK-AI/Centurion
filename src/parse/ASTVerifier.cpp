@@ -9,6 +9,23 @@ namespace compiler {
 namespace {
 
     /**
+     * @brief Verify that a canonical QualType belongs to the TranslationUnit TypeSystem.
+     * @param type Checked Type descriptor.
+     * @param ts Active TypeSystem pointer.
+     * @param loc Source location for error reporting.
+     * @param diag Diagnostic sink.
+     * @return True when canonicalType is invalid or within TypeSystem bounds.
+     */
+    bool verifyCanonicalType(const Type& type, const TypeSystem* ts, SourceLocation loc, DiagnosticsEngine& diag)
+    {
+        if (ts != nullptr && type.canonicalType.isValid() && type.canonicalType.id >= ts->typeCount()) {
+            diag.emitError(DiagnosticId::VerifierFailure, loc, "Out-of-bounds canonical TypeId");
+            return false;
+        }
+        return true;
+    }
+
+    /**
      * @brief Verify structural integrity of an expression subtree.
      * @param expr Expression pointer to validate.
      * @param diag Diagnostic sink.
@@ -128,7 +145,30 @@ namespace {
             return verifyExpr(mem->base, diag);
         }
         if (const auto* sub = dynamic_cast<const SubscriptExpr*>(expr)) {
-            return verifyExpr(sub->base, diag) && verifyExpr(sub->index, diag);
+            if (!verifyExpr(sub->base, diag)) {
+                return false;
+            }
+            if (!sub->indices.empty()) {
+                for (const Expr* idx : sub->indices) {
+                    if (!verifyExpr(idx, diag)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            if (sub->index != nullptr) {
+                return verifyExpr(sub->index, diag);
+            }
+            return true;
+        }
+        if (const auto* ad = dynamic_cast<const AutoDecayExpr*>(expr)) {
+            return verifyExpr(ad->operand, diag);
+        }
+        if (const auto* fe = dynamic_cast<const FoldExpr*>(expr)) {
+            if (fe->init != nullptr && !verifyExpr(fe->init, diag)) {
+                return false;
+            }
+            return verifyExpr(fe->pattern, diag);
         }
         if (const auto* init = dynamic_cast<const InitListExpr*>(expr)) {
             for (const Expr* elem : init->elements) {
@@ -226,6 +266,9 @@ namespace {
             return true;
         }
         if (const auto* ifStmt = dynamic_cast<const IfStmt*>(stmt)) {
+            if (ifStmt->init != nullptr && !verifyStmt(ifStmt->init, diag)) {
+                return false;
+            }
             if (!verifyExpr(ifStmt->condition, diag) || !verifyStmt(ifStmt->thenBranch, diag)) {
                 return false;
             }
@@ -241,6 +284,9 @@ namespace {
             return verifyStmt(dw->body, diag) && verifyExpr(dw->condition, diag);
         }
         if (const auto* sw = dynamic_cast<const SwitchStmt*>(stmt)) {
+            if (sw->init != nullptr && !verifyStmt(sw->init, diag)) {
+                return false;
+            }
             if (!verifyExpr(sw->condition, diag)) {
                 return false;
             }
@@ -271,11 +317,31 @@ namespace {
             return true;
         }
         if (const auto* rf = dynamic_cast<const RangeForStmt*>(stmt)) {
-            if (rf->varName.empty()) {
+            if (rf->init != nullptr && !verifyStmt(rf->init, diag)) {
+                return false;
+            }
+            if (rf->varName.empty() && rf->bindingNames.empty()) {
                 diag.emitError(DiagnosticId::VerifierFailure, rf->location, "Empty RangeForStmt variable");
                 return false;
             }
             return verifyExpr(rf->rangeExpr, diag) && verifyStmt(rf->body, diag);
+        }
+        if (const auto* sb = dynamic_cast<const StructuredBindingStmt*>(stmt)) {
+            if (sb->names.empty()) {
+                diag.emitError(DiagnosticId::VerifierFailure, sb->location, "Empty StructuredBindingStmt names");
+                return false;
+            }
+            return verifyExpr(sb->initializer, diag);
+        }
+        if (const auto* as = dynamic_cast<const AssumeStmt*>(stmt)) {
+            return verifyExpr(as->condition, diag);
+        }
+        if (const auto* ud = dynamic_cast<const UsingDecl*>(stmt)) {
+            if (ud->scopes.empty() && ud->name.empty()) {
+                diag.emitError(DiagnosticId::VerifierFailure, ud->location, "Empty UsingDecl target");
+                return false;
+            }
+            return true;
         }
         if (const auto* fs = dynamic_cast<const ForStmt*>(stmt)) {
             if (fs->init != nullptr && !verifyStmt(fs->init, diag)) {
@@ -340,14 +406,34 @@ bool ASTVerifier::verify(const TranslationUnit* tu, DiagnosticsEngine& diag)
         }
     }
 
+    for (const UsingDecl* ud : tu->usingDecls) {
+        if (ud == nullptr || !verifyStmt(ud, diag)) {
+            return false;
+        }
+    }
+
+    for (const GlobalVarDecl* gv : tu->globals) {
+        if (gv == nullptr || !verifyCanonicalType(gv->type, tu->typeSystem, gv->location, diag)) {
+            return false;
+        }
+    }
+
     for (const StructDecl* sd : tu->structs) {
         if (sd == nullptr || sd->name.empty()) {
             diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Invalid StructDecl");
             return false;
         }
+        for (const StructField& field : sd->fields) {
+            if (!verifyCanonicalType(field.type, tu->typeSystem, sd->location, diag)) {
+                return false;
+            }
+        }
         for (const FunctionDecl* method : sd->methods) {
             if (method == nullptr || method->name.empty()) {
                 diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Invalid Struct Method");
+                return false;
+            }
+            if (!verifyCanonicalType(method->returnRichType, tu->typeSystem, method->location, diag)) {
                 return false;
             }
             if (!method->isDeclarationOnly && (method->body == nullptr || !verifyStmt(method->body, diag))) {
@@ -361,7 +447,13 @@ bool ASTVerifier::verify(const TranslationUnit* tu, DiagnosticsEngine& diag)
             diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Invalid FunctionDecl");
             return false;
         }
+        if (!verifyCanonicalType(fn->returnRichType, tu->typeSystem, fn->location, diag)) {
+            return false;
+        }
         for (const ParamDecl& param : fn->params) {
+            if (!verifyCanonicalType(param.richType, tu->typeSystem, param.location, diag)) {
+                return false;
+            }
             if (param.name.empty() || (!param.richType.isPointer() && (param.type == TypeKind::Void || param.richType.base == BaseTypeKind::Void))) {
                 diag.emitError(DiagnosticId::VerifierFailure, param.location, "Invalid ParamDecl");
                 return false;

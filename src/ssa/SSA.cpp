@@ -85,7 +85,7 @@ namespace {
     bool isComparisonOp(BinaryOp op)
     {
         return op == BinaryOp::Eq || op == BinaryOp::Ne || op == BinaryOp::Lt || op == BinaryOp::Le
-            || op == BinaryOp::Gt || op == BinaryOp::Ge;
+            || op == BinaryOp::Gt || op == BinaryOp::Ge || op == BinaryOp::Spaceship;
     }
 
     /**

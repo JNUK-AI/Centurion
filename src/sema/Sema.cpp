@@ -130,6 +130,21 @@ namespace {
         case BaseTypeKind::Float64:
             s.append("double");
             break;
+        case BaseTypeKind::LongDouble:
+            s.append("long double");
+            break;
+        case BaseTypeKind::Char8:
+            s.append("char8_t");
+            break;
+        case BaseTypeKind::Char16:
+            s.append("char16_t");
+            break;
+        case BaseTypeKind::Char32:
+            s.append("char32_t");
+            break;
+        case BaseTypeKind::Wchar:
+            s.append("wchar_t");
+            break;
         case BaseTypeKind::NullPtr:
             s.append("nullptr_t");
             break;
@@ -142,6 +157,12 @@ namespace {
             break;
         case BaseTypeKind::Auto:
             s.append("auto");
+            break;
+        case BaseTypeKind::Function:
+            s.append("fn");
+            break;
+        case BaseTypeKind::MemberPointer:
+            s.append("memptr");
             break;
         }
         for (uint8_t i = 0; i < t.pointerDepth; ++i) {
@@ -725,6 +746,23 @@ namespace {
             auto n = std::make_unique<SubscriptExpr>(*sub);
             n->base = cloneExpr(sub->base, typeBindings, valBindings, owner, packBindings);
             n->index = cloneExpr(sub->index, typeBindings, valBindings, owner, packBindings);
+            for (Expr*& idx : n->indices) {
+                idx = cloneExpr(idx, typeBindings, valBindings, owner, packBindings);
+            }
+            if (!n->indices.empty() && n->index == nullptr) {
+                n->index = n->indices[0];
+            }
+            return keep(std::move(n));
+        }
+        if (const auto* ad = dynamic_cast<const AutoDecayExpr*>(expr)) {
+            auto n = std::make_unique<AutoDecayExpr>(*ad);
+            n->operand = cloneExpr(ad->operand, typeBindings, valBindings, owner, packBindings);
+            return keep(std::move(n));
+        }
+        if (const auto* fe = dynamic_cast<const FoldExpr*>(expr)) {
+            auto n = std::make_unique<FoldExpr>(*fe);
+            n->init = cloneExpr(fe->init, typeBindings, valBindings, owner, packBindings);
+            n->pattern = cloneExpr(fe->pattern, typeBindings, valBindings, owner, packBindings);
             return keep(std::move(n));
         }
         if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {
@@ -892,6 +930,8 @@ namespace {
         if (const auto* ifs = dynamic_cast<const IfStmt*>(stmt)) {
             auto n = std::make_unique<IfStmt>();
             n->location = ifs->location;
+            n->isConstexpr = ifs->isConstexpr;
+            n->init = cloneStmt(ifs->init, typeBindings, valBindings, owner, packBindings);
             n->condition = cloneExpr(ifs->condition, typeBindings, valBindings, owner, packBindings);
             n->thenBranch = cloneStmt(ifs->thenBranch, typeBindings, valBindings, owner, packBindings);
             n->elseBranch = cloneStmt(ifs->elseBranch, typeBindings, valBindings, owner, packBindings);
@@ -914,6 +954,7 @@ namespace {
         if (const auto* sw = dynamic_cast<const SwitchStmt*>(stmt)) {
             auto n = std::make_unique<SwitchStmt>();
             n->location = sw->location;
+            n->init = cloneStmt(sw->init, typeBindings, valBindings, owner, packBindings);
             n->condition = cloneExpr(sw->condition, typeBindings, valBindings, owner, packBindings);
             for (const SwitchCase& sc : sw->cases) {
                 SwitchCase copy = sc;
@@ -938,10 +979,25 @@ namespace {
         }
         if (const auto* rf = dynamic_cast<const RangeForStmt*>(stmt)) {
             auto n = std::make_unique<RangeForStmt>(*rf);
+            n->init = cloneStmt(rf->init, typeBindings, valBindings, owner, packBindings);
             n->varType = substituteType(rf->varType, typeBindings, packBindings);
             n->rangeExpr = cloneExpr(rf->rangeExpr, typeBindings, valBindings, owner, packBindings);
             n->body = cloneStmt(rf->body, typeBindings, valBindings, owner, packBindings);
             return keep(std::move(n));
+        }
+        if (const auto* sb = dynamic_cast<const StructuredBindingStmt*>(stmt)) {
+            auto n = std::make_unique<StructuredBindingStmt>(*sb);
+            n->declType = substituteType(sb->declType, typeBindings, packBindings);
+            n->initializer = cloneExpr(sb->initializer, typeBindings, valBindings, owner, packBindings);
+            return keep(std::move(n));
+        }
+        if (const auto* as = dynamic_cast<const AssumeStmt*>(stmt)) {
+            auto n = std::make_unique<AssumeStmt>(*as);
+            n->condition = cloneExpr(as->condition, typeBindings, valBindings, owner, packBindings);
+            return keep(std::move(n));
+        }
+        if (const auto* ud = dynamic_cast<const UsingDecl*>(stmt)) {
+            return keep(std::make_unique<UsingDecl>(*ud));
         }
         if (const auto* fs = dynamic_cast<const ForStmt*>(stmt)) {
             auto n = std::make_unique<ForStmt>();
@@ -1723,6 +1779,16 @@ namespace {
             return "operator/";
         case BinaryOp::Mod:
             return "operator%";
+        case BinaryOp::BitAnd:
+            return "operator&";
+        case BinaryOp::BitOr:
+            return "operator|";
+        case BinaryOp::BitXor:
+            return "operator^";
+        case BinaryOp::Shl:
+            return "operator<<";
+        case BinaryOp::Shr:
+            return "operator>>";
         case BinaryOp::Eq:
             return "operator==";
         case BinaryOp::Ne:
@@ -1735,6 +1801,16 @@ namespace {
             return "operator>";
         case BinaryOp::Ge:
             return "operator>=";
+        case BinaryOp::Spaceship:
+            return "operator<=>";
+        case BinaryOp::ArrowStar:
+            return "operator->*";
+        case BinaryOp::LogicalAnd:
+            return "operator&&";
+        case BinaryOp::LogicalOr:
+            return "operator||";
+        case BinaryOp::Comma:
+            return "operator,";
         case BinaryOp::CompoundAdd:
             return "operator+=";
         case BinaryOp::CompoundSub:
@@ -1745,6 +1821,16 @@ namespace {
             return "operator/=";
         case BinaryOp::CompoundMod:
             return "operator%=";
+        case BinaryOp::CompoundBitAnd:
+            return "operator&=";
+        case BinaryOp::CompoundBitOr:
+            return "operator|=";
+        case BinaryOp::CompoundBitXor:
+            return "operator^=";
+        case BinaryOp::CompoundShl:
+            return "operator<<=";
+        case BinaryOp::CompoundShr:
+            return "operator>>=";
         case BinaryOp::Assign:
             return "operator=";
         default:
@@ -1913,7 +1999,22 @@ namespace {
         }
         if (const auto* sub = dynamic_cast<const SubscriptExpr*>(expr)) {
             collectFreeVarsInExpr(sub->base, bound, outFree, seenFree);
-            collectFreeVarsInExpr(sub->index, bound, outFree, seenFree);
+            if (!sub->indices.empty()) {
+                for (const Expr* idx : sub->indices) {
+                    collectFreeVarsInExpr(idx, bound, outFree, seenFree);
+                }
+            } else {
+                collectFreeVarsInExpr(sub->index, bound, outFree, seenFree);
+            }
+            return;
+        }
+        if (const auto* ad = dynamic_cast<const AutoDecayExpr*>(expr)) {
+            collectFreeVarsInExpr(ad->operand, bound, outFree, seenFree);
+            return;
+        }
+        if (const auto* fe = dynamic_cast<const FoldExpr*>(expr)) {
+            collectFreeVarsInExpr(fe->init, bound, outFree, seenFree);
+            collectFreeVarsInExpr(fe->pattern, bound, outFree, seenFree);
             return;
         }
         if (const auto* init = dynamic_cast<const InitListExpr*>(expr)) {
@@ -3080,15 +3181,26 @@ bool Sema::layoutStruct(StructDecl* sd)
         }
         field.type = resolveType(field.type, fieldScopeHints);
         auto [sz, al] = typeSizeAndAlign(field.type);
+        if (field.alignAsBytes > al) {
+            al = field.alignAsBytes;
+        }
         if (sd->isPacked) {
             al = 1;
         }
-        if (al > 1) {
-            offset = ((offset + al - 1) / al) * al;
+        if (sd->isUnion) {
+            field.offsetBytes = 0;
+            offset = std::max(offset, sz);
+        } else {
+            if (al > 1) {
+                offset = ((offset + al - 1) / al) * al;
+            }
+            field.offsetBytes = offset;
+            offset += sz;
         }
-        field.offsetBytes = offset;
-        offset += sz;
         maxAlign = std::max(maxAlign, al);
+    }
+    if (sd->alignAsBytes > maxAlign) {
+        maxAlign = sd->alignAsBytes;
     }
 
     if (sd->isPacked) {
@@ -3613,10 +3725,17 @@ bool Sema::evalConstExpr(
         }
         return true;
     }
+    if (const auto* ad = dynamic_cast<const AutoDecayExpr*>(expr)) {
+        return evalConstExpr(ad->operand, outValue, env);
+    }
     if (const auto* un = dynamic_cast<const UnaryExpr*>(expr)) {
         int64_t v = 0;
         if (!evalConstExpr(un->operand, v, env)) {
             return false;
+        }
+        if (un->op == UnaryOp::Plus) {
+            outValue = v;
+            return true;
         }
         if (un->op == UnaryOp::Negate) {
             outValue = -v;
@@ -3728,6 +3847,18 @@ bool Sema::evalConstExpr(
             return true;
         case BinaryOp::Ge:
             outValue = (isUns ? (static_cast<uint64_t>(lhs) >= static_cast<uint64_t>(rhs)) : (lhs >= rhs)) ? 1 : 0;
+            return true;
+        case BinaryOp::Spaceship:
+            if (isUns) {
+                const uint64_t ul = static_cast<uint64_t>(lhs);
+                const uint64_t ur = static_cast<uint64_t>(rhs);
+                outValue = (ul < ur) ? -1 : ((ul > ur) ? 1 : 0);
+            } else {
+                outValue = (lhs < rhs) ? -1 : ((lhs > rhs) ? 1 : 0);
+            }
+            return true;
+        case BinaryOp::Comma:
+            outValue = rhs;
             return true;
         default:
             return false;
@@ -4355,20 +4486,59 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
     }
 
     if (auto* ifStmt = dynamic_cast<IfStmt*>(stmt)) {
+        if (ifStmt->init != nullptr) {
+            scopes_.emplace_back();
+            bool dummyRet = false;
+            if (!analyzeStmt(ifStmt->init, expectedReturn, dummyRet)) {
+                scopes_.pop_back();
+                return false;
+            }
+        }
         if (!analyzeExpr(ifStmt->condition) || !convertToBoolIfStruct(ifStmt->condition)
             || !isScalarOrPointer(ifStmt->condition->richType)) {
             diagnostics_.emitError(DiagnosticId::TypeMismatch, ifStmt->location, "if condition");
+            if (ifStmt->init != nullptr) {
+                scopes_.pop_back();
+            }
             return false;
+        }
+        if (ifStmt->isConstexpr) {
+            int64_t condVal = 0;
+            if (evalConstExpr(ifStmt->condition, condVal)) {
+                ifStmt->condition->hasConstValue = true;
+                ifStmt->condition->constValue = condVal;
+                bool branchRet = false;
+                bool ok = true;
+                if (condVal != 0) {
+                    ok = analyzeStmt(ifStmt->thenBranch, expectedReturn, branchRet);
+                } else if (ifStmt->elseBranch != nullptr) {
+                    ok = analyzeStmt(ifStmt->elseBranch, expectedReturn, branchRet);
+                }
+                if (ifStmt->init != nullptr) {
+                    scopes_.pop_back();
+                }
+                outAlwaysReturns = branchRet;
+                return ok;
+            }
         }
         bool thenReturns = false;
         if (!analyzeStmt(ifStmt->thenBranch, expectedReturn, thenReturns)) {
+            if (ifStmt->init != nullptr) {
+                scopes_.pop_back();
+            }
             return false;
         }
         bool elseReturns = false;
         if (ifStmt->elseBranch != nullptr) {
             if (!analyzeStmt(ifStmt->elseBranch, expectedReturn, elseReturns)) {
+                if (ifStmt->init != nullptr) {
+                    scopes_.pop_back();
+                }
                 return false;
             }
+        }
+        if (ifStmt->init != nullptr) {
+            scopes_.pop_back();
         }
         outAlwaysReturns = thenReturns && elseReturns;
         return true;
@@ -4449,12 +4619,26 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
     }
 
     if (auto* sw = dynamic_cast<SwitchStmt*>(stmt)) {
+        if (sw->init != nullptr) {
+            scopes_.emplace_back();
+            bool dummyRet = false;
+            if (!analyzeStmt(sw->init, expectedReturn, dummyRet)) {
+                scopes_.pop_back();
+                return false;
+            }
+        }
         if (!analyzeExpr(sw->condition)) {
+            if (sw->init != nullptr) {
+                scopes_.pop_back();
+            }
             return false;
         }
         const Type& condT = sw->condition->richType;
         if (!condT.isIntegral() && condT.base != BaseTypeKind::Enum) {
             diagnostics_.emitError(DiagnosticId::TypeMismatch, sw->location, "switch condition");
+            if (sw->init != nullptr) {
+                scopes_.pop_back();
+            }
             return false;
         }
         std::unordered_set<int64_t> seenCases;
@@ -4466,6 +4650,9 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                 if (seenDefault) {
                     scopes_.pop_back();
                     --switchDepth_;
+                    if (sw->init != nullptr) {
+                        scopes_.pop_back();
+                    }
                     diagnostics_.emitError(DiagnosticId::DuplicateDeclaration, sw->location, "default");
                     return false;
                 }
@@ -4474,12 +4661,18 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                 if (!analyzeExpr(sc.value) || !evalConstExpr(sc.value, sc.evaluatedValue)) {
                     scopes_.pop_back();
                     --switchDepth_;
+                    if (sw->init != nullptr) {
+                        scopes_.pop_back();
+                    }
                     diagnostics_.emitError(DiagnosticId::TypeMismatch, sw->location, "case constant");
                     return false;
                 }
                 if (!seenCases.insert(sc.evaluatedValue).second) {
                     scopes_.pop_back();
                     --switchDepth_;
+                    if (sw->init != nullptr) {
+                        scopes_.pop_back();
+                    }
                     diagnostics_.emitError(DiagnosticId::DuplicateDeclaration, sw->location, "case");
                     return false;
                 }
@@ -4489,12 +4682,18 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                 if (!analyzeStmt(child, expectedReturn, childRet)) {
                     scopes_.pop_back();
                     --switchDepth_;
+                    if (sw->init != nullptr) {
+                        scopes_.pop_back();
+                    }
                     return false;
                 }
             }
         }
         scopes_.pop_back();
         --switchDepth_;
+        if (sw->init != nullptr) {
+            scopes_.pop_back();
+        }
         return true;
     }
 
@@ -4514,7 +4713,18 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
     }
 
     if (auto* rf = dynamic_cast<RangeForStmt*>(stmt)) {
+        if (rf->init != nullptr) {
+            scopes_.emplace_back();
+            bool dummyRet = false;
+            if (!analyzeStmt(rf->init, expectedReturn, dummyRet)) {
+                scopes_.pop_back();
+                return false;
+            }
+        }
         if (!analyzeExpr(rf->rangeExpr)) {
+            if (rf->init != nullptr) {
+                scopes_.pop_back();
+            }
             return false;
         }
         Type rangeT = rf->rangeExpr->richType;
@@ -4551,11 +4761,17 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                     elemT.isPointeeConst = false;
                 } else {
                     diagnostics_.emitError(DiagnosticId::TypeMismatch, rf->location, "range-for expression");
+                    if (rf->init != nullptr) {
+                        scopes_.pop_back();
+                    }
                     return false;
                 }
             }
         } else {
             diagnostics_.emitError(DiagnosticId::TypeMismatch, rf->location, "range-for expression");
+            if (rf->init != nullptr) {
+                scopes_.pop_back();
+            }
             return false;
         }
         rf->elemType = elemT;
@@ -4567,13 +4783,84 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
             rf->varType = deduced;
         }
         scopes_.emplace_back();
-        scopes_.back()[rf->varName] = rf->varType;
+        if (!rf->bindingNames.empty()) {
+            const Type& bt = elemT;
+            if (bt.base == BaseTypeKind::Struct && !bt.isPointer()) {
+                const auto sit = structs_.find(bt.structName);
+                if (sit == structs_.end() || sit->second->fields.size() != rf->bindingNames.size()) {
+                    diagnostics_.emitError(DiagnosticId::TypeMismatch, rf->location, "structured binding range element");
+                    scopes_.pop_back();
+                    if (rf->init != nullptr) {
+                        scopes_.pop_back();
+                    }
+                    return false;
+                }
+                for (size_t i = 0; i < rf->bindingNames.size(); ++i) {
+                    scopes_.back()[rf->bindingNames[i]] = sit->second->fields[i].type;
+                }
+            } else {
+                diagnostics_.emitError(DiagnosticId::TypeMismatch, rf->location, "structured binding range element");
+                scopes_.pop_back();
+                if (rf->init != nullptr) {
+                    scopes_.pop_back();
+                }
+                return false;
+            }
+        } else {
+            scopes_.back()[rf->varName] = rf->varType;
+        }
         ++loopDepth_;
         bool bodyRet = false;
         const bool ok = analyzeStmt(rf->body, expectedReturn, bodyRet);
         --loopDepth_;
         scopes_.pop_back();
+        if (rf->init != nullptr) {
+            scopes_.pop_back();
+        }
         return ok;
+    }
+
+    if (auto* sb = dynamic_cast<StructuredBindingStmt*>(stmt)) {
+        if (!analyzeExpr(sb->initializer)) {
+            return false;
+        }
+        Type initT = sb->initializer->richType;
+        initT.isReference = false;
+        initT.isRvalueRef = false;
+        if (initT.base == BaseTypeKind::Struct && !initT.isPointer()) {
+            const auto sit = structs_.find(initT.structName);
+            if (sit == structs_.end() || sit->second->fields.size() != sb->names.size()) {
+                diagnostics_.emitError(DiagnosticId::TypeMismatch, sb->location, "structured binding arity");
+                return false;
+            }
+            for (size_t i = 0; i < sb->names.size(); ++i) {
+                Type bt = sit->second->fields[i].type;
+                bt.isConst = bt.isConst || sb->declType.isConst;
+                bt.isReference = sb->declType.isReference;
+                scopes_.back()[sb->names[i]] = bt;
+            }
+            return true;
+        }
+        if (initT.isArray() && initT.arrayLength == sb->names.size()) {
+            Type elemT = initT;
+            elemT.arrayLength = 0;
+            elemT.isConst = elemT.isConst || sb->declType.isConst;
+            elemT.isReference = sb->declType.isReference;
+            for (const std::string& bname : sb->names) {
+                scopes_.back()[bname] = elemT;
+            }
+            return true;
+        }
+        diagnostics_.emitError(DiagnosticId::TypeMismatch, sb->location, "structured binding initializer");
+        return false;
+    }
+
+    if (auto* as = dynamic_cast<AssumeStmt*>(stmt)) {
+        return analyzeExpr(as->condition);
+    }
+
+    if (dynamic_cast<UsingDecl*>(stmt) != nullptr) {
+        return true;
     }
 
     if (auto* ic = dynamic_cast<IfConstevalStmt*>(stmt)) {
@@ -5151,10 +5438,42 @@ bool Sema::analyzeExpr(Expr* expr)
     }
 
     if (auto* sub = dynamic_cast<SubscriptExpr*>(expr)) {
-        if (!analyzeExpr(sub->base) || !analyzeExpr(sub->index)) {
+        if (!analyzeExpr(sub->base)) {
             return false;
         }
         const Type& baseT = sub->base->richType;
+        if (sub->indices.size() != 1U) {
+            std::vector<Type> argTypes;
+            argTypes.reserve(sub->indices.size());
+            for (Expr* idx : sub->indices) {
+                if (!analyzeExpr(idx)) {
+                    return false;
+                }
+                argTypes.push_back(idx->richType);
+            }
+            if (baseT.base == BaseTypeKind::Struct && !baseT.isPointer()) {
+                const std::string opSym = baseT.structName + "::operator[]";
+                const bool isConstRec = baseT.isConst || baseT.isPointeeConst;
+                bool ambiguous = false;
+                const FunctionSignature* sig = resolveOverload(opSym, argTypes, isConstRec, sub->location, ambiguous);
+                if (ambiguous) {
+                    return false;
+                }
+                if (sig != nullptr) {
+                    sub->resolvedDecl = sig->decl;
+                    sub->resolvedOperatorSymbol = sig->isConstMethod ? (opSym + "#const") : opSym;
+                    sub->richType = sig->returnType;
+                    sub->inferredType = sub->richType.toTypeKind();
+                    sub->isLValue = sub->richType.isReference;
+                    return true;
+                }
+            }
+            diagnostics_.emitError(DiagnosticId::TypeMismatch, sub->location, "multi-dimensional subscript");
+            return false;
+        }
+        if (!analyzeExpr(sub->index)) {
+            return false;
+        }
         if (!isScalarOrPointer(sub->index->richType)) {
             diagnostics_.emitError(DiagnosticId::TypeMismatch, sub->location, "subscript index");
             return false;
@@ -5193,6 +5512,32 @@ bool Sema::analyzeExpr(Expr* expr)
             }
         }
         diagnostics_.emitError(DiagnosticId::TypeMismatch, sub->location, "subscript base");
+        return false;
+    }
+
+    if (auto* ad = dynamic_cast<AutoDecayExpr*>(expr)) {
+        if (!analyzeExpr(ad->operand)) {
+            return false;
+        }
+        Type t = ad->operand->richType;
+        t.isReference = false;
+        t.isRvalueRef = false;
+        t.isConst = false;
+        t.isVolatile = false;
+        if (t.isArray()) {
+            t.arrayLength = 0;
+            ++t.pointerDepth;
+        }
+        ad->richType = t;
+        ad->inferredType = t.toTypeKind();
+        ad->isLValue = false;
+        ad->hasConstValue = ad->operand->hasConstValue;
+        ad->constValue = ad->operand->constValue;
+        return true;
+    }
+
+    if (auto* fe = dynamic_cast<FoldExpr*>(expr)) {
+        diagnostics_.emitError(DiagnosticId::TypeMismatch, fe->location, "unexpanded fold expression");
         return false;
     }
 
@@ -5402,6 +5747,55 @@ bool Sema::analyzeExpr(Expr* expr)
             return 0;
         };
 
+        if (binary->op == BinaryOp::Comma) {
+            if (!analyzeExpr(binary->lhs) || !analyzeExpr(binary->rhs)) {
+                return false;
+            }
+            if (binary->lhs->richType.base == BaseTypeKind::Struct && !binary->lhs->richType.isPointer()) {
+                FunctionDecl* resolved = nullptr;
+                Type retT { };
+                const int ovStatus = tryBinaryOverload(binary->lhs->richType, binary->rhs->richType, "operator,", resolved, retT);
+                if (ovStatus < 0) {
+                    return false;
+                }
+                if (ovStatus > 0) {
+                    binary->resolvedDecl = resolved;
+                    binary->richType = retT;
+                    binary->inferredType = retT.toTypeKind();
+                    binary->isLValue = retT.isReference;
+                    return true;
+                }
+            }
+            binary->richType = binary->rhs->richType;
+            binary->inferredType = binary->richType.toTypeKind();
+            binary->isLValue = binary->rhs->isLValue;
+            return true;
+        }
+
+        if (binary->op == BinaryOp::DotStar || binary->op == BinaryOp::ArrowStar) {
+            if (!analyzeExpr(binary->lhs) || !analyzeExpr(binary->rhs)) {
+                return false;
+            }
+            if (binary->op == BinaryOp::ArrowStar
+                && binary->lhs->richType.base == BaseTypeKind::Struct && !binary->lhs->richType.isPointer()) {
+                FunctionDecl* resolved = nullptr;
+                Type retT { };
+                const int ovStatus = tryBinaryOverload(binary->lhs->richType, binary->rhs->richType, "operator->*", resolved, retT);
+                if (ovStatus < 0) {
+                    return false;
+                }
+                if (ovStatus > 0) {
+                    binary->resolvedDecl = resolved;
+                    binary->richType = retT;
+                    binary->inferredType = retT.toTypeKind();
+                    binary->isLValue = retT.isReference;
+                    return true;
+                }
+            }
+            diagnostics_.emitError(DiagnosticId::TypeMismatch, binary->location, "pointer-to-member operand");
+            return false;
+        }
+
         if (binary->op == BinaryOp::Assign || binary->op >= BinaryOp::CompoundAdd) {
             if (!analyzeExpr(binary->lhs) || !binary->lhs->isLValue || !analyzeExpr(binary->rhs)) {
                 diagnostics_.emitError(DiagnosticId::TypeMismatch, binary->location, "assignment");
@@ -5501,6 +5895,10 @@ bool Sema::analyzeExpr(Expr* expr)
         case BinaryOp::LogicalOr:
             binary->richType = Type::fromTypeKind(TypeKind::Bool);
             binary->inferredType = TypeKind::Bool;
+            break;
+        case BinaryOp::Spaceship:
+            binary->richType = Type::fromTypeKind(TypeKind::Int32);
+            binary->inferredType = TypeKind::Int32;
             break;
         case BinaryOp::Shl:
         case BinaryOp::Shr:

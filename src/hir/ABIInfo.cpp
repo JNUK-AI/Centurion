@@ -54,13 +54,25 @@ namespace {
             return prefix + "f";
         case BaseTypeKind::Float64:
             return prefix + "d";
+        case BaseTypeKind::LongDouble:
+            return prefix + "e";
+        case BaseTypeKind::Char8:
+            return prefix + "Du";
+        case BaseTypeKind::Char16:
+            return prefix + "Ds";
+        case BaseTypeKind::Char32:
+            return prefix + "Di";
+        case BaseTypeKind::Wchar:
+            return prefix + "w";
         case BaseTypeKind::NullPtr:
             return prefix + "Dn";
         case BaseTypeKind::Auto:
             return prefix + "Da";
         case BaseTypeKind::Struct:
         case BaseTypeKind::Enum:
-        case BaseTypeKind::TemplateParam: {
+        case BaseTypeKind::TemplateParam:
+        case BaseTypeKind::Function:
+        case BaseTypeKind::MemberPointer: {
             std::string clean;
             for (char ch : type.structName) {
                 if (ch == ':' || ch == '<' || ch == '>' || ch == ',' || ch == ' ' || ch == '*') {
@@ -223,6 +235,124 @@ TypeLayout ABIInfo::computeItaniumLayout(const Type& type) const
 {
     (void)target_;
     return TypeLayout { type.scalarSizeBytes(), type.scalarAlignBytes() };
+}
+
+TypeLayout ABIInfo::computeItaniumLayout(QualType type, const TypeSystem& types) const
+{
+    (void)target_;
+    const auto [sz, align] = types.scalarSizeAndAlign(type);
+    return TypeLayout { sz, align };
+}
+
+std::string ABIInfo::mangleCanonicalType(QualType type, const TypeSystem& types) const
+{
+    (void)target_;
+    if (!type.isValid()) {
+        return "i";
+    }
+
+    std::string prefix;
+    if (type.quals.isConst) {
+        prefix.push_back('K');
+    }
+    if (type.quals.isVolatile) {
+        prefix.push_back('V');
+    }
+
+    const TypeNode& n = types.nodeOf(type.id);
+    switch (n.kind) {
+    case TypeNodeKind::Builtin:
+        switch (n.builtin) {
+        case BuiltinTypeKind::Void:
+            return prefix + "v";
+        case BuiltinTypeKind::Bool:
+            return prefix + "b";
+        case BuiltinTypeKind::Char:
+            return prefix + "c";
+        case BuiltinTypeKind::SignedChar:
+            return prefix + "a";
+        case BuiltinTypeKind::UnsignedChar:
+            return prefix + "h";
+        case BuiltinTypeKind::Char8:
+            return prefix + "Du";
+        case BuiltinTypeKind::Char16:
+            return prefix + "Ds";
+        case BuiltinTypeKind::Char32:
+            return prefix + "Di";
+        case BuiltinTypeKind::Wchar:
+            return prefix + "w";
+        case BuiltinTypeKind::Short:
+            return prefix + "s";
+        case BuiltinTypeKind::UShort:
+            return prefix + "t";
+        case BuiltinTypeKind::Int:
+            return prefix + "i";
+        case BuiltinTypeKind::UInt:
+            return prefix + "j";
+        case BuiltinTypeKind::Long:
+            return prefix + "l";
+        case BuiltinTypeKind::ULong:
+            return prefix + "m";
+        case BuiltinTypeKind::LongLong:
+            return prefix + "x";
+        case BuiltinTypeKind::ULongLong:
+            return prefix + "y";
+        case BuiltinTypeKind::Float32:
+            return prefix + "f";
+        case BuiltinTypeKind::Float64:
+            return prefix + "d";
+        case BuiltinTypeKind::LongDouble:
+            return prefix + "e";
+        case BuiltinTypeKind::NullPtr:
+            return prefix + "Dn";
+        }
+        return prefix + "i";
+    case TypeNodeKind::Pointer:
+        return prefix + "P" + mangleCanonicalType(n.pointee, types);
+    case TypeNodeKind::LValueRef:
+        return "R" + mangleCanonicalType(n.pointee, types);
+    case TypeNodeKind::RValueRef:
+        return "O" + mangleCanonicalType(n.pointee, types);
+    case TypeNodeKind::Array:
+        return "A" + std::to_string(n.arrayLength) + "_" + mangleCanonicalType(n.elementType, types);
+    case TypeNodeKind::Function: {
+        std::string out = "F";
+        if (n.methodQuals.isConst) {
+            out.push_back('K');
+        }
+        if (n.methodQuals.isVolatile) {
+            out.push_back('V');
+        }
+        out.append(mangleCanonicalType(n.returnType, types));
+        if (n.paramTypes.empty() && !n.isVariadic) {
+            out.push_back('v');
+        } else {
+            for (const QualType& p : n.paramTypes) {
+                out.append(mangleCanonicalType(p, types));
+            }
+            if (n.isVariadic) {
+                out.push_back('z');
+            }
+        }
+        out.push_back('E');
+        return out;
+    }
+    case TypeNodeKind::MemberPointer:
+        return prefix + "M" + mangleCanonicalType(n.classType, types) + mangleCanonicalType(n.memberType, types);
+    case TypeNodeKind::Record:
+    case TypeNodeKind::Enum:
+    case TypeNodeKind::TemplateParam:
+    case TypeNodeKind::TemplateSpec:
+    case TypeNodeKind::Dependent:
+        return prefix + encodeItaniumQualifiedName(n.name);
+    case TypeNodeKind::PackExpansion:
+        return "Dp" + mangleCanonicalType(n.pointee, types);
+    case TypeNodeKind::Auto:
+        return prefix + (n.isAutoDecltype ? "Dc" : "Da");
+    case TypeNodeKind::Decltype:
+        return n.pointee.isValid() ? mangleCanonicalType(n.pointee, types) : (prefix + "Dt");
+    }
+    return prefix + "i";
 }
 
 std::string ABIInfo::mangleItaniumSymbol(const FunctionDecl& func) const
