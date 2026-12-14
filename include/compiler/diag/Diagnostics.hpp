@@ -32,6 +32,7 @@ enum class DiagnosticId {
     InvalidKernelRelocation, ///< Disallowed relocation kind in kernel mode.
     IncludeNotFound, ///< Preprocessor cannot locate included header file.
     PreprocessorError, ///< Preprocessor stopped on an error directive.
+    PreprocessorWarning, ///< Preprocessor reached a warning directive.
     StaticAssertFailed, ///< Constant assertion condition evaluated to false.
     InvalidInlineAsm, ///< Invalid inline assembly template or constraint.
     ConstraintNotSatisfied, ///< Template argument does not satisfy a concept constraint.

@@ -42,6 +42,53 @@ public:
 
 private:
     /**
+     * @brief Normalize line endings and splice lines outside raw string literals.
+     * @param raw Raw source file contents.
+     */
+    void spliceRawStringAware(const std::string& raw);
+
+    /**
+     * @brief Scan an identifier, keyword, alternative token, or UCN identifier.
+     * @param start Start byte offset in buffer_.
+     * @param loc Start source location.
+     * @return Scanned identifier or keyword token.
+     */
+    Token scanIdentifierOrUcn(size_t start, const SourceLocation& loc);
+
+    /**
+     * @brief Scan an integer, floating-point, or user-defined numeric literal.
+     * @param start Start byte offset in buffer_.
+     * @param firstChar First consumed byte of the literal.
+     * @param loc Start source location.
+     * @return Scanned numeric literal token.
+     */
+    Token scanNumericLiteral(size_t start, char firstChar, const SourceLocation& loc);
+
+    /**
+     * @brief Scan a character or string literal with optional encoding and raw mode.
+     * @param start Start byte offset in buffer_.
+     * @param enc Character or string literal encoding prefix.
+     * @param isChar True for character literal, false for string literal.
+     * @param isRaw True for raw string literal.
+     * @param loc Start source location.
+     * @return Scanned character or string literal token.
+     */
+    Token scanStringOrCharLiteral(
+        size_t start,
+        LiteralEncoding enc,
+        bool isChar,
+        bool isRaw,
+        const SourceLocation& loc);
+
+    /**
+     * @brief Decode a backslash escape sequence into UTF-8 bytes.
+     * @param loc Source location for invalid escape diagnostics.
+     * @param outCodepoint Decoded Unicode scalar value when available.
+     * @return Decoded UTF-8 byte sequence.
+     */
+    std::string decodeEscapeSequence(const SourceLocation& loc, uint32_t& outCodepoint);
+
+    /**
      * @brief Advance past whitespace and line/block comments.
      */
     void skipWhitespaceAndComments();

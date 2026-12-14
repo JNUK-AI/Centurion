@@ -112,6 +112,66 @@ int main()
         COMPILER_EXPECT_TRUE(out.find("long bit_macro = 201806L;") != std::string::npos);
     }
 
+    {
+        // Stage 2 M2.1: #warning, #line, __FILE__, __LINE__, __COUNTER__, __VA_OPT__, __has_cpp_attribute, _Pragma, computed #include, alt ops, raw string #.
+        compiler::DiagnosticsEngine diag;
+        compiler::Preprocessor pp(diag, false);
+        pp.addIncludeDir(tmpRoot.string());
+        pp.addSystemIncludeDir((tmpRoot / "sys").string());
+
+        const std::string src = "#warning \"check me\"\n"
+                                "#line 200 \"virtual.cpp\"\n"
+                                "int line_val = __LINE__;\n"
+                                "const char* file_val = __FILE__;\n"
+                                "int c0 = __COUNTER__;\n"
+                                "int c1 = __COUNTER__;\n"
+                                "#define LOG(fmt, ...) call(fmt __VA_OPT__(,) __VA_ARGS__)\n"
+                                "int v0 = LOG(\"a\");\n"
+                                "int v1 = LOG(\"b\", 1, 2);\n"
+                                "#ifdef __has_cpp_attribute\n"
+                                "#if __has_cpp_attribute(nodiscard) && __has_cpp_attribute(assume) >= 202207L && !__has_cpp_attribute(unknown_attr)\n"
+                                "int attr_ok = 1;\n"
+                                "#endif\n"
+                                "#endif\n"
+                                "_Pragma(\"once\")\n"
+                                "_Pragma(\"GCC diagnostic push\")\n"
+                                "#define INC_HDR \"local.hpp\"\n"
+                                "#include INC_HDR\n"
+                                "#if (1 and 1) and (not 0) and ((3 bitand 1) not_eq 0)\n"
+                                "int alt_ok = 1;\n"
+                                "#endif\n"
+                                "const char* raw_hash = R\"(\n#error must not trigger\n)\";\n"
+                                "#define STR_NORM(x) #x\n"
+                                "#define PASTE(a, b) a ## b\n"
+                                "const char* sn = STR_NORM(a   b   c);\n"
+                                "int PASTE(var_, 1) = PASTE(0x, FF);\n";
+
+        const std::string out = pp.preprocess((tmpRoot / "m21.cpp").string(), src);
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+        bool sawWarning = false;
+        for (const auto& d : diag.diagnostics()) {
+            if (d.id == compiler::DiagnosticId::PreprocessorWarning
+                && d.severity == compiler::DiagnosticSeverity::Warning) {
+                sawWarning = true;
+            }
+        }
+        COMPILER_EXPECT_TRUE(sawWarning);
+        COMPILER_EXPECT_TRUE(out.find("int line_val = 200;") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("const char* file_val = \"virtual.cpp\";") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int c0 = 0;") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int c1 = 1;") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int v0 = call(\"a\" );") != std::string::npos
+            || out.find("int v0 = call(\"a\");") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int v1 = call(\"b\" , 1, 2);") != std::string::npos
+            || out.find("int v1 = call(\"b\", 1, 2);") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int attr_ok = 1;") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int from_local()") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int alt_ok = 1;") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("#error must not trigger") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("const char* sn = \"a b c\";") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int var_1 = 0xFF;") != std::string::npos);
+    }
+
     std::filesystem::remove_all(tmpRoot);
     return 0;
 }

@@ -132,6 +132,13 @@ private:
         std::string& outContent) const;
 
     /**
+     * @brief Evaluate a C++23 __has_cpp_attribute query.
+     * @param attrName Attribute token name inside parentheses.
+     * @return Standard C++23 attribute date value or 0 when unknown.
+     */
+    static int64_t evalCppAttribute(std::string_view attrName);
+
+    /**
      * @brief Evaluate a C++23 preprocessor constant expression.
      * @param expr Condition expression after conditional directive.
      * @param currentFile Path of the file containing the directive.
@@ -163,6 +170,10 @@ private:
     std::unordered_map<std::string, MacroDef> macros_; ///< Active object-like and function-like macros.
     std::unordered_set<std::string> pragmaOnceFiles_; ///< Canonical paths guarded by pragma once.
     DiagnosticsEngine& diagnostics_; ///< Diagnostic output engine.
+    mutable uint64_t counter_ { 0 }; ///< Monotonic counter for __COUNTER__ expansion.
+    std::string logicalFile_; ///< Active logical file name for __FILE__ expansion.
+    int64_t lineDelta_ { 0 }; ///< Logical line offset from line directives.
+    size_t currentPhysicalLine_ { 1 }; ///< Active one-based physical line number.
 };
 
 } // namespace compiler

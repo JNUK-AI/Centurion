@@ -58,10 +58,45 @@ namespace {
      */
     std::string stringifyMacroArg(std::string_view raw)
     {
+        std::string collapsed;
+        collapsed.reserve(raw.size());
+        bool inStr = false;
+        bool inChar = false;
+        bool pendingSpace = false;
+        for (size_t i = 0; i < raw.size(); ++i) {
+            const char ch = raw[i];
+            if (inStr || inChar) {
+                collapsed.push_back(ch);
+                if (ch == '\\' && i + 1 < raw.size()) {
+                    collapsed.push_back(raw[++i]);
+                } else if ((inStr && ch == '"') || (inChar && ch == '\'')) {
+                    inStr = false;
+                    inChar = false;
+                }
+                continue;
+            }
+            if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n') {
+                if (!collapsed.empty()) {
+                    pendingSpace = true;
+                }
+                continue;
+            }
+            if (pendingSpace) {
+                collapsed.push_back(' ');
+                pendingSpace = false;
+            }
+            if (ch == '"') {
+                inStr = true;
+            } else if (ch == '\'') {
+                inChar = true;
+            }
+            collapsed.push_back(ch);
+        }
+
         std::string out;
-        out.reserve(raw.size() + 4);
+        out.reserve(collapsed.size() + 4);
         out.push_back('"');
-        for (char ch : raw) {
+        for (char ch : collapsed) {
             if (ch == '\\' || ch == '"') {
                 out.push_back('\\');
             }
@@ -69,6 +104,93 @@ namespace {
         }
         out.push_back('"');
         return out;
+    }
+
+    /**
+     * @brief Check if text[pos..] begins a C++23 raw string literal prefix.
+     * @param text Source text buffer.
+     * @param pos Candidate start byte index.
+     * @param outDelim Extracted raw delimiter string.
+     * @param outBodyStart Byte index right after the opening '('.
+     * @return True when a valid raw string literal header starts at pos.
+     */
+    bool matchRawStringStart(std::string_view text, size_t pos, std::string& outDelim, size_t& outBodyStart)
+    {
+        if (pos > 0 && isIdentChar(text[pos - 1])) {
+            return false;
+        }
+        size_t pref = 0;
+        if (pos + 3 < text.size() && text[pos] == 'u' && text[pos + 1] == '8' && text[pos + 2] == 'R' && text[pos + 3] == '"') {
+            pref = 4;
+        } else if (pos + 2 < text.size() && (text[pos] == 'u' || text[pos] == 'U' || text[pos] == 'L') && text[pos + 1] == 'R' && text[pos + 2] == '"') {
+            pref = 3;
+        } else if (pos + 1 < text.size() && text[pos] == 'R' && text[pos + 1] == '"') {
+            pref = 2;
+        } else {
+            return false;
+        }
+        const size_t dStart = pos + pref;
+        size_t dEnd = dStart;
+        while (dEnd < text.size() && text[dEnd] != '(' && text[dEnd] != ')' && text[dEnd] != '\\'
+            && std::isspace(static_cast<unsigned char>(text[dEnd])) == 0 && (dEnd - dStart) <= 16) {
+            ++dEnd;
+        }
+        if (dEnd < text.size() && text[dEnd] == '(') {
+            outDelim = std::string(text.substr(dStart, dEnd - dStart));
+            outBodyStart = dEnd + 1;
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * @brief Strip line and block comments from a directive argument view.
+     * @param raw Raw directive text.
+     * @param inBlockComment Updated true if a block comment remains open.
+     * @return Cleaned directive text with comments removed.
+     */
+    std::string stripDirectiveComments(std::string_view raw, bool& inBlockComment)
+    {
+        std::string out;
+        out.reserve(raw.size());
+        bool inStr = false;
+        bool inChar = false;
+        for (size_t i = 0; i < raw.size(); ++i) {
+            const char ch = raw[i];
+            if (inBlockComment) {
+                if (ch == '*' && i + 1 < raw.size() && raw[i + 1] == '/') {
+                    inBlockComment = false;
+                    out.push_back(' ');
+                    ++i;
+                }
+                continue;
+            }
+            if (inStr || inChar) {
+                out.push_back(ch);
+                if (ch == '\\' && i + 1 < raw.size()) {
+                    out.push_back(raw[++i]);
+                } else if ((inStr && ch == '"') || (inChar && ch == '\'')) {
+                    inStr = false;
+                    inChar = false;
+                }
+                continue;
+            }
+            if (ch == '/' && i + 1 < raw.size() && raw[i + 1] == '/') {
+                break;
+            }
+            if (ch == '/' && i + 1 < raw.size() && raw[i + 1] == '*') {
+                inBlockComment = true;
+                ++i;
+                continue;
+            }
+            if (ch == '"') {
+                inStr = true;
+            } else if (ch == '\'') {
+                inChar = true;
+            }
+            out.push_back(ch);
+        }
+        return std::string(trimSpaces(out));
     }
 
     /**
@@ -193,6 +315,19 @@ namespace {
             return false;
         }
 
+        bool matchKeywordOp(std::string_view kw)
+        {
+            skipWs();
+            if (src_.substr(pos_).starts_with(kw)) {
+                const size_t end = pos_ + kw.size();
+                if (end >= src_.size() || !isIdentChar(src_[end])) {
+                    pos_ = end;
+                    return true;
+                }
+            }
+            return false;
+        }
+
         /**
          * @brief Parse ternary conditional expression (a ? b : c).
          * @return Evaluated 64-bit integer value.
@@ -216,7 +351,7 @@ namespace {
         int64_t parseLogicalOr()
         {
             int64_t v = parseLogicalAnd();
-            while (match2("||")) {
+            while (match2("||") || matchKeywordOp("or")) {
                 const int64_t rhs = parseLogicalAnd();
                 v = (v != 0 || rhs != 0) ? 1 : 0;
             }
@@ -230,7 +365,7 @@ namespace {
         int64_t parseLogicalAnd()
         {
             int64_t v = parseBitOr();
-            while (match2("&&")) {
+            while (match2("&&") || matchKeywordOp("and")) {
                 const int64_t rhs = parseBitOr();
                 v = (v != 0 && rhs != 0) ? 1 : 0;
             }
@@ -244,7 +379,7 @@ namespace {
         int64_t parseBitOr()
         {
             int64_t v = parseBitXor();
-            while (match1('|', '|')) {
+            while (match1('|', '|') || matchKeywordOp("bitor")) {
                 v |= parseBitXor();
             }
             return v;
@@ -257,7 +392,7 @@ namespace {
         int64_t parseBitXor()
         {
             int64_t v = parseBitAnd();
-            while (match1('^')) {
+            while (match1('^') || matchKeywordOp("xor")) {
                 v ^= parseBitAnd();
             }
             return v;
@@ -270,7 +405,7 @@ namespace {
         int64_t parseBitAnd()
         {
             int64_t v = parseEquality();
-            while (match1('&', '&')) {
+            while (match1('&', '&') || matchKeywordOp("bitand")) {
                 v &= parseEquality();
             }
             return v;
@@ -286,7 +421,7 @@ namespace {
             while (true) {
                 if (match2("==")) {
                     v = (v == parseRelational()) ? 1 : 0;
-                } else if (match2("!=")) {
+                } else if (match2("!=") || matchKeywordOp("not_eq")) {
                     v = (v != parseRelational()) ? 1 : 0;
                 } else {
                     break;
@@ -393,8 +528,13 @@ namespace {
                     ++pos_;
                     return parseUnary() == 0 ? 1 : 0;
                 }
-                if (src_[pos_] == '~') {
-                    ++pos_;
+                if (matchKeywordOp("not")) {
+                    return parseUnary() == 0 ? 1 : 0;
+                }
+                if (src_[pos_] == '~' || matchKeywordOp("compl")) {
+                    if (src_[pos_] == '~') {
+                        ++pos_;
+                    }
                     return ~parseUnary();
                 }
                 if (src_[pos_] == '+') {
@@ -470,7 +610,7 @@ namespace {
                     }
                 }
                 pos_ = end;
-                while (!numTok.empty() && (numTok.back() == 'u' || numTok.back() == 'U' || numTok.back() == 'l' || numTok.back() == 'L')) {
+                while (!numTok.empty() && (numTok.back() == 'u' || numTok.back() == 'U' || numTok.back() == 'l' || numTok.back() == 'L' || numTok.back() == 'z' || numTok.back() == 'Z')) {
                     numTok.pop_back();
                 }
                 if (numTok.empty()) {
@@ -584,6 +724,10 @@ void Preprocessor::defineMacro(std::string name, std::string value)
 std::string Preprocessor::preprocess(std::string_view inputPath, std::string_view source)
 {
     pragmaOnceFiles_.clear();
+    counter_ = 0;
+    logicalFile_ = std::string(inputPath);
+    lineDelta_ = 0;
+    currentPhysicalLine_ = 1;
     std::string out;
     out.reserve(source.size());
     processBuffer(inputPath, source, out, 0);
@@ -597,14 +741,54 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
         return;
     }
 
-    // Splice CRLF and backslash-newlines into logical physical lines for directive scanning.
+    const std::string prevLogicalFile = logicalFile_;
+    const int64_t prevLineDelta = lineDelta_;
+    const size_t prevPhysLine = currentPhysicalLine_;
+    logicalFile_ = std::string(filePath);
+    lineDelta_ = 0;
+    currentPhysicalLine_ = 1;
+
+    // Splice CRLF and backslash-newlines into logical lines while preserving raw strings verbatim.
     std::vector<std::string> lines;
     std::string current;
+    bool splitRaw = false;
+    std::string splitDelim;
+    bool splitStr = false;
+    bool splitChar = false;
+    bool splitLineCom = false;
+    bool splitBlockCom = false;
     for (size_t idx = 0; idx < text.size(); ++idx) {
-        if (text[idx] == '\r' && (idx + 1) < text.size() && text[idx + 1] == '\n') {
+        const char ch = text[idx];
+        if (ch == '\r' && (idx + 1) < text.size() && text[idx + 1] == '\n') {
             continue;
         }
-        if (text[idx] == '\\') {
+        if (splitRaw) {
+            if (ch == '\n') {
+                lines.push_back(std::move(current));
+                current.clear();
+                continue;
+            }
+            if (ch == ')' && idx + 1 + splitDelim.size() < text.size()
+                && text.substr(idx + 1, splitDelim.size()) == splitDelim
+                && text[idx + 1 + splitDelim.size()] == '"') {
+                current.append(text.substr(idx, 2 + splitDelim.size()));
+                idx += 1 + splitDelim.size();
+                splitRaw = false;
+                continue;
+            }
+            current.push_back(ch);
+            continue;
+        }
+        if (!splitLineCom && !splitBlockCom && !splitStr && !splitChar) {
+            size_t bodyStart = 0;
+            if (matchRawStringStart(text, idx, splitDelim, bodyStart)) {
+                current.append(text.substr(idx, bodyStart - idx));
+                idx = bodyStart - 1;
+                splitRaw = true;
+                continue;
+            }
+        }
+        if (ch == '\\') {
             if ((idx + 1) < text.size() && text[idx + 1] == '\n') {
                 ++idx;
                 continue;
@@ -614,11 +798,48 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                 continue;
             }
         }
-        if (text[idx] == '\n') {
+        if (splitLineCom) {
+            if (ch == '\n') {
+                splitLineCom = false;
+            }
+        } else if (splitBlockCom) {
+            if (ch == '*' && (idx + 1) < text.size() && text[idx + 1] == '/') {
+                splitBlockCom = false;
+            }
+        } else if (splitStr) {
+            if (ch == '\\' && (idx + 1) < text.size()) {
+                current.push_back(ch);
+                current.push_back(text[++idx]);
+                continue;
+            }
+            if (ch == '"') {
+                splitStr = false;
+            }
+        } else if (splitChar) {
+            if (ch == '\\' && (idx + 1) < text.size()) {
+                current.push_back(ch);
+                current.push_back(text[++idx]);
+                continue;
+            }
+            if (ch == '\'') {
+                splitChar = false;
+            }
+        } else {
+            if (ch == '/' && (idx + 1) < text.size() && text[idx + 1] == '/') {
+                splitLineCom = true;
+            } else if (ch == '/' && (idx + 1) < text.size() && text[idx + 1] == '*') {
+                splitBlockCom = true;
+            } else if (ch == '"') {
+                splitStr = true;
+            } else if (ch == '\'') {
+                splitChar = true;
+            }
+        }
+        if (ch == '\n') {
             lines.push_back(std::move(current));
             current.clear();
         } else {
-            current.push_back(text[idx]);
+            current.push_back(ch);
         }
     }
     if (!current.empty()) {
@@ -631,23 +852,22 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
     };
 
     bool inBlockComment = false;
+    bool inRawString = false;
+    std::string rawDelim;
     for (size_t lineIdx = 0; lineIdx < lines.size(); ++lineIdx) {
+        currentPhysicalLine_ = lineIdx + 1;
         const std::string& line = lines[lineIdx];
         const std::string_view trimmed = trimSpaces(line);
 
-        if (!inBlockComment && !trimmed.empty() && trimmed.front() == '#') {
+        if (!inBlockComment && !inRawString && !trimmed.empty() && trimmed.front() == '#') {
             std::string_view rest = trimSpaces(trimmed.substr(1));
             size_t endCmd = 0;
             while (endCmd < rest.size() && isIdentChar(rest[endCmd])) {
                 ++endCmd;
             }
             const std::string_view cmd = rest.substr(0, endCmd);
-            std::string_view arg = trimSpaces(rest.substr(endCmd));
-
-            // Strip trailing line comment from directive arguments.
-            if (const size_t cpos = arg.find("//"); cpos != std::string_view::npos) {
-                arg = trimSpaces(arg.substr(0, cpos));
-            }
+            std::string argClean = stripDirectiveComments(trimSpaces(rest.substr(endCmd)), inBlockComment);
+            std::string_view arg = argClean;
 
             if (cmd == "ifdef" || cmd == "ifndef") {
                 const bool parent = isActive();
@@ -725,6 +945,30 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                 outText.push_back('\n');
                 continue;
             }
+            if (cmd == "warning") {
+                const SourceLocation loc { 1, 0, static_cast<uint32_t>(lineIdx + 1), 1 };
+                diagnostics_.emit(DiagnosticId::PreprocessorWarning, DiagnosticSeverity::Warning, loc, arg);
+                outText.push_back('\n');
+                continue;
+            }
+            if (cmd == "line") {
+                const std::string expLine = expandMacros(arg);
+                std::string_view lv = trimSpaces(expLine);
+                size_t numEnd = 0;
+                while (numEnd < lv.size() && std::isdigit(static_cast<unsigned char>(lv[numEnd])) != 0) {
+                    ++numEnd;
+                }
+                if (numEnd > 0) {
+                    const int64_t targetLine = std::stoll(std::string(lv.substr(0, numEnd)));
+                    lineDelta_ = targetLine - static_cast<int64_t>(lineIdx + 2);
+                    std::string_view fileRest = trimSpaces(lv.substr(numEnd));
+                    if (fileRest.size() >= 2 && fileRest.front() == '"' && fileRest.back() == '"') {
+                        logicalFile_ = std::string(fileRest.substr(1, fileRest.size() - 2));
+                    }
+                }
+                outText.push_back('\n');
+                continue;
+            }
             if (cmd == "error") {
                 const SourceLocation loc { 1, 0, static_cast<uint32_t>(lineIdx + 1), 1 };
                 diagnostics_.emitError(DiagnosticId::PreprocessorError, loc, arg);
@@ -770,12 +1014,18 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                 continue;
             }
             if (cmd == "include") {
+                std::string incStorage;
+                std::string_view incArg = arg;
+                if (incArg.empty() || (incArg.front() != '"' && incArg.front() != '<')) {
+                    incStorage = expandMacros(incArg);
+                    incArg = trimSpaces(incStorage);
+                }
                 bool isSystem = false;
                 std::string headerName;
-                if (arg.size() >= 2 && arg.front() == '"' && arg.back() == '"') {
-                    headerName = std::string(arg.substr(1, arg.size() - 2));
-                } else if (arg.size() >= 2 && arg.front() == '<' && arg.back() == '>') {
-                    headerName = std::string(arg.substr(1, arg.size() - 2));
+                if (incArg.size() >= 2 && incArg.front() == '"' && incArg.back() == '"') {
+                    headerName = std::string(incArg.substr(1, incArg.size() - 2));
+                } else if (incArg.size() >= 2 && incArg.front() == '<' && incArg.back() == '>') {
+                    headerName = std::string(incArg.substr(1, incArg.size() - 2));
                     isSystem = true;
                 }
                 std::string resolved;
@@ -783,6 +1033,9 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                 if (headerName.empty() || !resolveInclude(filePath, headerName, isSystem, resolved, includedContent)) {
                     SourceLocation loc { 1, 0, static_cast<uint32_t>(lineIdx + 1), 1 };
                     diagnostics_.emitError(DiagnosticId::IncludeNotFound, loc, headerName);
+                    logicalFile_ = prevLogicalFile;
+                    lineDelta_ = prevLineDelta;
+                    currentPhysicalLine_ = prevPhysLine;
                     return;
                 }
                 if (!pragmaOnceFiles_.contains(resolved)) {
@@ -796,30 +1049,113 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
             continue;
         }
 
-        // Track multi-line block comments so # directives inside comments do not trigger.
-        for (size_t i = 0; i < line.size(); ++i) {
-            if (!inBlockComment && line[i] == '/' && (i + 1) < line.size() && line[i + 1] == '/') {
-                break;
-            }
-            if (!inBlockComment && line[i] == '/' && (i + 1) < line.size() && line[i + 1] == '*') {
-                inBlockComment = true;
-                ++i;
-            } else if (inBlockComment && line[i] == '*' && (i + 1) < line.size() && line[i + 1] == '/') {
-                inBlockComment = false;
-                ++i;
-            }
-        }
-
+        const bool startsInRaw = inRawString;
         if (isActive()) {
-            outText.append(expandMacros(line));
+            if (startsInRaw) {
+                outText.append(line);
+            } else {
+                outText.append(expandMacros(line));
+            }
         }
         outText.push_back('\n');
+
+        // Track block comments and raw string literals across physical lines.
+        bool lineStr = false;
+        bool lineChar = false;
+        for (size_t i = 0; i < line.size(); ++i) {
+            if (inRawString) {
+                if (line[i] == ')' && i + 1 + rawDelim.size() < line.size()
+                    && std::string_view(line.data() + i + 1, rawDelim.size()) == rawDelim
+                    && line[i + 1 + rawDelim.size()] == '"') {
+                    inRawString = false;
+                    i += 1 + rawDelim.size();
+                }
+                continue;
+            }
+            if (inBlockComment) {
+                if (line[i] == '*' && (i + 1) < line.size() && line[i + 1] == '/') {
+                    inBlockComment = false;
+                    ++i;
+                }
+                continue;
+            }
+            if (lineStr) {
+                if (line[i] == '\\' && i + 1 < line.size()) {
+                    ++i;
+                } else if (line[i] == '"') {
+                    lineStr = false;
+                }
+                continue;
+            }
+            if (lineChar) {
+                if (line[i] == '\\' && i + 1 < line.size()) {
+                    ++i;
+                } else if (line[i] == '\'') {
+                    lineChar = false;
+                }
+                continue;
+            }
+            if (line[i] == '/' && (i + 1) < line.size() && line[i + 1] == '/') {
+                break;
+            }
+            if (line[i] == '/' && (i + 1) < line.size() && line[i + 1] == '*') {
+                inBlockComment = true;
+                ++i;
+                continue;
+            }
+            size_t bodyStart = 0;
+            if (matchRawStringStart(line, i, rawDelim, bodyStart)) {
+                inRawString = true;
+                i = bodyStart - 1;
+                continue;
+            }
+            if (line[i] == '"') {
+                lineStr = true;
+            } else if (line[i] == '\'') {
+                lineChar = true;
+            }
+        }
     }
+
+    logicalFile_ = prevLogicalFile;
+    lineDelta_ = prevLineDelta;
+    currentPhysicalLine_ = prevPhysLine;
 }
 
 bool Preprocessor::isMacroDefined(std::string_view name) const
 {
-    return name == "__has_include" || macros_.contains(std::string(name));
+    return name == "__has_include" || name == "__has_cpp_attribute" || name == "__FILE__"
+        || name == "__LINE__" || name == "__COUNTER__" || macros_.contains(std::string(name));
+}
+
+int64_t Preprocessor::evalCppAttribute(std::string_view attrName)
+{
+    std::string_view clean = trimSpaces(attrName);
+    if (clean == "noreturn") {
+        return 200809;
+    }
+    if (clean == "carries_dependency") {
+        return 200809;
+    }
+    if (clean == "deprecated") {
+        return 201309;
+    }
+    if (clean == "fallthrough") {
+        return 201603;
+    }
+    if (clean == "maybe_unused") {
+        return 201603;
+    }
+    if (clean == "nodiscard") {
+        return 201907;
+    }
+    if (clean == "likely" || clean == "unlikely" || clean == "no_unique_address") {
+        return 201803;
+    }
+    if (clean == "assume") {
+        return 202207;
+    }
+    return 0;
 }
 
 bool Preprocessor::findIncludePath(
@@ -949,6 +1285,29 @@ bool Preprocessor::evaluateCondition(std::string_view expr, std::string_view cur
                 }
             }
         }
+        if (!inStr && !inChar && expr.substr(i).starts_with("__has_cpp_attribute")
+            && (i == 0 || !isIdentChar(expr[i - 1]))
+            && (i + 19 >= expr.size() || !isIdentChar(expr[i + 19]))) {
+            // [ISO/IEC 14882:2024 §15.2] Conditional inclusion __has_cpp_attribute operator.
+            size_t j = i + 19;
+            while (j < expr.size() && (expr[j] == ' ' || expr[j] == '\t')) {
+                ++j;
+            }
+            if (j < expr.size() && expr[j] == '(') {
+                ++j;
+                const size_t aStart = j;
+                while (j < expr.size() && expr[j] != ')') {
+                    ++j;
+                }
+                const std::string_view attrName = expr.substr(aStart, j - aStart);
+                if (j < expr.size() && expr[j] == ')') {
+                    ++j;
+                }
+                withDefined.append(std::to_string(evalCppAttribute(attrName)));
+                i = j;
+                continue;
+            }
+        }
         if (!inStr && !inChar && expr.substr(i).starts_with("defined")
             && (i == 0 || !isIdentChar(expr[i - 1]))
             && (i + 7 >= expr.size() || !isIdentChar(expr[i + 7]))) {
@@ -992,9 +1351,6 @@ bool Preprocessor::evaluateCondition(std::string_view expr, std::string_view cur
 
 std::string Preprocessor::expandMacros(std::string_view line) const
 {
-    if (macros_.empty()) {
-        return std::string(line);
-    }
     std::unordered_set<std::string> active;
     return expandMacrosImpl(line, active, 0);
 }
@@ -1004,7 +1360,7 @@ std::string Preprocessor::expandMacrosImpl(
     std::unordered_set<std::string>& active,
     int depth) const
 {
-    if (macros_.empty() || depth > 64) {
+    if (depth > 64) {
         return std::string(text);
     }
     std::string out;
@@ -1040,6 +1396,23 @@ std::string Preprocessor::expandMacrosImpl(
             ++idx;
             continue;
         }
+        std::string rawDelim;
+        size_t rawBodyStart = 0;
+        if (matchRawStringStart(text, idx, rawDelim, rawBodyStart)) {
+            size_t scan = rawBodyStart;
+            while (scan < text.size()) {
+                if (text[scan] == ')' && scan + 1 + rawDelim.size() < text.size()
+                    && text.substr(scan + 1, rawDelim.size()) == rawDelim
+                    && text[scan + 1 + rawDelim.size()] == '"') {
+                    scan += 2 + rawDelim.size();
+                    break;
+                }
+                ++scan;
+            }
+            out.append(text.substr(idx, scan - idx));
+            idx = scan;
+            continue;
+        }
         if (ch == '"') {
             inString = true;
             out.push_back(ch);
@@ -1072,6 +1445,76 @@ std::string Preprocessor::expandMacrosImpl(
                 ++end;
             }
             const std::string ident(text.substr(idx, end - idx));
+            if (ident == "__LINE__") {
+                out.append(std::to_string(static_cast<int64_t>(currentPhysicalLine_) + lineDelta_));
+                idx = end;
+                continue;
+            }
+            if (ident == "__FILE__") {
+                out.append(stringifyMacroArg(logicalFile_));
+                idx = end;
+                continue;
+            }
+            if (ident == "__COUNTER__") {
+                out.append(std::to_string(counter_++));
+                idx = end;
+                continue;
+            }
+            if (ident == "_Pragma") {
+                size_t op = end;
+                while (op < text.size() && (text[op] == ' ' || text[op] == '\t')) {
+                    ++op;
+                }
+                if (op < text.size() && text[op] == '(') {
+                    size_t scan = op + 1;
+                    int pDepth = 1;
+                    bool pStr = false;
+                    while (scan < text.size() && pDepth > 0) {
+                        if (pStr) {
+                            if (text[scan] == '\\' && scan + 1 < text.size()) {
+                                scan += 2;
+                                continue;
+                            }
+                            if (text[scan] == '"') {
+                                pStr = false;
+                            }
+                        } else if (text[scan] == '"') {
+                            pStr = true;
+                        } else if (text[scan] == '(') {
+                            ++pDepth;
+                        } else if (text[scan] == ')') {
+                            --pDepth;
+                            if (pDepth == 0) {
+                                break;
+                            }
+                        }
+                        ++scan;
+                    }
+                    if (pDepth == 0) {
+                        const std::string_view inner = trimSpaces(text.substr(op + 1, scan - op - 1));
+                        if (inner.size() >= 2 && inner.front() == '"' && inner.back() == '"') {
+                            std::string destringed;
+                            for (size_t k = 1; k + 1 < inner.size(); ++k) {
+                                if (inner[k] == '\\' && k + 2 < inner.size()
+                                    && (inner[k + 1] == '\\' || inner[k + 1] == '"')) {
+                                    destringed.push_back(inner[++k]);
+                                } else {
+                                    destringed.push_back(inner[k]);
+                                }
+                            }
+                            if (trimSpaces(destringed) == "once" && !logicalFile_.empty()) {
+                                std::error_code ec;
+                                const auto canon = std::filesystem::weakly_canonical(
+                                    std::filesystem::path(logicalFile_), ec);
+                                const_cast<Preprocessor*>(this)->pragmaOnceFiles_.insert(
+                                    ec ? logicalFile_ : canon.string());
+                            }
+                        }
+                        idx = scan + 1;
+                        continue;
+                    }
+                }
+            }
             const auto it = macros_.find(ident);
             if (it == macros_.end() || active.contains(ident)) {
                 out.append(ident);
@@ -1145,6 +1588,16 @@ std::string Preprocessor::expandMacrosImpl(
                 rawArgs.emplace_back("");
             }
 
+            bool hasVaArgs = false;
+            if (def.isVariadic && rawArgs.size() > def.params.size()) {
+                for (size_t i = def.params.size(); i < rawArgs.size(); ++i) {
+                    if (!trimSpaces(rawArgs[i]).empty()) {
+                        hasVaArgs = true;
+                        break;
+                    }
+                }
+            }
+
             auto rawArgFor = [&](std::string_view pName, std::string& outRaw) -> bool {
                 for (size_t i = 0; i < def.params.size(); ++i) {
                     if (def.params[i] == pName) {
@@ -1165,118 +1618,188 @@ std::string Preprocessor::expandMacrosImpl(
                 return false;
             };
 
-            // Substitute parameters, # stringification, and ## token pasting in replacement body.
-            std::string substituted;
-            const std::string_view body = def.body;
-            bool bodyStr = false;
-            bool bodyChar = false;
-            for (size_t bi = 0; bi < body.size();) {
-                const char bc = body[bi];
-                if (bodyStr) {
-                    substituted.push_back(bc);
-                    if (bc == '\\' && bi + 1 < body.size()) {
-                        substituted.push_back(body[bi + 1]);
-                        bi += 2;
+            auto substituteFragment = [&](auto& self, std::string_view frag) -> std::string {
+                std::string substituted;
+                bool bodyStr = false;
+                bool bodyChar = false;
+                for (size_t bi = 0; bi < frag.size();) {
+                    const char bc = frag[bi];
+                    if (bodyStr) {
+                        substituted.push_back(bc);
+                        if (bc == '\\' && bi + 1 < frag.size()) {
+                            substituted.push_back(frag[bi + 1]);
+                            bi += 2;
+                            continue;
+                        }
+                        if (bc == '"') {
+                            bodyStr = false;
+                        }
+                        ++bi;
+                        continue;
+                    }
+                    if (bodyChar) {
+                        substituted.push_back(bc);
+                        if (bc == '\\' && bi + 1 < frag.size()) {
+                            substituted.push_back(frag[bi + 1]);
+                            bi += 2;
+                            continue;
+                        }
+                        if (bc == '\'') {
+                            bodyChar = false;
+                        }
+                        ++bi;
                         continue;
                     }
                     if (bc == '"') {
-                        bodyStr = false;
-                    }
-                    ++bi;
-                    continue;
-                }
-                if (bodyChar) {
-                    substituted.push_back(bc);
-                    if (bc == '\\' && bi + 1 < body.size()) {
-                        substituted.push_back(body[bi + 1]);
-                        bi += 2;
+                        bodyStr = true;
+                        substituted.push_back(bc);
+                        ++bi;
                         continue;
                     }
                     if (bc == '\'') {
-                        bodyChar = false;
+                        bodyChar = true;
+                        substituted.push_back(bc);
+                        ++bi;
+                        continue;
                     }
-                    ++bi;
-                    continue;
-                }
-                if (bc == '"') {
-                    bodyStr = true;
-                    substituted.push_back(bc);
-                    ++bi;
-                    continue;
-                }
-                if (bc == '\'') {
-                    bodyChar = true;
-                    substituted.push_back(bc);
-                    ++bi;
-                    continue;
-                }
-                if (bc == '#' && (bi + 1 >= body.size() || body[bi + 1] != '#')) {
-                    size_t pid = bi + 1;
-                    while (pid < body.size() && (body[pid] == ' ' || body[pid] == '\t')) {
-                        ++pid;
+                    if (bc == '#' && (bi + 1 >= frag.size() || frag[bi + 1] != '#')) {
+                        size_t pid = bi + 1;
+                        while (pid < frag.size() && (frag[pid] == ' ' || frag[pid] == '\t')) {
+                            ++pid;
+                        }
+                        if (pid < frag.size() && isIdentStart(frag[pid])) {
+                            size_t pend = pid + 1;
+                            while (pend < frag.size() && isIdentChar(frag[pend])) {
+                                ++pend;
+                            }
+                            std::string rawVal;
+                            if (rawArgFor(frag.substr(pid, pend - pid), rawVal)) {
+                                substituted.append(stringifyMacroArg(rawVal));
+                                bi = pend;
+                                continue;
+                            }
+                        }
                     }
-                    if (pid < body.size() && isIdentStart(body[pid])) {
-                        size_t pend = pid + 1;
-                        while (pend < body.size() && isIdentChar(body[pend])) {
+                    if (bc == '#' && bi + 1 < frag.size() && frag[bi + 1] == '#') {
+                        while (!substituted.empty() && (substituted.back() == ' ' || substituted.back() == '\t')) {
+                            substituted.pop_back();
+                        }
+                        bi += 2;
+                        while (bi < frag.size() && (frag[bi] == ' ' || frag[bi] == '\t')) {
+                            ++bi;
+                        }
+                        if (bi < frag.size()) {
+                            if (isIdentStart(frag[bi])) {
+                                size_t rend = bi + 1;
+                                while (rend < frag.size() && isIdentChar(frag[rend])) {
+                                    ++rend;
+                                }
+                                std::string rhsRaw;
+                                if (rawArgFor(frag.substr(bi, rend - bi), rhsRaw)) {
+                                    substituted.append(rhsRaw);
+                                } else {
+                                    substituted.append(frag.substr(bi, rend - bi));
+                                }
+                                bi = rend;
+                                continue;
+                            }
+                            if (std::isdigit(static_cast<unsigned char>(frag[bi])) != 0) {
+                                size_t rend = bi + 1;
+                                while (rend < frag.size() && (isIdentChar(frag[rend]) || frag[rend] == '.' || frag[rend] == '\'')) {
+                                    ++rend;
+                                }
+                                substituted.append(frag.substr(bi, rend - bi));
+                                bi = rend;
+                                continue;
+                            }
+                        }
+                        continue;
+                    }
+                    if (isIdentStart(bc)) {
+                        size_t pend = bi + 1;
+                        while (pend < frag.size() && isIdentChar(frag[pend])) {
                             ++pend;
                         }
+                        const std::string_view tok = frag.substr(bi, pend - bi);
+                        if (def.isVariadic && tok == "__VA_OPT__") {
+                            size_t op = pend;
+                            while (op < frag.size() && (frag[op] == ' ' || frag[op] == '\t')) {
+                                ++op;
+                            }
+                            if (op < frag.size() && frag[op] == '(') {
+                                int vDepth = 1;
+                                size_t vScan = op + 1;
+                                bool vStr = false;
+                                bool vChar = false;
+                                while (vScan < frag.size() && vDepth > 0) {
+                                    const char vc = frag[vScan];
+                                    if (vStr) {
+                                        if (vc == '\\' && vScan + 1 < frag.size()) {
+                                            vScan += 2;
+                                            continue;
+                                        }
+                                        if (vc == '"') {
+                                            vStr = false;
+                                        }
+                                    } else if (vChar) {
+                                        if (vc == '\\' && vScan + 1 < frag.size()) {
+                                            vScan += 2;
+                                            continue;
+                                        }
+                                        if (vc == '\'') {
+                                            vChar = false;
+                                        }
+                                    } else if (vc == '"') {
+                                        vStr = true;
+                                    } else if (vc == '\'') {
+                                        vChar = true;
+                                    } else if (vc == '(') {
+                                        ++vDepth;
+                                    } else if (vc == ')') {
+                                        --vDepth;
+                                        if (vDepth == 0) {
+                                            break;
+                                        }
+                                    }
+                                    ++vScan;
+                                }
+                                if (vDepth == 0) {
+                                    if (hasVaArgs) {
+                                        const std::string_view optBody = frag.substr(op + 1, vScan - op - 1);
+                                        substituted.append(self(self, optBody));
+                                    } else if (!substituted.empty() && (substituted.back() == ' ' || substituted.back() == '\t')) {
+                                        substituted.pop_back();
+                                    }
+                                    bi = vScan + 1;
+                                    continue;
+                                }
+                            }
+                        }
+                        size_t nextNonWs = pend;
+                        while (nextNonWs < frag.size() && (frag[nextNonWs] == ' ' || frag[nextNonWs] == '\t')) {
+                            ++nextNonWs;
+                        }
+                        const bool followedByPaste = (nextNonWs + 1 < frag.size() && frag[nextNonWs] == '#' && frag[nextNonWs + 1] == '#');
                         std::string rawVal;
-                        if (rawArgFor(body.substr(pid, pend - pid), rawVal)) {
-                            substituted.append(stringifyMacroArg(rawVal));
-                            bi = pend;
-                            continue;
-                        }
-                    }
-                }
-                if (bc == '#' && bi + 1 < body.size() && body[bi + 1] == '#') {
-                    while (!substituted.empty() && (substituted.back() == ' ' || substituted.back() == '\t')) {
-                        substituted.pop_back();
-                    }
-                    bi += 2;
-                    while (bi < body.size() && (body[bi] == ' ' || body[bi] == '\t')) {
-                        ++bi;
-                    }
-                    if (bi < body.size() && isIdentStart(body[bi])) {
-                        size_t rend = bi + 1;
-                        while (rend < body.size() && isIdentChar(body[rend])) {
-                            ++rend;
-                        }
-                        std::string rhsRaw;
-                        if (rawArgFor(body.substr(bi, rend - bi), rhsRaw)) {
-                            substituted.append(rhsRaw);
-                            bi = rend;
-                            continue;
-                        }
-                    }
-                    continue;
-                }
-                if (isIdentStart(bc)) {
-                    size_t pend = bi + 1;
-                    while (pend < body.size() && isIdentChar(body[pend])) {
-                        ++pend;
-                    }
-                    const std::string_view tok = body.substr(bi, pend - bi);
-                    size_t nextNonWs = pend;
-                    while (nextNonWs < body.size() && (body[nextNonWs] == ' ' || body[nextNonWs] == '\t')) {
-                        ++nextNonWs;
-                    }
-                    const bool followedByPaste = (nextNonWs + 1 < body.size() && body[nextNonWs] == '#' && body[nextNonWs + 1] == '#');
-                    std::string rawVal;
-                    if (rawArgFor(tok, rawVal)) {
-                        if (followedByPaste) {
-                            substituted.append(rawVal);
+                        if (rawArgFor(tok, rawVal)) {
+                            if (followedByPaste) {
+                                substituted.append(rawVal);
+                            } else {
+                                substituted.append(expandMacrosImpl(rawVal, active, depth + 1));
+                            }
                         } else {
-                            substituted.append(expandMacrosImpl(rawVal, active, depth + 1));
+                            substituted.append(tok);
                         }
-                    } else {
-                        substituted.append(tok);
+                        bi = pend;
+                        continue;
                     }
-                    bi = pend;
-                    continue;
+                    substituted.push_back(bc);
+                    ++bi;
                 }
-                substituted.push_back(bc);
-                ++bi;
-            }
+                return substituted;
+            };
+
+            const std::string substituted = substituteFragment(substituteFragment, def.body);
 
             active.insert(ident);
             out.append(expandMacrosImpl(substituted, active, depth + 1));

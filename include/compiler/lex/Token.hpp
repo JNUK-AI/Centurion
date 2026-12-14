@@ -12,6 +12,17 @@
 namespace compiler {
 
 /**
+ * @brief Character or string literal encoding prefix kind.
+ */
+enum class LiteralEncoding {
+    Ordinary, ///< Ordinary narrow literal encoding.
+    Utf8, ///< UTF-8 u8 literal encoding.
+    Utf16, ///< UTF-16 u literal encoding.
+    Utf32, ///< UTF-32 U literal encoding.
+    Wide ///< Wide L literal encoding.
+};
+
+/**
  * @brief Lexical token kinds for the C++23 compiler front-end.
  */
 enum class TokenKind {
@@ -91,6 +102,18 @@ enum class TokenKind {
     KwNew, ///< Keyword new.
     KwDelete, ///< Keyword delete.
     KwAttribute, ///< GNU __attribute__ extension keyword.
+    KwUnion, ///< Keyword union.
+    KwProtected, ///< Keyword protected.
+    KwFriend, ///< Keyword friend.
+    KwMutable, ///< Keyword mutable.
+    KwExplicit, ///< Keyword explicit.
+    KwConstinit, ///< Keyword constinit.
+    KwThreadLocal, ///< Keyword thread_local.
+    KwAlignas, ///< Keyword alignas.
+    KwChar8, ///< Keyword char8_t.
+    KwChar16, ///< Keyword char16_t.
+    KwChar32, ///< Keyword char32_t.
+    KwWchar, ///< Keyword wchar_t.
     LParen, ///< Left parenthesis '('.
     RParen, ///< Right parenthesis ')'.
     LBrace, ///< Left brace '{'.
@@ -102,8 +125,10 @@ enum class TokenKind {
     Colon, ///< Colon ':'.
     ColonColon, ///< Scope resolution '::'.
     Dot, ///< Member access '.'.
+    DotStar, ///< Pointer-to-member access '.*'.
     Ellipsis, ///< Variadic ellipsis '...'.
     Arrow, ///< Pointer member access '->'.
+    ArrowStar, ///< Pointer-to-member arrow access '->*'.
     Question, ///< Ternary operator '?'.
     Plus, ///< Plus '+'.
     Minus, ///< Minus '-'.
@@ -137,7 +162,8 @@ enum class TokenKind {
     Less, ///< Less than '<'.
     LessEqual, ///< Less or equal '<='.
     Greater, ///< Greater than '>'.
-    GreaterEqual ///< Greater or equal '>='.
+    GreaterEqual, ///< Greater or equal '>='.
+    Spaceship ///< Three-way comparison '<=>'.
 };
 
 /**
@@ -153,6 +179,10 @@ struct Token {
     bool isLong { false }; ///< True if integer literal has l/L suffix.
     double floatValue { 0.0 }; ///< Parsed IEEE-754 floating-point literal value.
     bool isFloat32 { false }; ///< True if floating-point literal has f/F suffix.
+    LiteralEncoding encoding { LiteralEncoding::Ordinary }; ///< Literal encoding prefix.
+    bool isSizeSuffix { false }; ///< True if integer literal has z/Z suffix.
+    bool isLongDouble { false }; ///< True if floating-point literal has l/L suffix.
+    std::string udlSuffix; ///< Optional user-defined literal suffix identifier.
 };
 
 } // namespace compiler
