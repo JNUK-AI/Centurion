@@ -205,5 +205,111 @@ int main()
         }
     }
 
+    {
+        // Deleted function, overload, method, and constructor rejection + statement attributes.
+        const char* badDeleted[] = {
+            "void nope(int) = delete;\nint main() { nope(1); return 0; }\n",
+            "void f(int) = delete;\nint f(long x) { return static_cast<int>(x); }\nint main() { f(1); return 0; }\n",
+            "struct M { void kill(int) = delete; };\nint main() { M m; m.kill(1); return 0; }\n",
+            "struct C { C(int) = delete; };\nint main() { C c(1); return 0; }\n",
+        };
+        for (const char* src : badDeleted) {
+            compiler::ASTContext ctx;
+            compiler::DiagnosticsEngine diag;
+            compiler::TranslationUnit* tu = nullptr;
+            COMPILER_EXPECT_TRUE(compileToAST(src, ctx, tu, diag));
+            compiler::Sema sema(target, diag);
+            COMPILER_EXPECT_FALSE(sema.analyze(tu));
+            COMPILER_EXPECT_TRUE(diag.hasErrors());
+            COMPILER_EXPECT_TRUE(diag.diagnostics().back().id == compiler::DiagnosticId::DeletedFunctionCall);
+        }
+
+        compiler::ASTContext ctx;
+        compiler::DiagnosticsEngine diag;
+        compiler::TranslationUnit* tu = nullptr;
+        COMPILER_EXPECT_TRUE(compileToAST(
+            "int f(int) = delete;\n"
+            "int f(long x) { return static_cast<int>(x); }\n"
+            "[[nodiscard]] int ok(int x) {\n"
+            "  [[assume(x > 0)]];\n"
+            "  [[likely]] if (x > 0) { return f(1L) + x; }\n"
+            "  return 0;\n"
+            "}\n"
+            "int main() { return ok(4); }\n",
+            ctx, tu, diag));
+        compiler::Sema sema(target, diag);
+        COMPILER_EXPECT_TRUE(sema.analyze(tu));
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+        compiler::ABIInfo abi(target);
+        const compiler::HIRModule mod = compiler::HIRLowerer::lower(*tu, abi);
+        COMPILER_EXPECT_TRUE(compiler::HIRVerifier::verify(mod, diag));
+    }
+
+    {
+        // Variadic class/alias/variable templates, sizeof...(Args), recursive variadic functions, and pack expansion.
+        compiler::ASTContext ctx;
+        compiler::DiagnosticsEngine diag;
+        compiler::TranslationUnit* tu = nullptr;
+        const std::string src = "template <typename...> using void_t = void;\n"
+                                "template <typename... Args> struct Count;\n"
+                                "template <> struct Count<> { static constexpr int value = 0; };\n"
+                                "template <typename Head, typename... Tail>\n"
+                                "struct Count<Head, Tail...> { static constexpr int value = 1 + Count<Tail...>::value; };\n"
+                                "template <typename... Args> inline constexpr int pack_count_v = static_cast<int>(sizeof...(Args));\n"
+                                "static_assert(Count<>::value == 0, \"empty count\");\n"
+                                "static_assert(Count<int>::value == 1, \"one count\");\n"
+                                "static_assert(Count<int, long, double>::value == 3, \"three count\");\n"
+                                "static_assert(pack_count_v<> == 0, \"var tmpl 0\");\n"
+                                "static_assert(pack_count_v<int, long> == 2, \"var tmpl 2\");\n"
+                                "template <typename... Args>\n"
+                                "constexpr int fn_count(Args... args) { return static_cast<int>(sizeof...(args)); }\n"
+                                "static_assert(fn_count() == 0, \"fn_count 0\");\n"
+                                "static_assert(fn_count(1, 2, 3) == 3, \"fn_count 3\");\n"
+                                "constexpr int csum() { return 0; }\n"
+                                "template <typename T, typename... Rest>\n"
+                                "constexpr int csum(T first, Rest... rest) { return first + csum(rest...); }\n"
+                                "static_assert(csum(1, 2, 3, 4) == 10, \"constexpr csum\");\n"
+                                "int add3(int a, int b, int c) { return a + b + c; }\n"
+                                "template <typename... Args>\n"
+                                "int forward_inc(Args... args) { return add3((args + 1)...); }\n"
+                                "int sum() { return 0; }\n"
+                                "template <typename T, typename... Rest>\n"
+                                "int sum(T first, Rest... rest) { return first + sum(rest...); }\n"
+                                "int main() {\n"
+                                "  void_t<int, double>* p = nullptr;\n"
+                                "  (void)p;\n"
+                                "  return sum() + sum(7) + sum(10, 20, 30) + forward_inc(1, 2, 3) + fn_count();\n"
+                                "}\n";
+        COMPILER_EXPECT_TRUE(compileToAST(src, ctx, tu, diag));
+        compiler::Sema sema(target, diag);
+        COMPILER_EXPECT_TRUE(sema.analyze(tu));
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+        compiler::ABIInfo abi(target);
+        const compiler::HIRModule mod = compiler::HIRLowerer::lower(*tu, abi);
+        COMPILER_EXPECT_TRUE(compiler::HIRVerifier::verify(mod, diag));
+    }
+
+    {
+        // Negative C++23 checks: identical partial spec, unrelated template struct ptr init, unspecialized template var.
+        const char* badCases[] = {
+            "template <typename T, typename... Ts> struct X1;\n"
+            "template <typename T, typename... Ts> struct X1<T, Ts...> {};\n",
+            "template <typename... Ts> struct Tuple;\n"
+            "Tuple<int, char>* t2a;\n"
+            "Tuple<int, double>* t2b = t2a;\n",
+            "template <typename T> struct Box { T v; };\n"
+            "int main() { Box b; return 0; }\n",
+        };
+        for (const char* src : badCases) {
+            compiler::ASTContext ctx;
+            compiler::DiagnosticsEngine diag;
+            compiler::TranslationUnit* tu = nullptr;
+            COMPILER_EXPECT_TRUE(compileToAST(src, ctx, tu, diag));
+            compiler::Sema sema(target, diag);
+            COMPILER_EXPECT_FALSE(sema.analyze(tu));
+            COMPILER_EXPECT_TRUE(diag.hasErrors());
+        }
+    }
+
     return 0;
 }

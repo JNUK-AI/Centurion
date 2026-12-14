@@ -383,5 +383,43 @@ int main() {
         COMPILER_EXPECT_FALSE(errRes.success);
     }
 
+    // 8. Variadic templates E2E: sizeof...(Args), recursive sum, and pack expansion forwarding.
+    {
+        const std::string src = R"(
+template <typename... Args>
+int count_args(Args&&... args) {
+    return static_cast<int>(sizeof...(Args));
+}
+
+int sum() { return 0; }
+
+template <typename T, typename... Rest>
+int sum(T first, Rest... rest) {
+    return first + sum(rest...);
+}
+
+int add3(int a, int b, int c) {
+    return a + b + c;
+}
+
+template <typename... Args>
+int forward_add(Args... args) {
+    return add3((args + 1)...);
+}
+
+int main() {
+    if (count_args() != 0 || count_args(1, 2, 3) != 3) {
+        return 1;
+    }
+    int s = sum(10, 20, 12); // 42
+    int f = forward_add(1, 2, 3); // (1+1)+(2+1)+(3+1) = 9
+    return s + f; // 51
+}
+)";
+        const auto res = compileHosted(src);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "variadic_pack_e2e"), 51);
+    }
+
     return 0;
 }

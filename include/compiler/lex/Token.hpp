@@ -102,6 +102,7 @@ enum class TokenKind {
     Colon, ///< Colon ':'.
     ColonColon, ///< Scope resolution '::'.
     Dot, ///< Member access '.'.
+    Ellipsis, ///< Variadic ellipsis '...'.
     Arrow, ///< Pointer member access '->'.
     Question, ///< Ternary operator '?'.
     Plus, ///< Plus '+'.

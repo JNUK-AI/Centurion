@@ -52,9 +52,10 @@ private:
     /**
      * @brief Parse a template declaration or specialization.
      * @param tu Output translation unit.
+     * @param enclosingStructName Enclosing struct name when parsing inside a class body.
      * @return True on success.
      */
-    bool parseTemplateDecl(TranslationUnit* tu);
+    bool parseTemplateDecl(TranslationUnit* tu, const std::string& enclosingStructName = "");
 
     /**
      * @brief Parse a struct or class definition or forward declaration.
@@ -123,6 +124,15 @@ private:
     Expr* parseRequiresExpr();
 
     /**
+     * @brief Parse a declaration ending, defaulted/deleted/pure specifier, or function body.
+     * @param fn Target function, constructor, destructor, or method declaration.
+     * @param allowDefault True to accept = default; specifiers.
+     * @param allowPureVirtual True to accept = 0; pure virtual specifiers.
+     * @return True if a valid ending or compound body was parsed.
+     */
+    bool parseFunctionBodyOrEnding(FunctionDecl* fn, bool allowDefault, bool allowPureVirtual);
+
+    /**
      * @brief Parse optional [[...]] or __attribute__((...)) annotations.
      * @param outPacked Set to true if packed attribute is present.
      */
@@ -141,13 +151,17 @@ private:
      * @param outScopeArgs Template arguments on each scope component.
      * @param outName Final identifier.
      * @param outArgs Template arguments on final identifier.
+     * @param outHasArgs Optional output flag indicating explicit terminal template arguments.
+     * @param outScopeHasArgs Optional output flags indicating explicit template arguments per scope.
      * @return True on success.
      */
     bool parseQualifiedName(
         std::vector<std::string>& outScopes,
         std::vector<std::vector<Type>>& outScopeArgs,
         std::string& outName,
-        std::vector<Type>& outArgs);
+        std::vector<Type>& outArgs,
+        bool* outHasArgs = nullptr,
+        std::vector<bool>* outScopeHasArgs = nullptr);
 
     /**
      * @brief Parse a braced compound statement block.

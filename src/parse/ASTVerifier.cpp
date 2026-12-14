@@ -102,10 +102,20 @@ namespace {
             return verifyExpr(cast->expr, diag);
         }
         if (const auto* sz = dynamic_cast<const SizeofExpr*>(expr)) {
+            if (sz->isPackSize) {
+                if (sz->packName.empty()) {
+                    diag.emitError(DiagnosticId::VerifierFailure, sz->location, "Empty sizeof pack name");
+                    return false;
+                }
+                return true;
+            }
             if (!sz->isType) {
                 return verifyExpr(sz->queryExpr, diag);
             }
             return true;
+        }
+        if (const auto* pe = dynamic_cast<const PackExpansionExpr*>(expr)) {
+            return verifyExpr(pe->pattern, diag);
         }
         if (dynamic_cast<const AlignofExpr*>(expr) != nullptr) {
             return true;

@@ -87,6 +87,8 @@ int main()
             compiler::DiagnosticId::MissingReturnStatement,
             compiler::DiagnosticId::InvalidRedZoneAccess,
             compiler::DiagnosticId::InvalidKernelRelocation,
+            compiler::DiagnosticId::AmbiguousOverload,
+            compiler::DiagnosticId::DeletedFunctionCall,
             compiler::DiagnosticId::VerifierFailure,
         };
         for (const auto id : allIds) {

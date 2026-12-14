@@ -237,5 +237,143 @@ int main()
         COMPILER_EXPECT_TRUE(tu->functions[2]->params.empty());
     }
 
+    {
+        // Declaration-only ctors, = delete / = default, and C++23 statement/function attributes.
+        compiler::SourceManager sm;
+        compiler::DiagnosticsEngine diag;
+        const std::string src = "struct D {\n"
+                                "  D(const D&);\n"
+                                "  D(D&&) = delete;\n"
+                                "  constexpr D(int) = default;\n"
+                                "  ~D() = delete;\n"
+                                "  operator bool() const = delete;\n"
+                                "  void m(int) = delete;\n"
+                                "};\n"
+                                "void free_del(int) = delete;\n"
+                                "[[nodiscard]] int attr_fn(int x) {\n"
+                                "  [[assume(x > 0 && x < 100)]];\n"
+                                "  [[maybe_unused]] int y = x;\n"
+                                "  [[likely]] if (y > 0) {\n"
+                                "    return y;\n"
+                                "  }\n"
+                                "  return 0;\n"
+                                "}\n";
+        const uint32_t fid = sm.addFile("item2.cpp", src);
+        compiler::Lexer lexer(sm, diag, fid);
+        auto tokens = lexer.tokenize();
+        compiler::ASTContext ctx;
+        compiler::Parser parser(tokens, ctx, diag);
+        auto* tu = parser.parseTranslationUnit();
+        COMPILER_EXPECT_TRUE(tu != nullptr);
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+        COMPILER_EXPECT_TRUE(compiler::ASTVerifier::verify(tu, diag));
+        COMPILER_EXPECT_EQ(tu->structs.size(), 1u);
+        COMPILER_EXPECT_EQ(tu->structs[0]->methods.size(), 6u);
+        COMPILER_EXPECT_TRUE(tu->structs[0]->methods[0]->isDeclarationOnly);
+        COMPILER_EXPECT_FALSE(tu->structs[0]->methods[0]->isDeleted);
+        COMPILER_EXPECT_TRUE(tu->structs[0]->methods[1]->isDeleted);
+        COMPILER_EXPECT_TRUE(tu->structs[0]->methods[2]->isDefaulted);
+        COMPILER_EXPECT_TRUE(tu->structs[0]->methods[3]->isDeleted);
+        COMPILER_EXPECT_TRUE(tu->structs[0]->methods[4]->isDeleted);
+        COMPILER_EXPECT_TRUE(tu->structs[0]->methods[5]->isDeleted);
+        COMPILER_EXPECT_EQ(tu->functions.size(), 2u);
+        COMPILER_EXPECT_TRUE(tu->functions[0]->isDeleted);
+        COMPILER_EXPECT_FALSE(tu->functions[1]->isDeleted);
+    }
+
+    {
+        // Lexing '...' as TokenKind::Ellipsis and preserving '.' / '..'.
+        compiler::SourceManager sm;
+        compiler::DiagnosticsEngine diag;
+        const uint32_t fid = sm.addFile("ellipsis_lex.cpp", "a.b a..b ...");
+        compiler::Lexer lexer(sm, diag, fid);
+        const auto tokens = lexer.tokenize();
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+        COMPILER_EXPECT_TRUE(tokens.size() >= 8u);
+        COMPILER_EXPECT_TRUE(tokens[1].kind == compiler::TokenKind::Dot);
+        COMPILER_EXPECT_TRUE(tokens[4].kind == compiler::TokenKind::Dot);
+        COMPILER_EXPECT_TRUE(tokens[5].kind == compiler::TokenKind::Dot);
+        COMPILER_EXPECT_TRUE(tokens[7].kind == compiler::TokenKind::Ellipsis);
+        COMPILER_EXPECT_EQ(tokens[7].lexeme, std::string("..."));
+    }
+
+    {
+        // Parsing variadic template parameter packs, pack expansions, sizeof..., catch(...), and empty <>.
+        compiler::SourceManager sm;
+        compiler::DiagnosticsEngine diag;
+        const std::string src = "template <typename... Args>\n"
+                                "struct Tuple {};\n"
+                                "template <typename...>\n"
+                                "using void_t = void;\n"
+                                "template <typename T, typename... Rest>\n"
+                                "struct List {};\n"
+                                "template <typename T, typename... Rest>\n"
+                                "struct List<T, Rest...> {};\n"
+                                "template <int... Ns>\n"
+                                "struct IntSeq {};\n"
+                                "template <typename... Args>\n"
+                                "int count(Args&&... args) {\n"
+                                "  return static_cast<int>(sizeof...(Args));\n"
+                                "}\n"
+                                "template <typename T, typename... Rest>\n"
+                                "int sum(T first, Rest... rest) {\n"
+                                "  return first + sum(rest...);\n"
+                                "}\n"
+                                "struct Box {\n"
+                                "  template <typename... Ts>\n"
+                                "  Box(Ts&&... xs) {}\n"
+                                "};\n"
+                                "int test_calls() {\n"
+                                "  Tuple<> t;\n"
+                                "  try { throw 1; } catch (...) { }\n"
+                                "  return count<>();\n"
+                                "}\n";
+        const uint32_t fid = sm.addFile("item3_variadic.cpp", src);
+        compiler::Lexer lexer(sm, diag, fid);
+        auto tokens = lexer.tokenize();
+        compiler::ASTContext ctx;
+        compiler::Parser parser(tokens, ctx, diag);
+        auto* tu = parser.parseTranslationUnit();
+        COMPILER_EXPECT_TRUE(tu != nullptr);
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+        COMPILER_EXPECT_TRUE(compiler::ASTVerifier::verify(tu, diag));
+        COMPILER_EXPECT_EQ(tu->templates.size(), 8u);
+        COMPILER_EXPECT_TRUE(tu->templates[0]->params[0].isParameterPack);
+        COMPILER_EXPECT_TRUE(tu->templates[1]->params[0].isParameterPack);
+        COMPILER_EXPECT_FALSE(tu->templates[3]->params[0].isParameterPack);
+        COMPILER_EXPECT_TRUE(tu->templates[3]->params[1].isParameterPack);
+        COMPILER_EXPECT_EQ(tu->templates[3]->specializationArgs.size(), 2u);
+        COMPILER_EXPECT_TRUE(tu->templates[3]->specializationArgs[1].isPackExpansion);
+        COMPILER_EXPECT_TRUE(tu->templates[4]->params[0].isParameterPack);
+        COMPILER_EXPECT_TRUE(tu->templates[5]->templatedFunction->params[0].isPackExpansion);
+        COMPILER_EXPECT_TRUE(tu->templates[6]->templatedFunction->params[1].isPackExpansion);
+        COMPILER_EXPECT_TRUE(tu->templates[7]->templatedFunction->isConstructor);
+        COMPILER_EXPECT_TRUE(tu->templates[7]->templatedFunction->params[0].isPackExpansion);
+        COMPILER_EXPECT_EQ(tu->structs.size(), 1u);
+        COMPILER_EXPECT_EQ(tu->functions.size(), 1u);
+        auto* retCount = dynamic_cast<const compiler::ReturnStmt*>(tu->templates[5]->templatedFunction->body->statements[0]);
+        COMPILER_EXPECT_TRUE(retCount != nullptr);
+        auto* szCast = dynamic_cast<const compiler::CastExpr*>(retCount->value);
+        COMPILER_EXPECT_TRUE(szCast != nullptr);
+        auto* szPack = dynamic_cast<const compiler::SizeofExpr*>(szCast->expr);
+        COMPILER_EXPECT_TRUE(szPack != nullptr);
+        COMPILER_EXPECT_TRUE(szPack->isPackSize);
+        COMPILER_EXPECT_EQ(szPack->packName, std::string("Args"));
+    }
+
+    {
+        // Reject pack expansion on [[assume(...)]] attribute.
+        compiler::SourceManager sm;
+        compiler::DiagnosticsEngine diag;
+        const uint32_t fid = sm.addFile("assume_pack_err.cpp", "template <int... args> void f() { [[assume((args > 0))...]]; }\n");
+        compiler::Lexer lexer(sm, diag, fid);
+        auto tokens = lexer.tokenize();
+        compiler::ASTContext ctx;
+        compiler::Parser parser(tokens, ctx, diag);
+        auto* tu = parser.parseTranslationUnit();
+        COMPILER_EXPECT_TRUE(tu == nullptr);
+        COMPILER_EXPECT_TRUE(diag.hasErrors());
+    }
+
     return 0;
 }

@@ -528,6 +528,12 @@ Token Lexer::nextToken()
     case ';':
         return Token { TokenKind::Semicolon, ";", loc, 0, false, false, false };
     case '.':
+        // [ISO/IEC 14882:2024 §5.12] Lex three consecutive dots as an ellipsis token.
+        if (peek() == '.' && peek(1) == '.') {
+            advance();
+            advance();
+            return Token { TokenKind::Ellipsis, "...", loc, 0, false, false, false };
+        }
         return Token { TokenKind::Dot, ".", loc, 0, false, false, false };
     case '?':
         return Token { TokenKind::Question, "?", loc, 0, false, false, false };

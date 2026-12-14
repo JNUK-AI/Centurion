@@ -98,6 +98,8 @@ std::string_view DiagnosticsEngine::templateFor(DiagnosticId id)
         return "Template argument does not satisfy the concept constraint.";
     case DiagnosticId::AmbiguousOverload:
         return "Function call matches more than one overload.";
+    case DiagnosticId::DeletedFunctionCall:
+        return "Program calls a deleted function.";
     case DiagnosticId::ConstEvalRequired:
         return "Consteval function requires compile-time constant arguments.";
     case DiagnosticId::ExceptionsDisabled:

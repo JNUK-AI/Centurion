@@ -36,6 +36,7 @@ enum class DiagnosticId {
     InvalidInlineAsm, ///< Invalid inline assembly template or constraint.
     ConstraintNotSatisfied, ///< Template argument does not satisfy a concept constraint.
     AmbiguousOverload, ///< Overload call matches more than one candidate equally.
+    DeletedFunctionCall, ///< Program calls a deleted function.
     ConstEvalRequired, ///< Immediate consteval call requires constant arguments.
     ExceptionsDisabled, ///< Target configuration disables exceptions.
     RttiDisabled, ///< Target configuration disables runtime type information.

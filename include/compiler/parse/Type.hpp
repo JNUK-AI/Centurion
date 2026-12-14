@@ -60,6 +60,8 @@ struct Type {
     std::string structName; ///< Qualified struct, enum, or template parameter name.
     std::string memberTypeName; ///< Optional nested member type alias name.
     std::vector<Type> templateArgs; ///< Template arguments when structName names a template.
+    bool hasTemplateArgs { false }; ///< True when explicit template angle brackets appear.
+    bool isPackExpansion { false }; ///< True when type pattern expands a parameter pack.
     uint64_t arrayLength { 0 }; ///< Non-zero fixed array element count.
     std::string arrayLengthParam; ///< Optional non-type template parameter name for array length.
 

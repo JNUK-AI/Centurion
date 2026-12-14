@@ -159,8 +159,10 @@ struct DeclRefExpr : Expr {
 struct QualifiedRefExpr : Expr {
     std::vector<std::string> scopes; ///< Scope components before final identifier.
     std::vector<std::vector<Type>> scopeTemplateArgs; ///< Optional template arguments per scope segment.
+    std::vector<bool> scopeHasTemplateArgs; ///< Flags marking explicit template angle brackets per scope.
     std::string name; ///< Final identifier name.
     std::vector<Type> templateArgs; ///< Optional template arguments on final identifier.
+    bool hasTemplateArgs { false }; ///< True when terminal name has explicit template angle brackets.
     std::string resolvedQualifiedName; ///< Resolved canonical symbol or constant name.
 };
 
@@ -224,9 +226,18 @@ struct CastExpr : Expr {
  */
 struct SizeofExpr : Expr {
     bool isType { true }; ///< True for sizeof(Type), false for sizeof(expr).
+    bool isPackSize { false }; ///< True for sizeof...(Pack) pack-size query.
     Type queryType; ///< Target type when isType is true.
     Expr* queryExpr { nullptr }; ///< Target expression when isType is false.
-    uint64_t computedSize { 0 }; ///< Byte size resolved by Sema.
+    std::string packName; ///< Parameter pack name when isPackSize is true.
+    uint64_t computedSize { 0 }; ///< Byte size or element count resolved by Sema.
+};
+
+/**
+ * @brief Pack expansion expression pattern (expr...).
+ */
+struct PackExpansionExpr : Expr {
+    Expr* pattern { nullptr }; ///< Expression pattern expanded once per pack element.
 };
 
 /**
@@ -274,6 +285,7 @@ struct CallExpr : Expr {
     std::string callee; ///< Target function identifier.
     Expr* calleeExpr { nullptr }; ///< Optional MemberExpr or QualifiedRefExpr target.
     std::vector<Type> templateArgs; ///< Explicit template arguments on call.
+    bool hasTemplateArgs { false }; ///< True when call specifies explicit template angle brackets.
     std::vector<Expr*> args; ///< Argument expression list.
     std::string resolvedCallee; ///< Canonical function name resolved by Sema.
     bool hasConstevalValue { false }; ///< True if consteval call folded to constant.
@@ -480,6 +492,7 @@ struct ParamDecl {
     SourceLocation location; ///< Source position of parameter declaration.
     Type richType { Type::fromTypeKind(TypeKind::Int32) }; ///< Full C++23 parameter type.
     bool isExplicitObject { false }; ///< True for C++23 explicit object this parameter.
+    bool isPackExpansion { false }; ///< True when parameter declares a function parameter pack.
 };
 
 /**
@@ -616,6 +629,8 @@ struct FunctionDecl : ASTNode {
     std::vector<MemberInit> memberInits; ///< Constructor member initializers.
     CompoundStmt* body { nullptr }; ///< Function body, or nullptr if forward decl.
     bool isDeclarationOnly { false }; ///< True for prototype without body.
+    bool isDeleted { false }; ///< True if function is marked deleted.
+    bool isDefaulted { false }; ///< True if function is marked defaulted.
     bool isInline { false }; ///< True if declared inline.
     bool isConstexpr { false }; ///< True if declared constexpr.
     bool isConsteval { false }; ///< True if declared consteval.
@@ -714,6 +729,7 @@ struct GlobalVarDecl : ASTNode {
  */
 struct TemplateParam {
     bool isTypeParam { true }; ///< True for typename/class T, false for value param.
+    bool isParameterPack { false }; ///< True when template parameter declares a parameter pack.
     Type nonType; ///< Value parameter type when isTypeParam is false.
     std::string name; ///< Parameter identifier.
     bool hasDefault { false }; ///< True when a default template type argument is present.
