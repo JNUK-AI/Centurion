@@ -1,0 +1,763 @@
+#!/usr/bin/env python3
+"""Run Layer 1 (Clang/GCC C++23) and Layer 2 (libc++ stdlib) black-box conformance suites."""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import dataclasses
+import datetime
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+CPP_SOURCE_SUFFIXES = {".cpp", ".cc", ".cxx", ".C", ".c++"}
+
+CLANG_CPP23_ERR_RE = re.compile(
+    r"\b(?:expected|cxx23|since-cxx(?:11|14|17|20|23)|cxx20-23)-(?:error|warning-error)\b"
+)
+CLANG_STD_RUN_RE = re.compile(r"-std=(c\+\+[\w]+|gnu\+\+[\w]+)")
+CLANG_CPP23_STDS = {"c++23", "c++2b", "gnu++23", "gnu++2b"}
+CLANG_CPP26_ONLY_STDS = {"c++26", "c++2c", "gnu++26", "gnu++2c"}
+
+GCC_DG_DO_RE = re.compile(r"\{\s*dg-do\s+(compile|run|link|assemble|preprocess)([^}]*)\}")
+GCC_DG_ERR_RE = re.compile(r"\{\s*dg-error\b([^}]*)\}")
+GCC_TARGET_CPP26_RE = re.compile(r"\bc\+\+2[6c]\b")
+GCC_OLD_ONLY_TARGET_RE = re.compile(r"\b(?:c\+\+98|c\+\+11|c\+\+14|c\+\+17|c\+\+20|c\+\+20_down)\b")
+
+LIBCXX_UNSUPPORTED_CPP23_RE = re.compile(r"//\s*UNSUPPORTED:.*\bc\+\+23\b")
+LIBCXX_REQUIRES_CPP26_RE = re.compile(r"//\s*REQUIRES:.*\bc\+\+2[6c]\b")
+
+
+@dataclasses.dataclass(frozen=True)
+class TestSpec:
+    """Classified conformance test specification."""
+
+    test_id: str
+    suite: str
+    bucket: str
+    path: pathlib.Path
+    kind: str  # positive_compile | positive_run | negative | skip
+    mode: str  # posixcc | host-header-audit
+
+
+@dataclasses.dataclass(frozen=True)
+class Outcome:
+    """Process result classification separating crashes and timeouts from diagnostics."""
+
+    status: str  # PASS | FAIL
+    crash: bool
+    timeout: bool
+    detail: str
+
+
+@dataclasses.dataclass(frozen=True)
+class TestResult:
+    """Completed conformance test result."""
+
+    test_id: str
+    suite: str
+    bucket: str
+    kind: str
+    mode: str
+    status: str  # PASS | FAIL | SKIP
+    crash: bool
+    timeout: bool
+    detail: str
+
+
+def read_text_lossy(path: pathlib.Path) -> str:
+    """Read a test source file safely regardless of encoding quirks."""
+    return path.read_text(encoding="utf-8", errors="replace")
+
+
+def parse_clang_test(
+    path: pathlib.Path,
+    test_id: str = "",
+    bucket: str = "",
+    mode: str = "posixcc",
+) -> TestSpec:
+    """Classify a Clang CXX test file from its lit/verify directives."""
+    tid = test_id or f"clang-cxx::{path.name}"
+    bkt = bucket or path.parent.name
+    if path.suffix not in CPP_SOURCE_SUFFIXES:
+        return TestSpec(tid, "clang-cxx", bkt, path, "skip", mode)
+
+    text = read_text_lossy(path)
+    lines = text.splitlines()
+
+    if "split-file" in text:
+        return TestSpec(tid, "clang-cxx", bkt, path, "skip", mode)
+
+    run_stds: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("//") and "UNSUPPORTED:" in stripped:
+            lower = stripped.lower()
+            if "linux" in lower or "c++23" in lower:
+                return TestSpec(tid, "clang-cxx", bkt, path, "skip", mode)
+        if stripped.startswith("//") and "RUN:" in stripped:
+            for m in CLANG_STD_RUN_RE.finditer(stripped):
+                run_stds.append(m.group(1).lower())
+
+    if run_stds:
+        has_cpp23_or_earlier = any(std not in CLANG_CPP26_ONLY_STDS for std in run_stds)
+        if not has_cpp23_or_earlier:
+            return TestSpec(tid, "clang-cxx", bkt, path, "skip", mode)
+
+    if CLANG_CPP23_ERR_RE.search(text):
+        return TestSpec(tid, "clang-cxx", bkt, path, "negative", mode)
+
+    return TestSpec(tid, "clang-cxx", bkt, path, "positive_compile", mode)
+
+
+def parse_gcc_test(
+    path: pathlib.Path,
+    test_id: str = "",
+    bucket: str = "",
+    mode: str = "posixcc",
+) -> TestSpec:
+    """Classify a GCC g++.dg test file from its DejaGnu directives."""
+    tid = test_id or f"gcc-cpp23::{path.name}"
+    bkt = bucket or path.parent.name
+    if path.suffix not in CPP_SOURCE_SUFFIXES:
+        return TestSpec(tid, "gcc-cpp23", bkt, path, "skip", mode)
+
+    text = read_text_lossy(path)
+    if "dg-additional-sources" in text or "dg-additional-files" in text:
+        return TestSpec(tid, "gcc-cpp23", bkt, path, "skip", mode)
+
+    do_action = "compile"
+    for m in GCC_DG_DO_RE.finditer(text):
+        do_action = m.group(1)
+        clause = m.group(2)
+        if GCC_TARGET_CPP26_RE.search(clause) and "c++23" not in clause:
+            return TestSpec(tid, "gcc-cpp23", bkt, path, "skip", mode)
+        if do_action == "preprocess":
+            return TestSpec(tid, "gcc-cpp23", bkt, path, "skip", mode)
+
+    for m in GCC_DG_ERR_RE.finditer(text):
+        clause = m.group(1)
+        if GCC_OLD_ONLY_TARGET_RE.search(clause) and "c++23" not in clause:
+            continue
+        if GCC_TARGET_CPP26_RE.search(clause) and "c++23" not in clause:
+            continue
+        return TestSpec(tid, "gcc-cpp23", bkt, path, "negative", mode)
+
+    if do_action == "run":
+        return TestSpec(tid, "gcc-cpp23", bkt, path, "positive_run", mode)
+    return TestSpec(tid, "gcc-cpp23", bkt, path, "positive_compile", mode)
+
+
+def parse_libcxx_test(
+    path: pathlib.Path,
+    test_id: str = "",
+    bucket: str = "",
+    mode: str = "posixcc",
+) -> TestSpec:
+    """Classify a libc++ test file from its filename convention and lit headers."""
+    suite_name = f"libcxx-stdlib[{mode}]"
+    tid = test_id or f"{suite_name}::{path.name}"
+    bkt = bucket or path.parent.name
+    name = path.name
+
+    if name.endswith(".sh.cpp") or not name.endswith(".cpp"):
+        return TestSpec(tid, suite_name, bkt, path, "skip", mode)
+
+    text = read_text_lossy(path)
+    if LIBCXX_UNSUPPORTED_CPP23_RE.search(text) or LIBCXX_REQUIRES_CPP26_RE.search(text):
+        return TestSpec(tid, suite_name, bkt, path, "skip", mode)
+
+    if name.endswith(".verify.cpp") or name.endswith(".compile.fail.cpp") or name.endswith(".fail.cpp"):
+        return TestSpec(tid, suite_name, bkt, path, "negative", mode)
+    if name.endswith(".compile.pass.cpp") or name.endswith(".link.pass.cpp"):
+        return TestSpec(tid, suite_name, bkt, path, "positive_compile", mode)
+    if name.endswith(".pass.cpp") or name.endswith(".run.pass.cpp"):
+        return TestSpec(tid, suite_name, bkt, path, "positive_run", mode)
+
+    return TestSpec(tid, suite_name, bkt, path, "skip", mode)
+
+
+def map_libcxx_header_bucket(rel_under_std: str) -> str | None:
+    """Map a libc++ test path under std/ to one of the 30 stdlib/ headers, or None."""
+    norm = rel_under_std.replace("\\", "/")
+    prefix_map: list[tuple[str, str]] = [
+        ("algorithms/", "algorithm"),
+        ("concepts/", "concepts"),
+        ("containers/sequences/array/", "array"),
+        ("containers/sequences/vector/", "vector"),
+        ("containers/views/views.span/", "span"),
+        ("diagnostics/assertions/", "cassert"),
+        ("iterators/", "iterator"),
+        ("language.support/cmp/", "compare"),
+        ("language.support/support.coroutines/", "coroutine"),
+        ("language.support/support.dynamic/", "new"),
+        ("language.support/support.exception/", "exception"),
+        ("language.support/support.limits/limits/", "limits"),
+        ("language.support/support.rtti/", "typeinfo"),
+        ("language.support/support.types/", "cstddef"),
+        ("language.support/cstdint/", "cstdint"),
+        ("language.support/support.runtime/", "cstdlib"),
+        ("language.support/support.start.term/", "cstdlib"),
+        ("numerics/bit/", "bit"),
+        ("numerics/c.math/", "cmath"),
+        ("numerics/numeric.ops/", "numeric"),
+        ("strings/basic.string/", "string"),
+        ("strings/string.view/", "string_view"),
+        ("utilities/expected/", "expected"),
+        ("utilities/function.objects/", "functional"),
+        ("utilities/memory/", "memory"),
+        ("utilities/meta/", "type_traits"),
+        ("utilities/optional/", "optional"),
+        ("utilities/utility/", "utility"),
+    ]
+    for prefix, header in prefix_map:
+        if norm.startswith(prefix):
+            return header
+    if norm.startswith("input.output/file.streams/c.files/"):
+        if "cstdio" in norm:
+            return "cstdio"
+        return None
+    if norm.startswith("strings/c.strings/"):
+        if "cstring" in norm:
+            return "cstring"
+        return None
+    return None
+
+
+def classify_process_result(
+    spec: TestSpec,
+    compile_rc: int | None,
+    run_rc: int | None,
+    timed_out: bool,
+    output_exists: bool,
+) -> Outcome:
+    """Classify subprocess return codes, treating crashes and timeouts as FAIL."""
+    if timed_out:
+        return Outcome("FAIL", crash=False, timeout=True, detail="timeout")
+
+    if compile_rc is None:
+        return Outcome("FAIL", crash=False, timeout=False, detail="missing compile exit code")
+
+    if compile_rc < 0 or compile_rc >= 128:
+        return Outcome("FAIL", crash=True, timeout=False, detail=f"compiler crash rc={compile_rc}")
+
+    if spec.kind == "negative":
+        if compile_rc == 1:
+            return Outcome("PASS", crash=False, timeout=False, detail="expected diagnostic rc=1")
+        if compile_rc == 0:
+            return Outcome("FAIL", crash=False, timeout=False, detail="unexpected compile success")
+        return Outcome("FAIL", crash=False, timeout=False, detail=f"non-diagnostic failure rc={compile_rc}")
+
+    if compile_rc != 0 or not output_exists:
+        return Outcome("FAIL", crash=False, timeout=False, detail=f"compile failed rc={compile_rc}")
+
+    if spec.kind == "positive_compile":
+        return Outcome("PASS", crash=False, timeout=False, detail="compile ok")
+
+    if run_rc is None:
+        return Outcome("FAIL", crash=False, timeout=False, detail="missing runtime exit code")
+    if run_rc < 0 or run_rc >= 128:
+        return Outcome("FAIL", crash=True, timeout=False, detail=f"runtime crash rc={run_rc}")
+    if run_rc != 0:
+        return Outcome("FAIL", crash=False, timeout=False, detail=f"runtime exit rc={run_rc}")
+    return Outcome("PASS", crash=False, timeout=False, detail="run ok")
+
+
+def execute_single_test(
+    spec: TestSpec,
+    posixcc: pathlib.Path,
+    host_cxx: pathlib.Path,
+    stdlib_dir: pathlib.Path,
+    cache_dir: pathlib.Path,
+    timeout_s: float,
+) -> TestResult:
+    """Execute one classified conformance test in an isolated temporary directory."""
+    if spec.kind == "skip":
+        return TestResult(spec.test_id, spec.suite, spec.bucket, spec.kind, spec.mode, "SKIP", False, False, "skipped")
+
+    libcxx_support = cache_dir / "llvm-project" / "libcxx" / "test" / "support"
+
+    with tempfile.TemporaryDirectory(prefix="posixcc_conf_") as tmp:
+        tmp_dir = pathlib.Path(tmp)
+        is_compile_only = spec.kind in {"positive_compile", "negative"}
+        out_path = tmp_dir / ("out.o" if is_compile_only else "out.exe")
+
+        if spec.mode == "host-header-audit":
+            cmd: list[str] = [
+                str(host_cxx),
+                "-std=c++23",
+                "-nostdinc++",
+                "-isystem",
+                str(stdlib_dir),
+                "-I",
+                str(spec.path.parent),
+                "-pedantic-errors",
+            ]
+            if libcxx_support.exists():
+                cmd.extend(["-I", str(libcxx_support)])
+            if is_compile_only:
+                cmd.append("-c")
+            cmd.extend([str(spec.path), "-o", str(out_path)])
+        else:
+            cmd = [
+                str(posixcc),
+                "--mode=hosted",
+                "-std=c++23",
+                "-c" if is_compile_only else "--emit-exe",
+                "-I",
+                str(spec.path.parent),
+                "-isystem",
+                str(stdlib_dir),
+            ]
+            if spec.suite.startswith("libcxx-stdlib") and libcxx_support.exists():
+                cmd.extend(["-I", str(libcxx_support)])
+            cmd.extend([str(spec.path), "-o", str(out_path)])
+
+        try:
+            comp_proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout_s,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            out = classify_process_result(spec, None, None, timed_out=True, output_exists=False)
+            return TestResult(spec.test_id, spec.suite, spec.bucket, spec.kind, spec.mode, out.status, out.crash, out.timeout, out.detail)
+
+        run_rc: int | None = None
+        timed_out = False
+        out_exists = out_path.exists()
+        if spec.kind == "positive_run" and comp_proc.returncode == 0 and out_exists:
+            try:
+                run_proc = subprocess.run(
+                    [str(out_path)],
+                    capture_output=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=timeout_s,
+                    check=False,
+                )
+                run_rc = run_proc.returncode
+            except subprocess.TimeoutExpired:
+                timed_out = True
+
+        out = classify_process_result(spec, comp_proc.returncode, run_rc, timed_out=timed_out, output_exists=out_exists)
+        return TestResult(spec.test_id, spec.suite, spec.bucket, spec.kind, spec.mode, out.status, out.crash, out.timeout, out.detail)
+
+
+def discover_tests(
+    cache_dir: pathlib.Path,
+    suites: set[str],
+    gcc_subdirs: list[str],
+    libcxx_mode: str,
+    bucket_filter: str,
+    max_tests_per_bucket: int,
+) -> list[TestSpec]:
+    """Discover and classify external conformance tests from the cache directory."""
+    specs: list[TestSpec] = []
+    bucket_counts: dict[tuple[str, str], int] = {}
+
+    def accept_spec(spec: TestSpec) -> None:
+        if bucket_filter and bucket_filter not in spec.bucket:
+            return
+        if max_tests_per_bucket > 0 and spec.kind != "skip":
+            key = (spec.suite, spec.bucket)
+            cnt = bucket_counts.get(key, 0)
+            if cnt >= max_tests_per_bucket:
+                return
+            bucket_counts[key] = cnt + 1
+        specs.append(spec)
+
+    if "clang-cxx" in suites:
+        cxx_root = cache_dir / "llvm-project" / "clang" / "test" / "CXX"
+        if cxx_root.exists():
+            for path in sorted(cxx_root.rglob("*")):
+                if not path.is_file() or path.suffix not in CPP_SOURCE_SUFFIXES:
+                    continue
+                rel = path.relative_to(cxx_root).as_posix()
+                bucket = rel.split("/")[0] if "/" in rel else "root"
+                accept_spec(parse_clang_test(path, test_id=f"clang-cxx::{rel}", bucket=bucket, mode="posixcc"))
+
+    if "gcc-cpp23" in suites:
+        dg_root = cache_dir / "gcc" / "gcc" / "testsuite" / "g++.dg"
+        if dg_root.exists():
+            for subdir in gcc_subdirs:
+                sub_path = dg_root / subdir
+                if not sub_path.exists():
+                    continue
+                for path in sorted(sub_path.rglob("*")):
+                    if not path.is_file() or path.suffix not in CPP_SOURCE_SUFFIXES:
+                        continue
+                    rel = path.relative_to(dg_root).as_posix()
+                    accept_spec(parse_gcc_test(path, test_id=f"gcc-cpp23::{rel}", bucket=subdir, mode="posixcc"))
+
+    if "libcxx-stdlib" in suites:
+        std_root = cache_dir / "llvm-project" / "libcxx" / "test" / "std"
+        if std_root.exists():
+            modes = ["host-header-audit", "posixcc"] if libcxx_mode == "both" else [libcxx_mode]
+            for path in sorted(std_root.rglob("*.cpp")):
+                if not path.is_file():
+                    continue
+                rel = path.relative_to(std_root).as_posix()
+                header_bucket = map_libcxx_header_bucket(rel)
+                if header_bucket is None:
+                    continue
+                for mode in modes:
+                    suite_name = f"libcxx-stdlib[{mode}]"
+                    accept_spec(
+                        parse_libcxx_test(
+                            path,
+                            test_id=f"{suite_name}::{rel}",
+                            bucket=header_bucket,
+                            mode=mode,
+                        )
+                    )
+
+    return specs
+
+
+def parse_suites_arg(raw: str) -> set[str]:
+    """Parse comma-separated runner suite names."""
+    valid = {"clang-cxx", "gcc-cpp23", "libcxx-stdlib"}
+    tokens = {tok.strip().lower() for tok in raw.split(",") if tok.strip()}
+    if not tokens or "all" in tokens:
+        return set(valid)
+    unknown = tokens - valid
+    if unknown:
+        raise ValueError(f"Unknown suites: {', '.join(sorted(unknown))}")
+    return tokens
+
+
+def build_report(
+    results: list[TestResult],
+    baseline_passing: dict[str, set[str]],
+    posixcc: pathlib.Path,
+    cache_dir: pathlib.Path,
+    root: pathlib.Path,
+) -> dict:
+    """Aggregate test outcomes against the baseline ratchet into a JSON report."""
+    git_res = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=root, capture_output=True, text=True, check=False)
+    git_sha = git_res.stdout.strip() if git_res.returncode == 0 else "unknown"
+    generated_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+    manifest_path = cache_dir / "manifest.json"
+    manifest: dict = {}
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            manifest = {}
+
+    suites_acc: dict[str, dict] = {}
+    regressions: list[dict] = []
+    progressions: list[str] = []
+    crashes: list[dict] = []
+
+    def ensure_bucket(suite_obj: dict, bucket: str) -> dict:
+        buckets = suite_obj["buckets"]
+        if bucket not in buckets:
+            buckets[bucket] = {
+                "evaluated": 0,
+                "passed": 0,
+                "xfail": 0,
+                "regressions": 0,
+                "progressions": 0,
+                "crashes": 0,
+                "timeouts": 0,
+                "skipped": 0,
+                "pass_pct": 0.0,
+            }
+        return buckets[bucket]
+
+    for r in results:
+        if r.suite not in suites_acc:
+            suites_acc[r.suite] = {
+                "evaluated": 0,
+                "passed": 0,
+                "xfail": 0,
+                "regressions": 0,
+                "progressions": 0,
+                "crashes": 0,
+                "timeouts": 0,
+                "skipped": 0,
+                "pass_pct": 0.0,
+                "buckets": {},
+            }
+        s_obj = suites_acc[r.suite]
+        b_obj = ensure_bucket(s_obj, r.bucket)
+
+        if r.status == "SKIP":
+            s_obj["skipped"] += 1
+            b_obj["skipped"] += 1
+            continue
+
+        s_obj["evaluated"] += 1
+        b_obj["evaluated"] += 1
+        base_set = baseline_passing.get(r.suite, set())
+
+        if r.status == "PASS":
+            s_obj["passed"] += 1
+            b_obj["passed"] += 1
+            if baseline_passing and r.test_id not in base_set:
+                s_obj["progressions"] += 1
+                b_obj["progressions"] += 1
+                if len(progressions) < 50:
+                    progressions.append(r.test_id)
+        else:
+            if r.crash:
+                s_obj["crashes"] += 1
+                b_obj["crashes"] += 1
+                if len(crashes) < 50:
+                    crashes.append({"test_id": r.test_id, "detail": r.detail})
+            if r.timeout:
+                s_obj["timeouts"] += 1
+                b_obj["timeouts"] += 1
+            if r.test_id in base_set:
+                s_obj["regressions"] += 1
+                b_obj["regressions"] += 1
+                if len(regressions) < 50:
+                    regressions.append({"test_id": r.test_id, "detail": r.detail})
+            else:
+                s_obj["xfail"] += 1
+                b_obj["xfail"] += 1
+
+    totals = {
+        "evaluated": 0,
+        "passed": 0,
+        "xfail": 0,
+        "regressions": 0,
+        "progressions": 0,
+        "crashes": 0,
+        "timeouts": 0,
+        "skipped": 0,
+        "pass_pct": 0.0,
+    }
+    for s_obj in suites_acc.values():
+        ev = s_obj["evaluated"]
+        s_obj["pass_pct"] = round((s_obj["passed"] / ev) * 100.0, 2) if ev else 0.0
+        for b_obj in s_obj["buckets"].values():
+            bev = b_obj["evaluated"]
+            b_obj["pass_pct"] = round((b_obj["passed"] / bev) * 100.0, 2) if bev else 0.0
+        for k in ("evaluated", "passed", "xfail", "regressions", "progressions", "crashes", "timeouts", "skipped"):
+            totals[k] += s_obj[k]
+
+    totals["pass_pct"] = round((totals["passed"] / totals["evaluated"]) * 100.0, 2) if totals["evaluated"] else 0.0
+
+    return {
+        "generated_utc": generated_utc,
+        "posixcc": str(posixcc),
+        "git_sha": git_sha,
+        "manifest": manifest,
+        "totals": totals,
+        "suites": suites_acc,
+        "regressions": regressions,
+        "progressions": progressions,
+        "crashes": crashes,
+    }
+
+
+def render_markdown(report: dict) -> str:
+    """Format a concise Markdown conformance scorecard."""
+    t = report["totals"]
+    lines: list[str] = [
+        "# Open-Source C++23 Conformance Scorecard (Layer 1 + Layer 2)",
+        "",
+        f"- **Generated (UTC):** {report['generated_utc']}",
+        f"- **Git SHA:** `{report['git_sha']}`",
+        f"- **Compiler:** `{report['posixcc']}`",
+        f"- **Overall Evaluated:** {t['passed']} / {t['evaluated']} ({t['pass_pct']:.2f}%) | XFAIL: {t['xfail']} | Regressions: {t['regressions']} | Crashes: {t['crashes']} | Skipped: {t['skipped']}",
+        "",
+        "## Suite Summary",
+        "",
+        "| Suite | Evaluated | Passed | Pass % | XFAIL | Regressions | Crashes | Timeouts | Skipped |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ]
+    for suite_name, s in sorted(report["suites"].items()):
+        lines.append(
+            f"| `{suite_name}` | {s['evaluated']} | {s['passed']} | {s['pass_pct']:.2f}% | "
+            f"{s['xfail']} | {s['regressions']} | {s['crashes']} | {s['timeouts']} | {s['skipped']} |"
+        )
+
+    for suite_name, s in sorted(report["suites"].items()):
+        lines.extend(
+            [
+                "",
+                f"## Breakdown: `{suite_name}`",
+                "",
+                "| Bucket (Clause / Header) | Evaluated | Passed | Pass % | XFAIL | Crashes | Skipped |",
+                "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for bname, b in sorted(s["buckets"].items()):
+            lines.append(
+                f"| `{bname}` | {b['evaluated']} | {b['passed']} | {b['pass_pct']:.2f}% | "
+                f"{b['xfail']} | {b['crashes']} | {b['skipped']} |"
+            )
+
+    if report["regressions"]:
+        lines.extend(["", "## Regressions (Sample)", ""])
+        for item in report["regressions"]:
+            lines.append(f"- `{item['test_id']}` ({item['detail']})")
+
+    return "\n".join(lines) + "\n"
+
+
+def load_baseline(path: pathlib.Path) -> dict[str, set[str]]:
+    """Load baseline passing test IDs per suite."""
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    raw_map = data.get("passing_tests", {})
+    return {suite: set(ids) for suite, ids in raw_map.items()}
+
+
+def save_baseline(path: pathlib.Path, results: list[TestResult], cache_dir: pathlib.Path) -> None:
+    """Save current passing test IDs per suite to the baseline file."""
+    manifest_refs: dict = {}
+    manifest_path = cache_dir / "manifest.json"
+    if manifest_path.exists():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for repo in ("llvm", "gcc"):
+                if repo in manifest:
+                    manifest_refs[repo] = {
+                        "ref": manifest[repo].get("ref"),
+                        "commit": manifest[repo].get("commit"),
+                    }
+        except json.JSONDecodeError:
+            pass
+
+    passing_map: dict[str, list[str]] = {}
+    for r in results:
+        if r.status == "PASS":
+            passing_map.setdefault(r.suite, []).append(r.test_id)
+    for suite in passing_map:
+        passing_map[suite].sort()
+
+    payload = {
+        "version": 1,
+        "generated_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "manifest_refs": manifest_refs,
+        "passing_tests": passing_map,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
+def main() -> int:
+    """Parse CLI arguments, execute conformance suites, and emit scorecards."""
+    parser = argparse.ArgumentParser(description="Run Layer 1 + Layer 2 C++23 conformance suites")
+    parser.add_argument("--posixcc", default="build/posixcc", help="Path to posixcc compiler binary")
+    parser.add_argument("--cache-dir", default=".conformance-cache", help="External suite cache directory")
+    parser.add_argument("--stdlib-dir", default="stdlib", help="Sovereign C++23 stdlib header directory")
+    parser.add_argument("--suites", default="all", help="Comma-separated: clang-cxx,gcc-cpp23,libcxx-stdlib or all")
+    parser.add_argument("--gcc-subdirs", default="cpp23", help="Comma-separated subdirs under g++.dg/")
+    parser.add_argument("--libcxx-mode", default="both", choices=["posixcc", "host-header-audit", "both"], help="libc++ evaluation mode")
+    parser.add_argument("--host-cxx", default="/usr/bin/clang++", help="Host C++ compiler for header audit")
+    parser.add_argument("--baseline", default="tests/conformance/baseline.json", help="Baseline passing test manifest")
+    parser.add_argument("--update-baseline", action="store_true", help="Overwrite baseline with current passing tests")
+    parser.add_argument("--check-regressions", action="store_true", help="Exit 1 if any baselined passing test fails")
+    parser.add_argument("--out-json", default="docs/dashboard/conformance.json", help="Output JSON scorecard path")
+    parser.add_argument("--out-md", default="docs/dashboard/conformance_scorecard.md", help="Output Markdown scorecard path")
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4, help="Parallel worker threads")
+    parser.add_argument("--timeout", type=float, default=5.0, help="Subprocess timeout in seconds")
+    parser.add_argument("--bucket", default="", help="Optional substring filter on clause/header bucket")
+    parser.add_argument("--max-tests-per-bucket", type=int, default=0, help="Optional per-bucket cap (0 = unlimited)")
+    args = parser.parse_args()
+
+    root = pathlib.Path(__file__).resolve().parent.parent
+
+    def resolve_path(raw: str) -> pathlib.Path:
+        p = pathlib.Path(raw)
+        return p if p.is_absolute() else (root / p).resolve()
+
+    posixcc = resolve_path(args.posixcc)
+    cache_dir = resolve_path(args.cache_dir)
+    stdlib_dir = resolve_path(args.stdlib_dir)
+    host_cxx = pathlib.Path(args.host_cxx)
+    baseline_path = resolve_path(args.baseline)
+    out_json = resolve_path(args.out_json)
+    out_md = resolve_path(args.out_md)
+
+    if not posixcc.exists():
+        print(f"Error: posixcc binary not found at {posixcc}", file=sys.stderr)
+        return 2
+
+    try:
+        suites = parse_suites_arg(args.suites)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+
+    gcc_subdirs = [s.strip() for s in args.gcc_subdirs.split(",") if s.strip()]
+    specs = discover_tests(
+        cache_dir=cache_dir,
+        suites=suites,
+        gcc_subdirs=gcc_subdirs,
+        libcxx_mode=args.libcxx_mode,
+        bucket_filter=args.bucket,
+        max_tests_per_bucket=args.max_tests_per_bucket,
+    )
+
+    if not specs:
+        print(f"Error: No conformance tests discovered in {cache_dir}. Run tools/fetch_conformance_suites.py first.", file=sys.stderr)
+        return 2
+
+    active_specs = [s for s in specs if s.kind != "skip"]
+    skipped_results = [
+        TestResult(s.test_id, s.suite, s.bucket, s.kind, s.mode, "SKIP", False, False, "skipped")
+        for s in specs
+        if s.kind == "skip"
+    ]
+
+    exec_results: list[TestResult] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        futures = [
+            pool.submit(execute_single_test, spec, posixcc, host_cxx, stdlib_dir, cache_dir, args.timeout)
+            for spec in active_specs
+        ]
+        for fut in concurrent.futures.as_completed(futures):
+            exec_results.append(fut.result())
+
+    all_results = skipped_results + exec_results
+    all_results.sort(key=lambda r: r.test_id)
+
+    if args.update_baseline:
+        save_baseline(baseline_path, all_results, cache_dir)
+        baseline_passing = load_baseline(baseline_path)
+    else:
+        baseline_passing = load_baseline(baseline_path)
+
+    report = build_report(all_results, baseline_passing, posixcc, cache_dir, root)
+
+    out_json.parent.mkdir(parents=True, exist_ok=True)
+    out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    out_md.parent.mkdir(parents=True, exist_ok=True)
+    out_md.write_text(render_markdown(report), encoding="utf-8")
+
+    t = report["totals"]
+    print(
+        f"Conformance summary: {t['passed']}/{t['evaluated']} passed ({t['pass_pct']:.2f}%), "
+        f"xfail={t['xfail']}, regressions={t['regressions']}, crashes={t['crashes']}, skipped={t['skipped']}"
+    )
+    for sname, sobj in sorted(report["suites"].items()):
+        print(
+            f"  {sname:34s} | {sobj['passed']:4d}/{sobj['evaluated']:4d} ({sobj['pass_pct']:6.2f}%) "
+            f"| xfail={sobj['xfail']:4d} | reg={sobj['regressions']} | crash={sobj['crashes']}"
+        )
+
+    if args.check_regressions and t["regressions"] > 0:
+        print(f"ERROR: {t['regressions']} regression(s) detected against {baseline_path}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

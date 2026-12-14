@@ -1,0 +1,345 @@
+#!/usr/bin/env python3
+"""Offline unit and integration tests for Layer 1 and Layer 2 conformance tooling."""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT_DIR = pathlib.Path(__file__).resolve().parent.parent.parent
+TOOLS_DIR = ROOT_DIR / "tools"
+POSIXCC_BIN = ROOT_DIR / "build" / "posixcc"
+
+
+def import_runner():
+    """Import tools/run_conformance.py dynamically."""
+    if str(TOOLS_DIR) not in sys.path:
+        sys.path.insert(0, str(TOOLS_DIR))
+    import run_conformance  # type: ignore[import-not-found]
+
+    return run_conformance
+
+
+class DirectiveParserTests(unittest.TestCase):
+    """Unit tests for Clang, GCC, and libc++ directive parsers."""
+
+    def test_clang_directives(self) -> None:
+        rc = import_runner()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = pathlib.Path(tmp)
+
+            ok = tmp_dir / "ok.cpp"
+            ok.write_text("// RUN: %clang_cc1 -std=c++23 -verify %s\n// expected-no-diagnostics\nint x = 1;\n", encoding="utf-8")
+            self.assertEqual(rc.parse_clang_test(ok).kind, "positive_compile")
+
+            err = tmp_dir / "err.cpp"
+            err.write_text("// RUN: %clang_cc1 -std=c++23 -verify %s\nint x = missing; // expected-error {{undeclared}}\n", encoding="utf-8")
+            self.assertEqual(rc.parse_clang_test(err).kind, "negative")
+
+            cxx23_err = tmp_dir / "cxx23_err.cpp"
+            cxx23_err.write_text("// RUN: %clang_cc1 -std=c++23 -verify=cxx23 %s\nint f(); // cxx23-error {{bad}}\n", encoding="utf-8")
+            self.assertEqual(rc.parse_clang_test(cxx23_err).kind, "negative")
+
+            since_cxx23 = tmp_dir / "since_cxx23.cpp"
+            since_cxx23.write_text("// RUN: %clang_cc1 -std=c++23 -verify %s\nint g(); // since-cxx23-error {{bad}}\n", encoding="utf-8")
+            self.assertEqual(rc.parse_clang_test(since_cxx23).kind, "negative")
+
+            pre_cxx23 = tmp_dir / "pre_cxx23.cpp"
+            pre_cxx23.write_text("// RUN: %clang_cc1 -std=c++17 -verify=cxx17 %s\n// RUN: %clang_cc1 -std=c++23 -verify=expected %s\n// expected-no-diagnostics\nint h(); // cxx17-error {{old}}\n", encoding="utf-8")
+            self.assertEqual(rc.parse_clang_test(pre_cxx23).kind, "positive_compile")
+
+            cpp26_only = tmp_dir / "cpp26.cpp"
+            cpp26_only.write_text("// RUN: %clang_cc1 -std=c++26 -verify %s\nint z = 0;\n", encoding="utf-8")
+            self.assertEqual(rc.parse_clang_test(cpp26_only).kind, "skip")
+
+            unsup = tmp_dir / "unsup.cpp"
+            unsup.write_text("// UNSUPPORTED: linux\n// expected-no-diagnostics\nint z = 0;\n", encoding="utf-8")
+            self.assertEqual(rc.parse_clang_test(unsup).kind, "skip")
+
+    def test_gcc_directives(self) -> None:
+        rc = import_runner()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = pathlib.Path(tmp)
+
+            comp = tmp_dir / "comp.C"
+            comp.write_text("// { dg-do compile }\nint x = 1;\n", encoding="utf-8")
+            self.assertEqual(rc.parse_gcc_test(comp).kind, "positive_compile")
+
+            run = tmp_dir / "run.C"
+            run.write_text("// { dg-do run }\nint main() { return 0; }\n", encoding="utf-8")
+            self.assertEqual(rc.parse_gcc_test(run).kind, "positive_run")
+
+            err = tmp_dir / "err.C"
+            err.write_text("// { dg-do compile }\nint x = nope; // { dg-error \"undeclared\" }\n", encoding="utf-8")
+            self.assertEqual(rc.parse_gcc_test(err).kind, "negative")
+
+            cpp26 = tmp_dir / "cpp26.C"
+            cpp26.write_text("// { dg-do compile { target c++26 } }\nint x = 1;\n", encoding="utf-8")
+            self.assertEqual(rc.parse_gcc_test(cpp26).kind, "skip")
+
+            add_src = tmp_dir / "multi.C"
+            add_src.write_text("// { dg-do link }\n// { dg-additional-sources \"other.cc\" }\nint main() { return 0; }\n", encoding="utf-8")
+            self.assertEqual(rc.parse_gcc_test(add_src).kind, "skip")
+
+    def test_libcxx_directives(self) -> None:
+        rc = import_runner()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = pathlib.Path(tmp)
+
+            comp_pass = tmp_dir / "foo.compile.pass.cpp"
+            comp_pass.write_text("int x = 1;\n", encoding="utf-8")
+            self.assertEqual(rc.parse_libcxx_test(comp_pass).kind, "positive_compile")
+
+            pass_test = tmp_dir / "foo.pass.cpp"
+            pass_test.write_text("int main() { return 0; }\n", encoding="utf-8")
+            self.assertEqual(rc.parse_libcxx_test(pass_test).kind, "positive_run")
+
+            verify_test = tmp_dir / "foo.verify.cpp"
+            verify_test.write_text("int x = nope; // expected-error {{undeclared}}\n", encoding="utf-8")
+            self.assertEqual(rc.parse_libcxx_test(verify_test).kind, "negative")
+
+            comp_fail = tmp_dir / "foo.compile.fail.cpp"
+            comp_fail.write_text("int x = nope;\n", encoding="utf-8")
+            self.assertEqual(rc.parse_libcxx_test(comp_fail).kind, "negative")
+
+            sh_test = tmp_dir / "foo.sh.cpp"
+            sh_test.write_text("// RUN: %{build}\nint main() { return 0; }\n", encoding="utf-8")
+            self.assertEqual(rc.parse_libcxx_test(sh_test).kind, "skip")
+
+            unsup = tmp_dir / "unsup.pass.cpp"
+            unsup.write_text("// UNSUPPORTED: c++23\nint main() { return 0; }\n", encoding="utf-8")
+            self.assertEqual(rc.parse_libcxx_test(unsup).kind, "skip")
+
+
+class CrashClassificationTests(unittest.TestCase):
+    """Verify negative tests never pass when the compiler crashes or times out."""
+
+    def test_crash_never_passes_negative_test(self) -> None:
+        rc = import_runner()
+        spec = rc.TestSpec(
+            test_id="clang-cxx::basic/crash.cpp",
+            suite="clang-cxx",
+            bucket="basic",
+            path=pathlib.Path("crash.cpp"),
+            kind="negative",
+            mode="posixcc",
+        )
+        outcome_sigsegv = rc.classify_process_result(spec, compile_rc=-11, run_rc=None, timed_out=False, output_exists=False)
+        self.assertEqual(outcome_sigsegv.status, "FAIL")
+        self.assertTrue(outcome_sigsegv.crash)
+
+        outcome_139 = rc.classify_process_result(spec, compile_rc=139, run_rc=None, timed_out=False, output_exists=False)
+        self.assertEqual(outcome_139.status, "FAIL")
+        self.assertTrue(outcome_139.crash)
+
+        outcome_cli_err = rc.classify_process_result(spec, compile_rc=2, run_rc=None, timed_out=False, output_exists=False)
+        self.assertEqual(outcome_cli_err.status, "FAIL")
+        self.assertFalse(outcome_cli_err.crash)
+
+        outcome_diag = rc.classify_process_result(spec, compile_rc=1, run_rc=None, timed_out=False, output_exists=False)
+        self.assertEqual(outcome_diag.status, "PASS")
+        self.assertFalse(outcome_diag.crash)
+
+        outcome_timeout = rc.classify_process_result(spec, compile_rc=None, run_rc=None, timed_out=True, output_exists=False)
+        self.assertEqual(outcome_timeout.status, "FAIL")
+        self.assertTrue(outcome_timeout.timeout)
+
+    def test_mocked_sigsegv_increments_crashes_in_runner(self) -> None:
+        rc = import_runner()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = pathlib.Path(tmp)
+            cache_dir = tmp_dir / "cache"
+            clang_basic = cache_dir / "llvm-project" / "clang" / "test" / "CXX" / "basic"
+            clang_basic.mkdir(parents=True)
+            (clang_basic / "neg.cpp").write_text("// RUN: %clang_cc1 -std=c++23 -verify %s\nint a = bad; // expected-error {{x}}\n", encoding="utf-8")
+
+            spec = rc.TestSpec(
+                test_id="clang-cxx::basic/neg.cpp",
+                suite="clang-cxx",
+                bucket="basic",
+                path=clang_basic / "neg.cpp",
+                kind="negative",
+                mode="posixcc",
+            )
+            fake_completed = subprocess.CompletedProcess(args=["posixcc"], returncode=-11, stdout="", stderr="segfault")
+            with mock.patch("subprocess.run", return_value=fake_completed):
+                res = rc.execute_single_test(
+                    spec=spec,
+                    posixcc=POSIXCC_BIN,
+                    host_cxx=pathlib.Path("/usr/bin/clang++"),
+                    stdlib_dir=ROOT_DIR / "stdlib",
+                    cache_dir=cache_dir,
+                    timeout_s=5.0,
+                )
+            self.assertEqual(res.status, "FAIL")
+            self.assertTrue(res.crash)
+
+
+class SyntheticSuiteIntegrationTests(unittest.TestCase):
+    """End-to-end integration tests running tools/run_conformance.py against real posixcc."""
+
+    def _build_synthetic_cache(self, cache_dir: pathlib.Path) -> pathlib.Path:
+        clang_basic = cache_dir / "llvm-project" / "clang" / "test" / "CXX" / "basic"
+        clang_basic.mkdir(parents=True)
+        (clang_basic / "ok.cpp").write_text(
+            "// RUN: %clang_cc1 -std=c++23 -verify %s\n// expected-no-diagnostics\nint answer() { return 42; }\n",
+            encoding="utf-8",
+        )
+        (clang_basic / "err.cpp").write_text(
+            "// RUN: %clang_cc1 -std=c++23 -verify %s\nint bad() { return missing_sym; } // expected-error {{undeclared}}\n",
+            encoding="utf-8",
+        )
+        (clang_basic / "cpp26.cpp").write_text(
+            "// RUN: %clang_cc1 -std=c++26 -verify %s\nint future = 1;\n",
+            encoding="utf-8",
+        )
+
+        gcc_cpp23 = cache_dir / "gcc" / "gcc" / "testsuite" / "g++.dg" / "cpp23"
+        gcc_cpp23.mkdir(parents=True)
+        (gcc_cpp23 / "run_ok.C").write_text(
+            "// { dg-do run }\nint main() { return 0; }\n",
+            encoding="utf-8",
+        )
+        bad_gap = gcc_cpp23 / "bad_gap.C"
+        bad_gap.write_text(
+            "// { dg-do compile }\nint x = missing_gcc_symbol;\n",
+            encoding="utf-8",
+        )
+
+        libcxx_support = cache_dir / "llvm-project" / "libcxx" / "test" / "support"
+        libcxx_support.mkdir(parents=True)
+        (libcxx_support / "test_macros.h").write_text("#pragma once\n", encoding="utf-8")
+
+        bit_dir = cache_dir / "llvm-project" / "libcxx" / "test" / "std" / "numerics" / "bit" / "bit.pow.two"
+        bit_dir.mkdir(parents=True)
+        (bit_dir / "bit_ceil.pass.cpp").write_text(
+            "#include <bit>\nint main() { return std::has_single_bit(8u) ? 0 : 1; }\n",
+            encoding="utf-8",
+        )
+
+        manifest = {
+            "llvm": {"ref": "synthetic", "commit": "0000000"},
+            "gcc": {"ref": "synthetic", "commit": "0000000"},
+        }
+        (cache_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        return clang_basic / "ok.cpp"
+
+    def test_end_to_end_baseline_and_regression_check(self) -> None:
+        self.assertTrue(POSIXCC_BIN.exists(), f"Missing posixcc binary at {POSIXCC_BIN}")
+        runner_script = TOOLS_DIR / "run_conformance.py"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = pathlib.Path(tmp)
+            cache_dir = tmp_dir / "cache"
+            ok_file = self._build_synthetic_cache(cache_dir)
+            baseline_file = tmp_dir / "baseline.json"
+            out_json = tmp_dir / "conformance.json"
+            out_md = tmp_dir / "conformance_scorecard.md"
+
+            cmd = [
+                sys.executable,
+                str(runner_script),
+                "--posixcc",
+                str(POSIXCC_BIN),
+                "--cache-dir",
+                str(cache_dir),
+                "--stdlib-dir",
+                str(ROOT_DIR / "stdlib"),
+                "--suites",
+                "all",
+                "--gcc-subdirs",
+                "cpp23",
+                "--libcxx-mode",
+                "both",
+                "--baseline",
+                str(baseline_file),
+                "--update-baseline",
+                "--out-json",
+                str(out_json),
+                "--out-md",
+                str(out_md),
+                "--jobs",
+                "2",
+            ]
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            self.assertEqual(proc.returncode, 0, f"Runner failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}")
+
+            self.assertTrue(baseline_file.exists())
+            self.assertTrue(out_json.exists())
+            self.assertTrue(out_md.exists())
+
+            baseline = json.loads(baseline_file.read_text(encoding="utf-8"))
+            self.assertEqual(baseline["version"], 1)
+            self.assertIn("clang-cxx::basic/ok.cpp", baseline["passing_tests"]["clang-cxx"])
+            self.assertIn("clang-cxx::basic/err.cpp", baseline["passing_tests"]["clang-cxx"])
+            self.assertIn("gcc-cpp23::cpp23/run_ok.C", baseline["passing_tests"]["gcc-cpp23"])
+            self.assertNotIn("gcc-cpp23::cpp23/bad_gap.C", baseline["passing_tests"]["gcc-cpp23"])
+            self.assertIn(
+                "libcxx-stdlib[posixcc]::numerics/bit/bit.pow.two/bit_ceil.pass.cpp",
+                baseline["passing_tests"]["libcxx-stdlib[posixcc]"],
+            )
+            self.assertIn(
+                "libcxx-stdlib[host-header-audit]::numerics/bit/bit.pow.two/bit_ceil.pass.cpp",
+                baseline["passing_tests"]["libcxx-stdlib[host-header-audit]"],
+            )
+
+            report = json.loads(out_json.read_text(encoding="utf-8"))
+            for key in ("generated_utc", "posixcc", "git_sha", "manifest", "totals", "suites"):
+                self.assertIn(key, report)
+            self.assertEqual(report["totals"]["crashes"], 0)
+            self.assertEqual(report["totals"]["regressions"], 0)
+            self.assertGreaterEqual(report["totals"]["skipped"], 1)
+            self.assertGreaterEqual(report["totals"]["xfail"], 1)
+            self.assertGreaterEqual(report["totals"]["passed"], 5)
+
+            md_text = out_md.read_text(encoding="utf-8")
+            self.assertIn("clang-cxx", md_text)
+            self.assertIn("gcc-cpp23", md_text)
+            self.assertIn("libcxx-stdlib", md_text)
+
+            # Check regressions passes when unchanged
+            check_cmd = [
+                sys.executable,
+                str(runner_script),
+                "--posixcc",
+                str(POSIXCC_BIN),
+                "--cache-dir",
+                str(cache_dir),
+                "--stdlib-dir",
+                str(ROOT_DIR / "stdlib"),
+                "--suites",
+                "all",
+                "--gcc-subdirs",
+                "cpp23",
+                "--libcxx-mode",
+                "both",
+                "--baseline",
+                str(baseline_file),
+                "--check-regressions",
+                "--out-json",
+                str(out_json),
+                "--out-md",
+                str(out_md),
+                "--jobs",
+                "2",
+            ]
+            check_ok = subprocess.run(check_cmd, capture_output=True, text=True, check=False)
+            self.assertEqual(check_ok.returncode, 0, f"Unexpected regression:\n{check_ok.stdout}\n{check_ok.stderr}")
+
+            # Introduce regression into a baselined passing test
+            ok_file.write_text("// expected-no-diagnostics\nint broken( { return ;\n", encoding="utf-8")
+            check_fail = subprocess.run(check_cmd, capture_output=True, text=True, check=False)
+            self.assertEqual(check_fail.returncode, 1, "Expected --check-regressions to exit 1 on regression")
+            reg_report = json.loads(out_json.read_text(encoding="utf-8"))
+            self.assertEqual(reg_report["totals"]["regressions"], 1)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
+        POSIXCC_BIN = pathlib.Path(sys.argv.pop(1)).resolve()
+    unittest.main()

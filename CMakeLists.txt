@@ -178,3 +178,8 @@ add_test(
     NAME freestanding.posixos_kernel_smoke
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/test_freestanding_smoke.py $<TARGET_FILE:posixcc>
 )
+
+add_test(
+    NAME conformance.runner_unit
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/test_conformance_runner.py $<TARGET_FILE:posixcc>
+)

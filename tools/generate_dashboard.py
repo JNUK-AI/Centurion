@@ -320,11 +320,22 @@ def collect_ctest_metrics(junit_path: pathlib.Path) -> dict:
     }
 
 
+def load_conformance_metrics(path: pathlib.Path) -> dict | None:
+    """Load Layer 1 + Layer 2 conformance scorecard JSON if present."""
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
 def build_combined_metrics(
     root: pathlib.Path,
     doxy: dict,
     gcov: dict,
     ctest: dict,
+    conformance: dict | None = None,
 ) -> dict:
     """Merge Doxygen, gcov, and CTest metrics into module and file summaries."""
     all_files = sorted(
@@ -451,6 +462,7 @@ def build_combined_metrics(
         },
         "modules": module_records,
         "files": file_records,
+        "conformance": conformance,
     }
 
 
@@ -800,6 +812,46 @@ def render_html(metrics: dict) -> str:
       <tbody id="fileTableBody"></tbody>
     </table>
   </section>
+
+  <section class="panel" id="conformanceSection" style="display:none;">
+    <div class="panel-header">
+      <h2 class="panel-title">Open-Source C++23 Conformance Scorecard (Layer 1 + Layer 2)</h2>
+      <div class="meta" id="conformanceMeta"></div>
+    </div>
+    <table style="margin-bottom:16px;">
+      <thead>
+        <tr>
+          <th>Suite</th>
+          <th>Evaluated</th>
+          <th>Passed</th>
+          <th>Pass %</th>
+          <th>XFAIL</th>
+          <th>Regressions</th>
+          <th>Crashes</th>
+          <th>Skipped</th>
+        </tr>
+      </thead>
+      <tbody id="conformanceSuiteBody"></tbody>
+    </table>
+    <div class="panel-header" style="margin-top:8px;">
+      <h3 class="panel-title" style="font-size:14px;">Clause &amp; Header Breakdown</h3>
+      <div id="conformanceSuiteChips" class="controls"></div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Bucket (ISO Clause / stdlib Header)</th>
+          <th>Evaluated</th>
+          <th>Passed</th>
+          <th>Pass %</th>
+          <th>XFAIL</th>
+          <th>Crashes</th>
+          <th>Skipped</th>
+        </tr>
+      </thead>
+      <tbody id="conformanceBucketBody"></tbody>
+    </table>
+  </section>
 </div>
 
 <script>
@@ -876,6 +928,16 @@ function renderKpis() {{
       sub: `${{t.duration_s}}s total runtime`
     }}
   ];
+  if (METRICS.conformance && METRICS.conformance.totals) {{
+    const cf = METRICS.conformance.totals;
+    cards.push({{
+      title: 'C++23 Conformance',
+      pct: cf.pass_pct || 0,
+      color: (cf.regressions === 0 && cf.crashes === 0) ? '#14b8a6' : '#ef4444',
+      val: `${{(cf.pass_pct || 0).toFixed(1)}}%`,
+      sub: `${{cf.passed}} / ${{cf.evaluated}} (reg=${{cf.regressions}}, crash=${{cf.crashes}})`
+    }});
+  }}
   document.getElementById('kpiGrid').innerHTML = cards.map(k => `
     <div class="kpi-card">
       ${{donutSvg(k.pct, k.color)}}
@@ -1051,11 +1113,69 @@ themeBtn.addEventListener('click', () => {{
   localStorage.setItem('posixcc_dash_theme', nxt);
 }});
 
+let activeConfSuite = null;
+function renderConformance() {{
+  const conf = METRICS.conformance;
+  const sec = document.getElementById('conformanceSection');
+  if (!conf || !conf.suites) {{
+    sec.style.display = 'none';
+    return;
+  }}
+  sec.style.display = '';
+  const t = conf.totals || {{}};
+  document.getElementById('conformanceMeta').textContent =
+    `Generated: ${{conf.generated_utc || ''}}  |  Evaluated: ${{t.passed || 0}}/${{t.evaluated || 0}} (${{(t.pass_pct || 0).toFixed(2)}}%)  |  XFAIL: ${{t.xfail || 0}}  |  Regressions: ${{t.regressions || 0}}  |  Crashes: ${{t.crashes || 0}}`;
+
+  const suiteNames = Object.keys(conf.suites).sort();
+  if (!activeConfSuite || !conf.suites[activeConfSuite]) {{
+    activeConfSuite = suiteNames[0] || null;
+  }}
+
+  document.getElementById('conformanceSuiteBody').innerHTML = suiteNames.map(name => {{
+    const s = conf.suites[name];
+    return `<tr>
+      <td class="mono" style="font-weight:700;">${{name}}</td>
+      <td class="mono">${{s.evaluated}}</td>
+      <td class="mono">${{s.passed}}</td>
+      <td>${{pctPill(s.pass_pct, s.pass_pct.toFixed(1) + '%')}}</td>
+      <td class="mono">${{s.xfail}}</td>
+      <td class="mono">${{s.regressions}}</td>
+      <td class="mono">${{s.crashes}}</td>
+      <td class="mono">${{s.skipped}}</td>
+    </tr>`;
+  }}).join('');
+
+  document.getElementById('conformanceSuiteChips').innerHTML = suiteNames.map(name =>
+    `<button type="button" class="filter-chip conf-chip ${{name === activeConfSuite ? 'active' : ''}}" data-csuite="${{name}}">${{name}}</button>`
+  ).join('');
+  document.querySelectorAll('.conf-chip').forEach(btn => {{
+    btn.addEventListener('click', () => {{
+      activeConfSuite = btn.dataset.csuite;
+      renderConformance();
+    }});
+  }});
+
+  const bMap = (activeConfSuite && conf.suites[activeConfSuite] && conf.suites[activeConfSuite].buckets) || {{}};
+  const bRows = Object.entries(bMap).sort((a, b) => a[0].localeCompare(b[0]));
+  document.getElementById('conformanceBucketBody').innerHTML = bRows.map(([bname, b]) => `
+    <tr>
+      <td class="mono">${{bname}}</td>
+      <td class="mono">${{b.evaluated}}</td>
+      <td class="mono">${{b.passed}}</td>
+      <td>${{pctPill(b.pass_pct, b.pass_pct.toFixed(1) + '%')}}</td>
+      <td class="mono">${{b.xfail}}</td>
+      <td class="mono">${{b.crashes}}</td>
+      <td class="mono">${{b.skipped}}</td>
+    </tr>
+  `).join('');
+}}
+
 renderKpis();
 renderModules();
 renderDoxyAndCtest();
 renderChips();
 renderFiles();
+renderConformance();
 </script>
 </body>
 </html>
@@ -1069,6 +1189,7 @@ def main() -> int:
     parser.add_argument("--doxygen-xml", default="build/docs/doxygen/xml", help="Doxygen XML directory")
     parser.add_argument("--diagnostics-cpp", default="src/diag/Diagnostics.cpp", help="Diagnostics.cpp path")
     parser.add_argument("--ctest-junit", default="build-cov/ctest-results.xml", help="CTest JUnit XML path")
+    parser.add_argument("--conformance-json", default="docs/dashboard/conformance.json", help="Optional C++23 conformance JSON path")
     parser.add_argument("--out-dir", default="docs/dashboard", help="Dashboard output directory")
     parser.add_argument("--require-doxygen-100", action="store_true", help="Fail if Doxygen coverage < 100%%")
     args = parser.parse_args()
@@ -1078,13 +1199,15 @@ def main() -> int:
     xml_dir = (root / args.doxygen_xml).resolve()
     diag_cpp = (root / args.diagnostics_cpp).resolve()
     ctest_junit = (root / args.ctest_junit).resolve()
+    conformance_json = (root / args.conformance_json).resolve()
     out_dir = (root / args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
 
     doxy = collect_doxygen_metrics(xml_dir, diag_cpp, root)
     gcov = collect_gcov_metrics(build_cov, root)
     ctest = collect_ctest_metrics(ctest_junit)
-    metrics = build_combined_metrics(root, doxy, gcov, ctest)
+    conformance = load_conformance_metrics(conformance_json)
+    metrics = build_combined_metrics(root, doxy, gcov, ctest, conformance=conformance)
 
     metrics_path = out_dir / "metrics.json"
     html_path = out_dir / "index.html"
