@@ -1,0 +1,114 @@
+@startuml phase3-optimizer-modules-hosted
+title Phase 3 - SSA Optimizer, C++23 Modules, Coroutines, and Hosted Self-Hosting UML 2.5 Contracts
+
+skinparam monochrome false
+skinparam shadowing false
+
+package "compiler::target" {
+    enum OptLevel {
+        O0
+        O1
+        O2
+    }
+}
+
+package "compiler::diag" {
+    enum DiagnosticIdPhase3 {
+        ModuleNotFound
+        ModulePrivateAccess
+        InvalidCoroutine
+    }
+}
+
+package "compiler::lex" {
+    enum TokenKindPhase3 {
+        KwExport
+        KwCoAwait
+        KwCoYield
+        KwCoReturn
+    }
+}
+
+package "compiler::parse" {
+    class ModuleDecl {
+        +moduleName : std::string
+        +isInterface : bool
+        +isPartition : bool
+    }
+
+    class ImportDecl {
+        +moduleName : std::string
+        +isExported : bool
+    }
+
+    class CoReturnStmt {
+        +value : Expr*
+    }
+
+    class CoYieldExpr {
+        +value : Expr*
+    }
+
+    class CoAwaitExpr {
+        +operand : Expr*
+    }
+
+    class ExportedDeclMixin {
+        +isExported : bool
+    }
+}
+
+package "compiler::ssa" {
+    class SSAOptStats {
+        +promotedAllocas : uint32_t
+        +foldedConstants : uint32_t
+        +inlinedCalls : uint32_t
+        +cseEliminated : uint32_t
+        +eliminatedInstructions : uint32_t
+        +removedBlocks : uint32_t
+    }
+
+    class SSAOptimizer {
+        +optimize(module : SSAModule&, level : OptLevel) : SSAOptStats
+        -runMem2Reg(fn : SSAFunction&, stats : SSAOptStats&) : bool
+        -runConstFold(fn : SSAFunction&, stats : SSAOptStats&) : bool
+        -runLocalCSE(fn : SSAFunction&, stats : SSAOptStats&) : bool
+        -runInline(module : SSAModule&, stats : SSAOptStats&) : bool
+        -runDCE(fn : SSAFunction&, stats : SSAOptStats&) : bool
+        -runCFGSimplify(fn : SSAFunction&, stats : SSAOptStats&) : bool
+    }
+}
+
+package "compiler::x64" {
+    enum X64MnemonicPhase3 {
+        Syscall
+    }
+
+    class X64MachinePhase3 {
+        +optimizeMIR(mir : X64Module&, level : OptLevel) : uint32_t
+    }
+}
+
+package "compiler::driver" {
+    class ModuleInterface {
+        +moduleName : std::string
+        +exportedSource : std::string
+        +privateSymbols : std::vector<std::string>
+        +serialize() : std::string
+        +deserialize(raw : std::string_view, out : ModuleInterface&) : bool
+    }
+
+    class CompileOptionsPhase3 {
+        +optLevel : OptLevel
+        +emitBmi : bool
+        +moduleSearchDirs : std::vector<std::string>
+        +inMemoryModules : std::unordered_map<std::string, std::string>
+    }
+}
+
+SSAOptimizer --> SSAModule
+SSAOptimizer --> OptLevel
+X64MachinePhase3 --> X64Module
+X64MachinePhase3 --> OptLevel
+CompileOptionsPhase3 --> ModuleInterface
+@enduml
