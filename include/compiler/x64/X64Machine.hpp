@@ -36,6 +36,28 @@ enum class X64Register : uint8_t {
 };
 
 /**
+ * @brief 128-bit x86-64 SSE2 XMM registers.
+ */
+enum class X64XmmReg : uint8_t {
+    XMM0 = 0, ///< 1st SysV floating-point argument and return register.
+    XMM1 = 1, ///< 2nd SysV floating-point argument register.
+    XMM2 = 2, ///< 3rd SysV floating-point argument register.
+    XMM3 = 3, ///< 4th SysV floating-point argument register.
+    XMM4 = 4, ///< 5th SysV floating-point argument register.
+    XMM5 = 5, ///< 6th SysV floating-point argument register.
+    XMM6 = 6, ///< 7th SysV floating-point argument register.
+    XMM7 = 7, ///< 8th SysV floating-point argument register.
+    XMM8 = 8, ///< Caller-saved extended XMM register.
+    XMM9 = 9, ///< Caller-saved extended XMM register.
+    XMM10 = 10, ///< Caller-saved extended XMM register.
+    XMM11 = 11, ///< Caller-saved extended XMM register.
+    XMM12 = 12, ///< Caller-saved extended XMM register.
+    XMM13 = 13, ///< Caller-saved extended XMM register.
+    XMM14 = 14, ///< Caller-saved extended XMM register.
+    XMM15 = 15 ///< Caller-saved extended XMM register.
+};
+
+/**
  * @brief ELF64 target section placement for MIR global objects.
  */
 enum class X64Section {
@@ -85,7 +107,9 @@ enum class X64Condition : uint8_t {
     Below, ///< Unsigned below (CF == 1).
     BelowEqual, ///< Unsigned below or equal (CF == 1 or ZF == 1).
     Above, ///< Unsigned above (CF == 0 and ZF == 0).
-    AboveEqual ///< Unsigned above or equal (CF == 0).
+    AboveEqual, ///< Unsigned above or equal (CF == 0).
+    Parity, ///< Parity even (PF == 1, unordered NaN).
+    NotParity ///< Parity odd (PF == 0, ordered).
 };
 
 /**
@@ -94,6 +118,7 @@ enum class X64Condition : uint8_t {
 enum class X64OperandKind {
     None, ///< Absent operand.
     Register, ///< General-purpose CPU register.
+    XmmRegister, ///< SSE2 128-bit XMM register.
     Immediate, ///< Signed 64-bit immediate constant.
     Memory, ///< Base-plus-displacement memory reference.
     Label, ///< Local basic block label reference.
@@ -107,6 +132,7 @@ enum class X64OperandKind {
 struct X64Operand {
     X64OperandKind kind { X64OperandKind::None }; ///< Operand kind.
     X64Register reg { X64Register::RAX }; ///< Register or memory base register.
+    X64XmmReg xmmReg { X64XmmReg::XMM0 }; ///< SSE2 XMM register identifier.
     int64_t imm { 0 }; ///< Immediate value or memory displacement.
     std::string symbol; ///< Label or ELF symbol name.
 
@@ -116,6 +142,13 @@ struct X64Operand {
      * @return Register X64Operand.
      */
     static X64Operand makeReg(X64Register r);
+
+    /**
+     * @brief Create an SSE2 XMM register operand.
+     * @param r XMM register identifier.
+     * @return XmmRegister X64Operand.
+     */
+    static X64Operand makeXmm(X64XmmReg r);
 
     /**
      * @brief Create a signed immediate operand.
@@ -216,6 +249,28 @@ enum class X64Mnemonic {
     Cpuid, ///< CPU identification leaf query.
     Rdtsc, ///< Read 64-bit time-stamp counter into EDX:EAX.
     Syscall, ///< Fast system call instruction (0F 05).
+    Movss, ///< Move scalar single-precision float.
+    Movsd, ///< Move scalar double-precision float.
+    MovqXmmGpr, ///< Move 64-bit bit pattern between XMM and GPR.
+    MovdXmmGpr, ///< Move 32-bit bit pattern between XMM and GPR.
+    Addss, ///< Add scalar single-precision float.
+    Subss, ///< Subtract scalar single-precision float.
+    Mulss, ///< Multiply scalar single-precision float.
+    Divss, ///< Divide scalar single-precision float.
+    Addsd, ///< Add scalar double-precision float.
+    Subsd, ///< Subtract scalar double-precision float.
+    Mulsd, ///< Multiply scalar double-precision float.
+    Divsd, ///< Divide scalar double-precision float.
+    Xorps, ///< Bitwise XOR packed single-precision XMM registers.
+    Xorpd, ///< Bitwise XOR packed double-precision XMM registers.
+    Ucomiss, ///< Unordered compare scalar single-precision floats.
+    Ucomisd, ///< Unordered compare scalar double-precision floats.
+    Cvtsi2ss, ///< Convert signed integer to scalar single-precision float.
+    Cvtsi2sd, ///< Convert signed integer to scalar double-precision float.
+    Cvttss2si, ///< Convert scalar single-precision float to integer with truncation.
+    Cvttsd2si, ///< Convert scalar double-precision float to integer with truncation.
+    Cvtss2sd, ///< Convert scalar single-precision float to double-precision.
+    Cvtsd2ss, ///< Convert scalar double-precision float to single-precision.
     Ret ///< Near return from procedure.
 };
 

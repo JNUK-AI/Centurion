@@ -55,6 +55,16 @@ public:
 
 private:
     /**
+     * @brief Stored definition for an object-like or function-like preprocessor macro.
+     */
+    struct MacroDef {
+        bool isFunctionLike { false }; ///< True when macro expects an argument list.
+        std::vector<std::string> params; ///< Ordered named parameter list.
+        bool isVariadic { false }; ///< True when parameter list ends with ellipsis.
+        std::string body; ///< Unexpanded macro replacement list.
+    };
+
+    /**
      * @brief Active state frame for conditional directive nesting.
      */
     struct CondFrame {
@@ -89,22 +99,34 @@ private:
         std::string& outContent) const;
 
     /**
-     * @brief Evaluate a simplified preprocessor constant condition.
+     * @brief Evaluate a C++23 preprocessor constant expression.
      * @param expr Condition expression after conditional directive.
      * @return True when condition evaluates non-zero.
      */
     bool evaluateCondition(std::string_view expr) const;
 
     /**
-     * @brief Expand defined object-like macros in one non-directive source line.
+     * @brief Expand defined macros in one non-directive source line.
      * @param line Input source line.
      * @return Line with macros expanded outside comments and literals.
      */
     std::string expandMacros(std::string_view line) const;
 
+    /**
+     * @brief Recursively expand macros while guarding active macro invocations.
+     * @param text Source text fragment to expand.
+     * @param active Active macro names prevented from recursive expansion.
+     * @param depth Current macro rescanning depth.
+     * @return Expanded text fragment.
+     */
+    std::string expandMacrosImpl(
+        std::string_view text,
+        std::unordered_set<std::string>& active,
+        int depth) const;
+
     std::vector<std::string> includeDirs_; ///< User -I search paths.
     std::vector<std::string> systemIncludeDirs_; ///< System -isystem search paths.
-    std::unordered_map<std::string, std::string> macros_; ///< Object-like macro table.
+    std::unordered_map<std::string, MacroDef> macros_; ///< Active object-like and function-like macros.
     std::unordered_set<std::string> pragmaOnceFiles_; ///< Canonical paths guarded by pragma once.
     DiagnosticsEngine& diagnostics_; ///< Diagnostic output engine.
 };

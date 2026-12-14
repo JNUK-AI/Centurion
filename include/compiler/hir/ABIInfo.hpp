@@ -18,6 +18,7 @@ namespace compiler {
  */
 enum class SysVArgClass {
     Integer, ///< Passed in general-purpose integer registers.
+    SSE, ///< Passed in XMM floating-point registers.
     NoClass ///< Void or empty classification.
 };
 
@@ -95,6 +96,13 @@ public:
      * @return Register slot index from 0 to 5, or -1 if passed on stack.
      */
     static int sysVParamRegisterIndex(size_t paramIndex);
+
+    /**
+     * @brief Return the SysV SSE argument register index (0..7) or -1 for stack.
+     * @param fpIndex Zero-based floating-point parameter index.
+     * @return Register slot index from 0 to 7, or -1 if passed on stack.
+     */
+    static int sysVFloatParamRegisterIndex(size_t fpIndex);
 
 private:
     const TargetInfo& target_; ///< Active target configuration.

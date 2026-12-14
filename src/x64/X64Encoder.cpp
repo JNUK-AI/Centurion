@@ -63,6 +63,26 @@ namespace {
     }
 
     /**
+     * @brief Return the low 3-bit hardware XMM register code.
+     * @param reg Target X64XmmReg.
+     * @return Value in 0..7.
+     */
+    uint8_t xmmCode(X64XmmReg reg)
+    {
+        return static_cast<uint8_t>(reg) & 0x07u;
+    }
+
+    /**
+     * @brief Check if an XMM register requires REX extension bit (XMM8..XMM15).
+     * @param reg Target X64XmmReg.
+     * @return True for XMM8 through XMM15.
+     */
+    bool isXmmExt(X64XmmReg reg)
+    {
+        return static_cast<uint8_t>(reg) >= 8u;
+    }
+
+    /**
      * @brief Check if an 8-bit register operand needs a REX byte to select SPL/BPL/SIL/DIL.
      * @param reg Target X64Register.
      * @return True for RSP, RBP, RSI, and RDI.
@@ -175,6 +195,10 @@ namespace {
             return 0x07u;
         case X64Condition::AboveEqual:
             return 0x03u;
+        case X64Condition::Parity:
+            return 0x0Au;
+        case X64Condition::NotParity:
+            return 0x0Bu;
         }
         return 0x04u;
     }
@@ -611,6 +635,128 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
             case X64Mnemonic::Syscall:
                 out.push_back(0x0Fu);
                 out.push_back(0x05u);
+                break;
+            case X64Mnemonic::Movss:
+            case X64Mnemonic::Movsd: {
+                // [Intel SDM Vol. 2B] Scalar SSE2 moves: F3/F2 [REX] 0F 10 (load/reg) or 11 (store).
+                out.push_back(inst.mnemonic == X64Mnemonic::Movss ? 0xF3u : 0xF2u);
+                if (inst.dst.kind == X64OperandKind::XmmRegister && inst.src.kind == X64OperandKind::XmmRegister) {
+                    emitRex(out, false, isXmmExt(inst.dst.xmmReg), false, isXmmExt(inst.src.xmmReg));
+                    out.push_back(0x0Fu);
+                    out.push_back(0x10u);
+                    out.push_back(makeModRM(3, xmmCode(inst.dst.xmmReg), xmmCode(inst.src.xmmReg)));
+                } else if (inst.dst.kind == X64OperandKind::XmmRegister && inst.src.kind == X64OperandKind::Memory) {
+                    emitRex(out, false, isXmmExt(inst.dst.xmmReg), false, isExt(inst.src.reg));
+                    out.push_back(0x0Fu);
+                    out.push_back(0x10u);
+                    emitMemModRM(out, xmmCode(inst.dst.xmmReg), inst.src.reg, inst.src.imm);
+                } else if (inst.dst.kind == X64OperandKind::Memory && inst.src.kind == X64OperandKind::XmmRegister) {
+                    emitRex(out, false, isXmmExt(inst.src.xmmReg), false, isExt(inst.dst.reg));
+                    out.push_back(0x0Fu);
+                    out.push_back(0x11u);
+                    emitMemModRM(out, xmmCode(inst.src.xmmReg), inst.dst.reg, inst.dst.imm);
+                } else {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Unsupported scalar SSE move operand form");
+                }
+                break;
+            }
+            case X64Mnemonic::MovqXmmGpr:
+            case X64Mnemonic::MovdXmmGpr: {
+                const bool w64 = (inst.mnemonic == X64Mnemonic::MovqXmmGpr);
+                out.push_back(0x66u);
+                if (inst.dst.kind == X64OperandKind::XmmRegister && inst.src.kind == X64OperandKind::Register) {
+                    emitRex(out, w64, isXmmExt(inst.dst.xmmReg), false, isExt(inst.src.reg));
+                    out.push_back(0x0Fu);
+                    out.push_back(0x6Eu);
+                    out.push_back(makeModRM(3, xmmCode(inst.dst.xmmReg), regCode(inst.src.reg)));
+                } else if (inst.dst.kind == X64OperandKind::Register && inst.src.kind == X64OperandKind::XmmRegister) {
+                    emitRex(out, w64, isXmmExt(inst.src.xmmReg), false, isExt(inst.dst.reg));
+                    out.push_back(0x0Fu);
+                    out.push_back(0x7Eu);
+                    out.push_back(makeModRM(3, xmmCode(inst.src.xmmReg), regCode(inst.dst.reg)));
+                }
+                break;
+            }
+            case X64Mnemonic::Addss:
+            case X64Mnemonic::Subss:
+            case X64Mnemonic::Mulss:
+            case X64Mnemonic::Divss:
+            case X64Mnemonic::Addsd:
+            case X64Mnemonic::Subsd:
+            case X64Mnemonic::Mulsd:
+            case X64Mnemonic::Divsd: {
+                const bool isSingle = (inst.mnemonic == X64Mnemonic::Addss || inst.mnemonic == X64Mnemonic::Subss
+                    || inst.mnemonic == X64Mnemonic::Mulss || inst.mnemonic == X64Mnemonic::Divss);
+                uint8_t op = 0x58u;
+                if (inst.mnemonic == X64Mnemonic::Subss || inst.mnemonic == X64Mnemonic::Subsd) {
+                    op = 0x5Cu;
+                } else if (inst.mnemonic == X64Mnemonic::Mulss || inst.mnemonic == X64Mnemonic::Mulsd) {
+                    op = 0x59u;
+                } else if (inst.mnemonic == X64Mnemonic::Divss || inst.mnemonic == X64Mnemonic::Divsd) {
+                    op = 0x5Eu;
+                }
+                out.push_back(isSingle ? 0xF3u : 0xF2u);
+                emitRex(out, false, isXmmExt(inst.dst.xmmReg), false, isXmmExt(inst.src.xmmReg));
+                out.push_back(0x0Fu);
+                out.push_back(op);
+                out.push_back(makeModRM(3, xmmCode(inst.dst.xmmReg), xmmCode(inst.src.xmmReg)));
+                break;
+            }
+            case X64Mnemonic::Xorps:
+                emitRex(out, false, isXmmExt(inst.dst.xmmReg), false, isXmmExt(inst.src.xmmReg));
+                out.push_back(0x0Fu);
+                out.push_back(0x57u);
+                out.push_back(makeModRM(3, xmmCode(inst.dst.xmmReg), xmmCode(inst.src.xmmReg)));
+                break;
+            case X64Mnemonic::Xorpd:
+                out.push_back(0x66u);
+                emitRex(out, false, isXmmExt(inst.dst.xmmReg), false, isXmmExt(inst.src.xmmReg));
+                out.push_back(0x0Fu);
+                out.push_back(0x57u);
+                out.push_back(makeModRM(3, xmmCode(inst.dst.xmmReg), xmmCode(inst.src.xmmReg)));
+                break;
+            case X64Mnemonic::Ucomiss:
+                emitRex(out, false, isXmmExt(inst.dst.xmmReg), false, isXmmExt(inst.src.xmmReg));
+                out.push_back(0x0Fu);
+                out.push_back(0x2Eu);
+                out.push_back(makeModRM(3, xmmCode(inst.dst.xmmReg), xmmCode(inst.src.xmmReg)));
+                break;
+            case X64Mnemonic::Ucomisd:
+                out.push_back(0x66u);
+                emitRex(out, false, isXmmExt(inst.dst.xmmReg), false, isXmmExt(inst.src.xmmReg));
+                out.push_back(0x0Fu);
+                out.push_back(0x2Eu);
+                out.push_back(makeModRM(3, xmmCode(inst.dst.xmmReg), xmmCode(inst.src.xmmReg)));
+                break;
+            case X64Mnemonic::Cvtsi2ss:
+            case X64Mnemonic::Cvtsi2sd:
+                out.push_back(inst.mnemonic == X64Mnemonic::Cvtsi2ss ? 0xF3u : 0xF2u);
+                emitRex(out, is64, isXmmExt(inst.dst.xmmReg), false, isExt(inst.src.reg));
+                out.push_back(0x0Fu);
+                out.push_back(0x2Au);
+                out.push_back(makeModRM(3, xmmCode(inst.dst.xmmReg), regCode(inst.src.reg)));
+                break;
+            case X64Mnemonic::Cvttss2si:
+            case X64Mnemonic::Cvttsd2si:
+                out.push_back(inst.mnemonic == X64Mnemonic::Cvttss2si ? 0xF3u : 0xF2u);
+                emitRex(out, is64, isExt(inst.dst.reg), false, isXmmExt(inst.src.xmmReg));
+                out.push_back(0x0Fu);
+                out.push_back(0x2Cu);
+                out.push_back(makeModRM(3, regCode(inst.dst.reg), xmmCode(inst.src.xmmReg)));
+                break;
+            case X64Mnemonic::Cvtss2sd:
+                out.push_back(0xF3u);
+                emitRex(out, false, isXmmExt(inst.dst.xmmReg), false, isXmmExt(inst.src.xmmReg));
+                out.push_back(0x0Fu);
+                out.push_back(0x5Au);
+                out.push_back(makeModRM(3, xmmCode(inst.dst.xmmReg), xmmCode(inst.src.xmmReg)));
+                break;
+            case X64Mnemonic::Cvtsd2ss:
+                out.push_back(0xF2u);
+                emitRex(out, false, isXmmExt(inst.dst.xmmReg), false, isXmmExt(inst.src.xmmReg));
+                out.push_back(0x0Fu);
+                out.push_back(0x5Au);
+                out.push_back(makeModRM(3, xmmCode(inst.dst.xmmReg), xmmCode(inst.src.xmmReg)));
                 break;
             }
         }

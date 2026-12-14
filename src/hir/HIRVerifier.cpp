@@ -21,7 +21,9 @@ namespace {
             diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Null HIR expression");
             return false;
         }
-        if (dynamic_cast<const HIRIntConst*>(expr) != nullptr || dynamic_cast<const HIRBoolConst*>(expr) != nullptr) {
+        if (dynamic_cast<const HIRIntConst*>(expr) != nullptr
+            || dynamic_cast<const HIRFloatConst*>(expr) != nullptr
+            || dynamic_cast<const HIRBoolConst*>(expr) != nullptr) {
             return true;
         }
         if (const auto* gaddr = dynamic_cast<const HIRGlobalAddrExpr*>(expr)) {
@@ -106,6 +108,15 @@ namespace {
         }
         if (const auto* th = dynamic_cast<const HIRThrowExpr*>(expr)) {
             return th->value == nullptr || verifyHIRExpr(th->value.get(), localCount, diag);
+        }
+        if (const auto* seq = dynamic_cast<const HIRSeqExpr*>(expr)) {
+            for (const auto& s : seq->stmts) {
+                if (s == nullptr) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Null statement in HIRSeqExpr");
+                    return false;
+                }
+            }
+            return seq->result == nullptr || verifyHIRExpr(seq->result.get(), localCount, diag);
         }
         diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Unknown HIR expression");
         return false;
@@ -202,6 +213,44 @@ namespace {
             return true;
         }
         if (dynamic_cast<const HIRBreakStmt*>(stmt) != nullptr || dynamic_cast<const HIRContinueStmt*>(stmt) != nullptr) {
+            return true;
+        }
+        if (const auto* dw = dynamic_cast<const HIRDoWhileStmt*>(stmt)) {
+            if (!verifyHIRExpr(dw->condition.get(), localCount, diag)) {
+                return false;
+            }
+            for (const auto& s : dw->body) {
+                if (!verifyHIRStmt(s.get(), returnType, localCount, diag)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (const auto* sw = dynamic_cast<const HIRSwitchStmt*>(stmt)) {
+            if (!verifyHIRExpr(sw->condition.get(), localCount, diag)) {
+                return false;
+            }
+            for (const HIRSwitchCase& sc : sw->cases) {
+                for (const auto& s : sc.body) {
+                    if (!verifyHIRStmt(s.get(), returnType, localCount, diag)) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+        if (const auto* ls = dynamic_cast<const HIRLabelStmt*>(stmt)) {
+            if (ls->labelName.empty()) {
+                diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Empty HIRLabelStmt name");
+                return false;
+            }
+            return verifyHIRStmt(ls->stmt.get(), returnType, localCount, diag);
+        }
+        if (const auto* gs = dynamic_cast<const HIRGotoStmt*>(stmt)) {
+            if (gs->targetLabel.empty()) {
+                diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Empty HIRGotoStmt label");
+                return false;
+            }
             return true;
         }
         if (const auto* asms = dynamic_cast<const HIRAsmStmt*>(stmt)) {

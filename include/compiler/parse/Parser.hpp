@@ -111,9 +111,10 @@ private:
      * @brief Parse a parenthesized function or method parameter list.
      * @param outParams Output vector of parsed parameter descriptors.
      * @param allowExplicitObject True to accept C++23 leading this parameter.
+     * @param allowUnnamed True to accept unnamed dummy parameters such as operator++(int).
      * @return True when the parameter list and closing ')' succeed.
      */
-    bool parseParamList(std::vector<ParamDecl>& outParams, bool allowExplicitObject);
+    bool parseParamList(std::vector<ParamDecl>& outParams, bool allowExplicitObject, bool allowUnnamed = false);
 
     /**
      * @brief Parse a concept requires clause or standalone requires expression.
@@ -267,6 +268,13 @@ private:
      * @return Parsed Expr, or nullptr on error.
      */
     Expr* parsePrimary();
+
+    /**
+     * @brief Parse a C++ operator declarator name after operator keyword.
+     * @param outName Output operator symbol string such as operator+ or operator[].
+     * @return True when a valid operator name was parsed.
+     */
+    bool parseOperatorName(std::string& outName);
 
     /**
      * @brief Build a qualified name under the active namespace stack.

@@ -88,6 +88,8 @@ std::string_view DiagnosticsEngine::templateFor(DiagnosticId id)
         return "Kernel code model rejects this relocation kind.";
     case DiagnosticId::IncludeNotFound:
         return "Preprocessor cannot open the included file.";
+    case DiagnosticId::PreprocessorError:
+        return "Preprocessor stopped on an error directive.";
     case DiagnosticId::StaticAssertFailed:
         return "Static assertion failed during constant evaluation.";
     case DiagnosticId::InvalidInlineAsm:

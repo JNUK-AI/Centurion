@@ -119,6 +119,14 @@ struct IntLiteralExpr : Expr {
 };
 
 /**
+ * @brief IEEE-754 floating-point constant literal expression.
+ */
+struct FloatLiteralExpr : Expr {
+    double value { 0.0 }; ///< Parsed floating-point literal value.
+    bool isFloat32 { false }; ///< True for 32-bit float suffix f/F.
+};
+
+/**
  * @brief Boolean literal expression (true or false).
  */
 struct BoolLiteralExpr : Expr {
@@ -162,12 +170,15 @@ struct QualifiedRefExpr : Expr {
 struct ThisExpr : Expr {
 };
 
+struct FunctionDecl;
+
 /**
  * @brief Unary operator expression.
  */
 struct UnaryExpr : Expr {
     UnaryOp op { UnaryOp::Negate }; ///< Unary operator kind.
     Expr* operand { nullptr }; ///< Non-owning pointer to operand expression.
+    FunctionDecl* resolvedDecl { nullptr }; ///< Resolved overloaded operator function, if any.
 };
 
 /**
@@ -177,6 +188,7 @@ struct IncDecExpr : Expr {
     bool isIncrement { true }; ///< True for ++, false for --.
     bool isPrefix { true }; ///< True for prefix form, false for postfix.
     Expr* operand { nullptr }; ///< Target lvalue expression.
+    FunctionDecl* resolvedDecl { nullptr }; ///< Resolved overloaded operator function, if any.
 };
 
 /**
@@ -186,6 +198,7 @@ struct BinaryExpr : Expr {
     BinaryOp op { BinaryOp::Add }; ///< Binary operator kind.
     Expr* lhs { nullptr }; ///< Left-hand side expression.
     Expr* rhs { nullptr }; ///< Right-hand side expression.
+    FunctionDecl* resolvedDecl { nullptr }; ///< Resolved overloaded operator function, if any.
 };
 
 /**
@@ -232,6 +245,7 @@ struct MemberExpr : Expr {
     std::string memberName; ///< Accessed member field or method name.
     bool isArrow { false }; ///< True for '->', false for '.'.
     uint64_t resolvedOffsetBytes { 0 }; ///< Field byte offset populated by Sema.
+    FunctionDecl* resolvedDecl { nullptr }; ///< Resolved operator-> function, if any.
 };
 
 /**
@@ -241,6 +255,7 @@ struct SubscriptExpr : Expr {
     Expr* base { nullptr }; ///< Pointer, array, or span expression.
     Expr* index { nullptr }; ///< Integer index expression.
     std::string resolvedOperatorSymbol; ///< Non-empty when calling overloaded operator[].
+    FunctionDecl* resolvedDecl { nullptr }; ///< Resolved overloaded operator[] function, if any.
 };
 
 /**
@@ -263,6 +278,7 @@ struct CallExpr : Expr {
     std::string resolvedCallee; ///< Canonical function name resolved by Sema.
     bool hasConstevalValue { false }; ///< True if consteval call folded to constant.
     int64_t constevalValue { 0 }; ///< Constant result when hasConstevalValue is true.
+    FunctionDecl* resolvedDecl { nullptr }; ///< Resolved callee overload declaration.
 };
 
 /**
@@ -276,6 +292,7 @@ struct VarDeclStmt : Stmt {
     bool isStatic { false }; ///< True for static local declaration.
     bool isConstexpr { false }; ///< True for constexpr declaration.
     std::vector<Expr*> initValues; ///< Optional brace-initializer values.
+    FunctionDecl* resolvedDecl { nullptr }; ///< Resolved constructor overload declaration, if any.
 };
 
 /**
@@ -338,6 +355,65 @@ struct ForStmt : Stmt {
     Expr* condition { nullptr }; ///< Optional continuation predicate.
     Expr* increment { nullptr }; ///< Optional post-iteration expression.
     Stmt* body { nullptr }; ///< Loop body statement.
+};
+
+/**
+ * @brief Do-while post-test loop statement.
+ */
+struct DoWhileStmt : Stmt {
+    Stmt* body { nullptr }; ///< Loop body statement executed at least once.
+    Expr* condition { nullptr }; ///< Loop continuation condition.
+};
+
+/**
+ * @brief Single case or default arm inside a switch statement.
+ */
+struct SwitchCase {
+    bool isDefault { false }; ///< True for default label.
+    Expr* value { nullptr }; ///< Case constant expression when isDefault is false.
+    int64_t evaluatedValue { 0 }; ///< Evaluated constant integer value from Sema.
+    std::vector<Stmt*> body; ///< Ordered statements inside this case arm.
+};
+
+/**
+ * @brief Multi-way branch switch statement.
+ */
+struct SwitchStmt : Stmt {
+    Expr* condition { nullptr }; ///< Switched integral or enum expression.
+    std::vector<SwitchCase> cases; ///< Ordered case and default arms.
+};
+
+/**
+ * @brief Named jump target label statement.
+ */
+struct LabelStmt : Stmt {
+    std::string labelName; ///< Label identifier.
+    Stmt* stmt { nullptr }; ///< Labeled statement following colon.
+};
+
+/**
+ * @brief Unconditional jump statement to a named function label.
+ */
+struct GotoStmt : Stmt {
+    std::string targetLabel; ///< Target label identifier.
+};
+
+/**
+ * @brief C++11/23 range-based for loop statement.
+ */
+struct RangeForStmt : Stmt {
+    Type varType; ///< Declared loop variable type.
+    std::string varName; ///< Loop element variable identifier.
+    bool isRef { false }; ///< True when loop variable is a reference.
+    Expr* rangeExpr { nullptr }; ///< Iterated range expression.
+    Stmt* body { nullptr }; ///< Loop body statement.
+    Type elemType; ///< Resolved element type populated by Sema.
+    bool hasBeginEnd { false }; ///< True when range uses begin()/end() methods.
+    std::string beginCallee; ///< Resolved begin() member symbol.
+    std::string endCallee; ///< Resolved end() member symbol.
+    bool hasDataSize { false }; ///< True when range uses data()/size() methods.
+    std::string dataCallee; ///< Resolved data() member symbol.
+    std::string sizeCallee; ///< Resolved size() member symbol.
 };
 
 /**
@@ -467,6 +543,59 @@ struct ThrowExpr : Expr {
 };
 
 /**
+ * @brief C++ lambda capture-default mode.
+ */
+enum class CaptureDefault {
+    None, ///< No implicit capture default.
+    ByValue, ///< Implicit copy capture default [=].
+    ByRef ///< Implicit reference capture default [&].
+};
+
+/**
+ * @brief Single explicit capture item in a lambda introducer.
+ */
+struct LambdaCapture {
+    std::string name; ///< Captured enclosing variable name.
+    bool byRef { false }; ///< True for reference capture [&x].
+};
+
+/**
+ * @brief C++11/23 lambda expression creating an anonymous closure object.
+ */
+struct LambdaExpr : Expr {
+    CaptureDefault captureDefault { CaptureDefault::None }; ///< Implicit capture mode.
+    std::vector<LambdaCapture> captures; ///< Explicit capture items.
+    std::vector<ParamDecl> params; ///< Lambda parameter declarations.
+    bool isMutable { false }; ///< True when mutable specifier is present.
+    bool hasExplicitReturnType { false }; ///< True when trailing -> return type exists.
+    Type returnType; ///< Explicit or deduced return type.
+    CompoundStmt* body { nullptr }; ///< Lambda body block statement.
+    std::string synthesizedStructName; ///< Synthesized closure struct name from Sema.
+    std::vector<std::string> resolvedCaptureNames; ///< Ordered captured variable names from Sema.
+    std::vector<bool> resolvedCaptureByRef; ///< True per resolved capture taken by reference.
+};
+
+/**
+ * @brief Dynamic heap allocation expression (new T, new T(args), new T[n]).
+ */
+struct NewExpr : Expr {
+    Type allocType; ///< Allocated element or object type.
+    std::vector<Expr*> args; ///< Optional constructor or scalar initializer arguments.
+    Expr* arrayCount { nullptr }; ///< Element count expression when isArray is true.
+    bool isArray { false }; ///< True for array allocation new T[n].
+    std::string resolvedCtor; ///< Resolved constructor qualified name, if any.
+    FunctionDecl* resolvedCtorDecl { nullptr }; ///< Resolved constructor FunctionDecl pointer.
+};
+
+/**
+ * @brief Dynamic heap deallocation expression (delete ptr, delete[] ptr).
+ */
+struct DeleteExpr : Expr {
+    Expr* operand { nullptr }; ///< Pointer expression to destroy and release.
+    bool isArray { false }; ///< True for array deallocation delete[].
+};
+
+/**
  * @brief Constructor member initializer entry (member_(arg)).
  */
 struct MemberInit {
@@ -494,6 +623,7 @@ struct FunctionDecl : ASTNode {
     bool isMemberMethod { false }; ///< True for non-static struct/class method.
     bool isConstMethod { false }; ///< True if trailing const qualifier present.
     bool isConstructor { false }; ///< True for struct constructor.
+    bool isDestructor { false }; ///< True for struct destructor.
     bool isVirtual { false }; ///< True for virtual or overriding member method.
     bool isOverride { false }; ///< True when marked override.
     bool isFinal { false }; ///< True when marked final.
@@ -530,6 +660,9 @@ struct StructDecl : ASTNode {
     bool isFinal { false }; ///< True when marked final.
     bool isPolymorphic { false }; ///< True when class owns or inherits a vtable.
     bool isAbstract { false }; ///< True when class retains an unimplemented pure virtual slot.
+    bool hasDestructor { false }; ///< True when class, base, or field requires destruction.
+    size_t ownFieldStartIndex { 0 }; ///< Index in fields where derived fields begin.
+    FunctionDecl* destructor { nullptr }; ///< Complete object destructor declaration, if any.
     std::vector<StructField> fields; ///< Ordered non-static data members.
     std::vector<VarDeclStmt*> staticConstants; ///< Static constexpr member constants.
     std::vector<FunctionDecl*> methods; ///< Member methods and constructors.

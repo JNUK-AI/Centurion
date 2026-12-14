@@ -18,6 +18,7 @@ enum class TokenKind {
     EndOfFile, ///< End of translation unit input.
     Identifier, ///< C++23 identifier.
     IntLiteral, ///< Decimal, hexadecimal, or binary integer literal.
+    FloatLiteral, ///< IEEE-754 floating-point literal.
     CharLiteral, ///< Character literal.
     StringLiteral, ///< Quoted string literal.
     KwInt, ///< Keyword int.
@@ -27,12 +28,19 @@ enum class TokenKind {
     KwSigned, ///< Keyword signed.
     KwUnsigned, ///< Keyword unsigned.
     KwBool, ///< Keyword bool.
+    KwFloat, ///< Keyword float.
+    KwDouble, ///< Keyword double.
     KwVoid, ///< Keyword void.
     KwReturn, ///< Keyword return.
     KwIf, ///< Keyword if.
     KwElse, ///< Keyword else.
     KwWhile, ///< Keyword while.
     KwFor, ///< Keyword for.
+    KwDo, ///< Keyword do.
+    KwSwitch, ///< Keyword switch.
+    KwCase, ///< Keyword case.
+    KwDefault, ///< Keyword default.
+    KwGoto, ///< Keyword goto.
     KwBreak, ///< Keyword break.
     KwContinue, ///< Keyword continue.
     KwTrue, ///< Keyword true.
@@ -80,6 +88,8 @@ enum class TokenKind {
     KwConstCast, ///< Keyword const_cast.
     KwThis, ///< Keyword this.
     KwDecltype, ///< Keyword decltype.
+    KwNew, ///< Keyword new.
+    KwDelete, ///< Keyword delete.
     KwAttribute, ///< GNU __attribute__ extension keyword.
     LParen, ///< Left parenthesis '('.
     RParen, ///< Right parenthesis ')'.
@@ -140,6 +150,8 @@ struct Token {
     bool isHex { false }; ///< True if literal used 0x or 0b prefix.
     bool isUnsigned { false }; ///< True if integer literal has u/U suffix.
     bool isLong { false }; ///< True if integer literal has l/L suffix.
+    double floatValue { 0.0 }; ///< Parsed IEEE-754 floating-point literal value.
+    bool isFloat32 { false }; ///< True if floating-point literal has f/F suffix.
 };
 
 } // namespace compiler

@@ -5,6 +5,7 @@
 #include "compiler/ssa/SSA.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <utility>
 
 namespace compiler {
@@ -56,12 +57,24 @@ namespace {
         case TypeKind::Bool:
             return 1;
         case TypeKind::Int32:
+        case TypeKind::Float32:
             return 4;
         case TypeKind::Int64:
+        case TypeKind::Float64:
         case TypeKind::Void:
             return 8;
         }
         return 8;
+    }
+
+    /**
+     * @brief Check if a TypeKind uses IEEE-754 floating-point representation.
+     * @param kind Scalar TypeKind.
+     * @return True for Float32 and Float64.
+     */
+    bool isFloatTypeKind(TypeKind kind)
+    {
+        return kind == TypeKind::Float32 || kind == TypeKind::Float64;
     }
 
     /**
@@ -133,10 +146,12 @@ namespace {
                 };
                 allocInst.sizeBytes = slotSize;
                 allocInst.isUnsigned = slotUns;
+                allocInst.isFloat = isFloatTypeKind(hirFn_.localTypes[idx]);
                 emit(std::move(allocInst));
                 slotValues_.push_back(allocaId);
                 slotSizes_.push_back(slotSize > 8 ? 8 : static_cast<uint8_t>(slotSize));
                 slotUnsigned_.push_back(slotUns);
+                slotFloat_.push_back(allocInst.isFloat && slotSize <= 8);
             }
             nextSlotIndex_ = static_cast<uint32_t>(hirFn_.localTypes.size());
             entryAllocaInsertPos_ = ssaFn_.blocks[0].instructions.size();
@@ -149,6 +164,7 @@ namespace {
                 };
                 pInst.sizeBytes = slotSizes_[idx];
                 pInst.isUnsigned = slotUnsigned_[idx];
+                pInst.isFloat = slotFloat_[idx];
                 emit(std::move(pInst));
 
                 SSAInstruction sInst {
@@ -156,14 +172,27 @@ namespace {
                 };
                 sInst.sizeBytes = slotSizes_[idx];
                 sInst.isUnsigned = slotUnsigned_[idx];
+                sInst.isFloat = slotFloat_[idx];
                 emit(std::move(sInst));
             }
+
+            // Pre-create basic blocks for all HIRLabelStmt targets to support forward gotos.
+            precollectLabelBlocks(hirFn_.body);
 
             lowerStmtList(hirFn_.body);
 
             if (!currentBlockTerminated()) {
                 if (hirFn_.returnType == TypeKind::Void) {
                     emit(SSAInstruction { 0, SSAOpcode::Return, TypeKind::Void, 0, { }, { }, { }, "", 0, 0, false });
+                } else if (isFloatTypeKind(hirFn_.returnType)) {
+                    const uint32_t zeroId = nextId();
+                    SSAInstruction zInst { zeroId, SSAOpcode::ConstFloat, hirFn_.returnType, 0, { }, { }, { }, "", 0, 0, true };
+                    zInst.sizeBytes = (hirFn_.returnType == TypeKind::Float32) ? 4 : 8;
+                    zInst.isFloat = true;
+                    emit(std::move(zInst));
+                    SSAInstruction rInst { 0, SSAOpcode::Return, hirFn_.returnType, 0, { }, { }, { zeroId }, "", 0, 0, false };
+                    rInst.isFloat = true;
+                    emit(std::move(rInst));
                 } else {
                     const uint32_t zeroId = nextId();
                     emit(SSAInstruction { zeroId, SSAOpcode::ConstInt, hirFn_.returnType, 0, { }, { }, { }, "", 0, 0, true });
@@ -220,6 +249,7 @@ namespace {
             };
             allocInst.sizeBytes = bytes == 0 ? 8 : bytes;
             allocInst.isUnsigned = (kind == TypeKind::Bool);
+            allocInst.isFloat = isFloatTypeKind(kind);
             auto& entryInsts = ssaFn_.blocks[0].instructions;
             entryInsts.insert(entryInsts.begin() + static_cast<std::ptrdiff_t>(entryAllocaInsertPos_), std::move(allocInst));
             ++entryAllocaInsertPos_;
@@ -291,6 +321,18 @@ namespace {
                 emit(std::move(inst));
                 return id;
             }
+            if (const auto* floatConst = dynamic_cast<const HIRFloatConst*>(expr)) {
+                const uint32_t id = nextId();
+                const TypeKind kind = floatConst->isFloat32 ? TypeKind::Float32 : TypeKind::Float64;
+                const int64_t rawBits = floatConst->isFloat32
+                    ? static_cast<int64_t>(std::bit_cast<uint32_t>(static_cast<float>(floatConst->value)))
+                    : std::bit_cast<int64_t>(floatConst->value);
+                SSAInstruction inst { id, SSAOpcode::ConstFloat, kind, rawBits, { }, { }, { }, "", 0, 0, true };
+                inst.sizeBytes = floatConst->isFloat32 ? 4 : 8;
+                inst.isFloat = true;
+                emit(std::move(inst));
+                return id;
+            }
             if (const auto* boolConst = dynamic_cast<const HIRBoolConst*>(expr)) {
                 const uint32_t id = nextId();
                 SSAInstruction inst { id, SSAOpcode::ConstInt, TypeKind::Bool, boolConst->value ? 1 : 0, { }, { }, { }, "", 0, 0, true };
@@ -310,6 +352,9 @@ namespace {
                 inst.isUnsigned = localRef->localIndex < slotUnsigned_.size()
                     ? slotUnsigned_[localRef->localIndex]
                     : isUnsignedRich(localRef->richType);
+                inst.isFloat = localRef->localIndex < slotFloat_.size()
+                    ? slotFloat_[localRef->localIndex]
+                    : localRef->richType.isFloatingPoint();
                 emit(std::move(inst));
                 return id;
             }
@@ -342,6 +387,7 @@ namespace {
                 inst.sizeBytes = loadMem->sizeBytes;
                 inst.isUnsigned = !loadMem->isSigned;
                 inst.isVolatile = loadMem->isVolatile;
+                inst.isFloat = loadMem->richType.isFloatingPoint();
                 emit(std::move(inst));
                 return id;
             }
@@ -353,6 +399,7 @@ namespace {
                 };
                 inst.sizeBytes = storeMem->sizeBytes;
                 inst.isVolatile = storeMem->isVolatile;
+                inst.isFloat = storeMem->richType.isFloatingPoint();
                 emit(std::move(inst));
                 return valId;
             }
@@ -366,6 +413,8 @@ namespace {
                 inst.isUnsigned = isUnsignedRich(castExpr->richType);
                 inst.srcSizeBytes = sizeOfRich(castExpr->value->richType);
                 inst.srcUnsigned = isUnsignedRich(castExpr->value->richType);
+                inst.isFloat = castExpr->richType.isFloatingPoint();
+                inst.srcIsFloat = castExpr->value->richType.isFloatingPoint();
                 emit(std::move(inst));
                 return id;
             }
@@ -375,6 +424,7 @@ namespace {
                 SSAInstruction inst { id, SSAOpcode::Unary, unary->type, 0, unary->op, { }, { opVal }, "", 0, 0, true };
                 inst.sizeBytes = sizeOfRich(unary->richType);
                 inst.isUnsigned = isUnsignedRich(unary->richType);
+                inst.isFloat = unary->richType.isFloatingPoint();
                 emit(std::move(inst));
                 return id;
             }
@@ -386,12 +436,14 @@ namespace {
                     id, SSAOpcode::Binary, binary->type, 0, { }, binary->op, { lhsVal, rhsVal }, "", 0, 0, true
                 };
                 if (isComparisonOp(binary->op)) {
-                    // Use the wider operand width and unsigned flag for integer comparisons.
+                    // Use the wider operand width and unsigned/float flags for comparisons.
                     inst.sizeBytes = std::max(sizeOfRich(binary->lhs->richType), sizeOfRich(binary->rhs->richType));
                     inst.isUnsigned = isUnsignedRich(binary->lhs->richType) || isUnsignedRich(binary->rhs->richType);
+                    inst.srcIsFloat = binary->lhs->richType.isFloatingPoint() || binary->rhs->richType.isFloatingPoint();
                 } else {
                     inst.sizeBytes = sizeOfRich(binary->richType);
                     inst.isUnsigned = isUnsignedRich(binary->richType);
+                    inst.isFloat = binary->richType.isFloatingPoint();
                 }
                 emit(std::move(inst));
                 return id;
@@ -453,6 +505,7 @@ namespace {
                     SSAInstruction st { 0, SSAOpcode::Store, tern->type, 0, { }, { }, { tempSlot, thenVal }, "", 0, 0, false };
                     st.sizeBytes = width;
                     st.isUnsigned = isUnsignedRich(tern->richType);
+                    st.isFloat = tern->richType.isFloatingPoint();
                     emit(std::move(st));
                 }
                 emit(SSAInstruction { 0, SSAOpcode::Branch, TypeKind::Void, 0, { }, { }, { }, "", mergeBlock, 0, false });
@@ -463,6 +516,7 @@ namespace {
                     SSAInstruction st { 0, SSAOpcode::Store, tern->type, 0, { }, { }, { tempSlot, elseVal }, "", 0, 0, false };
                     st.sizeBytes = width;
                     st.isUnsigned = isUnsignedRich(tern->richType);
+                    st.isFloat = tern->richType.isFloatingPoint();
                     emit(std::move(st));
                 }
                 emit(SSAInstruction { 0, SSAOpcode::Branch, TypeKind::Void, 0, { }, { }, { }, "", mergeBlock, 0, false });
@@ -475,6 +529,7 @@ namespace {
                 SSAInstruction ld { resId, SSAOpcode::Load, tern->type, 0, { }, { }, { tempSlot }, "", 0, 0, true };
                 ld.sizeBytes = width;
                 ld.isUnsigned = isUnsignedRich(tern->richType);
+                ld.isFloat = tern->richType.isFloatingPoint();
                 emit(std::move(ld));
                 return resId;
             }
@@ -489,14 +544,20 @@ namespace {
                 st.isUnsigned = assign->localIndex < slotUnsigned_.size()
                     ? slotUnsigned_[assign->localIndex]
                     : isUnsignedRich(assign->richType);
+                st.isFloat = assign->localIndex < slotFloat_.size()
+                    ? slotFloat_[assign->localIndex]
+                    : assign->richType.isFloatingPoint();
                 emit(std::move(st));
                 return rhsVal;
             }
             if (const auto* call = dynamic_cast<const HIRCallExpr*>(expr)) {
                 std::vector<uint32_t> argIds;
+                std::vector<TypeKind> argTypes;
                 argIds.reserve(call->args.size());
+                argTypes.reserve(call->args.size());
                 for (const auto& arg : call->args) {
                     argIds.push_back(lowerExpr(arg.get()));
+                    argTypes.push_back(arg->richType.toTypeKind());
                 }
                 const bool returnsValue = call->type != TypeKind::Void;
                 const uint32_t id = returnsValue ? nextId() : 0;
@@ -505,15 +566,20 @@ namespace {
                 };
                 inst.sizeBytes = sizeOfRich(call->richType);
                 inst.isUnsigned = isUnsignedRich(call->richType);
+                inst.isFloat = call->richType.isFloatingPoint();
+                inst.callArgTypes = std::move(argTypes);
                 emit(std::move(inst));
                 return id;
             }
             if (const auto* icall = dynamic_cast<const HIRCallIndirectExpr*>(expr)) {
                 std::vector<uint32_t> opIds;
+                std::vector<TypeKind> argTypes;
                 opIds.reserve(1u + icall->args.size());
+                argTypes.reserve(icall->args.size());
                 opIds.push_back(lowerExpr(icall->calleeAddr.get()));
                 for (const auto& arg : icall->args) {
                     opIds.push_back(lowerExpr(arg.get()));
+                    argTypes.push_back(arg->richType.toTypeKind());
                 }
                 const bool returnsValue = icall->type != TypeKind::Void;
                 const uint32_t id = returnsValue ? nextId() : 0;
@@ -522,6 +588,8 @@ namespace {
                 };
                 inst.sizeBytes = sizeOfRich(icall->richType);
                 inst.isUnsigned = isUnsignedRich(icall->richType);
+                inst.isFloat = icall->richType.isFloatingPoint();
+                inst.callArgTypes = std::move(argTypes);
                 emit(std::move(inst));
                 return id;
             }
@@ -557,6 +625,10 @@ namespace {
                 emit(std::move(inst));
                 return 0;
             }
+            if (const auto* seq = dynamic_cast<const HIRSeqExpr*>(expr)) {
+                lowerStmtList(seq->stmts);
+                return seq->result != nullptr ? lowerExpr(seq->result.get()) : 0u;
+            }
             return 0;
         }
 
@@ -567,8 +639,8 @@ namespace {
         void lowerStmtList(const std::vector<std::unique_ptr<HIRStmt>>& stmts)
         {
             for (const auto& stmt : stmts) {
-                if (currentBlockTerminated()) {
-                    break;
+                if (currentBlockTerminated() && !containsLabelStmt(stmt.get())) {
+                    continue;
                 }
                 lowerStmt(stmt.get());
             }
@@ -592,6 +664,9 @@ namespace {
                     st.isUnsigned = varDecl->localIndex < slotUnsigned_.size()
                         ? slotUnsigned_[varDecl->localIndex]
                         : isUnsignedRich(varDecl->richType);
+                    st.isFloat = varDecl->localIndex < slotFloat_.size()
+                        ? slotFloat_[varDecl->localIndex]
+                        : varDecl->richType.isFloatingPoint();
                     emit(std::move(st));
                 }
                 return;
@@ -602,7 +677,9 @@ namespace {
                     for (auto it = ehFrameStack_.rbegin(); it != ehFrameStack_.rend(); ++it) {
                         emit(SSAInstruction { 0, SSAOpcode::EhPop, TypeKind::Void, 0, { }, { }, { *it }, "", 0, 0, false });
                     }
-                    emit(SSAInstruction { 0, SSAOpcode::Return, hirFn_.returnType, 0, { }, { }, { val }, "", 0, 0, false });
+                    SSAInstruction retInst { 0, SSAOpcode::Return, hirFn_.returnType, 0, { }, { }, { val }, "", 0, 0, false };
+                    retInst.isFloat = isFloatTypeKind(hirFn_.returnType);
+                    emit(std::move(retInst));
                 } else {
                     for (auto it = ehFrameStack_.rbegin(); it != ehFrameStack_.rend(); ++it) {
                         emit(SSAInstruction { 0, SSAOpcode::EhPop, TypeKind::Void, 0, { }, { }, { *it }, "", 0, 0, false });
@@ -742,6 +819,91 @@ namespace {
                 }
                 return;
             }
+            if (const auto* dw = dynamic_cast<const HIRDoWhileStmt*>(stmt)) {
+                const uint32_t bodyBlock = createBlock("do.body");
+                const uint32_t condBlock = createBlock("do.cond");
+                const uint32_t exitBlock = createBlock("do.exit");
+
+                emit(SSAInstruction { 0, SSAOpcode::Branch, TypeKind::Void, 0, { }, { }, { }, "", bodyBlock, 0, false });
+
+                loopStack_.push_back(LoopTargets { condBlock, exitBlock });
+                currentBlock_ = bodyBlock;
+                lowerStmtList(dw->body);
+                if (!currentBlockTerminated()) {
+                    emit(SSAInstruction { 0, SSAOpcode::Branch, TypeKind::Void, 0, { }, { }, { }, "", condBlock, 0, false });
+                }
+                loopStack_.pop_back();
+
+                currentBlock_ = condBlock;
+                const uint32_t condVal = lowerExpr(dw->condition.get());
+                emit(SSAInstruction { 0, SSAOpcode::CondBranch, TypeKind::Bool, 0, { }, { }, { condVal }, "", bodyBlock, exitBlock, false });
+
+                currentBlock_ = exitBlock;
+                return;
+            }
+            if (const auto* sw = dynamic_cast<const HIRSwitchStmt*>(stmt)) {
+                const uint32_t condVal = lowerExpr(sw->condition.get());
+                const uint32_t exitBlock = createBlock("sw.exit");
+                uint32_t defaultBlock = exitBlock;
+
+                std::vector<uint32_t> armBlocks;
+                armBlocks.reserve(sw->cases.size());
+                for (size_t i = 0; i < sw->cases.size(); ++i) {
+                    const uint32_t blk = createBlock(sw->cases[i].isDefault ? "sw.default" : "sw.case");
+                    armBlocks.push_back(blk);
+                    if (sw->cases[i].isDefault) {
+                        defaultBlock = blk;
+                    }
+                }
+
+                for (size_t i = 0; i < sw->cases.size(); ++i) {
+                    if (sw->cases[i].isDefault) {
+                        continue;
+                    }
+                    const uint32_t nextCheck = createBlock("sw.next");
+                    const uint32_t caseConst = nextId();
+                    SSAInstruction cInst { caseConst, SSAOpcode::ConstInt, TypeKind::Int64, sw->cases[i].value, { }, { }, { }, "", 0, 0, true };
+                    cInst.sizeBytes = 8;
+                    emit(std::move(cInst));
+                    const uint32_t eqId = nextId();
+                    SSAInstruction cmpInst { eqId, SSAOpcode::Binary, TypeKind::Bool, 0, { }, BinaryOp::Eq, { condVal, caseConst }, "", 0, 0, true };
+                    cmpInst.sizeBytes = 8;
+                    emit(std::move(cmpInst));
+                    emit(SSAInstruction { 0, SSAOpcode::CondBranch, TypeKind::Bool, 0, { }, { }, { eqId }, "", armBlocks[i], nextCheck, false });
+                    currentBlock_ = nextCheck;
+                }
+                emit(SSAInstruction { 0, SSAOpcode::Branch, TypeKind::Void, 0, { }, { }, { }, "", defaultBlock, 0, false });
+
+                const uint32_t enclosingContinue = loopStack_.empty() ? 0u : loopStack_.back().continueBlock;
+                loopStack_.push_back(LoopTargets { enclosingContinue, exitBlock });
+                for (size_t i = 0; i < sw->cases.size(); ++i) {
+                    currentBlock_ = armBlocks[i];
+                    lowerStmtList(sw->cases[i].body);
+                    if (!currentBlockTerminated()) {
+                        const uint32_t fallTarget = (i + 1u < armBlocks.size()) ? armBlocks[i + 1u] : exitBlock;
+                        emit(SSAInstruction { 0, SSAOpcode::Branch, TypeKind::Void, 0, { }, { }, { }, "", fallTarget, 0, false });
+                    }
+                }
+                loopStack_.pop_back();
+                currentBlock_ = exitBlock;
+                return;
+            }
+            if (const auto* ls = dynamic_cast<const HIRLabelStmt*>(stmt)) {
+                const uint32_t targetBlk = labelBlocks_[ls->labelName];
+                if (!currentBlockTerminated()) {
+                    emit(SSAInstruction { 0, SSAOpcode::Branch, TypeKind::Void, 0, { }, { }, { }, "", targetBlk, 0, false });
+                }
+                currentBlock_ = targetBlk;
+                lowerStmt(ls->stmt.get());
+                return;
+            }
+            if (const auto* gs = dynamic_cast<const HIRGotoStmt*>(stmt)) {
+                const auto it = labelBlocks_.find(gs->targetLabel);
+                if (it != labelBlocks_.end() && !currentBlockTerminated()) {
+                    emit(SSAInstruction { 0, SSAOpcode::Branch, TypeKind::Void, 0, { }, { }, { }, "", it->second, 0, false });
+                }
+                return;
+            }
             if (const auto* whileStmt = dynamic_cast<const HIRWhileStmt*>(stmt)) {
                 const uint32_t condBlock = createBlock("while.cond");
                 const uint32_t bodyBlock = createBlock("while.body");
@@ -853,6 +1015,113 @@ namespace {
             }
         }
 
+        /**
+         * @brief Check if an HIRStmt subtree contains any HIRLabelStmt target.
+         * @param stmt HIR statement pointer.
+         * @return True when a label exists in stmt.
+         */
+        static bool containsLabelStmt(const HIRStmt* stmt)
+        {
+            if (stmt == nullptr) {
+                return false;
+            }
+            if (dynamic_cast<const HIRLabelStmt*>(stmt) != nullptr) {
+                return true;
+            }
+            if (const auto* blk = dynamic_cast<const HIRBlockStmt*>(stmt)) {
+                for (const auto& s : blk->stmts) {
+                    if (containsLabelStmt(s.get())) {
+                        return true;
+                    }
+                }
+            } else if (const auto* ifs = dynamic_cast<const HIRIfStmt*>(stmt)) {
+                for (const auto& s : ifs->thenStmts) {
+                    if (containsLabelStmt(s.get())) {
+                        return true;
+                    }
+                }
+                for (const auto& s : ifs->elseStmts) {
+                    if (containsLabelStmt(s.get())) {
+                        return true;
+                    }
+                }
+            } else if (const auto* ws = dynamic_cast<const HIRWhileStmt*>(stmt)) {
+                for (const auto& s : ws->body) {
+                    if (containsLabelStmt(s.get())) {
+                        return true;
+                    }
+                }
+            } else if (const auto* dw = dynamic_cast<const HIRDoWhileStmt*>(stmt)) {
+                for (const auto& s : dw->body) {
+                    if (containsLabelStmt(s.get())) {
+                        return true;
+                    }
+                }
+            } else if (const auto* fs = dynamic_cast<const HIRForStmt*>(stmt)) {
+                for (const auto& s : fs->body) {
+                    if (containsLabelStmt(s.get())) {
+                        return true;
+                    }
+                }
+            } else if (const auto* sw = dynamic_cast<const HIRSwitchStmt*>(stmt)) {
+                for (const HIRSwitchCase& sc : sw->cases) {
+                    for (const auto& s : sc.body) {
+                        if (containsLabelStmt(s.get())) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
+
+        /**
+         * @brief Pre-create SSA basic blocks for every HIRLabelStmt inside a statement list.
+         * @param stmts Statement list to scan.
+         */
+        void precollectLabelBlocks(const std::vector<std::unique_ptr<HIRStmt>>& stmts)
+        {
+            for (const auto& s : stmts) {
+                precollectLabelStmt(s.get());
+            }
+        }
+
+        /**
+         * @brief Recursively pre-create SSA basic blocks for one HIRStmt subtree.
+         * @param stmt HIR statement pointer.
+         */
+        void precollectLabelStmt(const HIRStmt* stmt)
+        {
+            if (stmt == nullptr) {
+                return;
+            }
+            if (const auto* ls = dynamic_cast<const HIRLabelStmt*>(stmt)) {
+                if (!labelBlocks_.contains(ls->labelName)) {
+                    labelBlocks_[ls->labelName] = createBlock("lbl." + ls->labelName);
+                }
+                precollectLabelStmt(ls->stmt.get());
+            } else if (const auto* blk = dynamic_cast<const HIRBlockStmt*>(stmt)) {
+                precollectLabelBlocks(blk->stmts);
+            } else if (const auto* ifs = dynamic_cast<const HIRIfStmt*>(stmt)) {
+                precollectLabelBlocks(ifs->thenStmts);
+                precollectLabelBlocks(ifs->elseStmts);
+            } else if (const auto* ws = dynamic_cast<const HIRWhileStmt*>(stmt)) {
+                precollectLabelBlocks(ws->body);
+            } else if (const auto* dw = dynamic_cast<const HIRDoWhileStmt*>(stmt)) {
+                precollectLabelBlocks(dw->body);
+            } else if (const auto* fs = dynamic_cast<const HIRForStmt*>(stmt)) {
+                precollectLabelStmt(fs->init.get());
+                precollectLabelBlocks(fs->body);
+            } else if (const auto* sw = dynamic_cast<const HIRSwitchStmt*>(stmt)) {
+                for (const HIRSwitchCase& sc : sw->cases) {
+                    precollectLabelBlocks(sc.body);
+                }
+            } else if (const auto* ts = dynamic_cast<const HIRTryStmt*>(stmt)) {
+                precollectLabelBlocks(ts->tryBody);
+                precollectLabelBlocks(ts->catchBody);
+            }
+        }
+
         const HIRFunction& hirFn_; ///< Input HIR function.
         SSAFunction ssaFn_; ///< Output SSA function.
         uint32_t currentBlock_ { 0 }; ///< Active basic block index.
@@ -861,8 +1130,10 @@ namespace {
         std::vector<uint32_t> slotValues_; ///< Alloca SSA ids indexed by HIR localIndex.
         std::vector<uint8_t> slotSizes_; ///< Scalar byte widths indexed by HIR localIndex.
         std::vector<bool> slotUnsigned_; ///< Unsigned flags indexed by HIR localIndex.
+        std::vector<bool> slotFloat_; ///< Floating-point flags indexed by HIR localIndex.
         std::vector<LoopTargets> loopStack_; ///< Active enclosing loop continue/break targets.
         std::vector<uint32_t> ehFrameStack_; ///< Active enclosing try frame slots for return cleanup.
+        std::unordered_map<std::string, uint32_t> labelBlocks_; ///< Pre-allocated SSA blocks for goto labels.
     };
 
 } // namespace

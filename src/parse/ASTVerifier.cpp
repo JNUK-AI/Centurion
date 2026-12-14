@@ -21,6 +21,7 @@ namespace {
             return false;
         }
         if (dynamic_cast<const IntLiteralExpr*>(expr) != nullptr
+            || dynamic_cast<const FloatLiteralExpr*>(expr) != nullptr
             || dynamic_cast<const BoolLiteralExpr*>(expr) != nullptr
             || dynamic_cast<const NullLiteralExpr*>(expr) != nullptr
             || dynamic_cast<const StringLiteralExpr*>(expr) != nullptr
@@ -49,6 +50,33 @@ namespace {
         }
         if (const auto* te = dynamic_cast<const ThrowExpr*>(expr)) {
             return te->isRethrow ? true : verifyExpr(te->value, diag);
+        }
+        if (const auto* ne = dynamic_cast<const NewExpr*>(expr)) {
+            if (ne->isArray && !verifyExpr(ne->arrayCount, diag)) {
+                return false;
+            }
+            for (const Expr* a : ne->args) {
+                if (!verifyExpr(a, diag)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (const auto* de = dynamic_cast<const DeleteExpr*>(expr)) {
+            return verifyExpr(de->operand, diag);
+        }
+        if (const auto* lam = dynamic_cast<const LambdaExpr*>(expr)) {
+            if (lam->body == nullptr) {
+                diag.emitError(DiagnosticId::VerifierFailure, lam->location, "LambdaExpr missing body");
+                return false;
+            }
+            for (const Stmt* s : lam->body->statements) {
+                if (s == nullptr) {
+                    diag.emitError(DiagnosticId::VerifierFailure, lam->location, "Null statement in LambdaExpr");
+                    return false;
+                }
+            }
+            return true;
         }
         if (const auto* req = dynamic_cast<const RequiresExpr*>(expr)) {
             for (const RequiresRequirement& r : req->requirements) {
@@ -198,6 +226,46 @@ namespace {
         }
         if (const auto* ws = dynamic_cast<const WhileStmt*>(stmt)) {
             return verifyExpr(ws->condition, diag) && verifyStmt(ws->body, diag);
+        }
+        if (const auto* dw = dynamic_cast<const DoWhileStmt*>(stmt)) {
+            return verifyStmt(dw->body, diag) && verifyExpr(dw->condition, diag);
+        }
+        if (const auto* sw = dynamic_cast<const SwitchStmt*>(stmt)) {
+            if (!verifyExpr(sw->condition, diag)) {
+                return false;
+            }
+            for (const SwitchCase& sc : sw->cases) {
+                if (!sc.isDefault && !verifyExpr(sc.value, diag)) {
+                    return false;
+                }
+                for (const Stmt* s : sc.body) {
+                    if (!verifyStmt(s, diag)) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+        if (const auto* ls = dynamic_cast<const LabelStmt*>(stmt)) {
+            if (ls->labelName.empty()) {
+                diag.emitError(DiagnosticId::VerifierFailure, ls->location, "Empty LabelStmt name");
+                return false;
+            }
+            return verifyStmt(ls->stmt, diag);
+        }
+        if (const auto* gs = dynamic_cast<const GotoStmt*>(stmt)) {
+            if (gs->targetLabel.empty()) {
+                diag.emitError(DiagnosticId::VerifierFailure, gs->location, "Empty GotoStmt label");
+                return false;
+            }
+            return true;
+        }
+        if (const auto* rf = dynamic_cast<const RangeForStmt*>(stmt)) {
+            if (rf->varName.empty()) {
+                diag.emitError(DiagnosticId::VerifierFailure, rf->location, "Empty RangeForStmt variable");
+                return false;
+            }
+            return verifyExpr(rf->rangeExpr, diag) && verifyStmt(rf->body, diag);
         }
         if (const auto* fs = dynamic_cast<const ForStmt*>(stmt)) {
             if (fs->init != nullptr && !verifyStmt(fs->init, diag)) {

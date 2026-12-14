@@ -38,6 +38,42 @@ struct array {
     }
 
     /**
+     * @brief Return mutable iterator to the first array element.
+     * @return Pointer to start of inline array storage.
+     */
+    constexpr T* begin() noexcept
+    {
+        return elems_;
+    }
+
+    /**
+     * @brief Return constant iterator to the first array element.
+     * @return Constant pointer to start of inline array storage.
+     */
+    constexpr const T* begin() const noexcept
+    {
+        return elems_;
+    }
+
+    /**
+     * @brief Return mutable iterator past the last array element.
+     * @return Past-the-end pointer for inline array storage.
+     */
+    constexpr T* end() noexcept
+    {
+        return &elems_[N];
+    }
+
+    /**
+     * @brief Return constant iterator past the last array element.
+     * @return Constant past-the-end pointer for inline array storage.
+     */
+    constexpr const T* end() const noexcept
+    {
+        return &elems_[N];
+    }
+
+    /**
      * @brief Return fixed element capacity of the array.
      * @return Compile-time element count N.
      */

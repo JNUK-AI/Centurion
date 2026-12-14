@@ -17,6 +17,7 @@ namespace compiler {
  */
 enum class SSAOpcode {
     ConstInt, ///< Integer or boolean immediate value.
+    ConstFloat, ///< IEEE-754 floating-point immediate bit payload.
     Param, ///< Incoming function parameter load.
     Alloca, ///< Local stack slot allocation.
     Load, ///< Load scalar value from an Alloca slot.
@@ -84,6 +85,9 @@ struct SSAInstruction {
     bool isVolatile { false }; ///< True for volatile MMIO memory accesses.
     uint8_t srcSizeBytes { 8 }; ///< Source value byte width for Cast instructions.
     bool srcUnsigned { false }; ///< Source value signedness flag for Cast instructions.
+    bool isFloat { false }; ///< True when result or operation uses IEEE-754 floating-point semantics.
+    bool srcIsFloat { false }; ///< True when source operand uses IEEE-754 floating-point semantics.
+    std::vector<TypeKind> callArgTypes { }; ///< Ordered argument TypeKinds for SysV call lowering.
     SSAAsmPayload asmData { }; ///< Inline assembly payload when opcode is InlineAsm.
 };
 

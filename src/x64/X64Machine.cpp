@@ -16,6 +16,36 @@ namespace compiler {
 namespace {
 
     /**
+     * @brief Check if a TypeKind uses IEEE-754 floating-point representation.
+     * @param kind Scalar TypeKind.
+     * @return True for Float32 and Float64.
+     */
+    bool isFloatKind(TypeKind kind)
+    {
+        return kind == TypeKind::Float32 || kind == TypeKind::Float64;
+    }
+
+    /**
+     * @brief Return the SysV AMD64 SSE argument register for FP index 0..7.
+     * @param index Zero-based floating-point parameter index.
+     * @return X64XmmReg for the argument slot.
+     */
+    X64XmmReg sysVFloatArgRegister(size_t index)
+    {
+        static constexpr std::array<X64XmmReg, 8> kRegs = {
+            X64XmmReg::XMM0,
+            X64XmmReg::XMM1,
+            X64XmmReg::XMM2,
+            X64XmmReg::XMM3,
+            X64XmmReg::XMM4,
+            X64XmmReg::XMM5,
+            X64XmmReg::XMM6,
+            X64XmmReg::XMM7
+        };
+        return kRegs[index];
+    }
+
+    /**
      * @brief Return the SysV AMD64 integer argument register for parameter index 0..5.
      * @param index Zero-based parameter index.
      * @return X64Register for the argument slot.
@@ -181,6 +211,14 @@ X64Operand X64Operand::makeReg(X64Register r)
     X64Operand op { };
     op.kind = X64OperandKind::Register;
     op.reg = r;
+    return op;
+}
+
+X64Operand X64Operand::makeXmm(X64XmmReg r)
+{
+    X64Operand op { };
+    op.kind = X64OperandKind::XmmRegister;
+    op.xmmReg = r;
     return op;
 }
 
@@ -366,6 +404,36 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                 RelocationKind::None });
         }
 
+        // Precompute SysV ABI register/stack slot assignment for every function parameter.
+        struct ParamSlotLoc {
+            bool isFloat { false };
+            int regIndex { -1 };
+            int32_t callerStackIndex { -1 };
+        };
+        std::vector<ParamSlotLoc> paramLocs(ssaFn.paramTypes.size());
+        {
+            size_t intIdx = 0;
+            size_t fpIdx = 0;
+            int32_t stackIdx = 0;
+            for (size_t i = 0; i < ssaFn.paramTypes.size(); ++i) {
+                const bool fp = isFloatKind(ssaFn.paramTypes[i]);
+                paramLocs[i].isFloat = fp;
+                if (fp) {
+                    if (fpIdx < 8u) {
+                        paramLocs[i].regIndex = static_cast<int>(fpIdx++);
+                    } else {
+                        paramLocs[i].callerStackIndex = stackIdx++;
+                    }
+                } else {
+                    if (intIdx < 6u) {
+                        paramLocs[i].regIndex = static_cast<int>(intIdx++);
+                    } else {
+                        paramLocs[i].callerStackIndex = stackIdx++;
+                    }
+                }
+            }
+        }
+
         for (const SSABasicBlock& bb : ssaFn.blocks) {
             if (bb.id > 0) {
                 emitInst(X64Instruction {
@@ -400,10 +468,60 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                         RelocationKind::None });
                     break;
                 }
+                case SSAOpcode::ConstFloat: {
+                    emitInst(X64Instruction {
+                        X64Mnemonic::Mov,
+                        X64Width::Bits64,
+                        { },
+                        X64Operand::makeReg(X64Register::RAX),
+                        X64Operand::makeImm(inst.immValue),
+                        RelocationKind::None });
+                    emitInst(X64Instruction {
+                        X64Mnemonic::Mov,
+                        X64Width::Bits64,
+                        { },
+                        X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.id]),
+                        X64Operand::makeReg(X64Register::RAX),
+                        RelocationKind::None });
+                    break;
+                }
                 case SSAOpcode::Param: {
                     const size_t paramIdx = static_cast<size_t>(inst.immValue);
-                    if (paramIdx < 6) {
-                        const X64Register argReg = sysVArgRegister(paramIdx);
+                    const ParamSlotLoc loc = paramIdx < paramLocs.size()
+                        ? paramLocs[paramIdx]
+                        : ParamSlotLoc { inst.isFloat, paramIdx < 6 ? static_cast<int>(paramIdx) : -1, paramIdx >= 6 ? static_cast<int32_t>(paramIdx - 6) : -1 };
+                    if (loc.isFloat) {
+                        const X64Mnemonic movFp = (inst.sizeBytes == 4) ? X64Mnemonic::Movss : X64Mnemonic::Movsd;
+                        if (loc.regIndex >= 0) {
+                            const X64XmmReg xmmArg = sysVFloatArgRegister(static_cast<size_t>(loc.regIndex));
+                            emitInst(X64Instruction {
+                                movFp,
+                                widthFromBytes(inst.sizeBytes),
+                                { },
+                                X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.id]),
+                                X64Operand::makeXmm(xmmArg),
+                                RelocationKind::None });
+                        } else {
+                            const int32_t callerOffset = 16 + loc.callerStackIndex * 8;
+                            emitInst(X64Instruction {
+                                movFp,
+                                widthFromBytes(inst.sizeBytes),
+                                { },
+                                X64Operand::makeXmm(X64XmmReg::XMM0),
+                                X64Operand::makeMem(X64Register::RBP, callerOffset),
+                                RelocationKind::None });
+                            emitInst(X64Instruction {
+                                movFp,
+                                widthFromBytes(inst.sizeBytes),
+                                { },
+                                X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.id]),
+                                X64Operand::makeXmm(X64XmmReg::XMM0),
+                                RelocationKind::None });
+                        }
+                        break;
+                    }
+                    if (loc.regIndex >= 0) {
+                        const X64Register argReg = sysVArgRegister(static_cast<size_t>(loc.regIndex));
                         emitInst(X64Instruction {
                             X64Mnemonic::Mov,
                             X64Width::Bits64,
@@ -412,7 +530,7 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                             X64Operand::makeReg(argReg),
                             RelocationKind::None });
                     } else {
-                        const int32_t callerOffset = 16 + static_cast<int32_t>((paramIdx - 6) * 8);
+                        const int32_t callerOffset = 16 + loc.callerStackIndex * 8;
                         emitInst(X64Instruction {
                             X64Mnemonic::Mov,
                             X64Width::Bits64,
@@ -436,6 +554,24 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                     break;
                 case SSAOpcode::Load: {
                     const int32_t slotOff = valueOffsets[inst.operands[0]];
+                    if (inst.isFloat) {
+                        const X64Mnemonic movFp = (inst.sizeBytes == 4) ? X64Mnemonic::Movss : X64Mnemonic::Movsd;
+                        emitInst(X64Instruction {
+                            movFp,
+                            widthFromBytes(inst.sizeBytes),
+                            { },
+                            X64Operand::makeXmm(X64XmmReg::XMM0),
+                            X64Operand::makeMem(X64Register::RBP, slotOff),
+                            RelocationKind::None });
+                        emitInst(X64Instruction {
+                            movFp,
+                            widthFromBytes(inst.sizeBytes),
+                            { },
+                            X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.id]),
+                            X64Operand::makeXmm(X64XmmReg::XMM0),
+                            RelocationKind::None });
+                        break;
+                    }
                     emitInst(X64Instruction {
                         X64Mnemonic::Mov,
                         widthFromBytes(inst.sizeBytes),
@@ -456,6 +592,24 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                 case SSAOpcode::Store: {
                     const int32_t slotOff = valueOffsets[inst.operands[0]];
                     const int32_t valOff = valueOffsets[inst.operands[1]];
+                    if (inst.isFloat) {
+                        const X64Mnemonic movFp = (inst.sizeBytes == 4) ? X64Mnemonic::Movss : X64Mnemonic::Movsd;
+                        emitInst(X64Instruction {
+                            movFp,
+                            widthFromBytes(inst.sizeBytes),
+                            { },
+                            X64Operand::makeXmm(X64XmmReg::XMM0),
+                            X64Operand::makeMem(X64Register::RBP, valOff),
+                            RelocationKind::None });
+                        emitInst(X64Instruction {
+                            movFp,
+                            widthFromBytes(inst.sizeBytes),
+                            { },
+                            X64Operand::makeMem(X64Register::RBP, slotOff),
+                            X64Operand::makeXmm(X64XmmReg::XMM0),
+                            RelocationKind::None });
+                        break;
+                    }
                     emitInst(X64Instruction {
                         X64Mnemonic::Mov,
                         X64Width::Bits64,
@@ -516,6 +670,24 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                         X64Operand::makeReg(X64Register::RCX),
                         X64Operand::makeMem(X64Register::RBP, addrOff),
                         RelocationKind::None });
+                    if (inst.isFloat) {
+                        const X64Mnemonic movFp = (inst.sizeBytes == 4) ? X64Mnemonic::Movss : X64Mnemonic::Movsd;
+                        emitInst(X64Instruction {
+                            movFp,
+                            widthFromBytes(inst.sizeBytes),
+                            { },
+                            X64Operand::makeXmm(X64XmmReg::XMM0),
+                            X64Operand::makeMem(X64Register::RCX, 0),
+                            RelocationKind::None });
+                        emitInst(X64Instruction {
+                            movFp,
+                            widthFromBytes(inst.sizeBytes),
+                            { },
+                            X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.id]),
+                            X64Operand::makeXmm(X64XmmReg::XMM0),
+                            RelocationKind::None });
+                        break;
+                    }
                     emitInst(X64Instruction {
                         X64Mnemonic::Mov,
                         widthFromBytes(inst.sizeBytes),
@@ -561,6 +733,87 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                 }
                 case SSAOpcode::Cast: {
                     const int32_t srcOff = valueOffsets[inst.operands[0]];
+                    const int32_t dstOff = valueOffsets[inst.id];
+                    if (inst.srcIsFloat && inst.isFloat) {
+                        const X64Mnemonic srcLoad = (inst.srcSizeBytes == 4) ? X64Mnemonic::Movss : X64Mnemonic::Movsd;
+                        const X64Mnemonic dstStore = (inst.sizeBytes == 4) ? X64Mnemonic::Movss : X64Mnemonic::Movsd;
+                        emitInst(X64Instruction { srcLoad, widthFromBytes(inst.srcSizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeMem(X64Register::RBP, srcOff), RelocationKind::None });
+                        if (inst.srcSizeBytes == 4 && inst.sizeBytes == 8) {
+                            emitInst(X64Instruction { X64Mnemonic::Cvtss2sd, X64Width::Bits64, { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeXmm(X64XmmReg::XMM0), RelocationKind::None });
+                        } else if (inst.srcSizeBytes == 8 && inst.sizeBytes == 4) {
+                            emitInst(X64Instruction { X64Mnemonic::Cvtsd2ss, X64Width::Bits32, { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeXmm(X64XmmReg::XMM0), RelocationKind::None });
+                        }
+                        emitInst(X64Instruction { dstStore, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeMem(X64Register::RBP, dstOff), X64Operand::makeXmm(X64XmmReg::XMM0), RelocationKind::None });
+                        break;
+                    }
+                    if (!inst.srcIsFloat && inst.isFloat) {
+                        const bool dst32 = (inst.sizeBytes == 4);
+                        const X64Mnemonic cvt = dst32 ? X64Mnemonic::Cvtsi2ss : X64Mnemonic::Cvtsi2sd;
+                        const X64Mnemonic dstStore = dst32 ? X64Mnemonic::Movss : X64Mnemonic::Movsd;
+                        emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeMem(X64Register::RBP, srcOff), RelocationKind::None });
+                        if (inst.srcSizeBytes == 8 && inst.srcUnsigned) {
+                            // [Intel SDM] Unsigned 64-bit to SSE float/double via conditional halving.
+                            const std::string tag = std::to_string(internalLabelSeq++);
+                            const std::string lblBig = blockLabel(ssaFn.symbolName, bb.id) + ".u64f_big_" + tag;
+                            const std::string lblDone = blockLabel(ssaFn.symbolName, bb.id) + ".u64f_done_" + tag;
+                            emitInst(X64Instruction { X64Mnemonic::Test, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Jcc, X64Width::Bits64, X64Condition::Less, X64Operand::makeLabel(lblBig), { }, RelocationKind::None });
+                            emitInst(X64Instruction { cvt, X64Width::Bits64, { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Jmp, X64Width::Bits64, { }, X64Operand::makeLabel(lblDone), { }, RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Label, X64Width::Bits64, { }, X64Operand::makeLabel(lblBig), { }, RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RDX), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RCX), X64Operand::makeImm(1), RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::ShrCl, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RDX), { }, RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::And, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeImm(1), RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Or, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RDX), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                            emitInst(X64Instruction { cvt, X64Width::Bits64, { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeReg(X64Register::RDX), RelocationKind::None });
+                            emitInst(X64Instruction { dst32 ? X64Mnemonic::Addss : X64Mnemonic::Addsd, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeXmm(X64XmmReg::XMM0), RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Label, X64Width::Bits64, { }, X64Operand::makeLabel(lblDone), { }, RelocationKind::None });
+                        } else {
+                            emitExtendTo64(X64Register::RAX, inst.srcSizeBytes, inst.srcUnsigned);
+                            emitInst(X64Instruction { cvt, X64Width::Bits64, { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                        }
+                        emitInst(X64Instruction { dstStore, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeMem(X64Register::RBP, dstOff), X64Operand::makeXmm(X64XmmReg::XMM0), RelocationKind::None });
+                        break;
+                    }
+                    if (inst.srcIsFloat && !inst.isFloat) {
+                        const bool src32 = (inst.srcSizeBytes == 4);
+                        const X64Mnemonic srcLoad = src32 ? X64Mnemonic::Movss : X64Mnemonic::Movsd;
+                        const X64Mnemonic cvt = src32 ? X64Mnemonic::Cvttss2si : X64Mnemonic::Cvttsd2si;
+                        emitInst(X64Instruction { srcLoad, widthFromBytes(inst.srcSizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeMem(X64Register::RBP, srcOff), RelocationKind::None });
+                        if (inst.type == TypeKind::Bool) {
+                            emitInst(X64Instruction { src32 ? X64Mnemonic::Xorps : X64Mnemonic::Xorpd, widthFromBytes(inst.srcSizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM1), X64Operand::makeXmm(X64XmmReg::XMM1), RelocationKind::None });
+                            emitInst(X64Instruction { src32 ? X64Mnemonic::Ucomiss : X64Mnemonic::Ucomisd, widthFromBytes(inst.srcSizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeXmm(X64XmmReg::XMM1), RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::NotEqual, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::Parity, X64Operand::makeReg(X64Register::RDX), { }, RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Or, X64Width::Bits32, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeReg(X64Register::RDX), RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Movzx8To64, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                        } else if (inst.sizeBytes == 8 && inst.isUnsigned) {
+                            const std::string tag = std::to_string(internalLabelSeq++);
+                            const std::string lblBig = blockLabel(ssaFn.symbolName, bb.id) + ".fu64_big_" + tag;
+                            const std::string lblDone = blockLabel(ssaFn.symbolName, bb.id) + ".fu64_done_" + tag;
+                            const int64_t pow2_63Bits = src32
+                                ? static_cast<int64_t>(0x5F000000ULL)
+                                : static_cast<int64_t>(0x43E0000000000000ULL);
+                            emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RCX), X64Operand::makeImm(pow2_63Bits), RelocationKind::None });
+                            emitInst(X64Instruction { src32 ? X64Mnemonic::MovdXmmGpr : X64Mnemonic::MovqXmmGpr, widthFromBytes(inst.srcSizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM1), X64Operand::makeReg(X64Register::RCX), RelocationKind::None });
+                            emitInst(X64Instruction { src32 ? X64Mnemonic::Ucomiss : X64Mnemonic::Ucomisd, widthFromBytes(inst.srcSizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeXmm(X64XmmReg::XMM1), RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Jcc, X64Width::Bits64, X64Condition::AboveEqual, X64Operand::makeLabel(lblBig), { }, RelocationKind::None });
+                            emitInst(X64Instruction { cvt, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeXmm(X64XmmReg::XMM0), RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Jmp, X64Width::Bits64, { }, X64Operand::makeLabel(lblDone), { }, RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Label, X64Width::Bits64, { }, X64Operand::makeLabel(lblBig), { }, RelocationKind::None });
+                            emitInst(X64Instruction { src32 ? X64Mnemonic::Subss : X64Mnemonic::Subsd, widthFromBytes(inst.srcSizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeXmm(X64XmmReg::XMM1), RelocationKind::None });
+                            emitInst(X64Instruction { cvt, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeXmm(X64XmmReg::XMM0), RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RDX), X64Operand::makeImm(static_cast<int64_t>(1ULL << 63)), RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Or, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeReg(X64Register::RDX), RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Label, X64Width::Bits64, { }, X64Operand::makeLabel(lblDone), { }, RelocationKind::None });
+                        } else {
+                            emitInst(X64Instruction { cvt, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeXmm(X64XmmReg::XMM0), RelocationKind::None });
+                            emitExtendTo64(X64Register::RAX, inst.sizeBytes, inst.isUnsigned);
+                        }
+                        emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeMem(X64Register::RBP, dstOff), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                        break;
+                    }
                     emitInst(X64Instruction {
                         X64Mnemonic::Mov,
                         X64Width::Bits64,
@@ -568,18 +821,34 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                         X64Operand::makeReg(X64Register::RAX),
                         X64Operand::makeMem(X64Register::RBP, srcOff),
                         RelocationKind::None });
-                    emitExtendTo64(X64Register::RAX, inst.sizeBytes, inst.isUnsigned);
+                    if (inst.type == TypeKind::Bool) {
+                        emitInst(X64Instruction { X64Mnemonic::Test, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::NotEqual, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Movzx8To64, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                    } else {
+                        emitExtendTo64(X64Register::RAX, inst.sizeBytes, inst.isUnsigned);
+                    }
                     emitInst(X64Instruction {
                         X64Mnemonic::Mov,
                         X64Width::Bits64,
                         { },
-                        X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.id]),
+                        X64Operand::makeMem(X64Register::RBP, dstOff),
                         X64Operand::makeReg(X64Register::RAX),
                         RelocationKind::None });
                     break;
                 }
                 case SSAOpcode::Unary: {
                     const int32_t opOff = valueOffsets[inst.operands[0]];
+                    if (inst.isFloat && inst.unaryOp == UnaryOp::Negate) {
+                        const bool is32 = (inst.sizeBytes == 4);
+                        const int64_t signBit = is32 ? static_cast<int64_t>(0x80000000ULL) : static_cast<int64_t>(0x8000000000000000ULL);
+                        emitInst(X64Instruction { is32 ? X64Mnemonic::Movss : X64Mnemonic::Movsd, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeMem(X64Register::RBP, opOff), RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeImm(signBit), RelocationKind::None });
+                        emitInst(X64Instruction { is32 ? X64Mnemonic::MovdXmmGpr : X64Mnemonic::MovqXmmGpr, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM1), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                        emitInst(X64Instruction { is32 ? X64Mnemonic::Xorps : X64Mnemonic::Xorpd, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeXmm(X64XmmReg::XMM1), RelocationKind::None });
+                        emitInst(X64Instruction { is32 ? X64Mnemonic::Movss : X64Mnemonic::Movsd, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.id]), X64Operand::makeXmm(X64XmmReg::XMM0), RelocationKind::None });
+                        break;
+                    }
                     emitInst(X64Instruction {
                         X64Mnemonic::Mov,
                         X64Width::Bits64,
@@ -642,6 +911,76 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                 case SSAOpcode::Binary: {
                     const int32_t lhsOff = valueOffsets[inst.operands[0]];
                     const int32_t rhsOff = valueOffsets[inst.operands[1]];
+                    if (inst.isFloat || inst.srcIsFloat) {
+                        const bool is32 = (inst.sizeBytes == 4);
+                        const X64Mnemonic movFp = is32 ? X64Mnemonic::Movss : X64Mnemonic::Movsd;
+                        const X64Mnemonic ucomi = is32 ? X64Mnemonic::Ucomiss : X64Mnemonic::Ucomisd;
+                        emitInst(X64Instruction { movFp, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeMem(X64Register::RBP, lhsOff), RelocationKind::None });
+                        emitInst(X64Instruction { movFp, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM1), X64Operand::makeMem(X64Register::RBP, rhsOff), RelocationKind::None });
+                        if (inst.srcIsFloat) {
+                            // [IEEE-754 / Intel SDM] NaN-safe scalar floating-point comparisons.
+                            switch (inst.binaryOp) {
+                            case BinaryOp::Lt:
+                                emitInst(X64Instruction { ucomi, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM1), X64Operand::makeXmm(X64XmmReg::XMM0), RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::Above, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Movzx8To64, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                                break;
+                            case BinaryOp::Le:
+                                emitInst(X64Instruction { ucomi, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM1), X64Operand::makeXmm(X64XmmReg::XMM0), RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::AboveEqual, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Movzx8To64, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                                break;
+                            case BinaryOp::Gt:
+                                emitInst(X64Instruction { ucomi, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeXmm(X64XmmReg::XMM1), RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::Above, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Movzx8To64, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                                break;
+                            case BinaryOp::Ge:
+                                emitInst(X64Instruction { ucomi, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeXmm(X64XmmReg::XMM1), RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::AboveEqual, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Movzx8To64, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                                break;
+                            case BinaryOp::Eq:
+                                emitInst(X64Instruction { ucomi, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeXmm(X64XmmReg::XMM1), RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::Equal, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::NotParity, X64Operand::makeReg(X64Register::RDX), { }, RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::And, X64Width::Bits32, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeReg(X64Register::RDX), RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Movzx8To64, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                                break;
+                            case BinaryOp::Ne:
+                                emitInst(X64Instruction { ucomi, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeXmm(X64XmmReg::XMM1), RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::NotEqual, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::Parity, X64Operand::makeReg(X64Register::RDX), { }, RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Or, X64Width::Bits32, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeReg(X64Register::RDX), RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Movzx8To64, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                                break;
+                            default:
+                                break;
+                            }
+                            emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.id]), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                        } else {
+                            X64Mnemonic arith = is32 ? X64Mnemonic::Addss : X64Mnemonic::Addsd;
+                            switch (inst.binaryOp) {
+                            case BinaryOp::Sub:
+                            case BinaryOp::CompoundSub:
+                                arith = is32 ? X64Mnemonic::Subss : X64Mnemonic::Subsd;
+                                break;
+                            case BinaryOp::Mul:
+                            case BinaryOp::CompoundMul:
+                                arith = is32 ? X64Mnemonic::Mulss : X64Mnemonic::Mulsd;
+                                break;
+                            case BinaryOp::Div:
+                            case BinaryOp::CompoundDiv:
+                                arith = is32 ? X64Mnemonic::Divss : X64Mnemonic::Divsd;
+                                break;
+                            default:
+                                break;
+                            }
+                            emitInst(X64Instruction { arith, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeXmm(X64XmmReg::XMM1), RelocationKind::None });
+                            emitInst(X64Instruction { movFp, widthFromBytes(inst.sizeBytes), { }, X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.id]), X64Operand::makeXmm(X64XmmReg::XMM0), RelocationKind::None });
+                        }
+                        break;
+                    }
                     emitInst(X64Instruction {
                         X64Mnemonic::Mov,
                         X64Width::Bits64,
@@ -791,73 +1130,125 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                         RelocationKind::None });
                     break;
                 }
-                case SSAOpcode::Call: {
-                    // [SysV AMD64 ABI §3.2.3] Load up to 6 integer arguments into RDI..R9.
-                    const size_t regCount = inst.operands.size() < 6 ? inst.operands.size() : 6;
-                    for (size_t idx = 0; idx < regCount; ++idx) {
-                        emitInst(X64Instruction {
-                            X64Mnemonic::Mov,
-                            X64Width::Bits64,
-                            { },
-                            X64Operand::makeReg(sysVArgRegister(idx)),
-                            X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[idx]]),
-                            RelocationKind::None });
-                    }
-                    emitInst(X64Instruction {
-                        X64Mnemonic::Call,
-                        X64Width::Bits64,
-                        { },
-                        X64Operand::makeSymbol(inst.callee),
-                        { },
-                        RelocationKind::PLT32 });
-                    if (inst.hasResult) {
-                        emitExtendTo64(X64Register::RAX, inst.sizeBytes, inst.isUnsigned);
-                        emitInst(X64Instruction {
-                            X64Mnemonic::Mov,
-                            X64Width::Bits64,
-                            { },
-                            X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.id]),
-                            X64Operand::makeReg(X64Register::RAX),
-                            RelocationKind::None });
-                    }
-                    break;
-                }
+                case SSAOpcode::Call:
                 case SSAOpcode::CallIndirect: {
-                    const size_t totalOps = inst.operands.size();
-                    const size_t argCount = totalOps > 1 ? (totalOps - 1) : 0;
-                    const size_t regCount = argCount < 6 ? argCount : 6;
-                    for (size_t idx = 0; idx < regCount; ++idx) {
-                        emitInst(X64Instruction {
-                            X64Mnemonic::Mov,
-                            X64Width::Bits64,
-                            { },
-                            X64Operand::makeReg(sysVArgRegister(idx)),
-                            X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[1u + idx]]),
-                            RelocationKind::None });
+                    const bool isIndirect = (inst.opcode == SSAOpcode::CallIndirect);
+                    const size_t firstArgOp = isIndirect ? 1u : 0u;
+                    const size_t argCount = inst.operands.size() > firstArgOp ? (inst.operands.size() - firstArgOp) : 0u;
+                    // [SysV AMD64 ABI §3.2.2-§3.2.3] Separate GPR/XMM banks + 16-byte aligned stack overflow args.
+                    std::vector<uint32_t> stackOperands;
+                    struct RegArgAssign {
+                        bool isFloat;
+                        size_t regIdx;
+                        uint32_t ssaId;
+                        TypeKind kind;
+                    };
+                    std::vector<RegArgAssign> regAssigns;
+                    size_t intIdx = 0;
+                    size_t fpIdx = 0;
+                    for (size_t i = 0; i < argCount; ++i) {
+                        const TypeKind argKind = i < inst.callArgTypes.size() ? inst.callArgTypes[i] : TypeKind::Int64;
+                        const uint32_t opId = inst.operands[firstArgOp + i];
+                        if (isFloatKind(argKind)) {
+                            if (fpIdx < 8u) {
+                                regAssigns.push_back(RegArgAssign { true, fpIdx++, opId, argKind });
+                            } else {
+                                stackOperands.push_back(opId);
+                            }
+                        } else {
+                            if (intIdx < 6u) {
+                                regAssigns.push_back(RegArgAssign { false, intIdx++, opId, argKind });
+                            } else {
+                                stackOperands.push_back(opId);
+                            }
+                        }
                     }
-                    emitInst(X64Instruction {
-                        X64Mnemonic::Mov,
-                        X64Width::Bits64,
-                        { },
-                        X64Operand::makeReg(X64Register::R11),
-                        X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[0]]),
-                        RelocationKind::None });
-                    emitInst(X64Instruction {
-                        X64Mnemonic::CallReg,
-                        X64Width::Bits64,
-                        { },
-                        X64Operand::makeReg(X64Register::R11),
-                        { },
-                        RelocationKind::None });
-                    if (inst.hasResult) {
-                        emitExtendTo64(X64Register::RAX, inst.sizeBytes, inst.isUnsigned);
+
+                    const uint32_t stackSpace = align16(static_cast<uint32_t>(stackOperands.size() * 8u));
+                    if (stackSpace > 0u) {
+                        emitInst(X64Instruction { X64Mnemonic::Sub, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RSP), X64Operand::makeImm(stackSpace), RelocationKind::None });
+                        for (size_t k = 0; k < stackOperands.size(); ++k) {
+                            emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeMem(X64Register::RBP, valueOffsets[stackOperands[k]]), RelocationKind::None });
+                            emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeMem(X64Register::RSP, static_cast<int32_t>(k * 8u)), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                        }
+                    }
+
+                    for (const RegArgAssign& ra : regAssigns) {
+                        if (ra.isFloat) {
+                            const bool is32 = (ra.kind == TypeKind::Float32);
+                            emitInst(X64Instruction {
+                                is32 ? X64Mnemonic::Movss : X64Mnemonic::Movsd,
+                                is32 ? X64Width::Bits32 : X64Width::Bits64,
+                                { },
+                                X64Operand::makeXmm(sysVFloatArgRegister(ra.regIdx)),
+                                X64Operand::makeMem(X64Register::RBP, valueOffsets[ra.ssaId]),
+                                RelocationKind::None });
+                        } else {
+                            emitInst(X64Instruction {
+                                X64Mnemonic::Mov,
+                                X64Width::Bits64,
+                                { },
+                                X64Operand::makeReg(sysVArgRegister(ra.regIdx)),
+                                X64Operand::makeMem(X64Register::RBP, valueOffsets[ra.ssaId]),
+                                RelocationKind::None });
+                        }
+                    }
+
+                    if (fpIdx == 0u) {
+                        emitInst(X64Instruction { X64Mnemonic::Xor, X64Width::Bits32, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                    } else {
+                        emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits32, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeImm(static_cast<int64_t>(fpIdx)), RelocationKind::None });
+                    }
+
+                    if (isIndirect) {
                         emitInst(X64Instruction {
                             X64Mnemonic::Mov,
                             X64Width::Bits64,
                             { },
-                            X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.id]),
-                            X64Operand::makeReg(X64Register::RAX),
+                            X64Operand::makeReg(X64Register::R11),
+                            X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[0]]),
                             RelocationKind::None });
+                        emitInst(X64Instruction {
+                            X64Mnemonic::CallReg,
+                            X64Width::Bits64,
+                            { },
+                            X64Operand::makeReg(X64Register::R11),
+                            { },
+                            RelocationKind::None });
+                    } else {
+                        emitInst(X64Instruction {
+                            X64Mnemonic::Call,
+                            X64Width::Bits64,
+                            { },
+                            X64Operand::makeSymbol(inst.callee),
+                            { },
+                            RelocationKind::PLT32 });
+                    }
+
+                    if (stackSpace > 0u) {
+                        emitInst(X64Instruction { X64Mnemonic::Add, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RSP), X64Operand::makeImm(stackSpace), RelocationKind::None });
+                    }
+
+                    if (inst.hasResult) {
+                        if (inst.isFloat) {
+                            const bool is32 = (inst.sizeBytes == 4);
+                            emitInst(X64Instruction {
+                                is32 ? X64Mnemonic::Movss : X64Mnemonic::Movsd,
+                                widthFromBytes(inst.sizeBytes),
+                                { },
+                                X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.id]),
+                                X64Operand::makeXmm(X64XmmReg::XMM0),
+                                RelocationKind::None });
+                        } else {
+                            emitExtendTo64(X64Register::RAX, inst.sizeBytes, inst.isUnsigned);
+                            emitInst(X64Instruction {
+                                X64Mnemonic::Mov,
+                                X64Width::Bits64,
+                                { },
+                                X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.id]),
+                                X64Operand::makeReg(X64Register::RAX),
+                                RelocationKind::None });
+                        }
                     }
                     break;
                 }
@@ -1187,13 +1578,24 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                     break;
                 case SSAOpcode::Return:
                     if (!inst.operands.empty()) {
-                        emitInst(X64Instruction {
-                            X64Mnemonic::Mov,
-                            X64Width::Bits64,
-                            { },
-                            X64Operand::makeReg(X64Register::RAX),
-                            X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[0]]),
-                            RelocationKind::None });
+                        if (inst.isFloat || isFloatKind(ssaFn.returnType)) {
+                            const bool is32 = (ssaFn.returnType == TypeKind::Float32);
+                            emitInst(X64Instruction {
+                                is32 ? X64Mnemonic::Movss : X64Mnemonic::Movsd,
+                                is32 ? X64Width::Bits32 : X64Width::Bits64,
+                                { },
+                                X64Operand::makeXmm(X64XmmReg::XMM0),
+                                X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[0]]),
+                                RelocationKind::None });
+                        } else {
+                            emitInst(X64Instruction {
+                                X64Mnemonic::Mov,
+                                X64Width::Bits64,
+                                { },
+                                X64Operand::makeReg(X64Register::RAX),
+                                X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[0]]),
+                                RelocationKind::None });
+                        }
                     }
                     emitEpilogueAndRet();
                     break;

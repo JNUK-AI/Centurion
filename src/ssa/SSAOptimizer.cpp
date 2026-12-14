@@ -5,6 +5,7 @@
 #include "compiler/ssa/SSAOptimizer.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstdint>
 #include <sstream>
 #include <unordered_map>
@@ -92,7 +93,8 @@ namespace {
            << '|' << inst.immValue << '|' << static_cast<int>(inst.unaryOp)
            << '|' << static_cast<int>(inst.binaryOp) << '|' << inst.callee
            << '|' << inst.sizeBytes << '|' << (inst.isUnsigned ? 1 : 0)
-           << '|' << static_cast<int>(inst.srcSizeBytes) << '|' << (inst.srcUnsigned ? 1 : 0);
+           << '|' << static_cast<int>(inst.srcSizeBytes) << '|' << (inst.srcUnsigned ? 1 : 0)
+           << '|' << (inst.isFloat ? 1 : 0) << '|' << (inst.srcIsFloat ? 1 : 0);
         for (uint32_t op : inst.operands) {
             os << '|' << op;
         }
@@ -111,6 +113,7 @@ namespace {
         }
         switch (inst.opcode) {
         case SSAOpcode::ConstInt:
+        case SSAOpcode::ConstFloat:
         case SSAOpcode::GlobalAddr:
         case SSAOpcode::Cast:
         case SSAOpcode::Unary:
@@ -133,6 +136,7 @@ namespace {
         }
         switch (inst.opcode) {
         case SSAOpcode::ConstInt:
+        case SSAOpcode::ConstFloat:
         case SSAOpcode::Param:
         case SSAOpcode::Alloca:
         case SSAOpcode::Load:
@@ -165,6 +169,7 @@ namespace {
             const SSAInstruction& inst = bb.instructions[idx];
             switch (inst.opcode) {
             case SSAOpcode::ConstInt:
+            case SSAOpcode::ConstFloat:
             case SSAOpcode::Param:
             case SSAOpcode::GlobalAddr:
             case SSAOpcode::LoadMem:
@@ -308,7 +313,21 @@ bool SSAOptimizer::runConstFold(SSAFunction& fn, SSAOptStats& stats)
 {
     bool changed = false;
     std::unordered_map<uint32_t, int64_t> constValues;
+    std::unordered_map<uint32_t, double> constFloats;
     std::unordered_map<uint32_t, uint32_t> replacements;
+
+    auto decodeConstFloat = [](const SSAInstruction& inst) -> double {
+        if (inst.type == TypeKind::Float32) {
+            return static_cast<double>(std::bit_cast<float>(static_cast<uint32_t>(inst.immValue)));
+        }
+        return std::bit_cast<double>(static_cast<uint64_t>(inst.immValue));
+    };
+    auto encodeConstFloat = [](double v, TypeKind k) -> int64_t {
+        if (k == TypeKind::Float32) {
+            return static_cast<int64_t>(std::bit_cast<uint32_t>(static_cast<float>(v)));
+        }
+        return std::bit_cast<int64_t>(v);
+    };
 
     for (SSABasicBlock& bb : fn.blocks) {
         for (SSAInstruction& inst : bb.instructions) {
@@ -319,7 +338,69 @@ bool SSAOptimizer::runConstFold(SSAFunction& fn, SSAOptStats& stats)
                 constValues[inst.id] = inst.immValue;
                 continue;
             }
+            if (inst.opcode == SSAOpcode::ConstFloat) {
+                constFloats[inst.id] = decodeConstFloat(inst);
+                continue;
+            }
             if (inst.opcode == SSAOpcode::Cast && !inst.operands.empty()) {
+                if (inst.isFloat || inst.srcIsFloat) {
+                    if (inst.srcIsFloat && inst.isFloat) {
+                        const auto fit = constFloats.find(inst.operands[0]);
+                        if (fit != constFloats.end()) {
+                            const double v = (inst.type == TypeKind::Float32)
+                                ? static_cast<double>(static_cast<float>(fit->second))
+                                : fit->second;
+                            inst.opcode = SSAOpcode::ConstFloat;
+                            inst.immValue = encodeConstFloat(v, inst.type);
+                            inst.operands.clear();
+                            constFloats[inst.id] = v;
+                            ++stats.foldedConstants;
+                            changed = true;
+                        } else if (inst.sizeBytes == inst.srcSizeBytes) {
+                            replacements[inst.id] = inst.operands[0];
+                            ++stats.foldedConstants;
+                            changed = true;
+                        }
+                    } else if (!inst.srcIsFloat && inst.isFloat) {
+                        const auto iit = constValues.find(inst.operands[0]);
+                        if (iit != constValues.end()) {
+                            const double v = inst.srcUnsigned
+                                ? static_cast<double>(static_cast<uint64_t>(iit->second))
+                                : static_cast<double>(iit->second);
+                            const double narrowed = (inst.type == TypeKind::Float32)
+                                ? static_cast<double>(static_cast<float>(v))
+                                : v;
+                            inst.opcode = SSAOpcode::ConstFloat;
+                            inst.immValue = encodeConstFloat(narrowed, inst.type);
+                            inst.operands.clear();
+                            constFloats[inst.id] = narrowed;
+                            ++stats.foldedConstants;
+                            changed = true;
+                        }
+                    } else if (inst.srcIsFloat && !inst.isFloat) {
+                        const auto fit = constFloats.find(inst.operands[0]);
+                        if (fit != constFloats.end()) {
+                            int64_t iv = 0;
+                            if (inst.type == TypeKind::Bool) {
+                                iv = (fit->second != 0.0) ? 1 : 0;
+                            } else if (inst.isUnsigned) {
+                                iv = static_cast<int64_t>(static_cast<uint64_t>(fit->second));
+                            } else {
+                                iv = static_cast<int64_t>(fit->second);
+                            }
+                            iv = maskWidth(iv, inst.sizeBytes, inst.isUnsigned);
+                            inst.opcode = SSAOpcode::ConstInt;
+                            inst.immValue = iv;
+                            inst.isFloat = false;
+                            inst.srcIsFloat = false;
+                            inst.operands.clear();
+                            constValues[inst.id] = iv;
+                            ++stats.foldedConstants;
+                            changed = true;
+                        }
+                    }
+                    continue;
+                }
                 const auto it = constValues.find(inst.operands[0]);
                 if (it != constValues.end()) {
                     const int64_t folded = maskWidth(it->second, inst.sizeBytes, inst.isUnsigned);
@@ -338,6 +419,21 @@ bool SSAOptimizer::runConstFold(SSAFunction& fn, SSAOptStats& stats)
                 continue;
             }
             if (inst.opcode == SSAOpcode::Unary && !inst.operands.empty()) {
+                if (inst.isFloat) {
+                    const auto fit = constFloats.find(inst.operands[0]);
+                    if (fit != constFloats.end() && inst.unaryOp == UnaryOp::Negate) {
+                        const double v = (inst.type == TypeKind::Float32)
+                            ? static_cast<double>(-static_cast<float>(fit->second))
+                            : -fit->second;
+                        inst.opcode = SSAOpcode::ConstFloat;
+                        inst.immValue = encodeConstFloat(v, inst.type);
+                        inst.operands.clear();
+                        constFloats[inst.id] = v;
+                        ++stats.foldedConstants;
+                        changed = true;
+                    }
+                    continue;
+                }
                 const auto it = constValues.find(inst.operands[0]);
                 if (it != constValues.end()) {
                     int64_t v = it->second;
@@ -361,6 +457,111 @@ bool SSAOptimizer::runConstFold(SSAFunction& fn, SSAOptStats& stats)
             if (inst.opcode == SSAOpcode::Binary && inst.operands.size() >= 2u) {
                 const uint32_t lhsId = inst.operands[0];
                 const uint32_t rhsId = inst.operands[1];
+                if (inst.isFloat || inst.srcIsFloat) {
+                    const auto flit = constFloats.find(lhsId);
+                    const auto frit = constFloats.find(rhsId);
+                    if (flit != constFloats.end() && frit != constFloats.end()) {
+                        const double lv = flit->second;
+                        const double rv = frit->second;
+                        if (inst.srcIsFloat) {
+                            bool cmpRes = false;
+                            bool canCmp = true;
+                            switch (inst.binaryOp) {
+                            case BinaryOp::Eq:
+                                cmpRes = (lv == rv);
+                                break;
+                            case BinaryOp::Ne:
+                                cmpRes = (lv != rv);
+                                break;
+                            case BinaryOp::Lt:
+                                cmpRes = (lv < rv);
+                                break;
+                            case BinaryOp::Le:
+                                cmpRes = (lv <= rv);
+                                break;
+                            case BinaryOp::Gt:
+                                cmpRes = (lv > rv);
+                                break;
+                            case BinaryOp::Ge:
+                                cmpRes = (lv >= rv);
+                                break;
+                            default:
+                                canCmp = false;
+                                break;
+                            }
+                            if (canCmp) {
+                                const int64_t iv = cmpRes ? 1 : 0;
+                                inst.opcode = SSAOpcode::ConstInt;
+                                inst.immValue = iv;
+                                inst.isFloat = false;
+                                inst.srcIsFloat = false;
+                                inst.operands.clear();
+                                constValues[inst.id] = iv;
+                                ++stats.foldedConstants;
+                                changed = true;
+                            }
+                        } else {
+                            double res = 0.0;
+                            bool canFold = true;
+                            if (inst.type == TypeKind::Float32) {
+                                const float fl = static_cast<float>(lv);
+                                const float fr = static_cast<float>(rv);
+                                switch (inst.binaryOp) {
+                                case BinaryOp::Add:
+                                    res = static_cast<double>(fl + fr);
+                                    break;
+                                case BinaryOp::Sub:
+                                    res = static_cast<double>(fl - fr);
+                                    break;
+                                case BinaryOp::Mul:
+                                    res = static_cast<double>(fl * fr);
+                                    break;
+                                case BinaryOp::Div:
+                                    if (fr == 0.0f) {
+                                        canFold = false;
+                                    } else {
+                                        res = static_cast<double>(fl / fr);
+                                    }
+                                    break;
+                                default:
+                                    canFold = false;
+                                    break;
+                                }
+                            } else {
+                                switch (inst.binaryOp) {
+                                case BinaryOp::Add:
+                                    res = lv + rv;
+                                    break;
+                                case BinaryOp::Sub:
+                                    res = lv - rv;
+                                    break;
+                                case BinaryOp::Mul:
+                                    res = lv * rv;
+                                    break;
+                                case BinaryOp::Div:
+                                    if (rv == 0.0) {
+                                        canFold = false;
+                                    } else {
+                                        res = lv / rv;
+                                    }
+                                    break;
+                                default:
+                                    canFold = false;
+                                    break;
+                                }
+                            }
+                            if (canFold) {
+                                inst.opcode = SSAOpcode::ConstFloat;
+                                inst.immValue = encodeConstFloat(res, inst.type);
+                                inst.operands.clear();
+                                constFloats[inst.id] = res;
+                                ++stats.foldedConstants;
+                                changed = true;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 const auto lit = constValues.find(lhsId);
                 const auto rit = constValues.find(rhsId);
                 if (lit != constValues.end() && rit != constValues.end()) {

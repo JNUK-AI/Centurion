@@ -17,7 +17,9 @@ enum class TypeKind {
     Void, ///< Void type.
     Bool, ///< Boolean type.
     Int32, ///< Signed 32-bit int type (LP64).
-    Int64 ///< Signed 64-bit long type (LP64).
+    Int64, ///< Signed 64-bit long type (LP64).
+    Float32, ///< IEEE-754 single-precision float type.
+    Float64 ///< IEEE-754 double-precision double type.
 };
 
 /**
@@ -34,6 +36,8 @@ enum class BaseTypeKind {
     UInt32, ///< Unsigned 32-bit integer (unsigned int).
     Int64, ///< Signed 64-bit integer (long).
     UInt64, ///< Unsigned 64-bit integer (unsigned long).
+    Float32, ///< IEEE-754 32-bit float.
+    Float64, ///< IEEE-754 64-bit double.
     NullPtr, ///< Null pointer type (std::nullptr_t).
     Struct, ///< Aggregate struct or class type.
     Enum, ///< Enumeration type.
@@ -79,6 +83,12 @@ struct Type {
         case TypeKind::Int64:
             t.base = BaseTypeKind::Int64;
             break;
+        case TypeKind::Float32:
+            t.base = BaseTypeKind::Float32;
+            break;
+        case TypeKind::Float64:
+            t.base = BaseTypeKind::Float64;
+            break;
         }
         return t;
     }
@@ -100,6 +110,10 @@ struct Type {
         case BaseTypeKind::Int64:
         case BaseTypeKind::UInt64:
             return TypeKind::Int64;
+        case BaseTypeKind::Float32:
+            return TypeKind::Float32;
+        case BaseTypeKind::Float64:
+            return TypeKind::Float64;
         default:
             return TypeKind::Int32;
         }
@@ -126,10 +140,12 @@ struct Type {
             return 2;
         case BaseTypeKind::Int32:
         case BaseTypeKind::UInt32:
+        case BaseTypeKind::Float32:
         case BaseTypeKind::Enum:
             return 4;
         case BaseTypeKind::Int64:
         case BaseTypeKind::UInt64:
+        case BaseTypeKind::Float64:
             return 8;
         default:
             return 8;
@@ -180,6 +196,25 @@ struct Type {
     {
         return pointerDepth == 0 && !isReference && arrayLength == 0
             && (base == BaseTypeKind::Bool || isSigned() || isUnsigned());
+    }
+
+    /**
+     * @brief Check if this type is a floating-point scalar.
+     * @return True for float and double types.
+     */
+    bool isFloatingPoint() const
+    {
+        return pointerDepth == 0 && !isReference && arrayLength == 0
+            && (base == BaseTypeKind::Float32 || base == BaseTypeKind::Float64);
+    }
+
+    /**
+     * @brief Check if this type is an integral or floating-point arithmetic type.
+     * @return True for integral and floating-point scalar types.
+     */
+    bool isArithmetic() const
+    {
+        return isIntegral() || isFloatingPoint();
     }
 
     /**

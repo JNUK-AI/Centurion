@@ -5,6 +5,7 @@
 #include "compiler/lex/Lexer.hpp"
 
 #include <cctype>
+#include <cstdlib>
 
 namespace compiler {
 
@@ -87,6 +88,12 @@ namespace {
         if (text == "bool") {
             return TokenKind::KwBool;
         }
+        if (text == "float") {
+            return TokenKind::KwFloat;
+        }
+        if (text == "double") {
+            return TokenKind::KwDouble;
+        }
         if (text == "void") {
             return TokenKind::KwVoid;
         }
@@ -104,6 +111,21 @@ namespace {
         }
         if (text == "for") {
             return TokenKind::KwFor;
+        }
+        if (text == "do") {
+            return TokenKind::KwDo;
+        }
+        if (text == "switch") {
+            return TokenKind::KwSwitch;
+        }
+        if (text == "case") {
+            return TokenKind::KwCase;
+        }
+        if (text == "default") {
+            return TokenKind::KwDefault;
+        }
+        if (text == "goto") {
+            return TokenKind::KwGoto;
         }
         if (text == "break") {
             return TokenKind::KwBreak;
@@ -246,6 +268,12 @@ namespace {
         if (text == "decltype") {
             return TokenKind::KwDecltype;
         }
+        if (text == "new") {
+            return TokenKind::KwNew;
+        }
+        if (text == "delete") {
+            return TokenKind::KwDelete;
+        }
         if (text == "__attribute__") {
             return TokenKind::KwAttribute;
         }
@@ -322,8 +350,9 @@ Token Lexer::nextToken()
         return Token { classifyKeyword(text), text, loc, 0, false, false, false };
     }
 
-    // [ISO/IEC 14882:2024 §5.13.2] Decimal, hexadecimal, and binary integer literals with suffixes.
-    if (std::isdigit(static_cast<unsigned char>(ch)) != 0) {
+    // [ISO/IEC 14882:2024 §5.13.2, §5.13.4] Integer and decimal floating-point literals.
+    if (std::isdigit(static_cast<unsigned char>(ch)) != 0
+        || (ch == '.' && std::isdigit(static_cast<unsigned char>(peek())) != 0)) {
         bool isHex = false;
         uint64_t value = 0;
         if (ch == '0' && (peek() == 'x' || peek() == 'X')) {
@@ -355,13 +384,66 @@ Token Lexer::nextToken()
                 value = (value * 2ULL) + static_cast<uint64_t>(digit - '0');
             }
         } else {
-            value = static_cast<uint64_t>(ch - '0');
-            while (std::isdigit(static_cast<unsigned char>(peek())) != 0 || peek() == '\'') {
-                const char digit = advance();
-                if (digit == '\'') {
-                    continue;
+            std::string numClean;
+            bool isFloatLit = (ch == '.');
+            numClean.push_back(ch);
+            if (ch != '.') {
+                value = static_cast<uint64_t>(ch - '0');
+                while (std::isdigit(static_cast<unsigned char>(peek())) != 0 || peek() == '\'') {
+                    const char digit = advance();
+                    if (digit == '\'') {
+                        continue;
+                    }
+                    numClean.push_back(digit);
+                    value = (value * 10ULL) + static_cast<uint64_t>(digit - '0');
                 }
-                value = (value * 10ULL) + static_cast<uint64_t>(digit - '0');
+                if (peek() == '.') {
+                    isFloatLit = true;
+                    numClean.push_back(advance());
+                }
+            }
+            if (isFloatLit) {
+                while (std::isdigit(static_cast<unsigned char>(peek())) != 0 || peek() == '\'') {
+                    const char digit = advance();
+                    if (digit != '\'') {
+                        numClean.push_back(digit);
+                    }
+                }
+            }
+            if (peek() == 'e' || peek() == 'E') {
+                const char next1 = peek(1);
+                const char next2 = peek(2);
+                const bool hasExpDigits = (std::isdigit(static_cast<unsigned char>(next1)) != 0)
+                    || ((next1 == '+' || next1 == '-') && std::isdigit(static_cast<unsigned char>(next2)) != 0);
+                if (hasExpDigits) {
+                    isFloatLit = true;
+                    numClean.push_back(advance());
+                    if (peek() == '+' || peek() == '-') {
+                        numClean.push_back(advance());
+                    }
+                    while (std::isdigit(static_cast<unsigned char>(peek())) != 0 || peek() == '\'') {
+                        const char digit = advance();
+                        if (digit != '\'') {
+                            numClean.push_back(digit);
+                        }
+                    }
+                }
+            }
+            if (isFloatLit) {
+                bool isFloat32 = false;
+                if (peek() == 'f' || peek() == 'F') {
+                    isFloat32 = true;
+                    advance();
+                } else if (peek() == 'l' || peek() == 'L') {
+                    advance();
+                }
+                const double parsedVal = isFloat32
+                    ? static_cast<double>(std::strtof(numClean.c_str(), nullptr))
+                    : std::strtod(numClean.c_str(), nullptr);
+                Token tok { TokenKind::FloatLiteral, buffer_.substr(start, cursor_ - start), loc, 0, false, false, false };
+                tok.floatValue = parsedVal;
+                tok.isFloat32 = isFloat32;
+                return tok;
             }
         }
 

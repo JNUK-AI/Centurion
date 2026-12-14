@@ -50,6 +50,10 @@ namespace {
             return prefix + "l";
         case BaseTypeKind::UInt64:
             return prefix + "m";
+        case BaseTypeKind::Float32:
+            return prefix + "f";
+        case BaseTypeKind::Float64:
+            return prefix + "d";
         case BaseTypeKind::NullPtr:
             return prefix + "Dn";
         case BaseTypeKind::Auto:
@@ -72,6 +76,85 @@ namespace {
     }
 
     /**
+     * @brief Encode one identifier or operator component for Itanium C++ ABI mangling.
+     * @param part Unqualified identifier or operator string.
+     * @return Itanium-encoded component substring.
+     */
+    std::string encodeItaniumComponent(std::string_view part)
+    {
+        // [Itanium C++ ABI §5.1.5] Two-character operator encodings replace C++ operator punctuation.
+        if (part == "operator+") {
+            return "pl";
+        }
+        if (part == "operator-") {
+            return "mi";
+        }
+        if (part == "operator*") {
+            return "ml";
+        }
+        if (part == "operator/") {
+            return "dv";
+        }
+        if (part == "operator%") {
+            return "rm";
+        }
+        if (part == "operator==") {
+            return "eq";
+        }
+        if (part == "operator!=") {
+            return "ne";
+        }
+        if (part == "operator<") {
+            return "lt";
+        }
+        if (part == "operator<=") {
+            return "le";
+        }
+        if (part == "operator>") {
+            return "gt";
+        }
+        if (part == "operator>=") {
+            return "ge";
+        }
+        if (part == "operator[]") {
+            return "ix";
+        }
+        if (part == "operator()") {
+            return "cl";
+        }
+        if (part == "operator->") {
+            return "pt";
+        }
+        if (part == "operator++") {
+            return "pp";
+        }
+        if (part == "operator--") {
+            return "mm";
+        }
+        if (part == "operator+=") {
+            return "pL";
+        }
+        if (part == "operator-=") {
+            return "mI";
+        }
+        if (part == "operator*=") {
+            return "mL";
+        }
+        if (part == "operator/=") {
+            return "dV";
+        }
+        if (part == "operator%=") {
+            return "rM";
+        }
+
+        std::string s;
+        for (char ch : part) {
+            s.push_back((ch == '<' || ch == '>' || ch == ',' || ch == ' ' || ch == '*' || ch == '&') ? '_' : ch);
+        }
+        return std::to_string(s.size()) + s;
+    }
+
+    /**
      * @brief Encode a qualified or unqualified C++ identifier using Itanium ABI length-prefixing.
      * @param qualifiedName Source qualified name (such as "ns::Foo").
      * @return Itanium-encoded substring (using N...E when nested).
@@ -79,19 +162,8 @@ namespace {
     std::string encodeItaniumQualifiedName(std::string_view qualifiedName)
     {
         std::string clean;
-        const auto sanitize = [](std::string_view part) -> std::string {
-            std::string s;
-            for (char ch : part) {
-                s.push_back((ch == '<' || ch == '>' || ch == ',' || ch == ' ' || ch == '*' || ch == '&') ? '_' : ch);
-            }
-            return s;
-        };
-
         if (qualifiedName.find("::") == std::string_view::npos) {
-            const std::string part = sanitize(qualifiedName);
-            clean.append(std::to_string(part.size()));
-            clean.append(part);
-            return clean;
+            return encodeItaniumComponent(qualifiedName);
         }
 
         clean.push_back('N');
@@ -101,9 +173,7 @@ namespace {
             const std::string_view rawPart = (sep == std::string_view::npos)
                 ? qualifiedName.substr(pos)
                 : qualifiedName.substr(pos, sep - pos);
-            const std::string part = sanitize(rawPart);
-            clean.append(std::to_string(part.size()));
-            clean.append(part);
+            clean.append(encodeItaniumComponent(rawPart));
             if (sep == std::string_view::npos) {
                 break;
             }
@@ -132,6 +202,10 @@ TypeLayout ABIInfo::computeItaniumLayout(TypeKind type) const
         return TypeLayout { target_.layout.intSizeBytes, target_.layout.intAlignBytes };
     case TypeKind::Int64:
         return TypeLayout { target_.layout.longSizeBytes, target_.layout.longAlignBytes };
+    case TypeKind::Float32:
+        return TypeLayout { 4, 4 };
+    case TypeKind::Float64:
+        return TypeLayout { 8, 8 };
     }
     return TypeLayout { };
 }
@@ -149,9 +223,23 @@ std::string ABIInfo::mangleItaniumSymbol(const FunctionDecl& func) const
         return func.name;
     }
 
-    // [Itanium C++ ABI §5.1.5] Global and nested function encoding.
+    if (func.isDestructor && !func.ownerStruct.empty()) {
+        // [Itanium C++ ABI §5.1.5] Complete object destructor encoding D1Ev.
+        std::string ownerEnc = encodeItaniumQualifiedName(func.ownerStruct);
+        if (ownerEnc.front() == 'N' && ownerEnc.back() == 'E') {
+            ownerEnc.pop_back();
+            return "_Z" + ownerEnc + "D1Ev";
+        }
+        return "_ZN" + ownerEnc + "D1Ev";
+    }
+
+    // [Itanium C++ ABI §5.1.5] Global and nested function encoding, with K qualifier for const methods.
     const std::string& full = func.qualifiedName.empty() ? func.name : func.qualifiedName;
-    std::string mangled = "_Z" + encodeItaniumQualifiedName(full);
+    std::string encodedName = encodeItaniumQualifiedName(full);
+    if (func.isMemberMethod && func.isConstMethod && !encodedName.empty() && encodedName.front() == 'N') {
+        encodedName.insert(1, 1, 'K');
+    }
+    std::string mangled = "_Z" + encodedName;
 
     if (func.params.empty()) {
         mangled.push_back('v');
@@ -196,6 +284,10 @@ SysVArgClass ABIInfo::classifySysVArg(TypeKind type) const
     if (type == TypeKind::Void) {
         return SysVArgClass::NoClass;
     }
+    if (type == TypeKind::Float32 || type == TypeKind::Float64) {
+        // [SysV AMD64 ABI §3.2.3] Scalar float and double types classify as SSE.
+        return SysVArgClass::SSE;
+    }
     // [SysV AMD64 ABI §3.2.3] Scalar integral and boolean types classify as INTEGER.
     return SysVArgClass::Integer;
 }
@@ -205,6 +297,15 @@ int ABIInfo::sysVParamRegisterIndex(size_t paramIndex)
     // [SysV AMD64 ABI §3.2.3] First 6 integer arguments pass in RDI, RSI, RDX, RCX, R8, R9.
     if (paramIndex < 6) {
         return static_cast<int>(paramIndex);
+    }
+    return -1;
+}
+
+int ABIInfo::sysVFloatParamRegisterIndex(size_t fpIndex)
+{
+    // [SysV AMD64 ABI §3.2.3] First 8 floating-point arguments pass in XMM0 through XMM7.
+    if (fpIndex < 8) {
+        return static_cast<int>(fpIndex);
     }
     return -1;
 }

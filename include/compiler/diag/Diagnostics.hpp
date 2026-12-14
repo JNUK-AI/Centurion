@@ -31,6 +31,7 @@ enum class DiagnosticId {
     InvalidRedZoneAccess, ///< Disallowed negative RSP access in kernel mode.
     InvalidKernelRelocation, ///< Disallowed relocation kind in kernel mode.
     IncludeNotFound, ///< Preprocessor cannot locate included header file.
+    PreprocessorError, ///< Preprocessor stopped on an error directive.
     StaticAssertFailed, ///< Constant assertion condition evaluated to false.
     InvalidInlineAsm, ///< Invalid inline assembly template or constraint.
     ConstraintNotSatisfied, ///< Template argument does not satisfy a concept constraint.

@@ -67,6 +67,14 @@ struct HIRIntConst : HIRExpr {
 };
 
 /**
+ * @brief IEEE-754 floating-point constant literal in HIR.
+ */
+struct HIRFloatConst : HIRExpr {
+    double value { 0.0 }; ///< Floating-point constant payload.
+    bool isFloat32 { false }; ///< True for 32-bit float, false for 64-bit double.
+};
+
+/**
  * @brief Boolean constant literal in HIR.
  */
 struct HIRBoolConst : HIRExpr {
@@ -196,6 +204,16 @@ struct HIRThrowExpr : HIRExpr {
     std::string thrownRttiSym; ///< Exception type _ZTI ELF symbol name.
 };
 
+struct HIRStmt;
+
+/**
+ * @brief Sequence expression executing statements before yielding a final expression value.
+ */
+struct HIRSeqExpr : HIRExpr {
+    std::vector<std::unique_ptr<HIRStmt>> stmts; ///< Ordered side-effecting statements.
+    std::unique_ptr<HIRExpr> result; ///< Final expression yielding sequence value.
+};
+
 /**
  * @brief Base class for High-level IR statements.
  */
@@ -268,6 +286,46 @@ struct HIRBreakStmt : HIRStmt {
  * @brief Loop continue statement in HIR.
  */
 struct HIRContinueStmt : HIRStmt {
+};
+
+/**
+ * @brief Do-while post-test loop statement in HIR.
+ */
+struct HIRDoWhileStmt : HIRStmt {
+    std::vector<std::unique_ptr<HIRStmt>> body; ///< Loop body statements.
+    std::unique_ptr<HIRExpr> condition; ///< Loop continuation condition.
+};
+
+/**
+ * @brief Single case or default arm inside an HIRSwitchStmt.
+ */
+struct HIRSwitchCase {
+    bool isDefault { false }; ///< True for default arm.
+    int64_t value { 0 }; ///< Constant integer case value.
+    std::vector<std::unique_ptr<HIRStmt>> body; ///< Statements in this case arm.
+};
+
+/**
+ * @brief Multi-way branch switch statement in HIR.
+ */
+struct HIRSwitchStmt : HIRStmt {
+    std::unique_ptr<HIRExpr> condition; ///< Switched scalar expression.
+    std::vector<HIRSwitchCase> cases; ///< Ordered case and default arms.
+};
+
+/**
+ * @brief Named jump target label statement in HIR.
+ */
+struct HIRLabelStmt : HIRStmt {
+    std::string labelName; ///< Label identifier.
+    std::unique_ptr<HIRStmt> stmt; ///< Labeled statement.
+};
+
+/**
+ * @brief Unconditional jump statement in HIR.
+ */
+struct HIRGotoStmt : HIRStmt {
+    std::string targetLabel; ///< Target label identifier.
 };
 
 /**

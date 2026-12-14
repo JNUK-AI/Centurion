@@ -26,6 +26,8 @@ namespace {
         case TokenKind::KwSigned:
         case TokenKind::KwUnsigned:
         case TokenKind::KwBool:
+        case TokenKind::KwFloat:
+        case TokenKind::KwDouble:
         case TokenKind::KwVoid:
         case TokenKind::KwConst:
         case TokenKind::KwVolatile:
@@ -821,6 +823,66 @@ StructDecl* Parser::parseStructDecl(bool isClass)
             }
         }
 
+        // Destructor: [virtual] ~ClassName() [noexcept] [override] [final] [{ ... } | = default; | = 0;]
+        if (match(TokenKind::Tilde)) {
+            if (!check(TokenKind::Identifier) || current().lexeme != baseName) {
+                reportError(DiagnosticId::ExpectedToken, current().location, "~" + baseName);
+                return nullptr;
+            }
+            auto* dtor = context_.create<FunctionDecl>();
+            dtor->location = startLoc;
+            dtor->name = "~" + advance().lexeme;
+            dtor->qualifiedName = sd->qualifiedName + "::" + dtor->name;
+            dtor->returnRichType = Type::fromTypeKind(TypeKind::Void);
+            dtor->returnType = TypeKind::Void;
+            dtor->isDestructor = true;
+            dtor->isMemberMethod = true;
+            dtor->isVirtual = isVirtual;
+            dtor->isInline = isInline;
+            dtor->ownerStruct = sd->qualifiedName;
+            dtor->scopeNamespaces = namespaceStack_;
+            dtor->scopeNamespaces.push_back(sd->qualifiedName);
+            if (!expect(TokenKind::LParen, "(") || !expect(TokenKind::RParen, ")")) {
+                return nullptr;
+            }
+            while (check(TokenKind::KwNoexcept) || check(TokenKind::KwOverride) || check(TokenKind::KwFinal)) {
+                if (match(TokenKind::KwNoexcept)) {
+                    dtor->isNoexcept = true;
+                } else if (match(TokenKind::KwOverride)) {
+                    dtor->isOverride = true;
+                    dtor->isVirtual = true;
+                } else if (match(TokenKind::KwFinal)) {
+                    dtor->isFinal = true;
+                }
+            }
+            if (match(TokenKind::Equal)) {
+                if (match(TokenKind::KwDefault)) {
+                    if (!expect(TokenKind::Semicolon, ";")) {
+                        return nullptr;
+                    }
+                    dtor->body = context_.create<CompoundStmt>();
+                    dtor->body->location = dtor->location;
+                } else if (check(TokenKind::IntLiteral) && advance().intValue == 0 && expect(TokenKind::Semicolon, ";")) {
+                    dtor->isPureVirtual = true;
+                    dtor->isVirtual = true;
+                    dtor->isDeclarationOnly = true;
+                } else {
+                    reportError(DiagnosticId::ExpectedToken, current().location, "= default; or = 0;");
+                    return nullptr;
+                }
+            } else if (match(TokenKind::Semicolon)) {
+                dtor->isDeclarationOnly = true;
+            } else {
+                dtor->body = parseCompoundStmt();
+                if (dtor->body == nullptr) {
+                    return nullptr;
+                }
+            }
+            sd->destructor = dtor;
+            sd->methods.push_back(dtor);
+            continue;
+        }
+
         // Constructor preceded by constexpr: constexpr span(...) ...
         if (check(TokenKind::Identifier) && current().lexeme == baseName && peekToken(1).kind == TokenKind::LParen) {
             auto* ctor = context_.create<FunctionDecl>();
@@ -914,15 +976,7 @@ StructDecl* Parser::parseStructDecl(bool isClass)
 
         std::string memberName;
         if (check(TokenKind::Identifier) && current().lexeme == "operator") {
-            advance();
-            if (match(TokenKind::LBracket) && match(TokenKind::RBracket)) {
-                memberName = "operator[]";
-            } else if (match(TokenKind::EqualEqual)) {
-                memberName = "operator==";
-            } else if (match(TokenKind::BangEqual)) {
-                memberName = "operator!=";
-            } else {
-                reportError(DiagnosticId::ExpectedToken, current().location, "operator symbol");
+            if (!parseOperatorName(memberName)) {
                 return nullptr;
             }
         } else if (check(TokenKind::Identifier)) {
@@ -949,7 +1003,8 @@ StructDecl* Parser::parseStructDecl(bool isClass)
             method->scopeNamespaces = namespaceStack_;
             method->scopeNamespaces.push_back(sd->qualifiedName);
 
-            if (!parseParamList(method->params, !isStatic)) {
+            const bool allowUnnamed = (memberName == "operator++" || memberName == "operator--");
+            if (!parseParamList(method->params, !isStatic, allowUnnamed)) {
                 return nullptr;
             }
             if (!method->params.empty() && method->params[0].isExplicitObject) {
@@ -1217,16 +1272,22 @@ bool Parser::parseFunctionOrGlobal(
         return false;
     }
 
-    if (!check(TokenKind::Identifier)) {
+    std::string declName;
+    if (check(TokenKind::Identifier) && current().lexeme == "operator") {
+        if (!parseOperatorName(declName)) {
+            return false;
+        }
+    } else if (check(TokenKind::Identifier)) {
+        declName = advance().lexeme;
+    } else {
         reportError(DiagnosticId::ExpectedToken, current().location, "declaration identifier");
         return false;
     }
-    const Token nameTok = advance();
 
     if (match(TokenKind::LParen)) {
         auto* fn = context_.create<FunctionDecl>();
         fn->location = startLoc;
-        fn->name = nameTok.lexeme;
+        fn->name = std::move(declName);
         fn->qualifiedName = (linkage == LinkageKind::ExternC || fn->name == "main") ? fn->name : qualifyName(fn->name);
         fn->returnRichType = declType;
         fn->returnType = declType.toTypeKind();
@@ -1238,7 +1299,8 @@ bool Parser::parseFunctionOrGlobal(
         fn->isExported = parsingExport_;
         fn->scopeNamespaces = namespaceStack_;
 
-        if (!parseParamList(fn->params, true)) {
+        const bool allowUnnamed = (fn->name == "operator++" || fn->name == "operator--");
+        if (!parseParamList(fn->params, true, allowUnnamed)) {
             return false;
         }
 
@@ -1270,7 +1332,7 @@ bool Parser::parseFunctionOrGlobal(
     // Global variable declaration.
     auto* gv = context_.create<GlobalVarDecl>();
     gv->location = startLoc;
-    gv->name = nameTok.lexeme;
+    gv->name = std::move(declName);
     gv->qualifiedName = (linkage == LinkageKind::ExternC) ? gv->name : qualifyName(gv->name);
     gv->type = declType;
     gv->isStatic = isStatic;
@@ -1324,7 +1386,7 @@ bool Parser::parseFunctionOrGlobal(
     return true;
 }
 
-bool Parser::parseParamList(std::vector<ParamDecl>& outParams, bool allowExplicitObject)
+bool Parser::parseParamList(std::vector<ParamDecl>& outParams, bool allowExplicitObject, bool allowUnnamed)
 {
     if (!check(TokenKind::RParen)) {
         while (true) {
@@ -1337,11 +1399,12 @@ bool Parser::parseParamList(std::vector<ParamDecl>& outParams, bool allowExplici
                 return false;
             }
             param.type = param.richType.toTypeKind();
-            if (!check(TokenKind::Identifier)) {
+            if (check(TokenKind::Identifier)) {
+                param.name = advance().lexeme;
+            } else if (!(allowUnnamed && (check(TokenKind::Comma) || check(TokenKind::RParen)))) {
                 reportError(DiagnosticId::ExpectedToken, current().location, "parameter identifier");
                 return false;
             }
-            param.name = advance().lexeme;
             outParams.push_back(std::move(param));
             if (!match(TokenKind::Comma)) {
                 break;
@@ -1396,6 +1459,8 @@ bool Parser::parseType(Type& outType)
     bool sawInt = false;
     bool sawChar = false;
     bool sawBool = false;
+    bool sawFloat = false;
+    bool sawDouble = false;
     bool sawVoid = false;
 
     bool sawTypename = false;
@@ -1433,7 +1498,8 @@ bool Parser::parseType(Type& outType)
     } else {
         while (check(TokenKind::KwSigned) || check(TokenKind::KwUnsigned) || check(TokenKind::KwShort)
             || check(TokenKind::KwLong) || check(TokenKind::KwInt) || check(TokenKind::KwChar)
-            || check(TokenKind::KwBool) || check(TokenKind::KwVoid)) {
+            || check(TokenKind::KwBool) || check(TokenKind::KwFloat) || check(TokenKind::KwDouble)
+            || check(TokenKind::KwVoid)) {
             if (match(TokenKind::KwSigned)) {
                 sawSigned = true;
             } else if (match(TokenKind::KwUnsigned)) {
@@ -1448,6 +1514,10 @@ bool Parser::parseType(Type& outType)
                 sawChar = true;
             } else if (match(TokenKind::KwBool)) {
                 sawBool = true;
+            } else if (match(TokenKind::KwFloat)) {
+                sawFloat = true;
+            } else if (match(TokenKind::KwDouble)) {
+                sawDouble = true;
             } else if (match(TokenKind::KwVoid)) {
                 sawVoid = true;
             }
@@ -1459,6 +1529,10 @@ bool Parser::parseType(Type& outType)
             outType.base = BaseTypeKind::Auto;
         } else if (sawBool) {
             outType.base = BaseTypeKind::Bool;
+        } else if (sawFloat) {
+            outType.base = BaseTypeKind::Float32;
+        } else if (sawDouble) {
+            outType.base = BaseTypeKind::Float64;
         } else if (sawChar) {
             outType.base = sawUnsigned ? BaseTypeKind::UInt8 : BaseTypeKind::Int8;
         } else if (sawShort) {
@@ -1679,7 +1753,8 @@ bool Parser::looksLikeDeclaration()
     if (check(TokenKind::KwStatic) || check(TokenKind::KwConstexpr) || check(TokenKind::KwConst)
         || check(TokenKind::KwVolatile) || check(TokenKind::KwInt) || check(TokenKind::KwLong)
         || check(TokenKind::KwShort) || check(TokenKind::KwChar) || check(TokenKind::KwSigned)
-        || check(TokenKind::KwUnsigned) || check(TokenKind::KwBool) || check(TokenKind::KwStruct)
+        || check(TokenKind::KwUnsigned) || check(TokenKind::KwBool) || check(TokenKind::KwFloat)
+        || check(TokenKind::KwDouble) || check(TokenKind::KwStruct)
         || check(TokenKind::KwClass) || check(TokenKind::KwEnum) || check(TokenKind::KwAuto)
         || (check(TokenKind::KwVoid) && peekToken(1).kind == TokenKind::Star)) {
         return true;
@@ -1706,6 +1781,25 @@ Stmt* Parser::parseStatement()
 
     if (check(TokenKind::KwStaticAssert)) {
         return parseStaticAssert();
+    }
+
+    if (check(TokenKind::Identifier) && peekToken(1).kind == TokenKind::Colon) {
+        const Token lbl = advance();
+        advance();
+        auto* ls = context_.create<LabelStmt>();
+        ls->location = lbl.location;
+        ls->labelName = lbl.lexeme;
+        if (check(TokenKind::RBrace)) {
+            auto* empty = context_.create<CompoundStmt>();
+            empty->location = current().location;
+            ls->stmt = empty;
+        } else {
+            ls->stmt = parseStatement();
+            if (ls->stmt == nullptr) {
+                return nullptr;
+            }
+        }
+        return ls;
     }
 
     if (looksLikeDeclaration()) {
@@ -1830,6 +1924,64 @@ Stmt* Parser::parseStatement()
         return ts;
     }
 
+    // [ISO/IEC 14882:2024 §8.5.2] Switch selection statement.
+    if (match(TokenKind::KwSwitch)) {
+        auto* sw = context_.create<SwitchStmt>();
+        sw->location = current().location;
+        if (!expect(TokenKind::LParen, "(")) {
+            return nullptr;
+        }
+        sw->condition = parseExpression();
+        if (sw->condition == nullptr || !expect(TokenKind::RParen, ")") || !expect(TokenKind::LBrace, "{")) {
+            return nullptr;
+        }
+        while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+            if (match(TokenKind::KwCase)) {
+                SwitchCase sc;
+                sc.isDefault = false;
+                sc.value = parseExpression();
+                if (sc.value == nullptr || !expect(TokenKind::Colon, ":")) {
+                    return nullptr;
+                }
+                sw->cases.push_back(std::move(sc));
+            } else if (match(TokenKind::KwDefault)) {
+                SwitchCase sc;
+                sc.isDefault = true;
+                if (!expect(TokenKind::Colon, ":")) {
+                    return nullptr;
+                }
+                sw->cases.push_back(std::move(sc));
+            } else {
+                Stmt* s = parseStatement();
+                if (s == nullptr) {
+                    return nullptr;
+                }
+                if (!sw->cases.empty()) {
+                    sw->cases.back().body.push_back(s);
+                }
+            }
+        }
+        if (!expect(TokenKind::RBrace, "}")) {
+            return nullptr;
+        }
+        return sw;
+    }
+
+    // [ISO/IEC 14882:2024 §8.6.3] Do-while iteration statement.
+    if (match(TokenKind::KwDo)) {
+        auto* dw = context_.create<DoWhileStmt>();
+        dw->location = current().location;
+        dw->body = parseStatement();
+        if (dw->body == nullptr || !expect(TokenKind::KwWhile, "while") || !expect(TokenKind::LParen, "(")) {
+            return nullptr;
+        }
+        dw->condition = parseExpression();
+        if (dw->condition == nullptr || !expect(TokenKind::RParen, ")") || !expect(TokenKind::Semicolon, ";")) {
+            return nullptr;
+        }
+        return dw;
+    }
+
     // [ISO/IEC 14882:2024 §8.6.2] While loop statement.
     if (match(TokenKind::KwWhile)) {
         auto* ws = context_.create<WhileStmt>();
@@ -1848,13 +2000,45 @@ Stmt* Parser::parseStatement()
         return ws;
     }
 
-    // [ISO/IEC 14882:2024 §8.6.4] For loop statement.
+    // [ISO/IEC 14882:2024 §8.6.4, §8.6.5] Classic and range-based for loop statements.
     if (match(TokenKind::KwFor)) {
-        auto* fs = context_.create<ForStmt>();
-        fs->location = current().location;
+        const SourceLocation forLoc = current().location;
         if (!expect(TokenKind::LParen, "(")) {
             return nullptr;
         }
+        if (!check(TokenKind::Semicolon)) {
+            const size_t saved = cursor_;
+            const bool oldProbe = silentProbe_;
+            silentProbe_ = true;
+            Type probeType;
+            const bool gotType = parseType(probeType);
+            const bool gotIdent = gotType && check(TokenKind::Identifier);
+            std::string probeName;
+            if (gotIdent) {
+                probeName = advance().lexeme;
+            }
+            const bool isRangeFor = gotIdent && match(TokenKind::Colon);
+            silentProbe_ = oldProbe;
+            if (isRangeFor) {
+                auto* rf = context_.create<RangeForStmt>();
+                rf->location = forLoc;
+                rf->varType = probeType;
+                rf->varName = std::move(probeName);
+                rf->isRef = probeType.isReference;
+                rf->rangeExpr = parseExpression();
+                if (rf->rangeExpr == nullptr || !expect(TokenKind::RParen, ")")) {
+                    return nullptr;
+                }
+                rf->body = parseStatement();
+                if (rf->body == nullptr) {
+                    return nullptr;
+                }
+                return rf;
+            }
+            cursor_ = saved;
+        }
+        auto* fs = context_.create<ForStmt>();
+        fs->location = forLoc;
         if (!match(TokenKind::Semicolon)) {
             if (looksLikeDeclaration()) {
                 fs->init = parseVarDeclStmt();
@@ -1894,6 +2078,20 @@ Stmt* Parser::parseStatement()
             return nullptr;
         }
         return fs;
+    }
+
+    if (match(TokenKind::KwGoto)) {
+        auto* gs = context_.create<GotoStmt>();
+        gs->location = current().location;
+        if (!check(TokenKind::Identifier)) {
+            reportError(DiagnosticId::ExpectedToken, current().location, "label");
+            return nullptr;
+        }
+        gs->targetLabel = advance().lexeme;
+        if (!expect(TokenKind::Semicolon, ";")) {
+            return nullptr;
+        }
+        return gs;
     }
 
     if (match(TokenKind::KwBreak)) {
@@ -2454,6 +2652,54 @@ Expr* Parser::parseUnary()
         return ca;
     }
 
+    if (match(TokenKind::KwNew)) {
+        auto* ne = context_.create<NewExpr>();
+        ne->location = current().location;
+        if (!parseType(ne->allocType)) {
+            return nullptr;
+        }
+        if (match(TokenKind::LBracket)) {
+            ne->isArray = true;
+            ne->arrayCount = parseExpression();
+            if (ne->arrayCount == nullptr || !expect(TokenKind::RBracket, "]")) {
+                return nullptr;
+            }
+        } else if (match(TokenKind::LParen)) {
+            if (!check(TokenKind::RParen)) {
+                while (true) {
+                    Expr* arg = parseExpression();
+                    if (arg == nullptr) {
+                        return nullptr;
+                    }
+                    ne->args.push_back(arg);
+                    if (!match(TokenKind::Comma)) {
+                        break;
+                    }
+                }
+            }
+            if (!expect(TokenKind::RParen, ")")) {
+                return nullptr;
+            }
+        }
+        return ne;
+    }
+
+    if (match(TokenKind::KwDelete)) {
+        auto* de = context_.create<DeleteExpr>();
+        de->location = current().location;
+        if (match(TokenKind::LBracket)) {
+            if (!expect(TokenKind::RBracket, "]")) {
+                return nullptr;
+            }
+            de->isArray = true;
+        }
+        de->operand = parseUnary();
+        if (de->operand == nullptr) {
+            return nullptr;
+        }
+        return de;
+    }
+
     if (check(TokenKind::Minus) || check(TokenKind::Tilde) || check(TokenKind::Bang)
         || check(TokenKind::Amp) || check(TokenKind::Star)) {
         const Token opTok = advance();
@@ -2717,6 +2963,15 @@ Expr* Parser::parsePrimary()
         return lit;
     }
 
+    if (check(TokenKind::FloatLiteral)) {
+        const Token tok = advance();
+        auto* lit = context_.create<FloatLiteralExpr>();
+        lit->location = tok.location;
+        lit->value = tok.floatValue;
+        lit->isFloat32 = tok.isFloat32;
+        return lit;
+    }
+
     if (check(TokenKind::CharLiteral)) {
         const Token tok = advance();
         auto* lit = context_.create<IntLiteralExpr>();
@@ -2836,6 +3091,58 @@ Expr* Parser::parsePrimary()
         return inner;
     }
 
+    if (match(TokenKind::LBracket)) {
+        const SourceLocation loc = tokens_[cursor_ - 1].location;
+        auto* lam = context_.create<LambdaExpr>();
+        lam->location = loc;
+        bool parsedDefault = false;
+        if (match(TokenKind::Equal)) {
+            lam->captureDefault = CaptureDefault::ByValue;
+            parsedDefault = true;
+        } else if (match(TokenKind::Amp) && (check(TokenKind::RBracket) || check(TokenKind::Comma))) {
+            lam->captureDefault = CaptureDefault::ByRef;
+            parsedDefault = true;
+        }
+        if (!parsedDefault || match(TokenKind::Comma)) {
+            while (!check(TokenKind::RBracket) && !check(TokenKind::EndOfFile)) {
+                LambdaCapture cap;
+                cap.byRef = match(TokenKind::Amp);
+                if (!check(TokenKind::Identifier)) {
+                    reportError(DiagnosticId::ExpectedToken, current().location, "capture identifier");
+                    return nullptr;
+                }
+                cap.name = advance().lexeme;
+                lam->captures.push_back(std::move(cap));
+                if (!match(TokenKind::Comma)) {
+                    break;
+                }
+            }
+        }
+        if (!expect(TokenKind::RBracket, "]")) {
+            return nullptr;
+        }
+        if (match(TokenKind::LParen)) {
+            if (!parseParamList(lam->params, false)) {
+                return nullptr;
+            }
+        }
+        if (check(TokenKind::Identifier) && current().lexeme == "mutable") {
+            advance();
+            lam->isMutable = true;
+        }
+        if (match(TokenKind::Arrow)) {
+            lam->hasExplicitReturnType = true;
+            if (!parseType(lam->returnType)) {
+                return nullptr;
+            }
+        }
+        lam->body = parseCompoundStmt();
+        if (lam->body == nullptr) {
+            return nullptr;
+        }
+        return lam;
+    }
+
     if (match(TokenKind::LBrace)) {
         auto* init = context_.create<InitListExpr>();
         init->location = current().location;
@@ -2915,6 +3222,103 @@ Expr* Parser::parseRequiresExpr()
         return nullptr;
     }
     return req;
+}
+
+bool Parser::parseOperatorName(std::string& outName)
+{
+    advance();
+    if (match(TokenKind::LBracket)) {
+        if (!expect(TokenKind::RBracket, "]")) {
+            return false;
+        }
+        outName = "operator[]";
+        return true;
+    }
+    if (match(TokenKind::LParen)) {
+        if (!expect(TokenKind::RParen, ")")) {
+            return false;
+        }
+        outName = "operator()";
+        return true;
+    }
+    if (match(TokenKind::Arrow)) {
+        outName = "operator->";
+        return true;
+    }
+    if (match(TokenKind::PlusPlus)) {
+        outName = "operator++";
+        return true;
+    }
+    if (match(TokenKind::MinusMinus)) {
+        outName = "operator--";
+        return true;
+    }
+    if (match(TokenKind::PlusEqual)) {
+        outName = "operator+=";
+        return true;
+    }
+    if (match(TokenKind::MinusEqual)) {
+        outName = "operator-=";
+        return true;
+    }
+    if (match(TokenKind::StarEqual)) {
+        outName = "operator*=";
+        return true;
+    }
+    if (match(TokenKind::SlashEqual)) {
+        outName = "operator/=";
+        return true;
+    }
+    if (match(TokenKind::PercentEqual)) {
+        outName = "operator%=";
+        return true;
+    }
+    if (match(TokenKind::EqualEqual)) {
+        outName = "operator==";
+        return true;
+    }
+    if (match(TokenKind::BangEqual)) {
+        outName = "operator!=";
+        return true;
+    }
+    if (match(TokenKind::LessEqual)) {
+        outName = "operator<=";
+        return true;
+    }
+    if (match(TokenKind::Less)) {
+        outName = "operator<";
+        return true;
+    }
+    if (match(TokenKind::GreaterEqual)) {
+        outName = "operator>=";
+        return true;
+    }
+    if (match(TokenKind::Greater)) {
+        outName = "operator>";
+        return true;
+    }
+    if (match(TokenKind::Plus)) {
+        outName = "operator+";
+        return true;
+    }
+    if (match(TokenKind::Minus)) {
+        outName = "operator-";
+        return true;
+    }
+    if (match(TokenKind::Star)) {
+        outName = "operator*";
+        return true;
+    }
+    if (match(TokenKind::Slash)) {
+        outName = "operator/";
+        return true;
+    }
+    if (match(TokenKind::Percent)) {
+        outName = "operator%";
+        return true;
+    }
+    reportError(DiagnosticId::ExpectedToken, current().location, "operator symbol");
+    return false;
 }
 
 std::string Parser::qualifyName(const std::string& unqualified) const

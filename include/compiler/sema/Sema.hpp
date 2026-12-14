@@ -10,6 +10,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace compiler {
@@ -46,6 +47,7 @@ private:
         bool isMemberMethod; ///< True if bound to a struct instance.
         std::string ownerStruct; ///< Owning struct qualified name.
         FunctionDecl* decl { nullptr }; ///< Underlying FunctionDecl pointer.
+        bool isConstMethod { false }; ///< True when method has a const qualifier.
     };
 
     /**
@@ -201,10 +203,42 @@ private:
      */
     bool lookupConstant(const std::string& qualifiedName, int64_t& outValue) const;
 
+    /**
+     * @brief Rank one argument type against one parameter type under ISO conversion rules.
+     * @param arg Source argument expression type.
+     * @param param Target parameter type.
+     * @return Conversion rank 0 (exact), 1 (promotion), 2 (conversion), or -1 (incompatible).
+     */
+    int rankConversion(const Type& arg, const Type& param) const;
+
+    /**
+     * @brief Select the best overload candidate for an argument type list.
+     * @param key Qualified overload set key.
+     * @param argTypes Evaluated argument types at the call site.
+     * @param isConstObject True when the receiver object is const-qualified.
+     * @param loc Source location for ambiguity diagnostics.
+     * @param outAmbiguous Output flag set true if two candidates tie equally.
+     * @return Best matching FunctionSignature pointer, or nullptr if none matches.
+     */
+    const FunctionSignature* resolveOverload(
+        const std::string& key,
+        const std::vector<Type>& argTypes,
+        bool isConstObject,
+        SourceLocation loc,
+        bool& outAmbiguous) const;
+
+    /**
+     * @brief Synthesize an anonymous closure struct and operator() method for a lambda.
+     * @param lambda Parsed LambdaExpr AST node to populate.
+     * @return True when closure synthesis and body analysis succeed.
+     */
+    bool synthesizeLambdaClosure(LambdaExpr* lambda);
+
     const TargetInfo& target_; ///< Target configuration.
     DiagnosticsEngine& diagnostics_; ///< Diagnostic output engine.
     TranslationUnit* tu_ { nullptr }; ///< Active translation unit for instantiations.
     std::unordered_map<std::string, FunctionSignature> functions_; ///< Function symbol table.
+    std::unordered_map<std::string, std::vector<FunctionSignature>> overloads_; ///< Overload candidate lists keyed by qualified name.
     std::unordered_map<std::string, Type> globals_; ///< Global variable types.
     std::unordered_map<std::string, int64_t> constants_; ///< Constexpr & enum integer values.
     std::unordered_map<std::string, Type> aliases_; ///< Type alias definitions.
@@ -216,8 +250,13 @@ private:
     std::vector<std::string> activeNamespaces_; ///< Enclosing namespaces of current function.
     std::string activeStruct_; ///< Enclosing struct qualified name inside a member method.
     int loopDepth_ { 0 }; ///< Current loop nesting depth for break/continue validation.
+    int switchDepth_ { 0 }; ///< Current switch nesting depth for break validation.
+    std::unordered_set<std::string> functionLabels_; ///< Declared goto labels in active function.
     bool inConstEvalContext_ { false }; ///< True inside consteval or if-consteval blocks.
     std::unordered_map<const StructDecl*, bool> laidOutStructs_; ///< Struct layout completion cache.
+    uint64_t lambdaCounter_ { 0 }; ///< Monotonic counter for unique closure struct names.
+    std::unordered_set<const FunctionDecl*> analyzedFunctions_; ///< Guard preventing duplicate function analysis.
+    Type* activeDeducedReturn_ { nullptr }; ///< Active deduced return type sink for auto lambdas.
 };
 
 } // namespace compiler
