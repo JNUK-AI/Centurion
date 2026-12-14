@@ -157,6 +157,10 @@ add_executable(test_phase4_core_cpp23 tests/unit/test_phase4_core_cpp23.cpp)
 target_link_libraries(test_phase4_core_cpp23 PRIVATE compiler_driver)
 add_test(NAME unit.phase4_core_cpp23 COMMAND test_phase4_core_cpp23)
 
+add_executable(test_phase5_stdlib tests/unit/test_phase5_stdlib.cpp)
+target_link_libraries(test_phase5_stdlib PRIVATE compiler_driver)
+add_test(NAME unit.phase5_stdlib COMMAND test_phase5_stdlib)
+
 add_executable(test_coverage_boost tests/unit/test_coverage_boost.cpp)
 target_link_libraries(test_coverage_boost PRIVATE compiler_driver)
 add_test(NAME unit.coverage_boost COMMAND test_coverage_boost)

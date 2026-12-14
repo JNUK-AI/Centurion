@@ -2,9 +2,9 @@
 
 A sovereign, clean-room **C++23** (`ISO/IEC 14882:2024`) compiler targeting the **x86-64** architecture (`x86_64-unknown-posixos`), developed in a **`linux-amd64`** host environment for the clean-sheet operating system in `../posixos`.
 
-**Current Status:** Phase 4 Complete — IEEE-754 SSE2 Floating-Point, Full System V AMD64 ABI, Control Flow, RAII, Overloading, Lambdas, and Function-Like Preprocessor delivered: native SSE2 `float`/`double` arithmetic and NaN-safe comparisons, >6 integer / >8 FP `[RSP+off]` stack argument passing with `AL = fpRegUsed` and `XMM0` return, `switch`/`case`/`default` (with fallthrough), `do`-`while`, `goto`/labels, range-based `for`, deterministic reverse-order RAII destructors (`~T()`), `new`/`delete`/`new[]`/`delete[]`, 3-tier ISO overload resolution with operator overloading and Itanium ABI operator mangling, closures/lambdas (`[]`, `[x]`, `[&x]`, `[=]`, `[&]`, `mutable`, auto-deduced return types), function-like `#`/`##`/`__VA_ARGS__` macros, and recursive-descent `#if` evaluation. See [docs/reports/phase4-engineering-report.pdf](docs/reports/phase4-engineering-report.pdf).
+**Current Status:** Phase 5 Complete — Sovereign C++23 Standard Library Expansion (`stdlib/` grown from 14 to 30 clean-room headers): dynamic containers (`<vector>`, `<string>`), smart pointers & allocators (`<memory>`: `unique_ptr`, `shared_ptr`, `make_unique`, `make_shared`, `allocator`), vocabulary sum types (`<optional>`, `<expected>`), algorithms & numerics (`<algorithm>`, `<numeric>`, `<functional>`), IEEE-754 math (`<cmath>`), C strings & limits (`<cstring>`, `<limits>`), foundational runtime (`<new>`, `<exception>`, `<compare>`, `<iterator>`, `<cassert>`), and a 256 KiB coalescing free-list `.bss` allocator (`<cstdlib>`), backed by template default parameters, `operator=`/`operator!`/`operator bool`, contextual struct-to-bool conversion, copy-vs-move rvalue-reference overload ranking, and array decay in Sema/HIR.
 
-*Remaining Phase 5+ Roadmap:* Dynamic shared libraries (`.so`), DWARF `.debug_info`, full `std::string`/`std::vector` dynamic containers, exceptions unwinding table runtime, and multi-TU static archive tooling.
+*Remaining Phase 6+ Roadmap:* Dynamic shared libraries (`.so`), DWARF `.debug_info`, exceptions unwinding table runtime, and multi-TU static archive tooling.
 
 ---
 
@@ -65,11 +65,12 @@ Run all 9 engineering gates (WebKit style, DAG check, Clang + GCC C++23 builds, 
 bash tools/check_gates.sh
 ```
 
-Latest verified gate metrics (Phase 4):
-* **Doxygen Coverage:** `1420 / 1420` entities (`100.00%`, `WARN_AS_ERROR=YES`)
-* **ASD-STE100 Linter:** `0` violations across `1,771` descriptions and `29` diagnostics
-* **Test Coverage (GCC `gcov`):** `83.07%` lines (`13053/15713`), `99.29%` functions (`422/425`), `69.16%` logical branches (`8975/12978`)
-* **CTest Suite:** `20 / 20` passed (unit tests, SSE2 floating-point suite, core C++23 suite, `21` ISO C++23 clauses, `36/36` differential oracle cases across `-O0` and `-O2`, `ET_REL` `double` 8-arg SysV ABI cross-link, higher-half QEMU `x86-64` kernel boot)
+Latest verified gate metrics (Phase 5):
+* **Sovereign Standard Library:** `30` freestanding/hosted headers in [stdlib/](stdlib/) (`algorithm`, `array`, `bit`, `cassert`, `cmath`, `compare`, `concepts`, `coroutine`, `cstddef`, `cstdint`, `cstdio`, `cstdlib`, `cstring`, `exception`, `expected`, `functional`, `iterator`, `limits`, `memory`, `new`, `numeric`, `optional`, `posixos/syscall.hpp`, `span`, `string`, `string_view`, `typeinfo`, `type_traits`, `utility`, `vector`)
+* **Doxygen Coverage:** `1424 / 1424` entities (`100.00%`, `WARN_AS_ERROR=YES`)
+* **ASD-STE100 Linter:** `0` violations across `1,778` descriptions and `29` diagnostics
+* **Test Coverage (GCC `gcov`):** `84.17%` lines (`13628/16192`), `99.30%` functions (`424/427`), `71.00%` logical branches (`9579/13491`)
+* **CTest Suite:** `21 / 21` passed (unit tests, Phase 5 stdlib end-to-end suite, SSE2 floating-point suite, core C++23 suite, `21` ISO C++23 clauses, `86` differential oracle passes across `-O0`/`-O2` and `ET_REL` cross-links, higher-half QEMU `x86-64` kernel boot)
 
 ---
 

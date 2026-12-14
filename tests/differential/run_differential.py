@@ -544,6 +544,136 @@ PHASE4_CASES = [
         False,
         False,
     ),
+    (
+        "p5_memory_smart_ptrs",
+        "#include <memory>\n"
+        "#include <utility>\n"
+        "int g_dtors = 0;\n"
+        "struct Item {\n"
+        "  int v;\n"
+        "  Item(int x) : v(x) {}\n"
+        "  ~Item() { ++g_dtors; }\n"
+        "};\n"
+        "int main() {\n"
+        "  int out = 0;\n"
+        "  {\n"
+        "    auto u1 = std::make_unique<Item>(14);\n"
+        "    std::unique_ptr<Item> u2 = std::move(u1);\n"
+        "    out += (u1 ? 100 : u2->v);\n"
+        "    u2.reset(new Item(5));\n"
+        "    out += u2->v;\n"
+        "  }\n"
+        "  {\n"
+        "    auto s1 = std::make_shared<Item>(7);\n"
+        "    std::shared_ptr<Item> s2 = s1;\n"
+        "    out += static_cast<int>(s1.use_count()) + s2->v;\n"
+        "  }\n"
+        "  return out + g_dtors;\n"
+        "}\n",
+        True,
+        True,
+    ),
+    (
+        "p5_vector_string_raii",
+        "#include <cstdlib>\n"
+        "#include <string>\n"
+        "#include <vector>\n"
+        "int main() {\n"
+        "  std::vector<int> v;\n"
+        "  v.push_back(3);\n"
+        "  v.push_back(7);\n"
+        "  v.push_back(11);\n"
+        "  std::vector<int> copy = v;\n"
+        "  std::string s(\"posix\");\n"
+        "  s += \"cc\";\n"
+        "  std::string sub = s.substr(5UL, 2UL);\n"
+        "  void* m = std::malloc(32UL);\n"
+        "  m = std::realloc(m, 64UL);\n"
+        "  std::free(m);\n"
+        "  return copy[0] + copy[2] + static_cast<int>(s.size()) + (sub == \"cc\" ? 4 : 0);\n"
+        "}\n",
+        True,
+        True,
+    ),
+    (
+        "p5_optional_expected",
+        "#include <cstdint>\n"
+        "#include <expected>\n"
+        "#include <optional>\n"
+        "std::optional<int> pick_even(int x) {\n"
+        "  if (x % 2 != 0) { return std::nullopt; }\n"
+        "  return x / 2;\n"
+        "}\n"
+        "std::expected<int, uint8_t> checked_div(int a, int b) {\n"
+        "  if (b == 0) { return std::unexpected<uint8_t>(static_cast<uint8_t>(5u)); }\n"
+        "  return a / b;\n"
+        "}\n"
+        "int main() {\n"
+        "  auto o1 = pick_even(18);\n"
+        "  auto o2 = pick_even(9);\n"
+        "  auto e1 = checked_div(30, 5);\n"
+        "  auto e2 = checked_div(30, 0);\n"
+        "  return *o1 + o2.value_or(4) + *e1 + static_cast<int>(e2.error());\n"
+        "}\n",
+        True,
+        True,
+    ),
+    (
+        "p5_algorithm_numeric_functional",
+        "#include <algorithm>\n"
+        "#include <functional>\n"
+        "#include <numeric>\n"
+        "int main() {\n"
+        "  int a[5] = { 9, 2, 7, 1, 5 };\n"
+        "  std::sort(a, a + 5);\n"
+        "  bool bs = std::binary_search(a, a + 5, 7);\n"
+        "  int s = std::accumulate(a, a + 5, 0, std::plus<int>());\n"
+        "  int g = std::gcd(24, 18);\n"
+        "  int l = std::lcm(6, 4);\n"
+        "  return s + (bs ? 3 : 0) + g + l + a[0] + a[4];\n"
+        "}\n",
+        True,
+        True,
+    ),
+    (
+        "p5_cmath_limits_cstring",
+        "#include <cmath>\n"
+        "#include <cstring>\n"
+        "#include <limits>\n"
+        "int main() {\n"
+        "  char buf[16];\n"
+        "  std::strcpy(buf, \"kernel\");\n"
+        "  int len = static_cast<int>(std::strlen(buf));\n"
+        "  int d = static_cast<int>(std::round(std::hypot(3.0, 4.0) + std::sqrt(16.0) + std::floor(2.7)));\n"
+        "  int lim = std::numeric_limits<uint8_t>::max();\n"
+        "  return len + d + (lim == 255 ? 10 : 0);\n"
+        "}\n",
+        True,
+        True,
+    ),
+    (
+        "p5_compare_iterator_new_exc",
+        "#include <cassert>\n"
+        "#include <compare>\n"
+        "#include <exception>\n"
+        "#include <iterator>\n"
+        "#include <new>\n"
+        "int main() {\n"
+        "  int x = 11;\n"
+        "  int* p = std::launder(&x);\n"
+        "  assert(p != nullptr && *p == 11);\n"
+        "  std::bad_alloc ba;\n"
+        "  const std::exception* ex = &ba;\n"
+        "  std::strong_ordering ord = std::strong_ordering::greater;\n"
+        "  int arr[4] = { 2, 4, 6, 8 };\n"
+        "  int* it = arr;\n"
+        "  std::advance(it, 2);\n"
+        "  int d = static_cast<int>(std::distance(arr, arr + 4));\n"
+        "  return *p + *it + d + (ord > 0 ? 5 : 0) + (ex->what()[0] == 's' ? 3 : 0);\n"
+        "}\n",
+        True,
+        True,
+    ),
 ]
 
 
