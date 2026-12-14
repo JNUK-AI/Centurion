@@ -51,7 +51,8 @@ enum class BaseTypeKind {
 struct Type {
     BaseTypeKind base { BaseTypeKind::Int32 }; ///< Fundamental base type kind.
     uint8_t pointerDepth { 0 }; ///< Indirection depth (0 for value, >=1 for pointer).
-    bool isReference { false }; ///< True for lvalue reference T&.
+    bool isReference { false }; ///< True for reference types T& or T&&.
+    bool isRvalueRef { false }; ///< True specifically for rvalue reference T&&.
     bool isConst { false }; ///< Top-level const qualifier.
     bool isVolatile { false }; ///< Top-level volatile qualifier.
     bool isPointeeConst { false }; ///< Pointee const qualifier for pointers/references.

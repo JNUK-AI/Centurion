@@ -75,12 +75,14 @@ private:
      * @param tmplName Base function template name.
      * @param rawArgs Explicit or deduced template arguments.
      * @param scopeNamespaces Active enclosing namespaces.
+     * @param expectedArgCount Expected call argument count for overload selection, or max size_t.
      * @return Canonical instantiated function qualified name, or empty on failure.
      */
     std::string instantiateFunctionTemplate(
         const std::string& tmplName,
         const std::vector<Type>& rawArgs,
-        const std::vector<std::string>& scopeNamespaces);
+        const std::vector<std::string>& scopeNamespaces,
+        size_t expectedArgCount = static_cast<size_t>(-1));
 
     /**
      * @brief Compute SysV AMD64 ABI field offsets, size, and alignment for a StructDecl.
@@ -202,6 +204,13 @@ private:
      * @return True if found.
      */
     bool lookupConstant(const std::string& qualifiedName, int64_t& outValue) const;
+
+    /**
+     * @brief Invoke member operator bool when an expression has a struct type with contextual bool conversion.
+     * @param expr Mutable expression pointer replaced with a synthesized operator bool call on match.
+     * @return True if converted or no conversion needed; false on ambiguity.
+     */
+    bool convertToBoolIfStruct(Expr*& expr);
 
     /**
      * @brief Rank one argument type against one parameter type under ISO conversion rules.

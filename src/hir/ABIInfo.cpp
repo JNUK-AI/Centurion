@@ -101,8 +101,17 @@ namespace {
         if (part == "operator==") {
             return "eq";
         }
+        if (part == "operator=") {
+            return "aS";
+        }
         if (part == "operator!=") {
             return "ne";
+        }
+        if (part == "operator!") {
+            return "nt";
+        }
+        if (part == "operator bool") {
+            return "cvb";
         }
         if (part == "operator<") {
             return "lt";

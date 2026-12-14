@@ -716,6 +716,8 @@ struct TemplateParam {
     bool isTypeParam { true }; ///< True for typename/class T, false for value param.
     Type nonType; ///< Value parameter type when isTypeParam is false.
     std::string name; ///< Parameter identifier.
+    bool hasDefault { false }; ///< True when a default template type argument is present.
+    Type defaultType; ///< Default template type argument when hasDefault is true.
 };
 
 /**
