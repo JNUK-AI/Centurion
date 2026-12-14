@@ -1,0 +1,79 @@
+/**
+ * @file exception
+ * @brief Sovereign C++23 exception base hierarchy and std::terminate facility.
+ */
+#pragma once
+
+#include <cstdlib>
+
+// [ISO/IEC 14882:2024 §17.9] Exception handling support library.
+
+namespace std {
+
+/**
+ * @brief Base class for standard library exception objects.
+ */
+class exception {
+public:
+    /**
+     * @brief Construct a base exception object.
+     */
+    exception() noexcept
+    {
+    }
+
+    /**
+     * @brief Destroy a base exception object.
+     */
+    virtual ~exception() noexcept
+    {
+    }
+
+    /**
+     * @brief Return an explanatory null-terminated error string.
+     * @return Static diagnostic string identifying std::exception.
+     */
+    virtual const char* what() const noexcept
+    {
+        return "std::exception";
+    }
+};
+
+/**
+ * @brief Exception object reported when exception handling encounters an unexpected throw.
+ */
+class bad_exception : public exception {
+public:
+    /**
+     * @brief Construct a bad_exception object.
+     */
+    bad_exception() noexcept
+    {
+    }
+
+    /**
+     * @brief Destroy a bad_exception object.
+     */
+    ~bad_exception() noexcept override
+    {
+    }
+
+    /**
+     * @brief Return an explanatory message for bad_exception.
+     * @return Static diagnostic string identifying std::bad_exception.
+     */
+    const char* what() const noexcept override
+    {
+        return "std::bad_exception";
+    }
+};
+
+/**
+ * @brief Terminate execution immediately upon unrecoverable exception failure.
+ */
+inline void terminate() noexcept
+{
+    std::abort();
+}
+
+} // namespace std

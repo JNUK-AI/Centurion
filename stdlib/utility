@@ -43,9 +43,25 @@ constexpr T&& forward(remove_reference_t<T>& val) noexcept
 template <typename T>
 constexpr void swap(T& a, T& b) noexcept
 {
-    T tmp = a;
-    a = b;
-    b = tmp;
+    T tmp = std::move(a);
+    a = std::move(b);
+    b = std::move(tmp);
+}
+
+/**
+ * @brief Replace obj with new_value and return the previous value.
+ * @tparam T Target object type.
+ * @tparam U Replacement value type.
+ * @param obj Object whose value is replaced.
+ * @param new_value Replacement value assigned to obj.
+ * @return Previous value held by obj.
+ */
+template <typename T, typename U>
+constexpr T exchange(T& obj, U new_value)
+{
+    T old_value = std::move(obj);
+    obj = std::move(new_value);
+    return old_value;
 }
 
 /**

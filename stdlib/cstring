@@ -1,0 +1,226 @@
+/**
+ * @file cstring
+ * @brief Sovereign C++23 byte-buffer and null-terminated string manipulation functions.
+ */
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+// [ISO/IEC 14882:2024 §23.5] Null-terminated byte string and memory utilities.
+
+namespace std {
+
+/**
+ * @brief Copy count bytes from non-overlapping source memory to destination memory.
+ * @param dst Destination memory address.
+ * @param src Source memory address.
+ * @param count Number of bytes to copy.
+ * @return Destination pointer dst.
+ */
+inline void* memcpy(void* dst, const void* src, size_t count) noexcept
+{
+    uint8_t* out = static_cast<uint8_t*>(dst);
+    const uint8_t* in = static_cast<const uint8_t*>(src);
+    for (size_t i = 0UL; i < count; ++i) {
+        out[i] = in[i];
+    }
+    return dst;
+}
+
+/**
+ * @brief Copy count bytes safely between potentially overlapping memory regions.
+ * @param dst Destination memory address.
+ * @param src Source memory address.
+ * @param count Number of bytes to move.
+ * @return Destination pointer dst.
+ */
+inline void* memmove(void* dst, const void* src, size_t count) noexcept
+{
+    uint8_t* out = static_cast<uint8_t*>(dst);
+    const uint8_t* in = static_cast<const uint8_t*>(src);
+    uintptr_t out_addr = reinterpret_cast<uintptr_t>(out);
+    uintptr_t in_addr = reinterpret_cast<uintptr_t>(in);
+    if (out_addr == in_addr || count == 0UL) {
+        return dst;
+    }
+    if (out_addr < in_addr || out_addr >= in_addr + count) {
+        for (size_t i = 0UL; i < count; ++i) {
+            out[i] = in[i];
+        }
+    } else {
+        for (size_t i = count; i > 0UL; --i) {
+            out[i - 1UL] = in[i - 1UL];
+        }
+    }
+    return dst;
+}
+
+/**
+ * @brief Fill count bytes of memory starting at dst with byte value ch.
+ * @param dst Destination memory address.
+ * @param ch Byte pattern converted to unsigned char.
+ * @param count Number of bytes to fill.
+ * @return Destination pointer dst.
+ */
+inline void* memset(void* dst, int ch, size_t count) noexcept
+{
+    uint8_t* out = static_cast<uint8_t*>(dst);
+    uint8_t byte = static_cast<uint8_t>(ch);
+    for (size_t i = 0UL; i < count; ++i) {
+        out[i] = byte;
+    }
+    return dst;
+}
+
+/**
+ * @brief Compare count bytes lexicographically between lhs and rhs.
+ * @param lhs First memory block.
+ * @param rhs Second memory block.
+ * @param count Number of bytes to inspect.
+ * @return Negative, zero, or positive ordering difference.
+ */
+inline int memcmp(const void* lhs, const void* rhs, size_t count) noexcept
+{
+    const uint8_t* a = static_cast<const uint8_t*>(lhs);
+    const uint8_t* b = static_cast<const uint8_t*>(rhs);
+    for (size_t i = 0UL; i < count; ++i) {
+        if (a[i] != b[i]) {
+            return static_cast<int>(a[i]) - static_cast<int>(b[i]);
+        }
+    }
+    return 0;
+}
+
+/**
+ * @brief Compute the length of a null-terminated byte string.
+ * @param str Input C string.
+ * @return Number of characters preceding the terminating NUL byte.
+ */
+inline size_t strlen(const char* str) noexcept
+{
+    size_t len = 0UL;
+    if (str == nullptr) {
+        return 0UL;
+    }
+    while (str[len] != '\0') {
+        ++len;
+    }
+    return len;
+}
+
+/**
+ * @brief Compare two null-terminated byte strings lexicographically.
+ * @param lhs First C string.
+ * @param rhs Second C string.
+ * @return Negative, zero, or positive ordering value.
+ */
+inline int strcmp(const char* lhs, const char* rhs) noexcept
+{
+    size_t i = 0UL;
+    while (lhs[i] != '\0' && lhs[i] == rhs[i]) {
+        ++i;
+    }
+    return static_cast<int>(static_cast<uint8_t>(lhs[i])) - static_cast<int>(static_cast<uint8_t>(rhs[i]));
+}
+
+/**
+ * @brief Compare up to count bytes of two null-terminated strings.
+ * @param lhs First C string.
+ * @param rhs Second C string.
+ * @param count Maximum character count to compare.
+ * @return Negative, zero, or positive ordering value.
+ */
+inline int strncmp(const char* lhs, const char* rhs, size_t count) noexcept
+{
+    for (size_t i = 0UL; i < count; ++i) {
+        uint8_t ca = static_cast<uint8_t>(lhs[i]);
+        uint8_t cb = static_cast<uint8_t>(rhs[i]);
+        if (ca != cb || ca == 0u) {
+            return static_cast<int>(ca) - static_cast<int>(cb);
+        }
+    }
+    return 0;
+}
+
+/**
+ * @brief Copy a null-terminated string from src into dst including NUL terminator.
+ * @param dst Destination character buffer.
+ * @param src Source null-terminated string.
+ * @return Destination pointer dst.
+ */
+inline char* strcpy(char* dst, const char* src) noexcept
+{
+    size_t i = 0UL;
+    while (src[i] != '\0') {
+        dst[i] = src[i];
+        ++i;
+    }
+    dst[i] = '\0';
+    return dst;
+}
+
+/**
+ * @brief Copy up to count characters from src into dst, padding remainder with NUL.
+ * @param dst Destination character buffer.
+ * @param src Source string.
+ * @param count Maximum characters written to dst.
+ * @return Destination pointer dst.
+ */
+inline char* strncpy(char* dst, const char* src, size_t count) noexcept
+{
+    size_t i = 0UL;
+    while (i < count && src[i] != '\0') {
+        dst[i] = src[i];
+        ++i;
+    }
+    while (i < count) {
+        dst[i] = '\0';
+        ++i;
+    }
+    return dst;
+}
+
+/**
+ * @brief Locate the first occurrence of byte ch inside null-terminated str.
+ * @param str Source C string.
+ * @param ch Character code converted to char.
+ * @return Pointer to matching byte, or nullptr if not found.
+ */
+inline const char* strchr(const char* str, int ch) noexcept
+{
+    char target = static_cast<char>(ch);
+    size_t i = 0UL;
+    while (true) {
+        if (str[i] == target) {
+            return str + i;
+        }
+        if (str[i] == '\0') {
+            return nullptr;
+        }
+        ++i;
+    }
+}
+
+/**
+ * @brief Locate the first occurrence of byte ch inside mutable null-terminated str.
+ * @param str Mutable source C string.
+ * @param ch Character code converted to char.
+ * @return Mutable pointer to matching byte, or nullptr if not found.
+ */
+inline char* strchr(char* str, int ch) noexcept
+{
+    char target = static_cast<char>(ch);
+    size_t i = 0UL;
+    while (true) {
+        if (str[i] == target) {
+            return str + i;
+        }
+        if (str[i] == '\0') {
+            return nullptr;
+        }
+        ++i;
+    }
+}
+
+} // namespace std

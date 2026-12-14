@@ -1,0 +1,606 @@
+/**
+ * @file cmath
+ * @brief Sovereign C++23 clean-room IEEE-754 mathematical and trigonometric functions.
+ */
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+
+// [ISO/IEC 14882:2024 §28.7] Common mathematical functions.
+
+namespace std {
+
+/**
+ * @brief Return mathematical constant pi in binary64 precision.
+ * @return Approximation of pi.
+ */
+constexpr double __cmath_pi() noexcept
+{
+    return 3.14159265358979323846;
+}
+
+/**
+ * @brief Return mathematical constant pi/2 in binary64 precision.
+ * @return Approximation of pi/2.
+ */
+constexpr double __cmath_half_pi() noexcept
+{
+    return 1.57079632679489661923;
+}
+
+/**
+ * @brief Return mathematical constant 2*pi in binary64 precision.
+ * @return Approximation of 2*pi.
+ */
+constexpr double __cmath_two_pi() noexcept
+{
+    return 6.28318530717958647692;
+}
+
+/**
+ * @brief Return natural logarithm ln(2) in binary64 precision.
+ * @return Approximation of ln(2).
+ */
+constexpr double __cmath_ln2() noexcept
+{
+    return 0.69314718055994530942;
+}
+
+/**
+ * @brief Return natural logarithm ln(10) in binary64 precision.
+ * @return Approximation of ln(10).
+ */
+constexpr double __cmath_ln10() noexcept
+{
+    return 2.30258509299404568402;
+}
+
+/**
+ * @brief Bit-copy raw IEEE-754 binary64 representation of x into uint64_t.
+ * @param x Input double value.
+ * @return Raw 64-bit representation.
+ */
+inline uint64_t __cmath_to_bits(double x) noexcept
+{
+    uint64_t bits = 0ULL;
+    uint8_t* dst = reinterpret_cast<uint8_t*>(&bits);
+    const uint8_t* src = reinterpret_cast<const uint8_t*>(&x);
+    for (size_t i = 0UL; i < sizeof(double); ++i) {
+        dst[i] = src[i];
+    }
+    return bits;
+}
+
+/**
+ * @brief Reconstruct IEEE-754 binary64 double from raw 64-bit pattern.
+ * @param bits Raw IEEE-754 bits.
+ * @return Double value.
+ */
+inline double __cmath_from_bits(uint64_t bits) noexcept
+{
+    double out = 0.0;
+    uint8_t* dst = reinterpret_cast<uint8_t*>(&out);
+    const uint8_t* src = reinterpret_cast<const uint8_t*>(&bits);
+    for (size_t i = 0UL; i < sizeof(double); ++i) {
+        dst[i] = src[i];
+    }
+    return out;
+}
+
+/**
+ * @brief Test whether double x is an IEEE-754 NaN.
+ * @param x Input double.
+ * @return True if exponent is all ones and significand is non-zero.
+ */
+inline bool isnan(double x) noexcept
+{
+    uint64_t bits = std::__cmath_to_bits(x);
+    uint64_t exp = bits & 0x7FF0000000000000ULL;
+    uint64_t frac = bits & 0x000FFFFFFFFFFFFFULL;
+    return exp == 0x7FF0000000000000ULL && frac != 0ULL;
+}
+
+/**
+ * @brief Test whether double x is positive or negative infinity.
+ * @param x Input double.
+ * @return True if exponent is all ones and significand is zero.
+ */
+inline bool isinf(double x) noexcept
+{
+    uint64_t bits = std::__cmath_to_bits(x);
+    return (bits & 0x7FFFFFFFFFFFFFFFULL) == 0x7FF0000000000000ULL;
+}
+
+/**
+ * @brief Test whether double x is finite (neither NaN nor infinity).
+ * @param x Input double.
+ * @return True when x is finite.
+ */
+inline bool isfinite(double x) noexcept
+{
+    uint64_t bits = std::__cmath_to_bits(x);
+    return (bits & 0x7FF0000000000000ULL) != 0x7FF0000000000000ULL;
+}
+
+/**
+ * @brief Return floating-point absolute magnitude of double x.
+ * @param x Input double.
+ * @return Non-negative magnitude |x|.
+ */
+constexpr double fabs(double x) noexcept
+{
+    return x < 0.0 ? -x : x;
+}
+
+/**
+ * @brief Return absolute magnitude of double x.
+ * @param x Input double.
+ * @return |x|.
+ */
+constexpr double abs(double x) noexcept
+{
+    return x < 0.0 ? -x : x;
+}
+
+/**
+ * @brief Return absolute magnitude of float x.
+ * @param x Input 32-bit float.
+ * @return |x|.
+ */
+constexpr float abs(float x) noexcept
+{
+    return x < 0.0f ? -x : x;
+}
+
+/**
+ * @brief Return largest integer value not greater than x.
+ * @param x Input double.
+ * @return Floor of x.
+ */
+inline double floor(double x) noexcept
+{
+    if (!std::isfinite(x)) {
+        return x;
+    }
+    if (x >= 4503599627370496.0 || x <= -4503599627370496.0) {
+        return x;
+    }
+    int64_t truncated = static_cast<int64_t>(x);
+    double d = static_cast<double>(truncated);
+    if (d > x) {
+        return d - 1.0;
+    }
+    return d;
+}
+
+/**
+ * @brief Return smallest integer value not less than x.
+ * @param x Input double.
+ * @return Ceiling of x.
+ */
+inline double ceil(double x) noexcept
+{
+    if (!std::isfinite(x)) {
+        return x;
+    }
+    if (x >= 4503599627370496.0 || x <= -4503599627370496.0) {
+        return x;
+    }
+    int64_t truncated = static_cast<int64_t>(x);
+    double d = static_cast<double>(truncated);
+    if (d < x) {
+        return d + 1.0;
+    }
+    return d;
+}
+
+/**
+ * @brief Truncate x toward zero to the nearest integral value not larger in magnitude.
+ * @param x Input double.
+ * @return Truncated double value.
+ */
+inline double trunc(double x) noexcept
+{
+    if (!std::isfinite(x)) {
+        return x;
+    }
+    if (x >= 4503599627370496.0 || x <= -4503599627370496.0) {
+        return x;
+    }
+    return static_cast<double>(static_cast<int64_t>(x));
+}
+
+/**
+ * @brief Round x to nearest integer, rounding halfway cases away from zero.
+ * @param x Input double.
+ * @return Rounded integer value as double.
+ */
+inline double round(double x) noexcept
+{
+    if (!std::isfinite(x)) {
+        return x;
+    }
+    if (x >= 0.0) {
+        return std::floor(x + 0.5);
+    }
+    return std::ceil(x - 0.5);
+}
+
+/**
+ * @brief Compute floating-point remainder x - trunc(x / y) * y.
+ * @param x Dividend.
+ * @param y Divisor.
+ * @return Remainder with sign matching x.
+ */
+inline double fmod(double x, double y) noexcept
+{
+    if (!std::isfinite(x) || y == 0.0 || std::isnan(y)) {
+        return std::__cmath_from_bits(0x7FF8000000000000ULL);
+    }
+    double q = std::trunc(x / y);
+    return x - q * y;
+}
+
+/**
+ * @brief Return smaller of x and y.
+ * @param x First double.
+ * @param y Second double.
+ * @return Minimum of x and y (respecting NaN).
+ */
+inline double fmin(double x, double y) noexcept
+{
+    if (std::isnan(x)) {
+        return y;
+    }
+    if (std::isnan(y)) {
+        return x;
+    }
+    return (x < y) ? x : y;
+}
+
+/**
+ * @brief Return larger of x and y.
+ * @param x First double.
+ * @param y Second double.
+ * @return Maximum of x and y (respecting NaN).
+ */
+inline double fmax(double x, double y) noexcept
+{
+    if (std::isnan(x)) {
+        return y;
+    }
+    if (std::isnan(y)) {
+        return x;
+    }
+    return (x > y) ? x : y;
+}
+
+/**
+ * @brief Compute principal square root of non-negative x via Newton-Raphson iteration.
+ * @param x Non-negative double input.
+ * @return Square root sqrt(x), or NaN when x < 0.
+ */
+inline double sqrt(double x) noexcept
+{
+    if (x < 0.0 || std::isnan(x)) {
+        return std::__cmath_from_bits(0x7FF8000000000000ULL);
+    }
+    if (x == 0.0 || std::isinf(x)) {
+        return x;
+    }
+    double guess = (x >= 1.0) ? (x * 0.5) : 1.0;
+    for (int iter = 0; iter < 48; ++iter) {
+        double next_guess = 0.5 * (guess + x / guess);
+        if (next_guess == guess) {
+            break;
+        }
+        guess = next_guess;
+    }
+    return guess;
+}
+
+/**
+ * @brief Compute real cube root of x via signed Newton-Raphson iteration.
+ * @param x Real double input.
+ * @return Real cube root x^(1/3).
+ */
+inline double cbrt(double x) noexcept
+{
+    if (!std::isfinite(x) || x == 0.0) {
+        return x;
+    }
+    bool neg = x < 0.0;
+    double ax = neg ? -x : x;
+    double guess = (ax >= 1.0) ? (ax / 3.0) : 1.0;
+    for (int iter = 0; iter < 56; ++iter) {
+        double next_guess = (2.0 * guess + ax / (guess * guess)) / 3.0;
+        if (next_guess == guess) {
+            break;
+        }
+        guess = next_guess;
+    }
+    return neg ? -guess : guess;
+}
+
+/**
+ * @brief Compute base-e exponential e^x using argument reduction and Taylor series.
+ * @param x Real exponent.
+ * @return Approximated e^x value in binary64 precision.
+ */
+inline double exp(double x) noexcept
+{
+    if (std::isnan(x)) {
+        return x;
+    }
+    if (x > 709.7827) {
+        return numeric_limits<double>::infinity();
+    }
+    if (x < -745.1332) {
+        return 0.0;
+    }
+    double ln2 = std::__cmath_ln2();
+    double k_real = std::round(x / ln2);
+    int64_t k = static_cast<int64_t>(k_real);
+    double r = x - k_real * ln2;
+
+    double sum = 1.0;
+    double term = 1.0;
+    for (int n = 1; n <= 24; ++n) {
+        term = term * r / static_cast<double>(n);
+        sum += term;
+    }
+    if (k >= 0L) {
+        for (int64_t i = 0L; i < k; ++i) {
+            sum *= 2.0;
+        }
+    } else {
+        for (int64_t i = 0L; i > k; --i) {
+            sum *= 0.5;
+        }
+    }
+    return sum;
+}
+
+/**
+ * @brief Compute natural logarithm ln(x) for positive x using range scaling and series.
+ * @param x Strictly positive double input.
+ * @return Natural logarithm ln(x).
+ */
+inline double log(double x) noexcept
+{
+    if (std::isnan(x) || x < 0.0) {
+        return std::__cmath_from_bits(0x7FF8000000000000ULL);
+    }
+    if (x == 0.0) {
+        return -numeric_limits<double>::infinity();
+    }
+    if (std::isinf(x)) {
+        return x;
+    }
+    int64_t k = 0L;
+    while (x >= 2.0) {
+        x *= 0.5;
+        ++k;
+    }
+    while (x < 1.0) {
+        x *= 2.0;
+        --k;
+    }
+    double y = (x - 1.0) / (x + 1.0);
+    double y2 = y * y;
+    double term = y;
+    double sum = 0.0;
+    for (int n = 0; n < 24; ++n) {
+        sum += term / static_cast<double>(2 * n + 1);
+        term *= y2;
+    }
+    return 2.0 * sum + static_cast<double>(k) * std::__cmath_ln2();
+}
+
+/**
+ * @brief Compute base-2 logarithm log2(x).
+ * @param x Strictly positive double input.
+ * @return log2(x).
+ */
+inline double log2(double x) noexcept
+{
+    return std::log(x) / std::__cmath_ln2();
+}
+
+/**
+ * @brief Compute base-10 logarithm log10(x).
+ * @param x Strictly positive double input.
+ * @return log10(x).
+ */
+inline double log10(double x) noexcept
+{
+    return std::log(x) / std::__cmath_ln10();
+}
+
+/**
+ * @brief Raise base to exponent power (base^exponent).
+ * @param base Base value.
+ * @param exponent Exponent value.
+ * @return Computed power base^exponent.
+ */
+inline double pow(double base, double exponent) noexcept
+{
+    if (exponent == 0.0) {
+        return 1.0;
+    }
+    if (base == 1.0) {
+        return 1.0;
+    }
+    if (base == 0.0) {
+        return (exponent > 0.0) ? 0.0 : numeric_limits<double>::infinity();
+    }
+    double int_part = std::trunc(exponent);
+    if (int_part == exponent && std::fabs(exponent) <= 64.0) {
+        int64_t n = static_cast<int64_t>(exponent);
+        bool neg = n < 0L;
+        if (neg) {
+            n = -n;
+        }
+        double res = 1.0;
+        double cur = base;
+        while (n > 0L) {
+            if ((n & 1L) != 0L) {
+                res *= cur;
+            }
+            cur *= cur;
+            n >>= 1;
+        }
+        return neg ? (1.0 / res) : res;
+    }
+    if (base < 0.0) {
+        return std::__cmath_from_bits(0x7FF8000000000000ULL);
+    }
+    return std::exp(exponent * std::log(base));
+}
+
+/**
+ * @brief Compute sine sin(x) for angle x in radians via range reduction and Taylor expansion.
+ * @param x Angle in radians.
+ * @return Value of sin(x) in [-1.0, 1.0].
+ */
+inline double sin(double x) noexcept
+{
+    if (!std::isfinite(x)) {
+        return std::__cmath_from_bits(0x7FF8000000000000ULL);
+    }
+    double pi = std::__cmath_pi();
+    double two_pi = std::__cmath_two_pi();
+    double k = std::round(x / two_pi);
+    double r = x - k * two_pi;
+    if (r > pi) {
+        r -= two_pi;
+    } else if (r < -pi) {
+        r += two_pi;
+    }
+    double r2 = r * r;
+    double sum = r;
+    double term = r;
+    for (int n = 1; n <= 12; ++n) {
+        double d1 = static_cast<double>(2 * n);
+        double d2 = static_cast<double>(2 * n + 1);
+        term = -term * r2 / (d1 * d2);
+        sum += term;
+    }
+    return sum;
+}
+
+/**
+ * @brief Compute cosine cos(x) for angle x in radians.
+ * @param x Angle in radians.
+ * @return Value of cos(x) in [-1.0, 1.0].
+ */
+inline double cos(double x) noexcept
+{
+    return std::sin(x + std::__cmath_half_pi());
+}
+
+/**
+ * @brief Compute tangent tan(x) = sin(x) / cos(x).
+ * @param x Angle in radians.
+ * @return Tangent value.
+ */
+inline double tan(double x) noexcept
+{
+    return std::sin(x) / std::cos(x);
+}
+
+/**
+ * @brief Compute principal arc tangent atan(x) in [-pi/2, pi/2].
+ * @param x Input tangent ratio.
+ * @return Angle in radians.
+ */
+inline double atan(double x) noexcept
+{
+    if (std::isnan(x)) {
+        return x;
+    }
+    double half_pi = std::__cmath_half_pi();
+    if (std::isinf(x)) {
+        return (x > 0.0) ? half_pi : -half_pi;
+    }
+    bool neg = x < 0.0;
+    double ax = neg ? -x : x;
+    bool inv = ax > 1.0;
+    if (inv) {
+        ax = 1.0 / ax;
+    }
+    double sqrt3 = 1.7320508075688772;
+    bool folded = ax > 0.2679491924311227;
+    if (folded) {
+        ax = (ax * sqrt3 - 1.0) / (sqrt3 + ax);
+    }
+    double a2 = ax * ax;
+    double sum = 0.0;
+    double term = ax;
+    for (int n = 0; n < 12; ++n) {
+        double denom = static_cast<double>(2 * n + 1);
+        sum += (n % 2 == 0) ? (term / denom) : (-term / denom);
+        term *= a2;
+    }
+    if (folded) {
+        sum += (std::__cmath_pi() / 6.0);
+    }
+    if (inv) {
+        sum = half_pi - sum;
+    }
+    return neg ? -sum : sum;
+}
+
+/**
+ * @brief Compute quadrant-aware arc tangent atan2(y, x) in [-pi, pi].
+ * @param y Vertical coordinate.
+ * @param x Horizontal coordinate.
+ * @return Polar angle in radians.
+ */
+inline double atan2(double y, double x) noexcept
+{
+    if (std::isnan(x) || std::isnan(y)) {
+        return std::__cmath_from_bits(0x7FF8000000000000ULL);
+    }
+    double pi = std::__cmath_pi();
+    double half_pi = std::__cmath_half_pi();
+    if (x > 0.0) {
+        return std::atan(y / x);
+    }
+    if (x < 0.0) {
+        if (y >= 0.0) {
+            return std::atan(y / x) + pi;
+        }
+        return std::atan(y / x) - pi;
+    }
+    if (y > 0.0) {
+        return half_pi;
+    }
+    if (y < 0.0) {
+        return -half_pi;
+    }
+    return 0.0;
+}
+
+/**
+ * @brief Compute Euclidean hypotenuse sqrt(x^2 + y^2) avoiding intermediate overflow.
+ * @param x First leg length.
+ * @param y Second leg length.
+ * @return Length sqrt(x^2 + y^2).
+ */
+inline double hypot(double x, double y) noexcept
+{
+    double ax = std::fabs(x);
+    double ay = std::fabs(y);
+    double hi = std::fmax(ax, ay);
+    double lo = std::fmin(ax, ay);
+    if (hi == 0.0) {
+        return 0.0;
+    }
+    double r = lo / hi;
+    return hi * std::sqrt(1.0 + r * r);
+}
+
+} // namespace std

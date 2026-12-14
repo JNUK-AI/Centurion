@@ -1,0 +1,206 @@
+/**
+ * @file iterator
+ * @brief Sovereign C++23 iterator category tags, traits, distance, advance, and range helpers.
+ */
+#pragma once
+
+#include <cstddef>
+
+// [ISO/IEC 14882:2024 §25.3] Iterator primitives and utilities.
+
+namespace std {
+
+/// Tag identifying single-pass read iterators.
+struct input_iterator_tag {
+};
+
+/// Tag identifying single-pass write iterators.
+struct output_iterator_tag {
+};
+
+/// Tag identifying multi-pass forward iterators.
+struct forward_iterator_tag : public input_iterator_tag {
+};
+
+/// Tag identifying forward iterators that can also decrement.
+struct bidirectional_iterator_tag : public forward_iterator_tag {
+};
+
+/// Tag identifying constant-time jump iterators.
+struct random_access_iterator_tag : public bidirectional_iterator_tag {
+};
+
+/// Tag identifying contiguous memory iterators.
+struct contiguous_iterator_tag : public random_access_iterator_tag {
+};
+
+/**
+ * @brief Traits template describing associated types of iterator Iter.
+ * @tparam Iter Iterator class type.
+ */
+template <typename Iter>
+struct iterator_traits {
+    using difference_type = typename Iter::difference_type; ///< Signed iterator difference type.
+    using value_type = typename Iter::value_type; ///< Dereferenced element type.
+    using pointer = typename Iter::pointer; ///< Pointer to element type.
+    using reference = typename Iter::reference; ///< Reference to element type.
+    using iterator_category = typename Iter::iterator_category; ///< Category tag type.
+};
+
+/**
+ * @brief Iterator traits specialization for mutable raw pointers T*.
+ * @tparam T Pointed element type.
+ */
+template <typename T>
+struct iterator_traits<T*> {
+    using difference_type = ptrdiff_t; ///< Signed pointer distance type.
+    using value_type = T; ///< Underlying element type.
+    using pointer = T*; ///< Mutable pointer type.
+    using reference = T&; ///< Mutable reference type.
+    using iterator_category = contiguous_iterator_tag; ///< Contiguous category tag.
+};
+
+/**
+ * @brief Iterator traits specialization for const raw pointers const T*.
+ * @tparam T Pointed element type.
+ */
+template <typename T>
+struct iterator_traits<const T*> {
+    using difference_type = ptrdiff_t; ///< Signed pointer difference type.
+    using value_type = T; ///< Non-const element type.
+    using pointer = const T*; ///< Const pointer type.
+    using reference = const T&; ///< Const reference type.
+    using iterator_category = contiguous_iterator_tag; ///< Contiguous category tag.
+};
+
+/**
+ * @brief Advance iterator forward by distance step count.
+ * @tparam It Iterator type.
+ * @tparam Distance Signed or unsigned step count type.
+ * @param it Iterator reference to increment in place.
+ * @param n Number of forward increments to apply.
+ */
+template <typename It, typename Distance>
+constexpr void advance(It& it, Distance n)
+{
+    while (n > 0) {
+        ++it;
+        --n;
+    }
+}
+
+/**
+ * @brief Count steps from first to last by repeated forward increment.
+ * @tparam It Iterator type.
+ * @param first Start iterator.
+ * @param last End sentinel iterator.
+ * @return Number of increments separating first and last.
+ */
+template <typename It>
+constexpr ptrdiff_t distance(It first, It last)
+{
+    ptrdiff_t count = 0L;
+    while (first != last) {
+        ++first;
+        ++count;
+    }
+    return count;
+}
+
+/**
+ * @brief Return an iterator advanced forward by n steps from it.
+ * @tparam It Iterator type.
+ * @param it Base iterator value.
+ * @param n Step count to advance forward.
+ * @return Copy of it advanced by n steps.
+ */
+template <typename It>
+constexpr It next(It it, ptrdiff_t n)
+{
+    while (n > 0L) {
+        ++it;
+        --n;
+    }
+    return it;
+}
+
+/**
+ * @brief Return an iterator advanced forward by 1 step from it.
+ * @tparam It Iterator type.
+ * @param it Base iterator value.
+ * @return Incremented copy of it.
+ */
+template <typename It>
+constexpr It next(It it)
+{
+    ++it;
+    return it;
+}
+
+/**
+ * @brief Return an iterator moved backward by n steps from it.
+ * @tparam It Bidirectional iterator type.
+ * @param it Base iterator value.
+ * @param n Step count to decrement.
+ * @return Copy of it decremented by n steps.
+ */
+template <typename It>
+constexpr It prev(It it, ptrdiff_t n)
+{
+    while (n > 0L) {
+        --it;
+        --n;
+    }
+    return it;
+}
+
+/**
+ * @brief Return an iterator moved backward by 1 step from it.
+ * @tparam It Bidirectional iterator type.
+ * @param it Base iterator value.
+ * @return Decremented copy of it.
+ */
+template <typename It>
+constexpr It prev(It it)
+{
+    --it;
+    return it;
+}
+
+/**
+ * @brief Return beginning iterator of container c.
+ * @tparam C Container type providing begin().
+ * @param c Container reference.
+ * @return Iterator to first element.
+ */
+template <typename C>
+constexpr auto begin(C& c)
+{
+    return c.begin();
+}
+
+/**
+ * @brief Return ending iterator of container c.
+ * @tparam C Container type providing end().
+ * @param c Container reference.
+ * @return Iterator past last element.
+ */
+template <typename C>
+constexpr auto end(C& c)
+{
+    return c.end();
+}
+
+/**
+ * @brief Return element count of container c.
+ * @tparam C Container type providing size().
+ * @param c Container reference.
+ * @return Stored element count.
+ */
+template <typename C>
+constexpr size_t size(const C& c)
+{
+    return c.size();
+}
+
+} // namespace std

@@ -1,0 +1,75 @@
+/**
+ * @file new
+ * @brief Sovereign C++23 low-level memory tags, bad_alloc exception, and std::launder.
+ */
+#pragma once
+
+#include <cstddef>
+#include <exception>
+
+// [ISO/IEC 14882:2024 §17.6] Dynamic memory management support library.
+
+namespace std {
+
+/**
+ * @brief Tag type selecting non-throwing allocation overloads.
+ */
+struct nothrow_t {
+    /**
+     * @brief Explicit default constructor per ISO C++23 nothrow_t contract.
+     */
+    explicit nothrow_t() = default;
+};
+
+/// Global tag instance used to select non-throwing allocation behavior.
+inline constexpr nothrow_t nothrow = nothrow_t();
+
+/**
+ * @brief Alignment value passed to aligned dynamic storage operators.
+ */
+enum class align_val_t : size_t {
+    default_align = 16UL
+};
+
+/**
+ * @brief Exception object representing a failed dynamic storage allocation request.
+ */
+class bad_alloc : public exception {
+public:
+    /**
+     * @brief Construct a bad_alloc exception object.
+     */
+    bad_alloc() noexcept
+    {
+    }
+
+    /**
+     * @brief Destroy a bad_alloc exception object.
+     */
+    ~bad_alloc() noexcept override
+    {
+    }
+
+    /**
+     * @brief Return an explanatory message for allocation failure.
+     * @return Null-terminated static error string.
+     */
+    const char* what() const noexcept override
+    {
+        return "std::bad_alloc";
+    }
+};
+
+/**
+ * @brief Return a pointer to a newly created object occupying existing storage.
+ * @tparam T Pointed object type.
+ * @param ptr Pointer to object storage.
+ * @return Pointer ptr stripped of provenance assumptions.
+ */
+template <typename T>
+constexpr T* launder(T* ptr) noexcept
+{
+    return ptr;
+}
+
+} // namespace std

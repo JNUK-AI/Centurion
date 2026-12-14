@@ -1,0 +1,323 @@
+/**
+ * @file compare
+ * @brief Sovereign C++23 three-way comparison category types.
+ */
+#pragma once
+
+#include <cstdint>
+
+// [ISO/IEC 14882:2024 §17.11] Comparisons support header.
+
+namespace std {
+
+/**
+ * @brief Comparison category permitting unordered outcomes alongside less, equivalent, and greater.
+ */
+class partial_ordering {
+public:
+    static constexpr int8_t less = -1; ///< Ordering code indicating less than.
+    static constexpr int8_t equivalent = 0; ///< Ordering code indicating equivalent.
+    static constexpr int8_t greater = 1; ///< Ordering code indicating greater than.
+    static constexpr int8_t unordered = 2; ///< Ordering code indicating unordered.
+
+    /**
+     * @brief Construct a partial_ordering from a category sentinel code.
+     * @param v Signed comparison code (-1, 0, 1, or 2).
+     */
+    constexpr partial_ordering(int8_t v) noexcept
+        : value_(v)
+        , is_ordered_(v != 2)
+    {
+    }
+
+    /**
+     * @brief Compare two partial_ordering values for equality.
+     * @param rhs Right-hand ordering value.
+     * @return True when both ordering states match.
+     */
+    constexpr bool operator==(const partial_ordering& rhs) const noexcept
+    {
+        return value_ == rhs.value_ && is_ordered_ == rhs.is_ordered_;
+    }
+
+    /**
+     * @brief Compare two partial_ordering values for inequality.
+     * @param rhs Right-hand ordering value.
+     * @return True when ordering states differ.
+     */
+    constexpr bool operator!=(const partial_ordering& rhs) const noexcept
+    {
+        return value_ != rhs.value_ || is_ordered_ != rhs.is_ordered_;
+    }
+
+    /**
+     * @brief Compare ordering value against zero or category sentinel code.
+     * @param v Comparison sentinel (0 or category constant).
+     * @return True when states match.
+     */
+    constexpr bool operator==(int v) const noexcept
+    {
+        return is_ordered_ ? (value_ == static_cast<int8_t>(v)) : (static_cast<int8_t>(v) == 2);
+    }
+
+    /**
+     * @brief Test inequality against zero or category sentinel code.
+     * @param v Comparison sentinel (0 or category constant).
+     * @return True when states differ.
+     */
+    constexpr bool operator!=(int v) const noexcept
+    {
+        return is_ordered_ ? (value_ != static_cast<int8_t>(v)) : (static_cast<int8_t>(v) != 2);
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly less than zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when ordered and negative.
+     */
+    constexpr bool operator<(int zero) const noexcept
+    {
+        return is_ordered_ && value_ < static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is less than or equivalent to zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when ordered and non-positive.
+     */
+    constexpr bool operator<=(int zero) const noexcept
+    {
+        return is_ordered_ && value_ <= static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly greater than zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when ordered and positive.
+     */
+    constexpr bool operator>(int zero) const noexcept
+    {
+        return is_ordered_ && value_ > static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is greater than or equivalent to zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when ordered and non-negative.
+     */
+    constexpr bool operator>=(int zero) const noexcept
+    {
+        return is_ordered_ && value_ >= static_cast<int8_t>(zero);
+    }
+
+private:
+    int8_t value_; ///< Signed ordering state (-1, 0, 1, or 2).
+    bool is_ordered_; ///< False only for partial_ordering::unordered.
+};
+
+/**
+ * @brief Comparison category permitting weak equivalence without substitutability.
+ */
+class weak_ordering {
+public:
+    static constexpr int8_t less = -1; ///< Ordering code indicating less than.
+    static constexpr int8_t equivalent = 0; ///< Ordering code indicating weakly equivalent.
+    static constexpr int8_t greater = 1; ///< Ordering code indicating greater than.
+
+    /**
+     * @brief Construct a weak_ordering from a category sentinel code.
+     * @param v Signed comparison code (-1, 0, or 1).
+     */
+    constexpr weak_ordering(int8_t v) noexcept
+        : value_(v)
+    {
+    }
+
+    /**
+     * @brief Compare two weak_ordering values for equality.
+     * @param rhs Right-hand ordering value.
+     * @return True when both states match.
+     */
+    constexpr bool operator==(const weak_ordering& rhs) const noexcept
+    {
+        return value_ == rhs.value_;
+    }
+
+    /**
+     * @brief Compare two weak_ordering values for inequality.
+     * @param rhs Right-hand ordering value.
+     * @return True when states differ.
+     */
+    constexpr bool operator!=(const weak_ordering& rhs) const noexcept
+    {
+        return value_ != rhs.value_;
+    }
+
+    /**
+     * @brief Test equality against zero or category sentinel code.
+     * @param v Comparison sentinel.
+     * @return True when value_ equals v.
+     */
+    constexpr bool operator==(int v) const noexcept
+    {
+        return value_ == static_cast<int8_t>(v);
+    }
+
+    /**
+     * @brief Test inequality against zero or category sentinel code.
+     * @param v Comparison sentinel.
+     * @return True when value_ differs from v.
+     */
+    constexpr bool operator!=(int v) const noexcept
+    {
+        return value_ != static_cast<int8_t>(v);
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly less than zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when negative.
+     */
+    constexpr bool operator<(int zero) const noexcept
+    {
+        return value_ < static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is less than or equivalent to zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when non-positive.
+     */
+    constexpr bool operator<=(int zero) const noexcept
+    {
+        return value_ <= static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly greater than zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when positive.
+     */
+    constexpr bool operator>(int zero) const noexcept
+    {
+        return value_ > static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is greater than or equivalent to zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when non-negative.
+     */
+    constexpr bool operator>=(int zero) const noexcept
+    {
+        return value_ >= static_cast<int8_t>(zero);
+    }
+
+private:
+    int8_t value_; ///< Signed ordering state (-1, 0, or 1).
+};
+
+/**
+ * @brief Total ordering category supporting exact equality and substitutability.
+ */
+class strong_ordering {
+public:
+    static constexpr int8_t less = -1; ///< Ordering code indicating strictly less than.
+    static constexpr int8_t equal = 0; ///< Ordering code indicating exact equality.
+    static constexpr int8_t equivalent = 0; ///< Alias for strong_ordering::equal.
+    static constexpr int8_t greater = 1; ///< Ordering code indicating strictly greater than.
+
+    /**
+     * @brief Construct a strong_ordering from a category sentinel code.
+     * @param v Signed comparison code (-1, 0, or 1).
+     */
+    constexpr strong_ordering(int8_t v) noexcept
+        : value_(v)
+    {
+    }
+
+    /**
+     * @brief Compare two strong_ordering values for equality.
+     * @param rhs Right-hand ordering value.
+     * @return True when both states match.
+     */
+    constexpr bool operator==(const strong_ordering& rhs) const noexcept
+    {
+        return value_ == rhs.value_;
+    }
+
+    /**
+     * @brief Compare two strong_ordering values for inequality.
+     * @param rhs Right-hand ordering value.
+     * @return True when states differ.
+     */
+    constexpr bool operator!=(const strong_ordering& rhs) const noexcept
+    {
+        return value_ != rhs.value_;
+    }
+
+    /**
+     * @brief Test equality against zero or category sentinel code.
+     * @param v Comparison sentinel.
+     * @return True when value_ equals v.
+     */
+    constexpr bool operator==(int v) const noexcept
+    {
+        return value_ == static_cast<int8_t>(v);
+    }
+
+    /**
+     * @brief Test inequality against zero or category sentinel code.
+     * @param v Comparison sentinel.
+     * @return True when value_ differs from v.
+     */
+    constexpr bool operator!=(int v) const noexcept
+    {
+        return value_ != static_cast<int8_t>(v);
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly less than zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when negative.
+     */
+    constexpr bool operator<(int zero) const noexcept
+    {
+        return value_ < static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is less than or equal to zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when non-positive.
+     */
+    constexpr bool operator<=(int zero) const noexcept
+    {
+        return value_ <= static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly greater than zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when positive.
+     */
+    constexpr bool operator>(int zero) const noexcept
+    {
+        return value_ > static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is greater than or equal to zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when non-negative.
+     */
+    constexpr bool operator>=(int zero) const noexcept
+    {
+        return value_ >= static_cast<int8_t>(zero);
+    }
+
+private:
+    int8_t value_; ///< Signed ordering state (-1, 0, or 1).
+};
+
+} // namespace std

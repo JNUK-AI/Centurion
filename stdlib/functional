@@ -1,0 +1,298 @@
+/**
+ * @file functional
+ * @brief Sovereign C++23 arithmetic, comparison, identity, and reference_wrapper functors.
+ */
+#pragma once
+
+// [ISO/IEC 14882:2024 §22.10] Function objects library.
+
+namespace std {
+
+/**
+ * @brief Binary addition function object returning lhs + rhs.
+ * @tparam T Operand type.
+ */
+template <typename T>
+struct plus {
+    /**
+     * @brief Compute sum lhs + rhs.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return Sum value.
+     */
+    constexpr T operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs + rhs;
+    }
+};
+
+/**
+ * @brief Binary subtraction function object returning lhs - rhs.
+ * @tparam T Operand type.
+ */
+template <typename T>
+struct minus {
+    /**
+     * @brief Compute difference lhs - rhs.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return Difference value.
+     */
+    constexpr T operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs - rhs;
+    }
+};
+
+/**
+ * @brief Binary multiplication function object returning lhs * rhs.
+ * @tparam T Operand type.
+ */
+template <typename T>
+struct multiplies {
+    /**
+     * @brief Compute product lhs * rhs.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return Product value.
+     */
+    constexpr T operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs * rhs;
+    }
+};
+
+/**
+ * @brief Binary division function object returning lhs / rhs.
+ * @tparam T Operand type.
+ */
+template <typename T>
+struct divides {
+    /**
+     * @brief Compute quotient lhs / rhs.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return Quotient value.
+     */
+    constexpr T operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs / rhs;
+    }
+};
+
+/**
+ * @brief Binary remainder function object returning lhs % rhs.
+ * @tparam T Integral operand type.
+ */
+template <typename T>
+struct modulus {
+    /**
+     * @brief Compute remainder lhs % rhs.
+     * @param lhs Dividend operand.
+     * @param rhs Divisor operand.
+     * @return Remainder value.
+     */
+    constexpr T operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs % rhs;
+    }
+};
+
+/**
+ * @brief Unary negation function object returning -val.
+ * @tparam T Operand type.
+ */
+template <typename T>
+struct negate {
+    /**
+     * @brief Return arithmetic negation of val.
+     * @param val Input operand.
+     * @return Negated value.
+     */
+    constexpr T operator()(const T& val) const
+    {
+        return -val;
+    }
+};
+
+/**
+ * @brief Equality predicate function object returning lhs == rhs.
+ * @tparam T Operand type.
+ */
+template <typename T>
+struct equal_to {
+    /**
+     * @brief Compare lhs and rhs for equality.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return True when lhs == rhs.
+     */
+    constexpr bool operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs == rhs;
+    }
+};
+
+/**
+ * @brief Inequality predicate function object returning lhs != rhs.
+ * @tparam T Operand type.
+ */
+template <typename T>
+struct not_equal_to {
+    /**
+     * @brief Compare lhs and rhs for inequality.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return True when lhs != rhs.
+     */
+    constexpr bool operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs != rhs;
+    }
+};
+
+/**
+ * @brief Strict weak less-than predicate returning lhs < rhs.
+ * @tparam T Operand type.
+ */
+template <typename T>
+struct less {
+    /**
+     * @brief Compare whether lhs is strictly less than rhs.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return True when lhs < rhs.
+     */
+    constexpr bool operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs < rhs;
+    }
+};
+
+/**
+ * @brief Less-than-or-equal predicate returning lhs <= rhs.
+ * @tparam T Operand type.
+ */
+template <typename T>
+struct less_equal {
+    /**
+     * @brief Compare whether lhs is less than or equal to rhs.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return True when lhs <= rhs.
+     */
+    constexpr bool operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs <= rhs;
+    }
+};
+
+/**
+ * @brief Strict weak greater-than predicate returning lhs > rhs.
+ * @tparam T Operand type.
+ */
+template <typename T>
+struct greater {
+    /**
+     * @brief Compare whether lhs is strictly greater than rhs.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return True when lhs > rhs.
+     */
+    constexpr bool operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs > rhs;
+    }
+};
+
+/**
+ * @brief Greater-than-or-equal predicate returning lhs >= rhs.
+ * @tparam T Operand type.
+ */
+template <typename T>
+struct greater_equal {
+    /**
+     * @brief Compare whether lhs is greater than or equal to rhs.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return True when lhs >= rhs.
+     */
+    constexpr bool operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs >= rhs;
+    }
+};
+
+/**
+ * @brief Identity projection function object returning its input unchanged.
+ * @tparam T Argument type.
+ */
+template <typename T>
+struct identity {
+    /**
+     * @brief Return input argument t unchanged.
+     * @param t Input reference.
+     * @return Reference to t.
+     */
+    constexpr const T& operator()(const T& t) const noexcept
+    {
+        return t;
+    }
+};
+
+/**
+ * @brief Copyable pointer-backed wrapper representing a reference to T.
+ * @tparam T Referenced object type.
+ */
+template <typename T>
+class reference_wrapper {
+public:
+    using type = T; ///< Wrapped object type.
+
+    /**
+     * @brief Bind this wrapper to object reference target.
+     * @param target Referent object to wrap.
+     */
+    constexpr reference_wrapper(T& target) noexcept
+        : ptr_(&target)
+    {
+    }
+
+    /**
+     * @brief Return the wrapped mutable reference.
+     * @return Reference to bound object.
+     */
+    constexpr T& get() const noexcept
+    {
+        return *ptr_;
+    }
+
+private:
+    T* ptr_; ///< Address of referenced object (8 bytes total).
+};
+
+/**
+ * @brief Construct a reference_wrapper bound to mutable lvalue x.
+ * @tparam T Referenced type.
+ * @param x Target lvalue.
+ * @return Reference wrapper pointing to x.
+ */
+template <typename T>
+constexpr reference_wrapper<T> ref(T& x) noexcept
+{
+    return reference_wrapper<T>(x);
+}
+
+/**
+ * @brief Construct a const reference_wrapper bound to const lvalue x.
+ * @tparam T Referenced type.
+ * @param x Target const lvalue.
+ * @return Const reference wrapper pointing to x.
+ */
+template <typename T>
+constexpr reference_wrapper<const T> cref(const T& x) noexcept
+{
+    return reference_wrapper<const T>(x);
+}
+
+} // namespace std

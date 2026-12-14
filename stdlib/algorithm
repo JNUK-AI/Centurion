@@ -1,0 +1,600 @@
+/**
+ * @file algorithm
+ * @brief Sovereign C++23 non-modifying, modifying, sorting, and binary-search algorithms.
+ */
+#pragma once
+
+#include <cstddef>
+#include <utility>
+
+// [ISO/IEC 14882:2024 §27] Algorithms library.
+
+namespace std {
+
+/**
+ * @brief Return the smaller of two comparable values.
+ * @tparam T Comparable value type.
+ * @param a First operand.
+ * @param b Second operand.
+ * @return Reference to b when b < a, otherwise a.
+ */
+template <typename T>
+constexpr const T& min(const T& a, const T& b)
+{
+    return (b < a) ? b : a;
+}
+
+/**
+ * @brief Return the larger of two comparable values.
+ * @tparam T Comparable value type.
+ * @param a First operand.
+ * @param b Second operand.
+ * @return Reference to b when a < b, otherwise a.
+ */
+template <typename T>
+constexpr const T& max(const T& a, const T& b)
+{
+    return (a < b) ? b : a;
+}
+
+/**
+ * @brief Constrain value v within inclusive closed interval [lo, hi].
+ * @tparam T Ordered value type.
+ * @param v Value to clamp.
+ * @param lo Lower bound.
+ * @param hi Upper bound.
+ * @return lo if v < lo, hi if hi < v, otherwise v.
+ */
+template <typename T>
+constexpr const T& clamp(const T& v, const T& lo, const T& hi)
+{
+    if (v < lo) {
+        return lo;
+    }
+    if (hi < v) {
+        return hi;
+    }
+    return v;
+}
+
+/**
+ * @brief Swap corresponding elements in range [first1, last1) with range starting at first2.
+ * @tparam It1 First iterator type.
+ * @tparam It2 Second iterator type.
+ * @param first1 Start of first range.
+ * @param last1 End of first range.
+ * @param first2 Start of second range.
+ * @return Iterator past last swapped element in second range.
+ */
+template <typename It1, typename It2>
+constexpr It2 swap_ranges(It1 first1, It1 last1, It2 first2)
+{
+    while (first1 != last1) {
+        std::swap(*first1, *first2);
+        ++first1;
+        ++first2;
+    }
+    return first2;
+}
+
+/**
+ * @brief Assign value to every element in range [first, last).
+ * @tparam It Forward iterator type.
+ * @tparam T Assigned value type.
+ * @param first Range beginning.
+ * @param last Range end sentinel.
+ * @param value Value copied into each element.
+ */
+template <typename It, typename T>
+constexpr void fill(It first, It last, const T& value)
+{
+    while (first != last) {
+        *first = value;
+        ++first;
+    }
+}
+
+/**
+ * @brief Assign value to count consecutive elements starting at first.
+ * @tparam It Output iterator type.
+ * @tparam Size Count type.
+ * @tparam T Assigned value type.
+ * @param first Output start iterator.
+ * @param n Number of elements to fill.
+ * @param value Value copied into each position.
+ * @return Iterator past the last written element.
+ */
+template <typename It, typename Size, typename T>
+constexpr It fill_n(It first, Size n, const T& value)
+{
+    for (Size i = 0; i < n; ++i) {
+        *first = value;
+        ++first;
+    }
+    return first;
+}
+
+/**
+ * @brief Copy elements from [first, last) sequentially to d_first.
+ * @tparam InIt Input iterator type.
+ * @tparam OutIt Output iterator type.
+ * @param first Input range start.
+ * @param last Input range end.
+ * @param d_first Destination range start.
+ * @return Output iterator past last copied element.
+ */
+template <typename InIt, typename OutIt>
+constexpr OutIt copy(InIt first, InIt last, OutIt d_first)
+{
+    while (first != last) {
+        *d_first = *first;
+        ++first;
+        ++d_first;
+    }
+    return d_first;
+}
+
+/**
+ * @brief Copy n elements starting at first to d_first.
+ * @tparam InIt Input iterator type.
+ * @tparam Size Count type.
+ * @tparam OutIt Output iterator type.
+ * @param first Input start iterator.
+ * @param n Number of elements to copy.
+ * @param d_first Destination start iterator.
+ * @return Output iterator past last copied element.
+ */
+template <typename InIt, typename Size, typename OutIt>
+constexpr OutIt copy_n(InIt first, Size n, OutIt d_first)
+{
+    for (Size i = 0; i < n; ++i) {
+        *d_first = *first;
+        ++first;
+        ++d_first;
+    }
+    return d_first;
+}
+
+/**
+ * @brief Apply unary operation op to each element in [first, last) writing results to d_first.
+ * @tparam InIt Input iterator type.
+ * @tparam OutIt Output iterator type.
+ * @tparam UnaryOp Callable transformation type.
+ * @param first Input range start.
+ * @param last Input range end.
+ * @param d_first Destination range start.
+ * @param op Unary transformation object.
+ * @return Output iterator past last written element.
+ */
+template <typename InIt, typename OutIt, typename UnaryOp>
+constexpr OutIt transform(InIt first, InIt last, OutIt d_first, UnaryOp op)
+{
+    while (first != last) {
+        *d_first = op(*first);
+        ++first;
+        ++d_first;
+    }
+    return d_first;
+}
+
+/**
+ * @brief Return first iterator in [first, last) whose value equals target.
+ * @tparam It Input iterator type.
+ * @tparam T Target comparison type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param value Value searched for.
+ * @return Matching iterator, or last if absent.
+ */
+template <typename It, typename T>
+constexpr It find(It first, It last, const T& value)
+{
+    while (first != last) {
+        if (*first == value) {
+            return first;
+        }
+        ++first;
+    }
+    return last;
+}
+
+/**
+ * @brief Return first iterator in [first, last) satisfying predicate pred.
+ * @tparam It Input iterator type.
+ * @tparam Pred Unary predicate callable.
+ * @param first Range start.
+ * @param last Range end.
+ * @param pred Predicate tested on elements.
+ * @return First matching iterator, or last if none satisfy pred.
+ */
+template <typename It, typename Pred>
+constexpr It find_if(It first, It last, Pred pred)
+{
+    while (first != last) {
+        if (pred(*first)) {
+            return first;
+        }
+        ++first;
+    }
+    return last;
+}
+
+/**
+ * @brief Count elements in [first, last) equal to value.
+ * @tparam It Input iterator type.
+ * @tparam T Target value type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param value Value counted.
+ * @return Number of matching elements.
+ */
+template <typename It, typename T>
+constexpr ptrdiff_t count(It first, It last, const T& value)
+{
+    ptrdiff_t matches = 0L;
+    while (first != last) {
+        if (*first == value) {
+            ++matches;
+        }
+        ++first;
+    }
+    return matches;
+}
+
+/**
+ * @brief Count elements in [first, last) satisfying predicate pred.
+ * @tparam It Input iterator type.
+ * @tparam Pred Unary predicate callable.
+ * @param first Range start.
+ * @param last Range end.
+ * @param pred Predicate callable.
+ * @return Number of elements where pred(*it) is true.
+ */
+template <typename It, typename Pred>
+constexpr ptrdiff_t count_if(It first, It last, Pred pred)
+{
+    ptrdiff_t matches = 0L;
+    while (first != last) {
+        if (pred(*first)) {
+            ++matches;
+        }
+        ++first;
+    }
+    return matches;
+}
+
+/**
+ * @brief Return true if pred returns true for all elements in [first, last).
+ * @tparam It Input iterator type.
+ * @tparam Pred Unary predicate type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param pred Predicate callable.
+ * @return True if range is empty or all elements satisfy pred.
+ */
+template <typename It, typename Pred>
+constexpr bool all_of(It first, It last, Pred pred)
+{
+    while (first != last) {
+        if (!pred(*first)) {
+            return false;
+        }
+        ++first;
+    }
+    return true;
+}
+
+/**
+ * @brief Return true if pred returns true for at least one element in [first, last).
+ * @tparam It Input iterator type.
+ * @tparam Pred Unary predicate type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param pred Predicate callable.
+ * @return True when any element satisfies pred.
+ */
+template <typename It, typename Pred>
+constexpr bool any_of(It first, It last, Pred pred)
+{
+    while (first != last) {
+        if (pred(*first)) {
+            return true;
+        }
+        ++first;
+    }
+    return false;
+}
+
+/**
+ * @brief Return true if pred returns false for every element in [first, last).
+ * @tparam It Input iterator type.
+ * @tparam Pred Unary predicate type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param pred Predicate callable.
+ * @return True when no element satisfies pred.
+ */
+template <typename It, typename Pred>
+constexpr bool none_of(It first, It last, Pred pred)
+{
+    while (first != last) {
+        if (pred(*first)) {
+            return false;
+        }
+        ++first;
+    }
+    return true;
+}
+
+/**
+ * @brief Compare elements in [first1, last1) element-by-element against range at first2.
+ * @tparam It1 First range iterator.
+ * @tparam It2 Second range iterator.
+ * @param first1 First range start.
+ * @param last1 First range end.
+ * @param first2 Second range start.
+ * @return True if all corresponding elements compare equal.
+ */
+template <typename It1, typename It2>
+constexpr bool equal(It1 first1, It1 last1, It2 first2)
+{
+    while (first1 != last1) {
+        if (!(*first1 == *first2)) {
+            return false;
+        }
+        ++first1;
+        ++first2;
+    }
+    return true;
+}
+
+/**
+ * @brief Reverse the element order inside mutable range [first, last).
+ * @tparam It Bidirectional iterator type.
+ * @param first Range start.
+ * @param last Range end.
+ */
+template <typename It>
+constexpr void reverse(It first, It last)
+{
+    while (first != last) {
+        --last;
+        if (first == last) {
+            break;
+        }
+        std::swap(*first, *last);
+        ++first;
+    }
+}
+
+/**
+ * @brief Find first iterator in sorted range [first, last) not less than value.
+ * @tparam It Random-access iterator type.
+ * @tparam T Search key type.
+ * @param first Sorted range start.
+ * @param last Sorted range end.
+ * @param value Search value.
+ * @return Lower-bound iterator.
+ */
+template <typename It, typename T>
+constexpr It lower_bound(It first, It last, const T& value)
+{
+    ptrdiff_t len = last - first;
+    while (len > 0L) {
+        ptrdiff_t half = len / 2L;
+        It mid = first + half;
+        if (*mid < value) {
+            first = mid + 1L;
+            len = len - half - 1L;
+        } else {
+            len = half;
+        }
+    }
+    return first;
+}
+
+/**
+ * @brief Find first iterator in sorted range [first, last) strictly greater than value.
+ * @tparam It Random-access iterator type.
+ * @tparam T Search key type.
+ * @param first Sorted range start.
+ * @param last Sorted range end.
+ * @param value Search value.
+ * @return Upper-bound iterator.
+ */
+template <typename It, typename T>
+constexpr It upper_bound(It first, It last, const T& value)
+{
+    ptrdiff_t len = last - first;
+    while (len > 0L) {
+        ptrdiff_t half = len / 2L;
+        It mid = first + half;
+        if (value < *mid) {
+            len = half;
+        } else {
+            first = mid + 1L;
+            len = len - half - 1L;
+        }
+    }
+    return first;
+}
+
+/**
+ * @brief Test whether value appears in sorted range [first, last) via binary search.
+ * @tparam It Random-access iterator type.
+ * @tparam T Search key type.
+ * @param first Sorted range start.
+ * @param last Sorted range end.
+ * @param value Value searched for.
+ * @return True if value exists in range.
+ */
+template <typename It, typename T>
+constexpr bool binary_search(It first, It last, const T& value)
+{
+    It it = std::lower_bound(first, last, value);
+    return it != last && !(value < *it);
+}
+
+/**
+ * @brief Verify whether elements in [first, last) appear in non-decreasing order.
+ * @tparam It Forward iterator type.
+ * @param first Range start.
+ * @param last Range end.
+ * @return True when sorted according to operator<.
+ */
+template <typename It>
+constexpr bool is_sorted(It first, It last)
+{
+    if (first == last) {
+        return true;
+    }
+    It next_it = first;
+    ++next_it;
+    while (next_it != last) {
+        if (*next_it < *first) {
+            return false;
+        }
+        first = next_it;
+        ++next_it;
+    }
+    return true;
+}
+
+/**
+ * @brief Verify whether elements in [first, last) are ordered under comparator cmp.
+ * @tparam It Forward iterator type.
+ * @tparam Comp Strict weak ordering comparator type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param cmp Strict weak comparator.
+ * @return True when ordered under cmp.
+ */
+template <typename It, typename Comp>
+constexpr bool is_sorted(It first, It last, Comp cmp)
+{
+    if (first == last) {
+        return true;
+    }
+    It next_it = first;
+    ++next_it;
+    while (next_it != last) {
+        if (cmp(*next_it, *first)) {
+            return false;
+        }
+        first = next_it;
+        ++next_it;
+    }
+    return true;
+}
+
+/**
+ * @brief Sift element at root down max-heap [0, count) using operator<.
+ * @tparam It Random-access iterator type.
+ * @param first Base iterator.
+ * @param root Subtree root index.
+ * @param count Active heap size.
+ */
+template <typename It>
+constexpr void __heap_sift_down(It first, ptrdiff_t root, ptrdiff_t count)
+{
+    while (true) {
+        ptrdiff_t left = root * 2L + 1L;
+        if (left >= count) {
+            break;
+        }
+        ptrdiff_t largest = root;
+        if (*(first + largest) < *(first + left)) {
+            largest = left;
+        }
+        ptrdiff_t right = left + 1L;
+        if (right < count && *(first + largest) < *(first + right)) {
+            largest = right;
+        }
+        if (largest == root) {
+            break;
+        }
+        std::swap(*(first + root), *(first + largest));
+        root = largest;
+    }
+}
+
+/**
+ * @brief Sift element at root down max-heap [0, count) using comparator cmp.
+ * @tparam It Random-access iterator type.
+ * @tparam Comp Strict weak comparator type.
+ * @param first Base iterator.
+ * @param root Subtree root index.
+ * @param count Active heap size.
+ * @param cmp Comparator callable.
+ */
+template <typename It, typename Comp>
+constexpr void __heap_sift_down_cmp(It first, ptrdiff_t root, ptrdiff_t count, Comp cmp)
+{
+    while (true) {
+        ptrdiff_t left = root * 2L + 1L;
+        if (left >= count) {
+            break;
+        }
+        ptrdiff_t largest = root;
+        if (cmp(*(first + largest), *(first + left))) {
+            largest = left;
+        }
+        ptrdiff_t right = left + 1L;
+        if (right < count && cmp(*(first + largest), *(first + right))) {
+            largest = right;
+        }
+        if (largest == root) {
+            break;
+        }
+        std::swap(*(first + root), *(first + largest));
+        root = largest;
+    }
+}
+
+/**
+ * @brief Sort random-access range [first, last) in ascending order via iterative heapsort.
+ * @tparam It Random-access iterator type.
+ * @param first Range start.
+ * @param last Range end.
+ */
+template <typename It>
+constexpr void sort(It first, It last)
+{
+    ptrdiff_t n = last - first;
+    if (n <= 1L) {
+        return;
+    }
+    for (ptrdiff_t i = n / 2L - 1L; i >= 0L; --i) {
+        std::__heap_sift_down(first, i, n);
+    }
+    for (ptrdiff_t end_idx = n - 1L; end_idx > 0L; --end_idx) {
+        std::swap(*first, *(first + end_idx));
+        std::__heap_sift_down(first, 0L, end_idx);
+    }
+}
+
+/**
+ * @brief Sort random-access range [first, last) using comparator cmp via iterative heapsort.
+ * @tparam It Random-access iterator type.
+ * @tparam Comp Strict weak ordering comparator type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param cmp Comparator defining ascending order.
+ */
+template <typename It, typename Comp>
+constexpr void sort(It first, It last, Comp cmp)
+{
+    ptrdiff_t n = last - first;
+    if (n <= 1L) {
+        return;
+    }
+    for (ptrdiff_t i = n / 2L - 1L; i >= 0L; --i) {
+        std::__heap_sift_down_cmp(first, i, n, cmp);
+    }
+    for (ptrdiff_t end_idx = n - 1L; end_idx > 0L; --end_idx) {
+        std::swap(*first, *(first + end_idx));
+        std::__heap_sift_down_cmp(first, 0L, end_idx, cmp);
+    }
+}
+
+} // namespace std

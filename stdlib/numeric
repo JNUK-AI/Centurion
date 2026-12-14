@@ -1,0 +1,215 @@
+/**
+ * @file numeric
+ * @brief Sovereign C++23 generalized numeric algorithms: iota, accumulate, inner_product, gcd, lcm, and midpoint.
+ */
+#pragma once
+
+#include <utility>
+
+// [ISO/IEC 14882:2024 §27.10] Generalized numeric operations.
+
+namespace std {
+
+/**
+ * @brief Fill range [first, last) with sequentially incremented values beginning at value.
+ * @tparam It Forward iterator type.
+ * @tparam T Incrementable value type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param value Initial assigned value.
+ */
+template <typename It, typename T>
+constexpr void iota(It first, It last, T value)
+{
+    while (first != last) {
+        *first = value;
+        ++first;
+        ++value;
+    }
+}
+
+/**
+ * @brief Fold range [first, last) from left using addition starting at init.
+ * @tparam It Input iterator type.
+ * @tparam T Accumulator value type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param init Initial accumulator value.
+ * @return Final accumulated sum.
+ */
+template <typename It, typename T>
+constexpr T accumulate(It first, It last, T init)
+{
+    while (first != last) {
+        init = std::move(init) + *first;
+        ++first;
+    }
+    return init;
+}
+
+/**
+ * @brief Fold range [first, last) from left using binary operation op starting at init.
+ * @tparam It Input iterator type.
+ * @tparam T Accumulator value type.
+ * @tparam BinaryOp Binary reduction callable.
+ * @param first Range start.
+ * @param last Range end.
+ * @param init Initial accumulator value.
+ * @param op Binary operation combining accumulator and element.
+ * @return Final reduced value.
+ */
+template <typename It, typename T, typename BinaryOp>
+constexpr T accumulate(It first, It last, T init, BinaryOp op)
+{
+    while (first != last) {
+        init = op(std::move(init), *first);
+        ++first;
+    }
+    return init;
+}
+
+/**
+ * @brief Compute sum of pairwise products across [first1, last1) and range at first2.
+ * @tparam It1 First input iterator type.
+ * @tparam It2 Second input iterator type.
+ * @tparam T Accumulator value type.
+ * @param first1 First range start.
+ * @param last1 First range end.
+ * @param first2 Second range start.
+ * @param init Initial accumulator value.
+ * @return Initial value plus dot product of the two ranges.
+ */
+template <typename It1, typename It2, typename T>
+constexpr T inner_product(It1 first1, It1 last1, It2 first2, T init)
+{
+    while (first1 != last1) {
+        init = std::move(init) + (*first1) * (*first2);
+        ++first1;
+        ++first2;
+    }
+    return init;
+}
+
+/**
+ * @brief Compute inclusive prefix sums of [first, last) into destination starting at d_first.
+ * @tparam InIt Input iterator type.
+ * @tparam OutIt Output iterator type.
+ * @param first Input range start.
+ * @param last Input range end.
+ * @param d_first Output start iterator.
+ * @return Output iterator past last written prefix sum.
+ */
+template <typename InIt, typename OutIt>
+constexpr OutIt partial_sum(InIt first, InIt last, OutIt d_first)
+{
+    if (first == last) {
+        return d_first;
+    }
+    auto sum = *first;
+    *d_first = sum;
+    ++d_first;
+    ++first;
+    while (first != last) {
+        sum = std::move(sum) + *first;
+        *d_first = sum;
+        ++d_first;
+        ++first;
+    }
+    return d_first;
+}
+
+/**
+ * @brief Compute adjacent differences of [first, last) into destination starting at d_first.
+ * @tparam InIt Input iterator type.
+ * @tparam OutIt Output iterator type.
+ * @param first Input range start.
+ * @param last Input range end.
+ * @param d_first Output start iterator.
+ * @return Output iterator past last written difference.
+ */
+template <typename InIt, typename OutIt>
+constexpr OutIt adjacent_difference(InIt first, InIt last, OutIt d_first)
+{
+    if (first == last) {
+        return d_first;
+    }
+    auto acc = *first;
+    *d_first = acc;
+    ++d_first;
+    ++first;
+    while (first != last) {
+        auto val = *first;
+        *d_first = val - acc;
+        acc = std::move(val);
+        ++d_first;
+        ++first;
+    }
+    return d_first;
+}
+
+/**
+ * @brief Compute greatest common divisor of two integers via Euclidean algorithm.
+ * @tparam T Integral type.
+ * @param a First integer.
+ * @param b Second integer.
+ * @return Non-negative greatest common divisor of a and b.
+ */
+template <typename T>
+constexpr T gcd(T a, T b) noexcept
+{
+    if (a < static_cast<T>(0)) {
+        a = -a;
+    }
+    if (b < static_cast<T>(0)) {
+        b = -b;
+    }
+    while (b != static_cast<T>(0)) {
+        T r = a % b;
+        a = b;
+        b = r;
+    }
+    return a;
+}
+
+/**
+ * @brief Compute least common multiple of two integers without premature multiplication overflow.
+ * @tparam T Integral type.
+ * @param a First integer.
+ * @param b Second integer.
+ * @return Non-negative least common multiple, or 0 if either operand is zero.
+ */
+template <typename T>
+constexpr T lcm(T a, T b) noexcept
+{
+    if (a == static_cast<T>(0) || b == static_cast<T>(0)) {
+        return static_cast<T>(0);
+    }
+    if (a < static_cast<T>(0)) {
+        a = -a;
+    }
+    if (b < static_cast<T>(0)) {
+        b = -b;
+    }
+    return (a / std::gcd(a, b)) * b;
+}
+
+/**
+ * @brief Compute overflow-safe midpoint halfway between integers or scalars a and b.
+ * @tparam T Arithmetic type.
+ * @param a First endpoint.
+ * @param b Second endpoint.
+ * @return Midpoint rounded toward a when exact half is non-integral.
+ */
+template <typename T>
+constexpr T midpoint(T a, T b) noexcept
+{
+    if (a == b) {
+        return a;
+    }
+    if (a < b) {
+        return a + (b - a) / static_cast<T>(2);
+    }
+    return a - (a - b) / static_cast<T>(2);
+}
+
+} // namespace std

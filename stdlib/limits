@@ -1,0 +1,568 @@
+/**
+ * @file limits
+ * @brief Sovereign C++23 numeric properties query template std::numeric_limits.
+ */
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+// [ISO/IEC 14882:2024 §17.3.5] Numeric limits class template.
+
+namespace std {
+
+/**
+ * @brief Primary template exposing arithmetic properties of scalar type T.
+ * @tparam T Queried numeric or arithmetic type.
+ */
+template <typename T>
+struct numeric_limits {
+    static constexpr bool is_specialized = false; ///< True for specialized arithmetic types.
+    static constexpr bool is_signed = false; ///< True when type can hold negative values.
+    static constexpr bool is_integer = false; ///< True when type uses integer representation.
+    static constexpr int digits = 0; ///< Number of value or significand radix-2 digits.
+
+    /**
+     * @brief Return minimum finite positive value.
+     * @return Zero-initialized default value.
+     */
+    static constexpr T min() noexcept { return T(); }
+
+    /**
+     * @brief Return maximum finite representable value.
+     * @return Zero-initialized default value.
+     */
+    static constexpr T max() noexcept { return T(); }
+
+    /**
+     * @brief Return lowest finite representable value.
+     * @return Zero-initialized default value.
+     */
+    static constexpr T lowest() noexcept { return T(); }
+
+    /**
+     * @brief Return difference between 1 and next representable value.
+     * @return Zero-initialized default value.
+     */
+    static constexpr T epsilon() noexcept { return T(); }
+
+    /**
+     * @brief Return positive infinity when supported.
+     * @return Zero-initialized default value.
+     */
+    static constexpr T infinity() noexcept { return T(); }
+};
+
+/**
+ * @brief Numeric limits specialization for bool.
+ */
+template <>
+struct numeric_limits<bool> {
+    static constexpr bool is_specialized = true; ///< True for bool.
+    static constexpr bool is_signed = false; ///< Boolean is unsigned.
+    static constexpr bool is_integer = true; ///< Boolean behaves as integer.
+    static constexpr int digits = 1; ///< One value bit.
+
+    /**
+     * @brief Return minimum bool value (false).
+     * @return False.
+     */
+    static constexpr bool min() noexcept { return false; }
+
+    /**
+     * @brief Return maximum bool value (true).
+     * @return True.
+     */
+    static constexpr bool max() noexcept { return true; }
+
+    /**
+     * @brief Return lowest bool value (false).
+     * @return False.
+     */
+    static constexpr bool lowest() noexcept { return false; }
+
+    /**
+     * @brief Return epsilon for bool.
+     * @return False.
+     */
+    static constexpr bool epsilon() noexcept { return false; }
+
+    /**
+     * @brief Return infinity for bool.
+     * @return False.
+     */
+    static constexpr bool infinity() noexcept { return false; }
+};
+
+/**
+ * @brief Numeric limits specialization for char (signed on x86-64 SysV).
+ */
+template <>
+struct numeric_limits<char> {
+    static constexpr bool is_specialized = true; ///< True for char.
+    static constexpr bool is_signed = true; ///< Signed char on x86-64.
+    static constexpr bool is_integer = true; ///< Integer representation.
+    static constexpr int digits = 7; ///< Seven value bits excluding sign bit.
+
+    /**
+     * @brief Return minimum representable char.
+     * @return -128.
+     */
+    static constexpr char min() noexcept { return static_cast<char>(-128); }
+
+    /**
+     * @brief Return maximum representable char.
+     * @return 127.
+     */
+    static constexpr char max() noexcept { return static_cast<char>(127); }
+
+    /**
+     * @brief Return lowest representable char.
+     * @return -128.
+     */
+    static constexpr char lowest() noexcept { return static_cast<char>(-128); }
+
+    /**
+     * @brief Return epsilon for char.
+     * @return Zero.
+     */
+    static constexpr char epsilon() noexcept { return 0; }
+
+    /**
+     * @brief Return infinity for char.
+     * @return Zero.
+     */
+    static constexpr char infinity() noexcept { return 0; }
+};
+
+/**
+ * @brief Numeric limits specialization for signed char.
+ */
+template <>
+struct numeric_limits<signed char> {
+    static constexpr bool is_specialized = true; ///< True for signed char.
+    static constexpr bool is_signed = true; ///< Signed type.
+    static constexpr bool is_integer = true; ///< Integer type.
+    static constexpr int digits = 7; ///< Seven value bits.
+
+    /**
+     * @brief Return minimum signed char.
+     * @return -128.
+     */
+    static constexpr signed char min() noexcept { return static_cast<signed char>(-128); }
+
+    /**
+     * @brief Return maximum signed char.
+     * @return 127.
+     */
+    static constexpr signed char max() noexcept { return static_cast<signed char>(127); }
+
+    /**
+     * @brief Return lowest signed char.
+     * @return -128.
+     */
+    static constexpr signed char lowest() noexcept { return static_cast<signed char>(-128); }
+
+    /**
+     * @brief Return epsilon for signed char.
+     * @return Zero.
+     */
+    static constexpr signed char epsilon() noexcept { return 0; }
+
+    /**
+     * @brief Return infinity for signed char.
+     * @return Zero.
+     */
+    static constexpr signed char infinity() noexcept { return 0; }
+};
+
+/**
+ * @brief Numeric limits specialization for unsigned char.
+ */
+template <>
+struct numeric_limits<unsigned char> {
+    static constexpr bool is_specialized = true; ///< True for unsigned char.
+    static constexpr bool is_signed = false; ///< Unsigned type.
+    static constexpr bool is_integer = true; ///< Integer type.
+    static constexpr int digits = 8; ///< Eight value bits.
+
+    /**
+     * @brief Return minimum unsigned char.
+     * @return Zero.
+     */
+    static constexpr unsigned char min() noexcept { return 0u; }
+
+    /**
+     * @brief Return maximum unsigned char.
+     * @return 255.
+     */
+    static constexpr unsigned char max() noexcept { return 255u; }
+
+    /**
+     * @brief Return lowest unsigned char.
+     * @return Zero.
+     */
+    static constexpr unsigned char lowest() noexcept { return 0u; }
+
+    /**
+     * @brief Return epsilon for unsigned char.
+     * @return Zero.
+     */
+    static constexpr unsigned char epsilon() noexcept { return 0u; }
+
+    /**
+     * @brief Return infinity for unsigned char.
+     * @return Zero.
+     */
+    static constexpr unsigned char infinity() noexcept { return 0u; }
+};
+
+/**
+ * @brief Numeric limits specialization for short.
+ */
+template <>
+struct numeric_limits<short> {
+    static constexpr bool is_specialized = true; ///< True for short.
+    static constexpr bool is_signed = true; ///< Signed type.
+    static constexpr bool is_integer = true; ///< Integer type.
+    static constexpr int digits = 15; ///< Fifteen value bits.
+
+    /**
+     * @brief Return minimum 16-bit signed short.
+     * @return -32768.
+     */
+    static constexpr short min() noexcept { return static_cast<short>(-32768); }
+
+    /**
+     * @brief Return maximum 16-bit signed short.
+     * @return 32767.
+     */
+    static constexpr short max() noexcept { return static_cast<short>(32767); }
+
+    /**
+     * @brief Return lowest 16-bit signed short.
+     * @return -32768.
+     */
+    static constexpr short lowest() noexcept { return static_cast<short>(-32768); }
+
+    /**
+     * @brief Return epsilon for short.
+     * @return Zero.
+     */
+    static constexpr short epsilon() noexcept { return 0; }
+
+    /**
+     * @brief Return infinity for short.
+     * @return Zero.
+     */
+    static constexpr short infinity() noexcept { return 0; }
+};
+
+/**
+ * @brief Numeric limits specialization for unsigned short.
+ */
+template <>
+struct numeric_limits<unsigned short> {
+    static constexpr bool is_specialized = true; ///< True for unsigned short.
+    static constexpr bool is_signed = false; ///< Unsigned type.
+    static constexpr bool is_integer = true; ///< Integer type.
+    static constexpr int digits = 16; ///< Sixteen value bits.
+
+    /**
+     * @brief Return minimum unsigned short.
+     * @return Zero.
+     */
+    static constexpr unsigned short min() noexcept { return 0u; }
+
+    /**
+     * @brief Return maximum unsigned short.
+     * @return 65535.
+     */
+    static constexpr unsigned short max() noexcept { return static_cast<unsigned short>(65535u); }
+
+    /**
+     * @brief Return lowest unsigned short.
+     * @return Zero.
+     */
+    static constexpr unsigned short lowest() noexcept { return 0u; }
+
+    /**
+     * @brief Return epsilon for unsigned short.
+     * @return Zero.
+     */
+    static constexpr unsigned short epsilon() noexcept { return 0u; }
+
+    /**
+     * @brief Return infinity for unsigned short.
+     * @return Zero.
+     */
+    static constexpr unsigned short infinity() noexcept { return 0u; }
+};
+
+/**
+ * @brief Numeric limits specialization for 32-bit signed int.
+ */
+template <>
+struct numeric_limits<int> {
+    static constexpr bool is_specialized = true; ///< True for int.
+    static constexpr bool is_signed = true; ///< Signed type.
+    static constexpr bool is_integer = true; ///< Integer type.
+    static constexpr int digits = 31; ///< Thirty-one value bits.
+
+    /**
+     * @brief Return minimum 32-bit signed int.
+     * @return -2147483648.
+     */
+    static constexpr int min() noexcept { return -2147483647 - 1; }
+
+    /**
+     * @brief Return maximum 32-bit signed int.
+     * @return 2147483647.
+     */
+    static constexpr int max() noexcept { return 2147483647; }
+
+    /**
+     * @brief Return lowest 32-bit signed int.
+     * @return -2147483648.
+     */
+    static constexpr int lowest() noexcept { return -2147483647 - 1; }
+
+    /**
+     * @brief Return epsilon for int.
+     * @return Zero.
+     */
+    static constexpr int epsilon() noexcept { return 0; }
+
+    /**
+     * @brief Return infinity for int.
+     * @return Zero.
+     */
+    static constexpr int infinity() noexcept { return 0; }
+};
+
+/**
+ * @brief Numeric limits specialization for 32-bit unsigned int.
+ */
+template <>
+struct numeric_limits<unsigned int> {
+    static constexpr bool is_specialized = true; ///< True for unsigned int.
+    static constexpr bool is_signed = false; ///< Unsigned type.
+    static constexpr bool is_integer = true; ///< Integer type.
+    static constexpr int digits = 32; ///< Thirty-two value bits.
+
+    /**
+     * @brief Return minimum unsigned int.
+     * @return Zero.
+     */
+    static constexpr unsigned int min() noexcept { return 0u; }
+
+    /**
+     * @brief Return maximum unsigned int.
+     * @return 4294967295u.
+     */
+    static constexpr unsigned int max() noexcept { return 4294967295u; }
+
+    /**
+     * @brief Return lowest unsigned int.
+     * @return Zero.
+     */
+    static constexpr unsigned int lowest() noexcept { return 0u; }
+
+    /**
+     * @brief Return epsilon for unsigned int.
+     * @return Zero.
+     */
+    static constexpr unsigned int epsilon() noexcept { return 0u; }
+
+    /**
+     * @brief Return infinity for unsigned int.
+     * @return Zero.
+     */
+    static constexpr unsigned int infinity() noexcept { return 0u; }
+};
+
+/**
+ * @brief Numeric limits specialization for 64-bit signed long on LP64.
+ */
+template <>
+struct numeric_limits<long> {
+    static constexpr bool is_specialized = true; ///< True for long.
+    static constexpr bool is_signed = true; ///< Signed type.
+    static constexpr bool is_integer = true; ///< Integer type.
+    static constexpr int digits = 63; ///< Sixty-three value bits.
+
+    /**
+     * @brief Return minimum 64-bit signed long.
+     * @return INT64_MIN equivalent.
+     */
+    static constexpr long min() noexcept { return -9223372036854775807L - 1L; }
+
+    /**
+     * @brief Return maximum 64-bit signed long.
+     * @return 9223372036854775807L.
+     */
+    static constexpr long max() noexcept { return 9223372036854775807L; }
+
+    /**
+     * @brief Return lowest 64-bit signed long.
+     * @return INT64_MIN equivalent.
+     */
+    static constexpr long lowest() noexcept { return -9223372036854775807L - 1L; }
+
+    /**
+     * @brief Return epsilon for long.
+     * @return Zero.
+     */
+    static constexpr long epsilon() noexcept { return 0L; }
+
+    /**
+     * @brief Return infinity for long.
+     * @return Zero.
+     */
+    static constexpr long infinity() noexcept { return 0L; }
+};
+
+/**
+ * @brief Numeric limits specialization for 64-bit unsigned long on LP64.
+ */
+template <>
+struct numeric_limits<unsigned long> {
+    static constexpr bool is_specialized = true; ///< True for unsigned long.
+    static constexpr bool is_signed = false; ///< Unsigned type.
+    static constexpr bool is_integer = true; ///< Integer type.
+    static constexpr int digits = 64; ///< Sixty-four value bits.
+
+    /**
+     * @brief Return minimum unsigned long.
+     * @return Zero.
+     */
+    static constexpr unsigned long min() noexcept { return 0UL; }
+
+    /**
+     * @brief Return maximum 64-bit unsigned long.
+     * @return 18446744073709551615UL.
+     */
+    static constexpr unsigned long max() noexcept { return 18446744073709551615UL; }
+
+    /**
+     * @brief Return lowest unsigned long.
+     * @return Zero.
+     */
+    static constexpr unsigned long lowest() noexcept { return 0UL; }
+
+    /**
+     * @brief Return epsilon for unsigned long.
+     * @return Zero.
+     */
+    static constexpr unsigned long epsilon() noexcept { return 0UL; }
+
+    /**
+     * @brief Return infinity for unsigned long.
+     * @return Zero.
+     */
+    static constexpr unsigned long infinity() noexcept { return 0UL; }
+};
+
+/**
+ * @brief Numeric limits specialization for IEEE-754 binary32 float.
+ */
+template <>
+struct numeric_limits<float> {
+    static constexpr bool is_specialized = true; ///< True for float.
+    static constexpr bool is_signed = true; ///< Signed IEEE-754 floating point.
+    static constexpr bool is_integer = false; ///< Floating-point representation.
+    static constexpr int digits = 24; ///< Twenty-four significand bits.
+
+    /**
+     * @brief Return minimum positive normal IEEE-754 binary32 value.
+     * @return 1.17549435e-38f.
+     */
+    static constexpr float min() noexcept { return 1.17549435e-38f; }
+
+    /**
+     * @brief Return maximum finite IEEE-754 binary32 value.
+     * @return 3.40282347e+38f.
+     */
+    static constexpr float max() noexcept { return 3.40282347e+38f; }
+
+    /**
+     * @brief Return lowest finite IEEE-754 binary32 value.
+     * @return -3.40282347e+38f.
+     */
+    static constexpr float lowest() noexcept { return -3.40282347e+38f; }
+
+    /**
+     * @brief Return machine epsilon for float.
+     * @return 1.19209290e-07f.
+     */
+    static constexpr float epsilon() noexcept { return 1.19209290e-07f; }
+
+    /**
+     * @brief Return positive IEEE-754 binary32 infinity.
+     * @return Positive float infinity.
+     */
+    static inline float infinity() noexcept
+    {
+        uint32_t bits = 0x7F800000U;
+        float out = 0.0f;
+        uint8_t* dst = reinterpret_cast<uint8_t*>(&out);
+        const uint8_t* src = reinterpret_cast<const uint8_t*>(&bits);
+        for (size_t i = 0UL; i < sizeof(float); ++i) {
+            dst[i] = src[i];
+        }
+        return out;
+    }
+};
+
+/**
+ * @brief Numeric limits specialization for IEEE-754 binary64 double.
+ */
+template <>
+struct numeric_limits<double> {
+    static constexpr bool is_specialized = true; ///< True for double.
+    static constexpr bool is_signed = true; ///< Signed IEEE-754 floating point.
+    static constexpr bool is_integer = false; ///< Floating-point representation.
+    static constexpr int digits = 53; ///< Fifty-three significand bits.
+
+    /**
+     * @brief Return minimum positive normal IEEE-754 binary64 value.
+     * @return 2.2250738585072014e-308.
+     */
+    static constexpr double min() noexcept { return 2.2250738585072014e-308; }
+
+    /**
+     * @brief Return maximum finite IEEE-754 binary64 value.
+     * @return 1.7976931348623157e+308.
+     */
+    static constexpr double max() noexcept { return 1.7976931348623157e+308; }
+
+    /**
+     * @brief Return lowest finite IEEE-754 binary64 value.
+     * @return -1.7976931348623157e+308.
+     */
+    static constexpr double lowest() noexcept { return -1.7976931348623157e+308; }
+
+    /**
+     * @brief Return machine epsilon for double.
+     * @return 2.2204460492503131e-16.
+     */
+    static constexpr double epsilon() noexcept { return 2.2204460492503131e-16; }
+
+    /**
+     * @brief Return positive IEEE-754 binary64 infinity.
+     * @return Positive double infinity.
+     */
+    static inline double infinity() noexcept
+    {
+        uint64_t bits = 0x7FF0000000000000ULL;
+        double out = 0.0;
+        uint8_t* dst = reinterpret_cast<uint8_t*>(&out);
+        const uint8_t* src = reinterpret_cast<const uint8_t*>(&bits);
+        for (size_t i = 0UL; i < sizeof(double); ++i) {
+            dst[i] = src[i];
+        }
+        return out;
+    }
+};
+
+} // namespace std

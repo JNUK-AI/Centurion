@@ -142,6 +142,55 @@ public:
     }
 
     /**
+     * @brief Return iterator pointing to the first character.
+     * @return Pointer to beginning of view.
+     */
+    constexpr const char* begin() const noexcept
+    {
+        return data_;
+    }
+
+    /**
+     * @brief Return iterator pointing one past the last character.
+     * @return Pointer one past end of view.
+     */
+    constexpr const char* end() const noexcept
+    {
+        return data_ + size_;
+    }
+
+    /**
+     * @brief Search forward for the first occurrence of character ch.
+     * @param ch Character to locate.
+     * @param pos Starting byte offset.
+     * @return Index of ch, or npos if absent.
+     */
+    constexpr size_t find(char ch, size_t pos) const noexcept
+    {
+        for (size_t i = pos; i < size_; ++i) {
+            if (data_[i] == ch) {
+                return i;
+            }
+        }
+        return static_cast<size_t>(-1);
+    }
+
+    /**
+     * @brief Search forward from index zero for character ch.
+     * @param ch Character to locate.
+     * @return Index of ch, or npos if absent.
+     */
+    constexpr size_t find(char ch) const noexcept
+    {
+        for (size_t i = 0UL; i < size_; ++i) {
+            if (data_[i] == ch) {
+                return i;
+            }
+        }
+        return static_cast<size_t>(-1);
+    }
+
+    /**
      * @brief Compare two string_view values for exact character equality.
      * @param other Other view to compare against.
      * @return True when lengths and all bytes match.

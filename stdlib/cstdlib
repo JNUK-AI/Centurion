@@ -1,6 +1,6 @@
 /**
  * @file cstdlib
- * @brief Sovereign C++23 process control, math, and .bss heap allocator functions.
+ * @brief Sovereign C++23 process control, math, and free-list .bss heap allocator.
  */
 #pragma once
 
@@ -12,10 +12,25 @@
 
 namespace std {
 
-/// Static zero-initialized heap pool backing hosted std::malloc (64 KiB).
-inline uint8_t __posixcc_heap_pool[65536];
+/// Static heap capacity in bytes for the sovereign .bss free-list allocator (256 KiB).
+inline constexpr size_t __posixcc_heap_capacity = 262144UL;
+
+/// Header placed before each allocated or freed block inside the .bss heap pool (32 bytes).
+struct __posixcc_alloc_header {
+    size_t size; ///< Payload byte capacity of this block.
+    size_t is_free; ///< Non-zero when block is available for reuse.
+    __posixcc_alloc_header* next; ///< Next contiguous block in pool order.
+    size_t reserved; ///< Padding keeping payload 16-byte aligned.
+};
+
+/// Static zero-initialized heap pool backing hosted std::malloc (256 KiB).
+inline uint8_t __posixcc_heap_pool[262144];
 /// Current bump allocation offset inside __posixcc_heap_pool.
 inline size_t __posixcc_heap_offset = 0UL;
+/// First block header in the sovereign heap free-list chain.
+inline __posixcc_alloc_header* __posixcc_heap_head = nullptr;
+/// Last block header in the sovereign heap free-list chain.
+inline __posixcc_alloc_header* __posixcc_heap_tail = nullptr;
 
 /**
  * @brief Terminate the hosted process cleanly with the supplied exit status.
@@ -45,7 +60,52 @@ constexpr int abs(int value) noexcept
 }
 
 /**
- * @brief Allocate a 16-byte aligned block from the sovereign .bss heap pool.
+ * @brief Coalesce adjacent free blocks in the sovereign .bss heap list.
+ */
+inline void __posixcc_heap_coalesce() noexcept
+{
+    __posixcc_alloc_header* cur = __posixcc_heap_head;
+    while (cur != nullptr && cur->next != nullptr) {
+        uint8_t* cur_end = reinterpret_cast<uint8_t*>(cur) + sizeof(__posixcc_alloc_header) + cur->size;
+        uint8_t* next_addr = reinterpret_cast<uint8_t*>(cur->next);
+        if (cur->is_free != 0UL && cur->next->is_free != 0UL && cur_end == next_addr) {
+            cur->size += sizeof(__posixcc_alloc_header) + cur->next->size;
+            cur->next = cur->next->next;
+            if (cur->next == nullptr) {
+                __posixcc_heap_tail = cur;
+            }
+        } else {
+            cur = cur->next;
+        }
+    }
+}
+
+/**
+ * @brief Split a free or over-sized heap block when sufficient remainder space exists.
+ * @param blk Block header to split in place.
+ * @param aligned Desired 16-byte-aligned payload byte count.
+ */
+inline void __posixcc_heap_split(__posixcc_alloc_header* blk, size_t aligned) noexcept
+{
+    size_t min_remainder = sizeof(__posixcc_alloc_header) + 16UL;
+    if (blk->size < aligned + min_remainder) {
+        return;
+    }
+    uint8_t* split_addr = reinterpret_cast<uint8_t*>(blk) + sizeof(__posixcc_alloc_header) + aligned;
+    __posixcc_alloc_header* rem = reinterpret_cast<__posixcc_alloc_header*>(split_addr);
+    rem->size = blk->size - aligned - sizeof(__posixcc_alloc_header);
+    rem->is_free = 1UL;
+    rem->next = blk->next;
+    rem->reserved = 0UL;
+    blk->next = rem;
+    blk->size = aligned;
+    if (rem->next == nullptr) {
+        __posixcc_heap_tail = rem;
+    }
+}
+
+/**
+ * @brief Allocate a 16-byte aligned block from the sovereign .bss free-list heap.
  * @param bytes Requested byte count.
  * @return Allocated pointer, or nullptr when exhausted or bytes == 0.
  */
@@ -55,22 +115,46 @@ inline void* malloc(size_t bytes)
         return nullptr;
     }
     size_t aligned = ((bytes + 15UL) / 16UL) * 16UL;
-    if (__posixcc_heap_offset + aligned > 65536UL) {
+    __posixcc_alloc_header* cur = __posixcc_heap_head;
+    while (cur != nullptr) {
+        if (cur->is_free != 0UL && cur->size >= aligned) {
+            __posixcc_heap_split(cur, aligned);
+            cur->is_free = 0UL;
+            return reinterpret_cast<uint8_t*>(cur) + sizeof(__posixcc_alloc_header);
+        }
+        cur = cur->next;
+    }
+    size_t total = sizeof(__posixcc_alloc_header) + aligned;
+    if (total < aligned || __posixcc_heap_offset + total > __posixcc_heap_capacity) {
         return nullptr;
     }
-    void* ptr = &__posixcc_heap_pool[__posixcc_heap_offset];
-    __posixcc_heap_offset += aligned;
-    return ptr;
+    __posixcc_alloc_header* blk = reinterpret_cast<__posixcc_alloc_header*>(&__posixcc_heap_pool[__posixcc_heap_offset]);
+    blk->size = aligned;
+    blk->is_free = 0UL;
+    blk->next = nullptr;
+    blk->reserved = 0UL;
+    if (__posixcc_heap_head == nullptr) {
+        __posixcc_heap_head = blk;
+        __posixcc_heap_tail = blk;
+    } else {
+        __posixcc_heap_tail->next = blk;
+        __posixcc_heap_tail = blk;
+    }
+    __posixcc_heap_offset += total;
+    return reinterpret_cast<uint8_t*>(blk) + sizeof(__posixcc_alloc_header);
 }
 
 /**
  * @brief Allocate and zero-fill an array in the sovereign .bss heap pool.
  * @param count Element count.
  * @param size Byte width of each element.
- * @return Zero-initialized pointer, or nullptr on overflow.
+ * @return Zero-initialized pointer, or nullptr on overflow or exhaustion.
  */
 inline void* calloc(size_t count, size_t size)
 {
+    if (count != 0UL && size > __posixcc_heap_capacity / count) {
+        return nullptr;
+    }
     size_t total = count * size;
     uint8_t* ptr = static_cast<uint8_t*>(malloc(total));
     if (ptr == nullptr) {
@@ -83,12 +167,66 @@ inline void* calloc(size_t count, size_t size)
 }
 
 /**
- * @brief Release a previously allocated heap block (bump allocator no-op).
- * @param ptr Pointer returned by malloc or calloc.
+ * @brief Release a previously allocated heap block and coalesce adjacent free blocks.
+ * @param ptr Pointer returned by malloc, calloc, or realloc, or nullptr.
  */
 inline void free(void* ptr)
 {
-    (void)ptr;
+    if (ptr == nullptr) {
+        return;
+    }
+    uint8_t* payload = static_cast<uint8_t*>(ptr);
+    __posixcc_alloc_header* blk = reinterpret_cast<__posixcc_alloc_header*>(payload - sizeof(__posixcc_alloc_header));
+    blk->is_free = 1UL;
+    __posixcc_heap_coalesce();
+}
+
+/**
+ * @brief Resize an allocated heap block while preserving leading bytes.
+ * @param ptr Existing allocation or nullptr.
+ * @param new_bytes Requested new payload byte count.
+ * @return Resized block pointer, or nullptr if freed or allocation failed.
+ */
+inline void* realloc(void* ptr, size_t new_bytes)
+{
+    if (ptr == nullptr) {
+        return malloc(new_bytes);
+    }
+    if (new_bytes == 0UL) {
+        free(ptr);
+        return nullptr;
+    }
+    size_t aligned = ((new_bytes + 15UL) / 16UL) * 16UL;
+    uint8_t* payload = static_cast<uint8_t*>(ptr);
+    __posixcc_alloc_header* blk = reinterpret_cast<__posixcc_alloc_header*>(payload - sizeof(__posixcc_alloc_header));
+    if (blk->size >= aligned) {
+        __posixcc_heap_split(blk, aligned);
+        return ptr;
+    }
+    if (blk->next != nullptr && blk->next->is_free != 0UL) {
+        uint8_t* blk_end = payload + blk->size;
+        uint8_t* next_addr = reinterpret_cast<uint8_t*>(blk->next);
+        size_t combined = blk->size + sizeof(__posixcc_alloc_header) + blk->next->size;
+        if (blk_end == next_addr && combined >= aligned) {
+            blk->size = combined;
+            blk->next = blk->next->next;
+            if (blk->next == nullptr) {
+                __posixcc_heap_tail = blk;
+            }
+            __posixcc_heap_split(blk, aligned);
+            return ptr;
+        }
+    }
+    uint8_t* next_ptr = static_cast<uint8_t*>(malloc(new_bytes));
+    if (next_ptr == nullptr) {
+        return nullptr;
+    }
+    size_t copy_bytes = blk->size < new_bytes ? blk->size : new_bytes;
+    for (size_t i = 0UL; i < copy_bytes; ++i) {
+        next_ptr[i] = payload[i];
+    }
+    free(ptr);
+    return next_ptr;
 }
 
 } // namespace std

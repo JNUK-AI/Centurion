@@ -1,0 +1,742 @@
+/**
+ * @file string
+ * @brief Sovereign C++23 owning dynamic character sequence class std::string (8-byte handle).
+ */
+#pragma once
+
+#include <cstddef>
+#include <cstdlib>
+#include <cstring>
+#include <utility>
+
+// [ISO/IEC 14882:2024 §23.4] Strings library.
+
+namespace std {
+
+/**
+ * @brief Heap header preceding contiguous null-terminated character storage of std::string.
+ */
+struct __string_hdr {
+    size_t size; ///< Active byte length excluding trailing NUL terminator.
+    size_t capacity; ///< Allocated character capacity excluding trailing NUL terminator.
+};
+
+/**
+ * @brief Allocate contiguous header plus character buffer for capacity chars + NUL.
+ * @param cap Requested character capacity.
+ * @return Allocated __string_hdr pointer, or nullptr on allocation failure.
+ */
+inline __string_hdr* __string_alloc(size_t cap) noexcept
+{
+    __string_hdr* hdr = static_cast<__string_hdr*>(std::malloc(sizeof(__string_hdr) + cap + 1UL));
+    if (hdr == nullptr) {
+        return nullptr;
+    }
+    hdr->size = 0UL;
+    hdr->capacity = cap;
+    char* chars = reinterpret_cast<char*>(hdr + 1);
+    chars[0] = '\0';
+    return hdr;
+}
+
+/**
+ * @brief Return mutable pointer to the character payload following hdr.
+ * @param hdr Valid __string_hdr pointer.
+ * @return Pointer to first character byte.
+ */
+inline char* __string_chars(__string_hdr* hdr) noexcept
+{
+    return reinterpret_cast<char*>(hdr + 1);
+}
+
+/**
+ * @brief Return const pointer to the character payload following hdr.
+ * @param hdr Valid __string_hdr pointer.
+ * @return Const pointer to first character byte.
+ */
+inline const char* __string_chars_const(const __string_hdr* hdr) noexcept
+{
+    return reinterpret_cast<const char*>(hdr + 1);
+}
+
+/**
+ * @brief Heap-managed owning byte string occupying 8 bytes and guaranteeing null termination.
+ */
+class string {
+public:
+    using value_type = char; ///< Character value type.
+    using size_type = size_t; ///< Unsigned byte length type.
+    using iterator = char*; ///< Mutable random-access character iterator.
+    using const_iterator = const char*; ///< Const random-access character iterator.
+
+    /// Sentinel index returned when substring or character searches fail.
+    static constexpr size_t npos = static_cast<size_t>(-1);
+
+    /**
+     * @brief Construct an empty string without heap allocation.
+     */
+    string() noexcept
+        : hdr_(nullptr)
+    {
+    }
+
+    /**
+     * @brief Construct a string copying characters from null-terminated C string s.
+     * @param s Source null-terminated C string, or nullptr for empty.
+     */
+    string(const char* s)
+        : hdr_(nullptr)
+    {
+        if (s != nullptr) {
+            size_t len = std::strlen(s);
+            if (len > 0UL) {
+                __string_hdr* hdr = std::__string_alloc(len);
+                if (hdr != nullptr) {
+                    char* dst = std::__string_chars(hdr);
+                    std::memcpy(dst, s, len);
+                    dst[len] = '\0';
+                    hdr->size = len;
+                    hdr_ = hdr;
+                }
+            }
+        }
+    }
+
+    /**
+     * @brief Construct a string from count bytes starting at s.
+     * @param s Source character buffer.
+     * @param count Number of bytes to copy.
+     */
+    string(const char* s, size_t count)
+        : hdr_(nullptr)
+    {
+        if (s != nullptr && count > 0UL) {
+            __string_hdr* hdr = std::__string_alloc(count);
+            if (hdr != nullptr) {
+                char* dst = std::__string_chars(hdr);
+                std::memcpy(dst, s, count);
+                dst[count] = '\0';
+                hdr->size = count;
+                hdr_ = hdr;
+            }
+        }
+    }
+
+    /**
+     * @brief Construct a string containing count copies of character ch.
+     * @param count String length.
+     * @param ch Fill character.
+     */
+    string(size_t count, char ch)
+        : hdr_(nullptr)
+    {
+        if (count > 0UL) {
+            __string_hdr* hdr = std::__string_alloc(count);
+            if (hdr != nullptr) {
+                char* dst = std::__string_chars(hdr);
+                std::memset(dst, static_cast<int>(ch), count);
+                dst[count] = '\0';
+                hdr->size = count;
+                hdr_ = hdr;
+            }
+        }
+    }
+
+    /**
+     * @brief Copy-construct a string duplicating other.
+     * @param other Source string.
+     */
+    string(const string& other)
+        : hdr_(nullptr)
+    {
+        if (other.hdr_ != nullptr && other.hdr_->size > 0UL) {
+            __string_hdr* hdr = std::__string_alloc(other.hdr_->size);
+            if (hdr != nullptr) {
+                char* dst = std::__string_chars(hdr);
+                const char* src = std::__string_chars_const(other.hdr_);
+                std::memcpy(dst, src, other.hdr_->size);
+                dst[other.hdr_->size] = '\0';
+                hdr->size = other.hdr_->size;
+                hdr_ = hdr;
+            }
+        }
+    }
+
+    /**
+     * @brief Move-construct a string transferring header ownership from other.
+     * @param other Source string left empty.
+     */
+    string(string&& other) noexcept
+        : hdr_(std::exchange(other.hdr_, nullptr))
+    {
+    }
+
+    /**
+     * @brief Destroy string and release owned heap block.
+     */
+    ~string() noexcept
+    {
+        if (hdr_ != nullptr) {
+            std::free(hdr_);
+            hdr_ = nullptr;
+        }
+    }
+
+    /**
+     * @brief Copy-assign contents from other string.
+     * @param other Source string.
+     * @return Reference to *this.
+     */
+    string& operator=(const string& other)
+    {
+        if (this == &other) {
+            return *this;
+        }
+        size_t other_size = (other.hdr_ == nullptr) ? 0UL : other.hdr_->size;
+        if (other_size == 0UL) {
+            if (hdr_ != nullptr) {
+                hdr_->size = 0UL;
+                std::__string_chars(hdr_)[0] = '\0';
+            }
+            return *this;
+        }
+        size_t cur_cap = (hdr_ == nullptr) ? 0UL : hdr_->capacity;
+        if (other_size > cur_cap) {
+            __string_hdr* next_hdr = std::__string_alloc(other_size);
+            if (next_hdr == nullptr) {
+                return *this;
+            }
+            if (hdr_ != nullptr) {
+                std::free(hdr_);
+            }
+            hdr_ = next_hdr;
+        }
+        char* dst = std::__string_chars(hdr_);
+        std::memcpy(dst, std::__string_chars_const(other.hdr_), other_size);
+        dst[other_size] = '\0';
+        hdr_->size = other_size;
+        return *this;
+    }
+
+    /**
+     * @brief Move-assign ownership from other leaving other empty.
+     * @param other Source string.
+     * @return Reference to *this.
+     */
+    string& operator=(string&& other) noexcept
+    {
+        if (this == &other) {
+            return *this;
+        }
+        if (hdr_ != nullptr) {
+            std::free(hdr_);
+        }
+        hdr_ = std::exchange(other.hdr_, nullptr);
+        return *this;
+    }
+
+    /**
+     * @brief Assign null-terminated C string s to *this.
+     * @param s Source null-terminated string.
+     * @return Reference to *this.
+     */
+    string& operator=(const char* s)
+    {
+        size_t len = std::strlen(s);
+        if (len == 0UL) {
+            if (hdr_ != nullptr) {
+                hdr_->size = 0UL;
+                std::__string_chars(hdr_)[0] = '\0';
+            }
+            return *this;
+        }
+        size_t cur_cap = (hdr_ == nullptr) ? 0UL : hdr_->capacity;
+        if (len > cur_cap) {
+            __string_hdr* next_hdr = std::__string_alloc(len);
+            if (next_hdr == nullptr) {
+                return *this;
+            }
+            if (hdr_ != nullptr) {
+                std::free(hdr_);
+            }
+            hdr_ = next_hdr;
+        }
+        char* dst = std::__string_chars(hdr_);
+        std::memcpy(dst, s, len);
+        dst[len] = '\0';
+        hdr_->size = len;
+        return *this;
+    }
+
+    /**
+     * @brief Reserve storage capacity for at least new_cap characters plus NUL terminator.
+     * @param new_cap Desired minimum character capacity.
+     */
+    void reserve(size_t new_cap)
+    {
+        size_t cur_cap = (hdr_ == nullptr) ? 0UL : hdr_->capacity;
+        if (new_cap <= cur_cap) {
+            return;
+        }
+        __string_hdr* next_hdr = std::__string_alloc(new_cap);
+        if (next_hdr == nullptr) {
+            return;
+        }
+        size_t cur_size = (hdr_ == nullptr) ? 0UL : hdr_->size;
+        if (hdr_ != nullptr && cur_size > 0UL) {
+            char* dst = std::__string_chars(next_hdr);
+            std::memcpy(dst, std::__string_chars_const(hdr_), cur_size);
+            dst[cur_size] = '\0';
+            next_hdr->size = cur_size;
+        }
+        if (hdr_ != nullptr) {
+            std::free(hdr_);
+        }
+        hdr_ = next_hdr;
+    }
+
+    /**
+     * @brief Append a single character ch to the end of the string.
+     * @param ch Character to append.
+     */
+    void push_back(char ch)
+    {
+        size_t cur_size = (hdr_ == nullptr) ? 0UL : hdr_->size;
+        size_t cur_cap = (hdr_ == nullptr) ? 0UL : hdr_->capacity;
+        if (cur_size >= cur_cap) {
+            size_t next_cap = (cur_cap == 0UL) ? 15UL : (cur_cap * 2UL + 1UL);
+            this->reserve(next_cap);
+        }
+        if (hdr_ != nullptr && hdr_->size < hdr_->capacity) {
+            char* dst = std::__string_chars(hdr_);
+            dst[hdr_->size] = ch;
+            ++(hdr_->size);
+            dst[hdr_->size] = '\0';
+        }
+    }
+
+    /**
+     * @brief Remove the trailing character when non-empty.
+     */
+    void pop_back() noexcept
+    {
+        if (hdr_ != nullptr && hdr_->size > 0UL) {
+            --(hdr_->size);
+            std::__string_chars(hdr_)[hdr_->size] = '\0';
+        }
+    }
+
+    /**
+     * @brief Append null-terminated C string s onto the end of this string.
+     * @param s Source null-terminated string.
+     * @return Reference to *this.
+     */
+    string& append(const char* s)
+    {
+        size_t add_len = std::strlen(s);
+        if (add_len == 0UL) {
+            return *this;
+        }
+        size_t cur_size = (hdr_ == nullptr) ? 0UL : hdr_->size;
+        size_t cur_cap = (hdr_ == nullptr) ? 0UL : hdr_->capacity;
+        size_t needed = cur_size + add_len;
+        if (needed > cur_cap) {
+            size_t next_cap = (cur_cap * 2UL > needed) ? (cur_cap * 2UL) : needed;
+            this->reserve(next_cap);
+        }
+        if (hdr_ != nullptr && hdr_->size + add_len <= hdr_->capacity) {
+            char* dst = std::__string_chars(hdr_);
+            std::memcpy(dst + hdr_->size, s, add_len);
+            hdr_->size += add_len;
+            dst[hdr_->size] = '\0';
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Append contents of another string onto *this.
+     * @param other Source string.
+     * @return Reference to *this.
+     */
+    string& append(const string& other)
+    {
+        if (other.hdr_ == nullptr || other.hdr_->size == 0UL) {
+            return *this;
+        }
+        size_t add_len = other.hdr_->size;
+        size_t cur_size = (hdr_ == nullptr) ? 0UL : hdr_->size;
+        size_t cur_cap = (hdr_ == nullptr) ? 0UL : hdr_->capacity;
+        size_t needed = cur_size + add_len;
+        if (needed > cur_cap) {
+            size_t next_cap = (cur_cap * 2UL > needed) ? (cur_cap * 2UL) : needed;
+            this->reserve(next_cap);
+        }
+        if (hdr_ != nullptr && hdr_->size + add_len <= hdr_->capacity) {
+            char* dst = std::__string_chars(hdr_);
+            std::memcpy(dst + hdr_->size, std::__string_chars_const(other.hdr_), add_len);
+            hdr_->size += add_len;
+            dst[hdr_->size] = '\0';
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Append null-terminated C string s via += operator.
+     * @param s Source C string.
+     * @return Reference to *this.
+     */
+    string& operator+=(const char* s)
+    {
+        return this->append(s);
+    }
+
+    /**
+     * @brief Append another string via += operator.
+     * @param other Source string.
+     * @return Reference to *this.
+     */
+    string& operator+=(const string& other)
+    {
+        return this->append(other);
+    }
+
+    /**
+     * @brief Append a single character via += operator.
+     * @param ch Character to append.
+     * @return Reference to *this.
+     */
+    string& operator+=(char ch)
+    {
+        this->push_back(ch);
+        return *this;
+    }
+
+    /**
+     * @brief Reset length to zero while keeping allocated storage.
+     */
+    void clear() noexcept
+    {
+        if (hdr_ != nullptr) {
+            hdr_->size = 0UL;
+            std::__string_chars(hdr_)[0] = '\0';
+        }
+    }
+
+    /**
+     * @brief Return active byte length excluding null terminator.
+     * @return Byte count.
+     */
+    size_t size() const noexcept
+    {
+        return (hdr_ == nullptr) ? 0UL : hdr_->size;
+    }
+
+    /**
+     * @brief Return active byte length excluding null terminator.
+     * @return Byte count.
+     */
+    size_t length() const noexcept
+    {
+        return (hdr_ == nullptr) ? 0UL : hdr_->size;
+    }
+
+    /**
+     * @brief Return current allocated character capacity.
+     * @return Capacity excluding trailing NUL slot.
+     */
+    size_t capacity() const noexcept
+    {
+        return (hdr_ == nullptr) ? 0UL : hdr_->capacity;
+    }
+
+    /**
+     * @brief Check whether this string has length zero.
+     * @return True when size() == 0.
+     */
+    bool empty() const noexcept
+    {
+        return hdr_ == nullptr || hdr_->size == 0UL;
+    }
+
+    /**
+     * @brief Return a null-terminated const C string pointer.
+     * @return Pointer to character data or "" when unallocated.
+     */
+    const char* c_str() const noexcept
+    {
+        if (hdr_ == nullptr) {
+            return "";
+        }
+        return std::__string_chars_const(hdr_);
+    }
+
+    /**
+     * @brief Return a const pointer to underlying character data.
+     * @return Pointer to character data or "".
+     */
+    const char* data() const noexcept
+    {
+        if (hdr_ == nullptr) {
+            return "";
+        }
+        return std::__string_chars_const(hdr_);
+    }
+
+    /**
+     * @brief Access mutable character at index idx.
+     * @param idx Zero-based byte offset.
+     * @return Mutable reference to character.
+     */
+    char& operator[](size_t idx) noexcept
+    {
+        return std::__string_chars(hdr_)[idx];
+    }
+
+    /**
+     * @brief Access const character at index idx.
+     * @param idx Zero-based byte offset.
+     * @return Const reference to character.
+     */
+    const char& operator[](size_t idx) const noexcept
+    {
+        return std::__string_chars_const(hdr_)[idx];
+    }
+
+    /**
+     * @brief Access mutable reference to the first character.
+     * @return Mutable reference to first character.
+     */
+    char& front() noexcept
+    {
+        return std::__string_chars(hdr_)[0UL];
+    }
+
+    /**
+     * @brief Access const reference to the first character.
+     * @return Const reference to first character.
+     */
+    const char& front() const noexcept
+    {
+        return std::__string_chars_const(hdr_)[0UL];
+    }
+
+    /**
+     * @brief Access mutable reference to the last character.
+     * @return Mutable reference to last character.
+     */
+    char& back() noexcept
+    {
+        return std::__string_chars(hdr_)[hdr_->size - 1UL];
+    }
+
+    /**
+     * @brief Access const reference to the last character.
+     * @return Const reference to last character.
+     */
+    const char& back() const noexcept
+    {
+        return std::__string_chars_const(hdr_)[hdr_->size - 1UL];
+    }
+
+    /**
+     * @brief Return mutable iterator to the beginning of the string.
+     * @return Pointer to first character or nullptr if unallocated.
+     */
+    char* begin() noexcept
+    {
+        if (hdr_ == nullptr) {
+            return nullptr;
+        }
+        return std::__string_chars(hdr_);
+    }
+
+    /**
+     * @brief Return const iterator to the beginning of the string.
+     * @return Const pointer to first character or nullptr if unallocated.
+     */
+    const char* begin() const noexcept
+    {
+        if (hdr_ == nullptr) {
+            return nullptr;
+        }
+        return std::__string_chars_const(hdr_);
+    }
+
+    /**
+     * @brief Return mutable iterator one past the last character.
+     * @return Pointer past end of string or nullptr if unallocated.
+     */
+    char* end() noexcept
+    {
+        if (hdr_ == nullptr) {
+            return nullptr;
+        }
+        return std::__string_chars(hdr_) + hdr_->size;
+    }
+
+    /**
+     * @brief Return const iterator one past the last character.
+     * @return Const pointer past end of string or nullptr if unallocated.
+     */
+    const char* end() const noexcept
+    {
+        if (hdr_ == nullptr) {
+            return nullptr;
+        }
+        return std::__string_chars_const(hdr_) + hdr_->size;
+    }
+
+    /**
+     * @brief Locate first occurrence of character ch from offset pos.
+     * @param ch Character to locate.
+     * @param pos Starting byte index.
+     * @return Zero-based index, or npos when absent.
+     */
+    size_t find(char ch, size_t pos) const noexcept
+    {
+        if (hdr_ == nullptr) {
+            return npos;
+        }
+        const char* chars = std::__string_chars_const(hdr_);
+        for (size_t i = pos; i < hdr_->size; ++i) {
+            if (chars[i] == ch) {
+                return i;
+            }
+        }
+        return npos;
+    }
+
+    /**
+     * @brief Locate first occurrence of character ch starting at index 0.
+     * @param ch Character to locate.
+     * @return Zero-based index, or npos when absent.
+     */
+    size_t find(char ch) const noexcept
+    {
+        if (hdr_ == nullptr) {
+            return npos;
+        }
+        const char* chars = std::__string_chars_const(hdr_);
+        for (size_t i = 0UL; i < hdr_->size; ++i) {
+            if (chars[i] == ch) {
+                return i;
+            }
+        }
+        return npos;
+    }
+
+    /**
+     * @brief Return a substring starting at pos with at most count characters.
+     * @param pos Starting byte offset.
+     * @param count Requested character length.
+     * @return Newly allocated std::string slice.
+     */
+    string substr(size_t pos, size_t count) const
+    {
+        if (hdr_ == nullptr || pos >= hdr_->size) {
+            return string();
+        }
+        size_t avail = hdr_->size - pos;
+        size_t take = (count < avail) ? count : avail;
+        return string(std::__string_chars_const(hdr_) + pos, take);
+    }
+
+    /**
+     * @brief Return suffix substring starting at pos to end of string.
+     * @param pos Starting byte offset.
+     * @return Newly allocated std::string slice.
+     */
+    string substr(size_t pos) const
+    {
+        if (hdr_ == nullptr || pos >= hdr_->size) {
+            return string();
+        }
+        return string(std::__string_chars_const(hdr_) + pos, hdr_->size - pos);
+    }
+
+    /**
+     * @brief Exchange contents and handle ownership with other string.
+     * @param other Partner string.
+     */
+    void swap(string& other) noexcept
+    {
+        std::swap(hdr_, other.hdr_);
+    }
+
+    /**
+     * @brief Compare two strings for exact byte-for-byte equality.
+     * @param rhs Right-hand string.
+     * @return True when lengths and contents match.
+     */
+    bool operator==(const string& rhs) const noexcept
+    {
+        size_t lsz = (hdr_ == nullptr) ? 0UL : hdr_->size;
+        size_t rsz = (rhs.hdr_ == nullptr) ? 0UL : rhs.hdr_->size;
+        if (lsz != rsz) {
+            return false;
+        }
+        if (lsz == 0UL) {
+            return true;
+        }
+        return std::memcmp(std::__string_chars_const(hdr_), std::__string_chars_const(rhs.hdr_), lsz) == 0;
+    }
+
+    /**
+     * @brief Compare two strings for inequality.
+     * @param rhs Right-hand string.
+     * @return True when lengths or contents differ.
+     */
+    bool operator!=(const string& rhs) const noexcept
+    {
+        size_t lsz = (hdr_ == nullptr) ? 0UL : hdr_->size;
+        size_t rsz = (rhs.hdr_ == nullptr) ? 0UL : rhs.hdr_->size;
+        if (lsz != rsz) {
+            return true;
+        }
+        if (lsz == 0UL) {
+            return false;
+        }
+        return std::memcmp(std::__string_chars_const(hdr_), std::__string_chars_const(rhs.hdr_), lsz) != 0;
+    }
+
+    /**
+     * @brief Compare this string against a null-terminated C string.
+     * @param rhs Null-terminated C string.
+     * @return True when bytes match identically.
+     */
+    bool operator==(const char* rhs) const noexcept
+    {
+        size_t lsz = (hdr_ == nullptr) ? 0UL : hdr_->size;
+        size_t rlen = std::strlen(rhs);
+        if (lsz != rlen) {
+            return false;
+        }
+        if (lsz == 0UL) {
+            return true;
+        }
+        return std::memcmp(std::__string_chars_const(hdr_), rhs, lsz) == 0;
+    }
+
+    /**
+     * @brief Compare this string for inequality against a C string.
+     * @param rhs Null-terminated C string.
+     * @return True when lengths or bytes differ.
+     */
+    bool operator!=(const char* rhs) const noexcept
+    {
+        size_t lsz = (hdr_ == nullptr) ? 0UL : hdr_->size;
+        size_t rlen = std::strlen(rhs);
+        if (lsz != rlen) {
+            return true;
+        }
+        if (lsz == 0UL) {
+            return false;
+        }
+        return std::memcmp(std::__string_chars_const(hdr_), rhs, lsz) != 0;
+    }
+
+private:
+    __string_hdr* hdr_; ///< Heap header + character storage pointer (8 bytes total).
+};
+
+} // namespace std
