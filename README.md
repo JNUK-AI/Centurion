@@ -2,7 +2,9 @@
 
 A sovereign, clean-room **C++23** (`ISO/IEC 14882:2024`) compiler targeting the **x86-64** architecture (`x86_64-unknown-posixos`), developed in a **`linux-amd64`** host environment for the clean-sheet operating system in `../posixos`.
 
-**Current Status:** Phase 3 Complete — SSA Optimizer, C++23 Modules, Coroutines, and Hosted Self-Hosting delivered: multi-pass `SSAOptimizer` (`-O0`/`-O1`/`-O2` Mem2Reg, constant folding, inlining, local CSE, DCE, CFG simplification), `X64Machine::optimizeMIR` peephole optimization, x86-64 `syscall` instruction (`0F 05`), C++20/23 module interface compilation (`.pcm` BMI serialization, `export`/`import`, `ModuleNotFound` / `ModulePrivateAccess`), stackless C++20/23 coroutines (`co_await`, `co_yield`, `co_return`, `promise_type` contract), sovereign hosted `stdlib/` (`<coroutine>`, `<utility>`, `<array>`, `<string_view>`, `<posixos/syscall.hpp>`, `<cstdio>`, `<cstdlib>`), deterministic hosted self-hosting binary verification, and `25/25` Clang/GCC differential oracle parity at both `-O0` and `-O2` (`50/50` executions). See [docs/reports/phase3-engineering-report.pdf](docs/reports/phase3-engineering-report.pdf).
+**Current Status:** Phase 4 Complete — IEEE-754 SSE2 Floating-Point, Full System V AMD64 ABI, Control Flow, RAII, Overloading, Lambdas, and Function-Like Preprocessor delivered: native SSE2 `float`/`double` arithmetic and NaN-safe comparisons, >6 integer / >8 FP `[RSP+off]` stack argument passing with `AL = fpRegUsed` and `XMM0` return, `switch`/`case`/`default` (with fallthrough), `do`-`while`, `goto`/labels, range-based `for`, deterministic reverse-order RAII destructors (`~T()`), `new`/`delete`/`new[]`/`delete[]`, 3-tier ISO overload resolution with operator overloading and Itanium ABI operator mangling, closures/lambdas (`[]`, `[x]`, `[&x]`, `[=]`, `[&]`, `mutable`, auto-deduced return types), function-like `#`/`##`/`__VA_ARGS__` macros, and recursive-descent `#if` evaluation.
+
+*Remaining Phase 5+ Roadmap:* Dynamic shared libraries (`.so`), DWARF `.debug_info`, full `std::string`/`std::vector` dynamic containers, exceptions unwinding table runtime, and multi-TU static archive tooling.
 
 ---
 
@@ -62,11 +64,11 @@ Run all 9 engineering gates (WebKit style, DAG check, Clang + GCC C++23 builds, 
 bash tools/check_gates.sh
 ```
 
-Latest verified gate metrics (Phase 3):
-* **Doxygen Coverage:** `1242 / 1242` entities (`100.00%`, `WARN_AS_ERROR=YES`)
-* **ASD-STE100 Linter:** `0` violations across `1,569` descriptions and `28` diagnostics
-* **Test Coverage (GCC `gcov`):** `87.33%` lines (`9812/11236`), `98.85%` functions (`343/347`), `72.69%` logical branches (`6849/9422`)
-* **CTest Suite:** `18 / 18` passed (unit tests, coverage boost suite, ISO C++23 clauses, `25/25` differential oracle cases across `-O0` and `-O2`, higher-half QEMU `x86-64` kernel boot)
+Latest verified gate metrics (Phase 4):
+* **Doxygen Coverage:** `1420 / 1420` entities (`100.00%`, `WARN_AS_ERROR=YES`)
+* **ASD-STE100 Linter:** `0` violations across `1,771` descriptions and `29` diagnostics
+* **Test Coverage (GCC `gcov`):** `83.07%` lines (`13053/15713`), `99.29%` functions (`422/425`), `69.16%` logical branches (`8975/12978`)
+* **CTest Suite:** `20 / 20` passed (unit tests, SSE2 floating-point suite, core C++23 suite, `21` ISO C++23 clauses, `36/36` differential oracle cases across `-O0` and `-O2`, `ET_REL` `double` 8-arg SysV ABI cross-link, higher-half QEMU `x86-64` kernel boot)
 
 ---
 

@@ -339,6 +339,213 @@ PHASE3_CASES = [
     ),
 ]
 
+PHASE4_CASES = [
+    (
+        "p4_float_double_sse2",
+        "int main() {\n"
+        "  float a = 3.5f;\n"
+        "  double b = 4.25;\n"
+        "  double c = static_cast<double>(a) * b;\n"
+        "  int r = static_cast<int>(c * 2.0);\n"
+        "  double neg = -1.5;\n"
+        "  if (neg < 0.0 && c > 10.0) { return r + 5; }\n"
+        "  return r;\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "p4_nan_unordered",
+        "int main() {\n"
+        "  double z = 0.0;\n"
+        "  double nan = z / z;\n"
+        "  int bits = 0;\n"
+        "  if (nan == nan) bits += 1;\n"
+        "  if (nan != nan) bits += 2;\n"
+        "  if (nan < 1.0) bits += 4;\n"
+        "  if (nan > -1.0) bits += 8;\n"
+        "  return bits;\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "p4_sysv_fp_int_stack_abi",
+        "double mix10fp(double a0, double a1, double a2, double a3, double a4,\n"
+        "               double a5, double a6, double a7, double s8, double s9) {\n"
+        "  return a0 + a1 * 2.0 + a2 + a3 + a4 + a5 + a6 + a7 + s8 * 3.0 + s9;\n"
+        "}\n"
+        "long sum8int(long a0, long a1, long a2, long a3, long a4, long a5, long s6, long s7) {\n"
+        "  return a0 + a1 + a2 + a3 + a4 + a5 + s6 * 2 + s7 * 3;\n"
+        "}\n"
+        "int main() {\n"
+        "  double d = mix10fp(1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0);\n"
+        "  long s = sum8int(1, 2, 3, 4, 5, 6, 7, 8);\n"
+        "  return (static_cast<int>(d) + static_cast<int>(s)) & 0xFF;\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "p4_switch_dowhile_goto",
+        "int step(int k) {\n"
+        "  int out = 0;\n"
+        "  switch (k) {\n"
+        "  case 1: out += 5;\n"
+        "  case 2: out += 10; break;\n"
+        "  case 3: out += 40; break;\n"
+        "  default: out += 7; break;\n"
+        "  }\n"
+        "  return out;\n"
+        "}\n"
+        "int main() {\n"
+        "  int acc = step(1) + step(2) + step(9);\n"
+        "  int d = 0;\n"
+        "  do { ++d; } while (d < 4);\n"
+        "  goto finish;\n"
+        "  acc += 99;\n"
+        "finish:\n"
+        "  return acc + d;\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "p4_range_for_array",
+        "#include <array>\n"
+        "int main() {\n"
+        "  int raw[4] = { 3, 5, 7, 9 };\n"
+        "  int s = 0;\n"
+        "  for (int v : raw) { s += v; }\n"
+        "  std::array<int, 3> a;\n"
+        "  a[0] = 2; a[1] = 4; a[2] = 6;\n"
+        "  for (auto& e : a) { e *= 2; }\n"
+        "  for (auto e : a) { s += e; }\n"
+        "  return s;\n"
+        "}\n",
+        True,
+        True,
+    ),
+    (
+        "p4_raii_destructors",
+        "int trace = 0;\n"
+        "struct Item {\n"
+        "  int id;\n"
+        "  Item(int x) : id(x) {}\n"
+        "  ~Item() { trace = trace * 10 + id; }\n"
+        "};\n"
+        "int scoped() {\n"
+        "  Item a(1);\n"
+        "  { Item b(2); }\n"
+        "  Item c(3);\n"
+        "  return 5;\n"
+        "}\n"
+        "int main() {\n"
+        "  int r = scoped();\n"
+        "  return (trace == 231) ? (r + 17) : 1;\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "p4_new_delete_dynamic",
+        "int hits = 0;\n"
+        "struct Box {\n"
+        "  int v;\n"
+        "  Box(int x) : v(x) {}\n"
+        "  ~Box() { hits += v; }\n"
+        "};\n"
+        "int main() {\n"
+        "  Box* p = new Box(19);\n"
+        "  int val = p->v;\n"
+        "  delete p;\n"
+        "  int* arr = new int[3];\n"
+        "  arr[0] = 4; arr[1] = 5; arr[2] = 6;\n"
+        "  int s = arr[0] + arr[1] + arr[2];\n"
+        "  delete[] arr;\n"
+        "  return val + hits + s;\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "p4_overload_resolution",
+        "int ov(int x) { return x + 1; }\n"
+        "int ov(double x) { return static_cast<int>(x) + 20; }\n"
+        "struct Pair {\n"
+        "  int k;\n"
+        "  Pair(int x) : k(x) {}\n"
+        "  int get() { return k + 2; }\n"
+        "  int get() const { return k + 50; }\n"
+        "};\n"
+        "int main() {\n"
+        "  Pair a(3);\n"
+        "  const Pair b(4);\n"
+        "  return ov('A') + ov(2.5f) + a.get() + b.get();\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "p4_operator_overloading",
+        "struct Pt {\n"
+        "  int x;\n"
+        "  int y;\n"
+        "  Pt(int a, int b) : x(a), y(b) {}\n"
+        "  Pt operator+(const Pt& r) const { return Pt(x + r.x, y + r.y); }\n"
+        "  Pt& operator+=(const Pt& r) { x += r.x; y += r.y; return *this; }\n"
+        "  Pt operator++(int) { Pt t(x, y); ++x; ++y; return t; }\n"
+        "  int operator()(int s) const { return (x + y) * s; }\n"
+        "};\n"
+        "Pt operator*(const Pt& p, int k) { return Pt(p.x * k, p.y * k); }\n"
+        "int main() {\n"
+        "  Pt a(1, 2); Pt b(3, 4);\n"
+        "  Pt c = (a + b) * 2;\n"
+        "  c += Pt(1, 1);\n"
+        "  Pt prev = c++;\n"
+        "  return prev(1) + c(2);\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "p4_lambdas_captures",
+        "template <typename F>\n"
+        "int run_fn(F f, int a) { return f(a); }\n"
+        "int main() {\n"
+        "  int x = 10;\n"
+        "  int y = 20;\n"
+        "  auto add_xy = [=](int k) { return x + y + k; };\n"
+        "  auto mut_y = [&](int k) { y += k; return y; };\n"
+        "  int r1 = run_fn([x](int a) { return x * a; }, 3);\n"
+        "  int r2 = add_xy(5);\n"
+        "  int r3 = mut_y(7);\n"
+        "  return r1 + r2 + r3;\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "p4_preprocessor_macros_if",
+        "#define MUL(a, b) ((a) * (b))\n"
+        "#define JOIN(x, y) x##y\n"
+        "#define S(x) #x\n"
+        "#define LVL 5\n"
+        "#if defined(LVL) && ((LVL * 3 - 1) == 14) && !(1 & 2)\n"
+        "int branch_val = 9;\n"
+        "#else\n"
+        "int branch_val = 1;\n"
+        "#endif\n"
+        "int main() {\n"
+        "  int JOIN(v_, 1) = MUL(2 + 1, 4);\n"
+        "  const char* msg = S(ok);\n"
+        "  return branch_val + v_1 + (msg[0] == 'o' ? 3 : 0);\n"
+        "}\n",
+        False,
+        False,
+    ),
+]
+
 
 def run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, capture_output=True, text=True, check=False)
@@ -386,6 +593,14 @@ def main() -> int:
                 ["-nostdinc++", "-I", str(stdlib_dir)] if host_std else [],
             )
             for name, src, posix_std, host_std in PHASE3_CASES
+        ] + [
+            (
+                name,
+                src,
+                ["-I", str(stdlib_dir)] if posix_std else [],
+                ["-nostdinc++", "-I", str(stdlib_dir)] if host_std else [],
+            )
+            for name, src, posix_std, host_std in PHASE4_CASES
         ]
 
         for name, src, posix_flags, host_flags in all_cases:
@@ -467,6 +682,44 @@ def main() -> int:
             print(f"Cross-linked ABI binary returned {exec_res.returncode}", file=sys.stderr)
             return 1
         print("[ORACLE PASS] ET_REL readelf + objdump + clang++ SysV/Itanium cross-link")
+
+        # 2b. Audit ET_REL double 8-arg SysV AMD64 ABI cross-link & SSE2 disassembly.
+        fp_src = tmp_dir / "abi_fp_lib.cpp"
+        fp_src.write_text(
+            "extern \"C\" double sum8_fp(double a0, double a1, double a2, double a3,\n"
+            "                          double a4, double a5, double a6, double a7) {\n"
+            "  return a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        fp_obj = tmp_dir / "abi_fp_lib.o"
+        fp_comp = run_cmd([str(posixcc), "--mode=hosted", "--emit-obj", str(fp_src), "-o", str(fp_obj)])
+        if fp_comp.returncode != 0:
+            print(f"FP ET_REL compile failed: {fp_comp.stderr}", file=sys.stderr)
+            return 1
+        fp_objdump = run_cmd(["objdump", "-d", "-M", "intel", str(fp_obj)])
+        if fp_objdump.returncode != 0 or "(bad)" in fp_objdump.stdout or "xmm" not in fp_objdump.stdout:
+            print(f"FP objdump SSE2 audit failed:\n{fp_objdump.stdout}", file=sys.stderr)
+            return 1
+        fp_harness = tmp_dir / "abi_fp_harness.cpp"
+        fp_harness.write_text(
+            "extern \"C\" double sum8_fp(double, double, double, double, double, double, double, double);\n"
+            "int main() {\n"
+            "  double s = sum8_fp(1.25, 2.25, 3.5, 4.0, 5.0, 6.0, 7.0, 8.0);\n"
+            "  return static_cast<int>(s);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        fp_linked = tmp_dir / "abi_fp_linked"
+        fp_link = run_cmd(["/usr/bin/clang++", "-std=c++23", str(fp_harness), str(fp_obj), "-o", str(fp_linked)])
+        if fp_link.returncode != 0:
+            print(f"FP Cross-link with clang++ failed: {fp_link.stderr}", file=sys.stderr)
+            return 1
+        fp_rc = run_cmd([str(fp_linked)]).returncode
+        if fp_rc != 37:
+            print(f"FP Cross-linked ABI binary returned {fp_rc}, expected 37", file=sys.stderr)
+            return 1
+        print("[ORACLE PASS] ET_REL double 8-arg SSE2 objdump + clang++ SysV ABI cross-link (exit=37)")
 
         # 3. Verify posixcc CLI negative argument & diagnostic paths.
         if run_cmd([str(posixcc)]).returncode != 2:
