@@ -1,0 +1,97 @@
+/**
+ * @file array
+ * @brief Sovereign C++23 fixed-size contiguous container std::array.
+ */
+#pragma once
+
+#include <cstddef>
+
+// [ISO/IEC 14882:2024 §24.3.7] Class template array.
+
+namespace std {
+
+/**
+ * @brief Fixed-capacity contiguous array wrapper with size N.
+ * @tparam T Element value type.
+ * @tparam N Number of elements stored inline.
+ */
+template <typename T, size_t N>
+struct array {
+    T elems_[N]; ///< Inline fixed-capacity element storage.
+
+    /**
+     * @brief Return mutable pointer to the first stored element.
+     * @return Pointer to underlying array storage.
+     */
+    constexpr T* data() noexcept
+    {
+        return elems_;
+    }
+
+    /**
+     * @brief Return constant pointer to the first stored element.
+     * @return Constant pointer to underlying array storage.
+     */
+    constexpr const T* data() const noexcept
+    {
+        return elems_;
+    }
+
+    /**
+     * @brief Return fixed element capacity of the array.
+     * @return Compile-time element count N.
+     */
+    constexpr size_t size() const noexcept
+    {
+        return N;
+    }
+
+    /**
+     * @brief Check if the array contains zero elements.
+     * @return True when N == 0.
+     */
+    constexpr bool empty() const noexcept
+    {
+        return N == 0UL;
+    }
+
+    /**
+     * @brief Access element at the given zero-based index.
+     * @param index Element index.
+     * @return Mutable reference to selected element.
+     */
+    constexpr T& operator[](size_t index) noexcept
+    {
+        return elems_[index];
+    }
+
+    /**
+     * @brief Access read-only element at the given zero-based index.
+     * @param index Element index.
+     * @return Constant reference to selected element.
+     */
+    constexpr const T& operator[](size_t index) const noexcept
+    {
+        return elems_[index];
+    }
+
+    /**
+     * @brief Access first element in the array.
+     * @return Mutable reference to index zero.
+     */
+    constexpr T& front() noexcept
+    {
+        return elems_[0];
+    }
+
+    /**
+     * @brief Access last element in the array.
+     * @return Mutable reference to index N - 1.
+     */
+    constexpr T& back() noexcept
+    {
+        return elems_[N - 1UL];
+    }
+};
+
+} // namespace std

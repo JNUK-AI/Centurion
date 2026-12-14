@@ -733,7 +733,7 @@ def render_html(metrics: dict) -> str:
   <section class="panel">
     <div class="panel-header">
       <h2 class="panel-title">Module-by-Module Doxygen &amp; GCC Coverage (Strict DAG Layers)</h2>
-      <div class="meta">Doxygen 1.16.1 XML + GCC gcov JSON v2 (lines, functions, non-throw branches; excluding C++ EH throw edges)</div>
+      <div class="meta">Doxygen 1.16.1 XML + GCC gcov JSON v2 (lines, functions, logical branches; C++ EH throw edges excluded via -fno-exceptions &amp; throw filter)</div>
     </div>
     <div id="moduleBars" style="margin-bottom:16px;"></div>
     <table>

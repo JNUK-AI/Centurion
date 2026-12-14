@@ -1,0 +1,185 @@
+/**
+ * @file string_view
+ * @brief Sovereign C++23 non-owning read-only character sequence view.
+ */
+#pragma once
+
+#include <cstddef>
+
+// [ISO/IEC 14882:2024 §23.3] String view class std::string_view.
+
+namespace std {
+
+/**
+ * @brief Non-owning constant view over a contiguous char array.
+ */
+class string_view {
+public:
+    /// Element character type.
+    using value_type = char;
+    /// Unsigned length type.
+    using size_type = size_t;
+
+    /**
+     * @brief Construct an empty string view.
+     */
+    constexpr string_view() noexcept
+        : data_(nullptr)
+        , size_(0UL)
+    {
+    }
+
+    /**
+     * @brief Construct a view from a character pointer and explicit length.
+     * @param str Pointer to first character.
+     * @param count Character count.
+     */
+    constexpr string_view(const char* str, size_t count) noexcept
+        : data_(str)
+        , size_(count)
+    {
+    }
+
+    /**
+     * @brief Construct a view from a null-terminated C string.
+     * @param str Null-terminated character pointer.
+     */
+    constexpr string_view(const char* str) noexcept
+        : data_(str)
+        , size_(0UL)
+    {
+        if (str != nullptr) {
+            size_t len = 0UL;
+            while (str[len] != '\0') {
+                ++len;
+            }
+            size_ = len;
+        }
+    }
+
+    /**
+     * @brief Return underlying constant character pointer.
+     * @return Pointer to first character.
+     */
+    constexpr const char* data() const noexcept
+    {
+        return data_;
+    }
+
+    /**
+     * @brief Return character length of this view.
+     * @return Byte count.
+     */
+    constexpr size_t size() const noexcept
+    {
+        return size_;
+    }
+
+    /**
+     * @brief Return character length of this view.
+     * @return Byte count.
+     */
+    constexpr size_t length() const noexcept
+    {
+        return size_;
+    }
+
+    /**
+     * @brief Check if this view has zero length.
+     * @return True when empty.
+     */
+    constexpr bool empty() const noexcept
+    {
+        return size_ == 0UL;
+    }
+
+    /**
+     * @brief Read character at zero-based index.
+     * @param index Character offset.
+     * @return Character value at index.
+     */
+    constexpr char operator[](size_t index) const noexcept
+    {
+        return data_[index];
+    }
+
+    /**
+     * @brief Return a sub-view starting at pos with at most count bytes.
+     * @param pos Starting character offset.
+     * @param count Maximum length to include.
+     * @return Sliced string_view.
+     */
+    constexpr string_view substr(size_t pos, size_t count) const noexcept
+    {
+        string_view out;
+        if (pos < size_) {
+            size_t avail = size_ - pos;
+            size_t take = count < avail ? count : avail;
+            out.data_ = data_ + pos;
+            out.size_ = take;
+        }
+        return out;
+    }
+
+    /**
+     * @brief Check if this view starts with the given null-terminated prefix.
+     * @param prefix Null-terminated prefix string.
+     * @return True when leading bytes match prefix.
+     */
+    constexpr bool starts_with(const char* prefix) const noexcept
+    {
+        if (prefix == nullptr) {
+            return true;
+        }
+        size_t i = 0UL;
+        while (prefix[i] != '\0') {
+            if (i >= size_ || data_[i] != prefix[i]) {
+                return false;
+            }
+            ++i;
+        }
+        return true;
+    }
+
+    /**
+     * @brief Compare two string_view values for exact character equality.
+     * @param other Other view to compare against.
+     * @return True when lengths and all bytes match.
+     */
+    constexpr bool operator==(const string_view& other) const noexcept
+    {
+        if (size_ != other.size_) {
+            return false;
+        }
+        for (size_t i = 0UL; i < size_; ++i) {
+            if (data_[i] != other.data_[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * @brief Compare two string_view values for inequality.
+     * @param other Other view to compare against.
+     * @return True when lengths or any byte differ.
+     */
+    constexpr bool operator!=(const string_view& other) const noexcept
+    {
+        if (size_ != other.size_) {
+            return true;
+        }
+        for (size_t i = 0UL; i < size_; ++i) {
+            if (data_[i] != other.data_[i]) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+private:
+    const char* data_; ///< Pointer to character data.
+    size_t size_; ///< Number of characters in the view.
+};
+
+} // namespace std

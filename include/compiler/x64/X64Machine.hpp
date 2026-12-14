@@ -215,6 +215,7 @@ enum class X64Mnemonic {
     Mfence, ///< Full memory fence barrier.
     Cpuid, ///< CPU identification leaf query.
     Rdtsc, ///< Read 64-bit time-stamp counter into EDX:EAX.
+    Syscall, ///< Fast system call instruction (0F 05).
     Ret ///< Near return from procedure.
 };
 
@@ -280,6 +281,14 @@ public:
      * @return Lowered X64Module ready for MIRVerifier.
      */
     X64Module lower(const SSAModule& ssa) const;
+
+    /**
+     * @brief Run target-specific x86-64 MIR peephole optimizations.
+     * @param mir Lowered X64Module to optimize in place.
+     * @param level Optimization level (O0, O1, or O2).
+     * @return Count of eliminated or compacted machine instructions.
+     */
+    static uint32_t optimizeMIR(X64Module& mir, OptLevel level);
 
 private:
     const TargetInfo& target_; ///< Active target configuration.

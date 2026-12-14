@@ -26,6 +26,15 @@ enum class CodeModel {
 };
 
 /**
+ * @brief Optimization pipeline level for SSA and x86-64 MIR passes.
+ */
+enum class OptLevel : uint8_t {
+    O0, ///< No optimization passes enabled.
+    O1, ///< Local Mem2Reg, constant folding, CSE, DCE, CFG cleanup, and peephole.
+    O2 ///< Full optimization including leaf function inlining.
+};
+
+/**
  * @brief LP64 primitive type sizes, alignments, and stack constraints.
  */
 struct DataLayout {

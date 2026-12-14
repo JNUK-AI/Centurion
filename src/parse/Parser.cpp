@@ -99,6 +99,8 @@ Parser::Parser(const std::vector<Token>& tokens, ASTContext& context, Diagnostic
 TranslationUnit* Parser::parseTranslationUnit()
 {
     pendingTemplates_.clear();
+    pendingStructs_.clear();
+    parsingExport_ = false;
     auto* tu = context_.create<TranslationUnit>();
     if (!tokens_.empty()) {
         tu->location = tokens_[0].location;
@@ -108,6 +110,10 @@ TranslationUnit* Parser::parseTranslationUnit()
         if (!parseTopLevelItem(tu, LinkageKind::CPlusPlus)) {
             return nullptr;
         }
+        for (StructDecl* nestedSd : pendingStructs_) {
+            tu->structs.push_back(nestedSd);
+        }
+        pendingStructs_.clear();
     }
     for (TemplateDecl* td : pendingTemplates_) {
         tu->templates.push_back(td);
@@ -118,6 +124,118 @@ TranslationUnit* Parser::parseTranslationUnit()
 bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
 {
     if (match(TokenKind::Semicolon)) {
+        return true;
+    }
+
+    auto parseDottedModuleName = [&]() -> std::string {
+        if (!check(TokenKind::Identifier)) {
+            reportError(DiagnosticId::ExpectedToken, current().location, "module name");
+            return "";
+        }
+        std::string name = advance().lexeme;
+        while (match(TokenKind::Dot)) {
+            if (!check(TokenKind::Identifier)) {
+                reportError(DiagnosticId::ExpectedToken, current().location, "module segment");
+                return "";
+            }
+            name.push_back('.');
+            name.append(advance().lexeme);
+        }
+        if (match(TokenKind::Colon)) {
+            if (!check(TokenKind::Identifier)) {
+                reportError(DiagnosticId::ExpectedToken, current().location, "partition name");
+                return "";
+            }
+            name.push_back(':');
+            name.append(advance().lexeme);
+        }
+        return name;
+    };
+
+    if (match(TokenKind::KwExport)) {
+        const SourceLocation expLoc = current().location;
+        if (check(TokenKind::Identifier) && current().lexeme == "module"
+            && peekToken(1).kind == TokenKind::Identifier) {
+            advance();
+            const std::string mName = parseDottedModuleName();
+            if (mName.empty() || !expect(TokenKind::Semicolon, ";")) {
+                return false;
+            }
+            auto* md = context_.create<ModuleDecl>();
+            md->location = expLoc;
+            md->moduleName = mName;
+            md->isInterface = true;
+            md->isPartition = (mName.find(':') != std::string::npos);
+            tu->moduleDecl = md;
+            return true;
+        }
+        if (check(TokenKind::Identifier) && current().lexeme == "import"
+            && peekToken(1).kind == TokenKind::Identifier) {
+            advance();
+            const std::string mName = parseDottedModuleName();
+            if (mName.empty() || !expect(TokenKind::Semicolon, ";")) {
+                return false;
+            }
+            auto* imp = context_.create<ImportDecl>();
+            imp->location = expLoc;
+            imp->moduleName = mName;
+            imp->isExported = true;
+            tu->imports.push_back(imp);
+            return true;
+        }
+        if (match(TokenKind::LBrace)) {
+            const bool prevExport = parsingExport_;
+            parsingExport_ = true;
+            while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+                if (!parseTopLevelItem(tu, defaultLinkage)) {
+                    parsingExport_ = prevExport;
+                    return false;
+                }
+            }
+            parsingExport_ = prevExport;
+            return expect(TokenKind::RBrace, "}");
+        }
+        const bool prevExport = parsingExport_;
+        parsingExport_ = true;
+        const bool ok = parseTopLevelItem(tu, defaultLinkage);
+        parsingExport_ = prevExport;
+        return ok;
+    }
+
+    if (check(TokenKind::Identifier) && current().lexeme == "module"
+        && peekToken(1).kind == TokenKind::Identifier
+        && (peekToken(2).kind == TokenKind::Semicolon || peekToken(2).kind == TokenKind::Dot
+            || peekToken(2).kind == TokenKind::Colon)) {
+        const SourceLocation modLoc = current().location;
+        advance();
+        const std::string mName = parseDottedModuleName();
+        if (mName.empty() || !expect(TokenKind::Semicolon, ";")) {
+            return false;
+        }
+        auto* md = context_.create<ModuleDecl>();
+        md->location = modLoc;
+        md->moduleName = mName;
+        md->isInterface = false;
+        md->isPartition = (mName.find(':') != std::string::npos);
+        tu->moduleDecl = md;
+        return true;
+    }
+
+    if (check(TokenKind::Identifier) && current().lexeme == "import"
+        && peekToken(1).kind == TokenKind::Identifier
+        && (peekToken(2).kind == TokenKind::Semicolon || peekToken(2).kind == TokenKind::Dot
+            || peekToken(2).kind == TokenKind::Colon)) {
+        const SourceLocation impLoc = current().location;
+        advance();
+        const std::string mName = parseDottedModuleName();
+        if (mName.empty() || !expect(TokenKind::Semicolon, ";")) {
+            return false;
+        }
+        auto* imp = context_.create<ImportDecl>();
+        imp->location = impLoc;
+        imp->moduleName = mName;
+        imp->isExported = parsingExport_;
+        tu->imports.push_back(imp);
         return true;
     }
 
@@ -144,6 +262,7 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
             return false;
         }
         tu->aliases.push_back(alias);
+        alias->isExported = parsingExport_;
         return true;
     }
 
@@ -152,6 +271,7 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
         if (alias == nullptr) {
             return false;
         }
+        alias->isExported = parsingExport_;
         tu->aliases.push_back(alias);
         return true;
     }
@@ -204,6 +324,7 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
             if (sd == nullptr) {
                 return false;
             }
+            sd->isExported = parsingExport_;
             tu->structs.push_back(sd);
             return true;
         }
@@ -406,6 +527,7 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu)
         if (cd->constraintExpr == nullptr || !expect(TokenKind::Semicolon, ";")) {
             return false;
         }
+        cd->isExported = parsingExport_;
         knownConceptNames_.push_back(cd->name);
         knownConceptNames_.push_back(cd->qualifiedName);
         tu->concepts.push_back(cd);
@@ -421,6 +543,8 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu)
         }
         tmpl->name = sd->name;
         tmpl->qualifiedName = sd->qualifiedName;
+        tmpl->isExported = parsingExport_;
+        sd->isExported = parsingExport_;
         tmpl->templatedStruct = sd;
         tmpl->specializationArgs = sd->templateSpecArgs;
         if (!tmpl->specializationArgs.empty() && !tmpl->isExplicitSpecialization) {
@@ -482,6 +606,8 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu)
         }
         tmpl->name = fn->name;
         tmpl->qualifiedName = fn->qualifiedName;
+        tmpl->isExported = parsingExport_;
+        fn->isExported = parsingExport_;
         tmpl->templatedFunction = fn;
         tu->templates.push_back(tmpl);
         return true;
@@ -490,6 +616,8 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu)
         GlobalVarDecl* gv = scratch.globals[0];
         tmpl->name = gv->name;
         tmpl->qualifiedName = gv->qualifiedName;
+        tmpl->isExported = parsingExport_;
+        gv->isExported = parsingExport_;
         tmpl->templatedVar = gv;
         tu->templates.push_back(tmpl);
         knownTypeNames_.push_back(tmpl->name);
@@ -581,6 +709,30 @@ StructDecl* Parser::parseStructDecl(bool isClass)
             continue;
         }
 
+        // Nested struct or class declaration: struct promise_type { ... };
+        if (check(TokenKind::KwStruct) || check(TokenKind::KwClass)) {
+            const bool nestedIsClass = check(TokenKind::KwClass);
+            const size_t saved = cursor_;
+            advance();
+            bool dummyPacked = false;
+            parseAttributes(dummyPacked);
+            if (check(TokenKind::Identifier)
+                && (peekToken(1).kind == TokenKind::LBrace || peekToken(1).kind == TokenKind::Semicolon
+                    || peekToken(1).kind == TokenKind::Colon || peekToken(1).kind == TokenKind::KwFinal)) {
+                cursor_ = saved;
+                namespaceStack_.push_back(baseName);
+                StructDecl* nested = parseStructDecl(nestedIsClass);
+                namespaceStack_.pop_back();
+                if (nested == nullptr) {
+                    return nullptr;
+                }
+                nested->isExported = parsingExport_;
+                pendingStructs_.push_back(nested);
+                continue;
+            }
+            cursor_ = saved;
+        }
+
         // Constructor: StructName(...) [: member_(arg)] { ... }
         if (check(TokenKind::Identifier) && current().lexeme == baseName && peekToken(1).kind == TokenKind::LParen) {
             auto* ctor = context_.create<FunctionDecl>();
@@ -592,8 +744,13 @@ StructDecl* Parser::parseStructDecl(bool isClass)
             ctor->isConstructor = true;
             ctor->isMemberMethod = true;
             ctor->ownerStruct = sd->qualifiedName;
+            ctor->scopeNamespaces = namespaceStack_;
+            ctor->scopeNamespaces.push_back(sd->qualifiedName);
             if (!expect(TokenKind::LParen, "(") || !parseParamList(ctor->params, false)) {
                 return nullptr;
+            }
+            if (match(TokenKind::KwNoexcept)) {
+                ctor->isNoexcept = true;
             }
             if (match(TokenKind::Colon)) {
                 while (true) {
@@ -676,6 +833,8 @@ StructDecl* Parser::parseStructDecl(bool isClass)
             ctor->isConstexpr = isConstexpr;
             ctor->isMemberMethod = true;
             ctor->ownerStruct = sd->qualifiedName;
+            ctor->scopeNamespaces = namespaceStack_;
+            ctor->scopeNamespaces.push_back(sd->qualifiedName);
             if (!expect(TokenKind::LParen, "(")) {
                 return nullptr;
             }
@@ -699,6 +858,9 @@ StructDecl* Parser::parseStructDecl(bool isClass)
             }
             if (!expect(TokenKind::RParen, ")")) {
                 return nullptr;
+            }
+            if (match(TokenKind::KwNoexcept)) {
+                ctor->isNoexcept = true;
             }
             if (match(TokenKind::Colon)) {
                 while (true) {
@@ -784,6 +946,8 @@ StructDecl* Parser::parseStructDecl(bool isClass)
             method->isVirtual = isVirtual;
             method->isMemberMethod = !isStatic;
             method->ownerStruct = sd->qualifiedName;
+            method->scopeNamespaces = namespaceStack_;
+            method->scopeNamespaces.push_back(sd->qualifiedName);
 
             if (!parseParamList(method->params, !isStatic)) {
                 return nullptr;
@@ -850,11 +1014,14 @@ StructDecl* Parser::parseStructDecl(bool isClass)
 
         // Data member or static constexpr constant.
         if (match(TokenKind::LBracket)) {
-            if (!check(TokenKind::IntLiteral)) {
+            if (check(TokenKind::IntLiteral)) {
+                memberType.arrayLength = static_cast<uint64_t>(advance().intValue);
+            } else if (check(TokenKind::Identifier)) {
+                memberType.arrayLengthParam = advance().lexeme;
+            } else {
                 reportError(DiagnosticId::ExpectedExpression, current().location, "array length");
                 return nullptr;
             }
-            memberType.arrayLength = static_cast<uint64_t>(advance().intValue);
             if (!expect(TokenKind::RBracket, "]")) {
                 return nullptr;
             }
@@ -1068,6 +1235,7 @@ bool Parser::parseFunctionOrGlobal(
         fn->isInline = isInline;
         fn->isConstexpr = isConstexpr;
         fn->isConsteval = isConsteval;
+        fn->isExported = parsingExport_;
         fn->scopeNamespaces = namespaceStack_;
 
         if (!parseParamList(fn->params, true)) {
@@ -1108,6 +1276,7 @@ bool Parser::parseFunctionOrGlobal(
     gv->isStatic = isStatic;
     gv->isConstexpr = isConstexpr;
     gv->isExtern = isExtern;
+    gv->isExported = parsingExport_;
 
     if (match(TokenKind::LBracket)) {
         if (!check(TokenKind::RBracket)) {
@@ -1374,16 +1543,6 @@ bool Parser::parseType(Type& outType)
     return true;
 }
 
-bool Parser::parseType(TypeKind& outType)
-{
-    Type full;
-    if (!parseType(full)) {
-        return false;
-    }
-    outType = full.toTypeKind();
-    return true;
-}
-
 bool Parser::parseQualifiedName(
     std::vector<std::string>& outScopes,
     std::vector<std::vector<Type>>& outScopeArgs,
@@ -1521,7 +1680,8 @@ bool Parser::looksLikeDeclaration()
         || check(TokenKind::KwVolatile) || check(TokenKind::KwInt) || check(TokenKind::KwLong)
         || check(TokenKind::KwShort) || check(TokenKind::KwChar) || check(TokenKind::KwSigned)
         || check(TokenKind::KwUnsigned) || check(TokenKind::KwBool) || check(TokenKind::KwStruct)
-        || check(TokenKind::KwClass) || check(TokenKind::KwEnum) || check(TokenKind::KwAuto)) {
+        || check(TokenKind::KwClass) || check(TokenKind::KwEnum) || check(TokenKind::KwAuto)
+        || (check(TokenKind::KwVoid) && peekToken(1).kind == TokenKind::Star)) {
         return true;
     }
     if (!check(TokenKind::Identifier)) {
@@ -1565,6 +1725,21 @@ Stmt* Parser::parseStatement()
             return nullptr;
         }
         return ret;
+    }
+
+    if (match(TokenKind::KwCoReturn)) {
+        auto* cret = context_.create<CoReturnStmt>();
+        cret->location = current().location;
+        if (!check(TokenKind::Semicolon)) {
+            cret->value = parseExpression();
+            if (cret->value == nullptr) {
+                return nullptr;
+            }
+        }
+        if (!expect(TokenKind::Semicolon, ";")) {
+            return nullptr;
+        }
+        return cret;
     }
 
     // [ISO/IEC 14882:2024 §8.5.2] Selection statements: if [!] consteval or if (condition).
@@ -1937,6 +2112,18 @@ Expr* Parser::parseExpression()
 
 Expr* Parser::parseAssignment()
 {
+    if (match(TokenKind::KwCoYield)) {
+        const SourceLocation loc = current().location;
+        Expr* val = parseAssignment();
+        if (val == nullptr) {
+            return nullptr;
+        }
+        auto* cy = context_.create<CoYieldExpr>();
+        cy->location = loc;
+        cy->value = val;
+        return cy;
+    }
+
     if (match(TokenKind::KwThrow)) {
         auto* te = context_.create<ThrowExpr>();
         te->location = current().location;
@@ -2253,6 +2440,18 @@ Expr* Parser::parseUnary()
         inc->isPrefix = true;
         inc->operand = operand;
         return inc;
+    }
+
+    if (match(TokenKind::KwCoAwait)) {
+        const SourceLocation loc = current().location;
+        Expr* op = parseUnary();
+        if (op == nullptr) {
+            return nullptr;
+        }
+        auto* ca = context_.create<CoAwaitExpr>();
+        ca->location = loc;
+        ca->operand = op;
+        return ca;
     }
 
     if (check(TokenKind::Minus) || check(TokenKind::Tilde) || check(TokenKind::Bang)
@@ -2572,6 +2771,42 @@ Expr* Parser::parsePrimary()
         std::vector<Type> tArgs;
         if (!parseQualifiedName(scopes, scopeArgs, name, tArgs)) {
             return nullptr;
+        }
+
+        std::string fullName;
+        for (size_t i = 0; i < scopes.size(); ++i) {
+            if (i > 0) {
+                fullName.append("::");
+            }
+            fullName.append(scopes[i]);
+        }
+        if (!fullName.empty()) {
+            fullName.append("::");
+        }
+        fullName.append(name);
+
+        const bool isTypeInit = std::find(knownTypeNames_.begin(), knownTypeNames_.end(), name) != knownTypeNames_.end()
+            || std::find(knownTypeNames_.begin(), knownTypeNames_.end(), fullName) != knownTypeNames_.end();
+        if (check(TokenKind::LBrace) && isTypeInit) {
+            advance();
+            auto* init = context_.create<InitListExpr>();
+            init->location = loc;
+            init->typeName = fullName;
+            init->templateArgs = std::move(tArgs);
+            while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+                Expr* elem = parseExpression();
+                if (elem == nullptr) {
+                    return nullptr;
+                }
+                init->elements.push_back(elem);
+                if (!match(TokenKind::Comma)) {
+                    break;
+                }
+            }
+            if (!expect(TokenKind::RBrace, "}")) {
+                return nullptr;
+            }
+            return init;
         }
 
         if (scopes.empty() && tArgs.empty()) {

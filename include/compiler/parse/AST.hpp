@@ -247,6 +247,8 @@ struct SubscriptExpr : Expr {
  * @brief Brace initializer list expression ({ e0, e1, ... }).
  */
 struct InitListExpr : Expr {
+    std::string typeName; ///< Optional explicit aggregate struct type name.
+    std::vector<Type> templateArgs; ///< Optional explicit template arguments.
     std::vector<Expr*> elements; ///< Ordered element initializer expressions.
 };
 
@@ -281,6 +283,27 @@ struct VarDeclStmt : Stmt {
  */
 struct ReturnStmt : Stmt {
     Expr* value { nullptr }; ///< Return value expression, or nullptr for void.
+};
+
+/**
+ * @brief Coroutine co_return statement.
+ */
+struct CoReturnStmt : Stmt {
+    Expr* value { nullptr }; ///< Optional operand passed to return_value or return_void.
+};
+
+/**
+ * @brief Coroutine co_yield suspension expression.
+ */
+struct CoYieldExpr : Expr {
+    Expr* value { nullptr }; ///< Yielded operand expression.
+};
+
+/**
+ * @brief Coroutine co_await suspension expression.
+ */
+struct CoAwaitExpr : Expr {
+    Expr* operand { nullptr }; ///< Awaitable operand expression.
 };
 
 /**
@@ -478,6 +501,9 @@ struct FunctionDecl : ASTNode {
     bool isNoexcept { false }; ///< True when noexcept specifier is active.
     int32_t vtableSlot { -1 }; ///< Assigned primary vtable slot index, or -1 if non-virtual.
     Expr* requiresClause { nullptr }; ///< Optional trailing requires constraint expression.
+    bool isExported { false }; ///< True when declaration is exported from a C++23 module.
+    bool isCoroutine { false }; ///< True when body uses co_await, co_yield, or co_return.
+    std::string promiseStructName; ///< Qualified coroutine promise_type struct name.
     std::string ownerStruct; ///< Qualified owning struct name for methods.
     std::vector<std::string> scopeNamespaces; ///< Enclosing namespace components.
 };
@@ -511,6 +537,7 @@ struct StructDecl : ASTNode {
     uint64_t sizeBytes { 0 }; ///< Total SysV ABI struct size in bytes.
     uint64_t alignBytes { 1 }; ///< Struct alignment requirement in bytes.
     bool isTemplateInstantiation { false }; ///< True for instantiated templates.
+    bool isExported { false }; ///< True when declaration is exported from a C++23 module.
 };
 
 /**
@@ -531,6 +558,7 @@ struct TypeAliasDecl : ASTNode {
     std::string name; ///< Unqualified alias name.
     std::string qualifiedName; ///< Namespace-qualified alias name.
     Type targetType; ///< Aliased target type.
+    bool isExported { false }; ///< True when declaration is exported from a C++23 module.
 };
 
 /**
@@ -545,6 +573,7 @@ struct GlobalVarDecl : ASTNode {
     bool isStatic { false }; ///< True if internal linkage.
     bool isConstexpr { false }; ///< True if constexpr constant.
     bool isExtern { false }; ///< True if extern declaration without storage.
+    bool isExported { false }; ///< True when declaration is exported from a C++23 module.
 };
 
 /**
@@ -564,6 +593,7 @@ struct ConceptDecl : ASTNode {
     std::string qualifiedName; ///< Namespace-qualified concept identifier.
     std::vector<TemplateParam> params; ///< Concept template parameters.
     Expr* constraintExpr { nullptr }; ///< Boolean constraint expression.
+    bool isExported { false }; ///< True when declaration is exported from a C++23 module.
     std::vector<std::string> scopeNamespaces; ///< Enclosing namespace components.
 };
 
@@ -583,13 +613,33 @@ struct TemplateDecl : ASTNode {
     FunctionDecl* templatedFunction { nullptr }; ///< Wrapped function template body.
     TypeAliasDecl* templatedAlias { nullptr }; ///< Wrapped alias template body.
     GlobalVarDecl* templatedVar { nullptr }; ///< Wrapped variable template body.
+    bool isExported { false }; ///< True when declaration is exported from a C++23 module.
     std::vector<std::string> scopeNamespaces; ///< Enclosing namespace components.
+};
+
+/**
+ * @brief C++20/23 module unit declaration (export module M; or module M;).
+ */
+struct ModuleDecl : ASTNode {
+    std::string moduleName; ///< Dotted module identifier name.
+    bool isInterface { false }; ///< True for export module interface unit.
+    bool isPartition { false }; ///< True for module partition declaration.
+};
+
+/**
+ * @brief C++20/23 module import directive ([export] import M;).
+ */
+struct ImportDecl : ASTNode {
+    std::string moduleName; ///< Imported dotted module identifier name.
+    bool isExported { false }; ///< True for export import re-export.
 };
 
 /**
  * @brief Root AST node representing one translation unit.
  */
 struct TranslationUnit : ASTNode {
+    ModuleDecl* moduleDecl { nullptr }; ///< Optional C++23 module unit declaration.
+    std::vector<ImportDecl*> imports; ///< Module import directives in declaration order.
     std::vector<FunctionDecl*> functions; ///< Top-level and instantiated functions.
     std::vector<GlobalVarDecl*> globals; ///< Top-level and namespace-scope variables.
     std::vector<StructDecl*> structs; ///< Struct and instantiated template definitions.

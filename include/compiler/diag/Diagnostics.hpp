@@ -40,6 +40,9 @@ enum class DiagnosticId {
     RttiDisabled, ///< Target configuration disables runtime type information.
     OverrideError, ///< Method override does not match a base virtual method.
     AbstractClassInstantiation, ///< Abstract class with pure virtual methods cannot be constructed.
+    ModuleNotFound, ///< Imported C++23 module interface file cannot be found.
+    ModulePrivateAccess, ///< External code accesses a non-exported module declaration.
+    InvalidCoroutine, ///< Coroutine function lacks valid promise_type contract.
     VerifierFailure ///< Internal IR or binary verifier failure.
 };
 

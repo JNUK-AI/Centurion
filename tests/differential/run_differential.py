@@ -257,6 +257,89 @@ PHASE2_CASES: list[tuple[str, str, list[str], list[str]]] = [
 ]
 
 
+PHASE3_CASES = [
+    (
+        "ssa_optimizer_loops_inlining",
+        "int mix_pair(int a, int b) {\n"
+        "  int t = a * 3 + b * 2;\n"
+        "  return t - 1;\n"
+        "}\n"
+        "int main() {\n"
+        "  int sum = 0;\n"
+        "  for (int i = 1; i <= 5; ++i) {\n"
+        "    int dup1 = mix_pair(i, 2);\n"
+        "    int dup2 = mix_pair(i, 2);\n"
+        "    if (0) { return 99; }\n"
+        "    sum = sum + (dup1 + dup2) / 2;\n"
+        "  }\n"
+        "  return sum;\n"
+        "}\n",
+        [],
+        [],
+    ),
+    (
+        "hosted_array_string_view_utility",
+        "#include <array>\n"
+        "#include <string_view>\n"
+        "#include <utility>\n"
+        "int main() {\n"
+        "  std::array<int, 3> a;\n"
+        "  a[0] = 4;\n"
+        "  a[1] = 11;\n"
+        "  a[2] = 19;\n"
+        "  std::swap(a[0], a[2]);\n"
+        "  std::pair<int, int> p(a[0], a[1]);\n"
+        "  std::string_view sv(\"posixos\");\n"
+        "  int bonus = sv.starts_with(\"posix\") ? 7 : 0;\n"
+        "  return p.first + p.second + a[2] + bonus;\n"
+        "}\n",
+        ["std"],
+        ["std"],
+    ),
+    (
+        "coroutine_generator_loop",
+        "#include <coroutine>\n"
+        "struct Gen {\n"
+        "  struct promise_type {\n"
+        "    int val;\n"
+        "    Gen get_return_object() {\n"
+        "      return Gen { std::coroutine_handle<promise_type>::from_promise(*this) };\n"
+        "    }\n"
+        "    std::suspend_always initial_suspend() { return {}; }\n"
+        "    std::suspend_always final_suspend() noexcept { return {}; }\n"
+        "    std::suspend_always yield_value(int v) {\n"
+        "      val = v;\n"
+        "      return {};\n"
+        "    }\n"
+        "    void return_void() {}\n"
+        "    void unhandled_exception() {}\n"
+        "  };\n"
+        "  std::coroutine_handle<promise_type> h;\n"
+        "  bool next() {\n"
+        "    if (!h.done()) { h.resume(); }\n"
+        "    return !h.done();\n"
+        "  }\n"
+        "  int value() const { return h.promise().val; }\n"
+        "};\n"
+        "Gen gen_vals(int n) {\n"
+        "  for (int i = 1; i <= n; ++i) {\n"
+        "    co_yield i * 3;\n"
+        "  }\n"
+        "  co_return;\n"
+        "}\n"
+        "int main() {\n"
+        "  Gen g = gen_vals(5);\n"
+        "  int acc = 0;\n"
+        "  while (g.next()) { acc = acc + g.value(); }\n"
+        "  g.h.destroy();\n"
+        "  return acc;\n"
+        "}\n",
+        ["std"],
+        [],
+    ),
+]
+
+
 def run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, capture_output=True, text=True, check=False)
 
@@ -295,37 +378,46 @@ def main() -> int:
                 ["-nostdinc++", "-I", str(stdlib_dir)] if host_std else [],
             )
             for name, src, posix_std, host_std in PHASE2_CASES
+        ] + [
+            (
+                name,
+                src,
+                ["-I", str(stdlib_dir)] if posix_std else [],
+                ["-nostdinc++", "-I", str(stdlib_dir)] if host_std else [],
+            )
+            for name, src, posix_std, host_std in PHASE3_CASES
         ]
 
         for name, src, posix_flags, host_flags in all_cases:
             src_path = tmp_dir / f"{name}.cpp"
             src_path.write_text(src, encoding="utf-8")
 
-            p_exe = tmp_dir / f"{name}.posix"
-            c_exe = tmp_dir / f"{name}.clang"
-            g_exe = tmp_dir / f"{name}.gcc"
+            for opt_flag in ("-O0", "-O2"):
+                p_exe = tmp_dir / f"{name}.{opt_flag}.posix"
+                c_exe = tmp_dir / f"{name}.{opt_flag}.clang"
+                g_exe = tmp_dir / f"{name}.{opt_flag}.gcc"
 
-            for tool_cmd in (
-                [str(posixcc), "--mode=hosted", "--emit-exe", *posix_flags, str(src_path), "-o", str(p_exe)],
-                ["/usr/bin/clang++", "-std=c++23", *host_flags, str(src_path), "-o", str(c_exe)],
-                ["/usr/bin/g++", "-std=c++23", *host_flags, str(src_path), "-o", str(g_exe)],
-            ):
-                res = run_cmd(tool_cmd)
-                if res.returncode != 0:
-                    print(f"[{name}] compile failed ({tool_cmd[0]}): {res.stderr}", file=sys.stderr)
+                for tool_cmd in (
+                    [str(posixcc), "--mode=hosted", "--emit-exe", opt_flag, *posix_flags, str(src_path), "-o", str(p_exe)],
+                    ["/usr/bin/clang++", "-std=c++23", opt_flag, *host_flags, str(src_path), "-o", str(c_exe)],
+                    ["/usr/bin/g++", "-std=c++23", opt_flag, *host_flags, str(src_path), "-o", str(g_exe)],
+                ):
+                    res = run_cmd(tool_cmd)
+                    if res.returncode != 0:
+                        print(f"[{name} {opt_flag}] compile failed ({tool_cmd[0]}): {res.stderr}", file=sys.stderr)
+                        return 1
+
+                p_rc = run_cmd([str(p_exe)]).returncode
+                c_rc = run_cmd([str(c_exe)]).returncode
+                g_rc = run_cmd([str(g_exe)]).returncode
+
+                if not (p_rc == c_rc == g_rc):
+                    print(
+                        f"[{name} {opt_flag}] differential mismatch: posixcc={p_rc}, clang++={c_rc}, g++={g_rc}",
+                        file=sys.stderr,
+                    )
                     return 1
-
-            p_rc = run_cmd([str(p_exe)]).returncode
-            c_rc = run_cmd([str(c_exe)]).returncode
-            g_rc = run_cmd([str(g_exe)]).returncode
-
-            if not (p_rc == c_rc == g_rc):
-                print(
-                    f"[{name}] differential mismatch: posixcc={p_rc}, clang++={c_rc}, g++={g_rc}",
-                    file=sys.stderr,
-                )
-                return 1
-            print(f"[ORACLE PASS] {name}: exit={p_rc} (posixcc == clang++ == g++)")
+                print(f"[ORACLE PASS] {name} ({opt_flag}): exit={p_rc} (posixcc == clang++ == g++)")
 
         # 2. Audit ET_REL object, Itanium mangling, objdump disassembly, and cross-linking.
         lib_src = tmp_dir / "abi_lib.cpp"

@@ -19,7 +19,7 @@ target_compile_options(
         -Wpedantic
         -Werror
         $<$<AND:$<BOOL:${COMPILER_ENABLE_DOC_WARNINGS}>,$<CXX_COMPILER_ID:Clang>>:-Wdocumentation;-Wdocumentation-unknown-command>
-        $<$<AND:$<BOOL:${COMPILER_ENABLE_COVERAGE}>,$<CXX_COMPILER_ID:GNU>>:-O0;-g;--coverage>
+        $<$<AND:$<BOOL:${COMPILER_ENABLE_COVERAGE}>,$<CXX_COMPILER_ID:GNU>>:-O0;-g;--coverage;-fno-exceptions>
 )
 target_link_options(
     compiler_options
@@ -61,6 +61,7 @@ target_link_libraries(compiler_hir PUBLIC compiler_options compiler_parse compil
 
 add_library(compiler_ssa STATIC
     src/ssa/SSA.cpp
+    src/ssa/SSAOptimizer.cpp
     src/ssa/SSAVerifier.cpp
 )
 target_link_libraries(compiler_ssa PUBLIC compiler_options compiler_hir compiler_diag)
@@ -135,6 +136,22 @@ add_test(NAME unit.phase2_cpp23_frontend COMMAND test_phase2_cpp23_frontend)
 add_executable(test_phase2_itanium_abi tests/unit/test_phase2_itanium_abi.cpp)
 target_link_libraries(test_phase2_itanium_abi PRIVATE compiler_driver)
 add_test(NAME unit.phase2_itanium_abi COMMAND test_phase2_itanium_abi)
+
+add_executable(test_phase3_ssa_optimizer tests/unit/test_phase3_ssa_optimizer.cpp)
+target_link_libraries(test_phase3_ssa_optimizer PRIVATE compiler_driver)
+add_test(NAME unit.phase3_ssa_optimizer COMMAND test_phase3_ssa_optimizer)
+
+add_executable(test_phase3_modules_coroutines tests/unit/test_phase3_modules_coroutines.cpp)
+target_link_libraries(test_phase3_modules_coroutines PRIVATE compiler_driver)
+add_test(NAME unit.phase3_modules_coroutines COMMAND test_phase3_modules_coroutines)
+
+add_executable(test_phase3_selfhost_hosted tests/unit/test_phase3_selfhost_hosted.cpp)
+target_link_libraries(test_phase3_selfhost_hosted PRIVATE compiler_driver)
+add_test(NAME unit.phase3_selfhost_hosted COMMAND test_phase3_selfhost_hosted)
+
+add_executable(test_coverage_boost tests/unit/test_coverage_boost.cpp)
+target_link_libraries(test_coverage_boost PRIVATE compiler_driver)
+add_test(NAME unit.coverage_boost COMMAND test_coverage_boost)
 
 add_executable(test_iso_clauses tests/clauses/test_iso_clauses.cpp)
 target_link_libraries(test_iso_clauses PRIVATE compiler_driver)

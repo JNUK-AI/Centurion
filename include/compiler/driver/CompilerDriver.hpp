@@ -9,10 +9,35 @@
 #include "compiler/x64/ELF64Writer.hpp"
 
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace compiler {
+
+/**
+ * @brief Serialized Binary Module Interface (.pcm) for C++20/23 modules.
+ */
+struct ModuleInterface {
+    std::string moduleName; ///< Dotted module identifier name.
+    std::string exportedSource; ///< Preprocessed module interface body for importers.
+    std::vector<std::string> privateSymbols; ///< Non-exported top-level symbols forbidden externally.
+
+    /**
+     * @brief Serialize this ModuleInterface into a deterministic .pcm text payload.
+     * @return Serialized .pcm file content.
+     */
+    std::string serialize() const;
+
+    /**
+     * @brief Parse a serialized .pcm text payload into a ModuleInterface struct.
+     * @param raw Input .pcm file bytes.
+     * @param out Populated ModuleInterface descriptor.
+     * @return True when raw matches valid PCM0 format.
+     */
+    static bool deserialize(std::string_view raw, ModuleInterface& out);
+};
 
 /**
  * @brief Options controlling one compiler invocation.
@@ -29,6 +54,10 @@ struct CompileOptions {
     bool useKernelCodeModel { false }; ///< Explicit -mcmodel=kernel override.
     bool noExceptions { false }; ///< Explicit -fno-exceptions flag.
     bool noRtti { false }; ///< Explicit -fno-rtti flag.
+    OptLevel optLevel { OptLevel::O0 }; ///< Optimization pipeline level (O0, O1, or O2).
+    bool emitBmi { false }; ///< True to emit a serialized .pcm module interface instead of ELF64.
+    std::vector<std::string> moduleSearchDirs; ///< Search directories for .pcm module interfaces.
+    std::unordered_map<std::string, std::string> inMemoryModules; ///< In-memory .pcm map for unit tests.
 };
 
 /**
@@ -37,6 +66,7 @@ struct CompileOptions {
 struct CompileResult {
     bool success { false }; ///< True when all pipeline stages and verifiers pass.
     std::vector<uint8_t> elfBytes; ///< Generated ELF64 bytes on success.
+    std::string bmiContent; ///< Serialized .pcm BMI payload when unit defines a module.
     std::vector<Diagnostic> diagnostics; ///< All diagnostics emitted during compilation.
 };
 

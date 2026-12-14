@@ -135,13 +135,6 @@ private:
     bool parseType(Type& outType);
 
     /**
-     * @brief Parse a Phase 0 scalar TypeKind wrapper.
-     * @param outType Output TypeKind enumerator.
-     * @return True when parsed.
-     */
-    bool parseType(TypeKind& outType);
-
-    /**
      * @brief Parse a qualified identifier name with optional template argument list.
      * @param outScopes Leading namespace/struct scopes.
      * @param outScopeArgs Template arguments on each scope component.
@@ -345,8 +338,10 @@ private:
     std::vector<std::string> knownTypeNames_; ///< Declared struct, enum, alias, and template names.
     std::vector<std::string> knownConceptNames_; ///< Declared concept names for shorthand constraints.
     std::vector<TemplateDecl*> pendingTemplates_; ///< Member templates queued inside struct definitions.
+    std::vector<StructDecl*> pendingStructs_; ///< Nested structs queued inside struct definitions.
     bool insideTemplateHeader_ { false }; ///< True while parsing template parameter or pattern.
     bool silentProbe_ { false }; ///< True during speculative lookahead parsing.
+    bool parsingExport_ { false }; ///< True when parsing inside a C++23 module export declaration.
 };
 
 } // namespace compiler

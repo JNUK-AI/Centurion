@@ -38,6 +38,18 @@ int main(int argc, char** argv)
             options.noExceptions = true;
         } else if (arg == "-fno-rtti") {
             options.noRtti = true;
+        } else if (arg == "-O0") {
+            options.optLevel = compiler::OptLevel::O0;
+        } else if (arg == "-O1") {
+            options.optLevel = compiler::OptLevel::O1;
+        } else if (arg == "-O2") {
+            options.optLevel = compiler::OptLevel::O2;
+        } else if (arg == "--emit-bmi" || arg == "--precompile") {
+            options.emitBmi = true;
+        } else if (arg.starts_with("-fmodule-path=")) {
+            options.moduleSearchDirs.emplace_back(arg.substr(14));
+        } else if (arg == "-fmodule-path" && (idx + 1) < argc) {
+            options.moduleSearchDirs.emplace_back(argv[++idx]);
         } else if (arg == "-std=c++23") {
             // Default and mandatory language standard.
         } else if (arg == "-I" && (idx + 1) < argc) {

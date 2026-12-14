@@ -69,6 +69,10 @@ enum class TokenKind {
     KwThrow, ///< Keyword throw.
     KwNoexcept, ///< Keyword noexcept.
     KwAuto, ///< Keyword auto.
+    KwExport, ///< Keyword export.
+    KwCoAwait, ///< Keyword co_await.
+    KwCoYield, ///< Keyword co_yield.
+    KwCoReturn, ///< Keyword co_return.
     KwPublic, ///< Keyword public.
     KwPrivate, ///< Keyword private.
     KwStaticCast, ///< Keyword static_cast.

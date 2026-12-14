@@ -1,0 +1,80 @@
+/**
+ * @file utility
+ * @brief Sovereign C++23 utility library defining move, forward, swap, and pair.
+ */
+#pragma once
+
+#include <type_traits>
+
+// [ISO/IEC 14882:2024 §22.2] Utility components header.
+
+namespace std {
+
+/**
+ * @brief Cast a value unconditionally to an rvalue reference of its non-reference type.
+ * @tparam T Input expression type.
+ * @param val Input value reference.
+ * @return Non-reference type value.
+ */
+template <typename T>
+constexpr remove_reference_t<T>&& move(T&& val) noexcept
+{
+    return static_cast<remove_reference_t<T>&&>(val);
+}
+
+/**
+ * @brief Forward an lvalue reference cleanly to a target parameter type.
+ * @tparam T Target forwarded type.
+ * @param val Input lvalue reference.
+ * @return Forwarded value reference.
+ */
+template <typename T>
+constexpr T&& forward(remove_reference_t<T>& val) noexcept
+{
+    return static_cast<T&&>(val);
+}
+
+/**
+ * @brief Exchange the stored values of two variables.
+ * @tparam T Value type supporting copy or move assignment.
+ * @param a First variable reference.
+ * @param b Second variable reference.
+ */
+template <typename T>
+constexpr void swap(T& a, T& b) noexcept
+{
+    T tmp = a;
+    a = b;
+    b = tmp;
+}
+
+/**
+ * @brief Two-element heterogeneous value pair.
+ * @tparam T1 First member type.
+ * @tparam T2 Second member type.
+ */
+template <typename T1, typename T2>
+struct pair {
+    T1 first; ///< First stored member.
+    T2 second; ///< Second stored member.
+
+    /**
+     * @brief Value-initialize both pair members.
+     */
+    constexpr pair() noexcept
+    {
+    }
+
+    /**
+     * @brief Construct a pair from initial first and second member values.
+     * @param a First value.
+     * @param b Second value.
+     */
+    constexpr pair(const T1& a, const T2& b)
+        : first(a)
+        , second(b)
+    {
+    }
+};
+
+} // namespace std

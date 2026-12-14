@@ -213,6 +213,18 @@ namespace {
         if (text == "auto") {
             return TokenKind::KwAuto;
         }
+        if (text == "export") {
+            return TokenKind::KwExport;
+        }
+        if (text == "co_await") {
+            return TokenKind::KwCoAwait;
+        }
+        if (text == "co_yield") {
+            return TokenKind::KwCoYield;
+        }
+        if (text == "co_return") {
+            return TokenKind::KwCoReturn;
+        }
         if (text == "public") {
             return TokenKind::KwPublic;
         }

@@ -1,0 +1,94 @@
+/**
+ * @file cstdlib
+ * @brief Sovereign C++23 process control, math, and .bss heap allocator functions.
+ */
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <posixos/syscall.hpp>
+
+// [ISO/IEC 14882:2024 §21.5] Program termination and heap allocation utilities.
+
+namespace std {
+
+/// Static zero-initialized heap pool backing hosted std::malloc (64 KiB).
+inline uint8_t __posixcc_heap_pool[65536];
+/// Current bump allocation offset inside __posixcc_heap_pool.
+inline size_t __posixcc_heap_offset = 0UL;
+
+/**
+ * @brief Terminate the hosted process cleanly with the supplied exit status.
+ * @param status Exit code returned to the operating system.
+ */
+inline void exit(int status)
+{
+    posixos::sys_exit(status);
+}
+
+/**
+ * @brief Terminate the hosted process abnormally with exit code 134.
+ */
+inline void abort()
+{
+    posixos::sys_exit(134);
+}
+
+/**
+ * @brief Return absolute value of a signed 32-bit integer.
+ * @param value Input integer.
+ * @return Non-negative magnitude of value.
+ */
+constexpr int abs(int value) noexcept
+{
+    return value < 0 ? -value : value;
+}
+
+/**
+ * @brief Allocate a 16-byte aligned block from the sovereign .bss heap pool.
+ * @param bytes Requested byte count.
+ * @return Allocated pointer, or nullptr when exhausted or bytes == 0.
+ */
+inline void* malloc(size_t bytes)
+{
+    if (bytes == 0UL) {
+        return nullptr;
+    }
+    size_t aligned = ((bytes + 15UL) / 16UL) * 16UL;
+    if (__posixcc_heap_offset + aligned > 65536UL) {
+        return nullptr;
+    }
+    void* ptr = &__posixcc_heap_pool[__posixcc_heap_offset];
+    __posixcc_heap_offset += aligned;
+    return ptr;
+}
+
+/**
+ * @brief Allocate and zero-fill an array in the sovereign .bss heap pool.
+ * @param count Element count.
+ * @param size Byte width of each element.
+ * @return Zero-initialized pointer, or nullptr on overflow.
+ */
+inline void* calloc(size_t count, size_t size)
+{
+    size_t total = count * size;
+    uint8_t* ptr = static_cast<uint8_t*>(malloc(total));
+    if (ptr == nullptr) {
+        return nullptr;
+    }
+    for (size_t i = 0UL; i < total; ++i) {
+        ptr[i] = 0u;
+    }
+    return ptr;
+}
+
+/**
+ * @brief Release a previously allocated heap block (bump allocator no-op).
+ * @param ptr Pointer returned by malloc or calloc.
+ */
+inline void free(void* ptr)
+{
+    (void)ptr;
+}
+
+} // namespace std

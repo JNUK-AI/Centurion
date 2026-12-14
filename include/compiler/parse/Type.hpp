@@ -56,6 +56,7 @@ struct Type {
     std::string memberTypeName; ///< Optional nested member type alias name.
     std::vector<Type> templateArgs; ///< Template arguments when structName names a template.
     uint64_t arrayLength { 0 }; ///< Non-zero fixed array element count.
+    std::string arrayLengthParam; ///< Optional non-type template parameter name for array length.
 
     /**
      * @brief Convert a Phase 0 TypeKind into a full Type value.

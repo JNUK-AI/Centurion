@@ -115,6 +115,12 @@ namespace {
             }
             return true;
         }
+        if (const auto* cy = dynamic_cast<const CoYieldExpr*>(expr)) {
+            return cy->value != nullptr && verifyExpr(cy->value, diag);
+        }
+        if (const auto* ca = dynamic_cast<const CoAwaitExpr*>(expr)) {
+            return ca->operand != nullptr && verifyExpr(ca->operand, diag);
+        }
 
         diag.emitError(DiagnosticId::VerifierFailure, expr->location, "Unknown AST expression node");
         return false;
@@ -133,7 +139,9 @@ namespace {
             return false;
         }
         if (const auto* varDecl = dynamic_cast<const VarDeclStmt*>(stmt)) {
-            if (varDecl->name.empty() || varDecl->type == TypeKind::Void || varDecl->richType.base == BaseTypeKind::Void) {
+            if (varDecl->name.empty()
+                || (!varDecl->richType.isPointer()
+                    && (varDecl->type == TypeKind::Void || varDecl->richType.base == BaseTypeKind::Void))) {
                 diag.emitError(DiagnosticId::VerifierFailure, varDecl->location, "Invalid VarDeclStmt");
                 return false;
             }
@@ -152,6 +160,9 @@ namespace {
                 return verifyExpr(ret->value, diag);
             }
             return true;
+        }
+        if (const auto* cret = dynamic_cast<const CoReturnStmt*>(stmt)) {
+            return cret->value == nullptr || verifyExpr(cret->value, diag);
         }
         if (const auto* exprStmt = dynamic_cast<const ExprStmt*>(stmt)) {
             return verifyExpr(exprStmt->expr, diag);
@@ -273,7 +284,7 @@ bool ASTVerifier::verify(const TranslationUnit* tu, DiagnosticsEngine& diag)
             return false;
         }
         for (const ParamDecl& param : fn->params) {
-            if (param.name.empty() || param.type == TypeKind::Void || param.richType.base == BaseTypeKind::Void) {
+            if (param.name.empty() || (!param.richType.isPointer() && (param.type == TypeKind::Void || param.richType.base == BaseTypeKind::Void))) {
                 diag.emitError(DiagnosticId::VerifierFailure, param.location, "Invalid ParamDecl");
                 return false;
             }

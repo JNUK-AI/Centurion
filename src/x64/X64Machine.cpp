@@ -974,6 +974,21 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                 case SSAOpcode::InlineAsm: {
                     const size_t outCount = static_cast<size_t>(inst.immValue);
                     const auto constraintReg = [](const std::string& c) -> X64Register {
+                        if (c.find("r10") != std::string::npos) {
+                            return X64Register::R10;
+                        }
+                        if (c.find("r8") != std::string::npos) {
+                            return X64Register::R8;
+                        }
+                        if (c.find("r9") != std::string::npos) {
+                            return X64Register::R9;
+                        }
+                        if (c.find('D') != std::string::npos) {
+                            return X64Register::RDI;
+                        }
+                        if (c.find('S') != std::string::npos) {
+                            return X64Register::RSI;
+                        }
                         if (c.find('a') != std::string::npos) {
                             return X64Register::RAX;
                         }
@@ -1034,6 +1049,8 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                                 emitInst(X64Instruction { X64Mnemonic::Pause, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
                             } else if (stmtText == "mfence") {
                                 emitInst(X64Instruction { X64Mnemonic::Mfence, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                            } else if (stmtText == "syscall") {
+                                emitInst(X64Instruction { X64Mnemonic::Syscall, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
                             } else if (stmtText == "rdtsc") {
                                 emitInst(X64Instruction { X64Mnemonic::Rdtsc, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
                                 outStoreWidth = 4;
@@ -1188,6 +1205,62 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
     }
 
     return mir;
+}
+
+uint32_t X64Machine::optimizeMIR(X64Module& mir, OptLevel level)
+{
+    if (level == OptLevel::O0) {
+        return 0;
+    }
+
+    uint32_t removed = 0;
+    for (X64Function& fn : mir.functions) {
+        if (!fn.hasBody || fn.instructions.size() < 2u) {
+            continue;
+        }
+        std::vector<X64Instruction> out;
+        out.reserve(fn.instructions.size());
+        for (size_t i = 0; i < fn.instructions.size(); ++i) {
+            X64Instruction cur = fn.instructions[i];
+
+            // Eliminate 64-bit identity register moves (mov r, r).
+            if (cur.mnemonic == X64Mnemonic::Mov && cur.width == X64Width::Bits64
+                && cur.dst.kind == X64OperandKind::Register && cur.src.kind == X64OperandKind::Register
+                && cur.dst.reg == cur.src.reg) {
+                ++removed;
+                continue;
+            }
+
+            // Eliminate redundant immediate reload right after storing the same register.
+            if (!out.empty() && cur.mnemonic == X64Mnemonic::Mov && cur.width == X64Width::Bits64
+                && cur.dst.kind == X64OperandKind::Register && cur.src.kind == X64OperandKind::Memory
+                && cur.src.reg == X64Register::RBP) {
+                const X64Instruction& prev = out.back();
+                if (prev.mnemonic == X64Mnemonic::Mov && prev.width == X64Width::Bits64
+                    && prev.dst.kind == X64OperandKind::Memory && prev.dst.reg == X64Register::RBP
+                    && prev.dst.imm == cur.src.imm && prev.src.kind == X64OperandKind::Register
+                    && prev.src.reg == cur.dst.reg) {
+                    ++removed;
+                    continue;
+                }
+            }
+
+            // Compact `mov reg, 0` (7 bytes) into `xor reg, reg` (3 bytes) when RFLAGS is dead.
+            if (cur.mnemonic == X64Mnemonic::Mov && cur.width == X64Width::Bits64
+                && cur.dst.kind == X64OperandKind::Register && cur.src.kind == X64OperandKind::Immediate
+                && cur.src.imm == 0 && (i + 1u) < fn.instructions.size()) {
+                const X64Mnemonic nextMnem = fn.instructions[i + 1u].mnemonic;
+                if (nextMnem != X64Mnemonic::Jcc && nextMnem != X64Mnemonic::Setcc) {
+                    cur.mnemonic = X64Mnemonic::Xor;
+                    cur.src = cur.dst;
+                }
+            }
+
+            out.push_back(std::move(cur));
+        }
+        fn.instructions = std::move(out);
+    }
+    return removed;
 }
 
 } // namespace compiler

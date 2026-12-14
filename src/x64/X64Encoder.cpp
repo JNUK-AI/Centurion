@@ -608,6 +608,10 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                 out.push_back(0x0Fu);
                 out.push_back(0x31u);
                 break;
+            case X64Mnemonic::Syscall:
+                out.push_back(0x0Fu);
+                out.push_back(0x05u);
+                break;
             }
         }
 

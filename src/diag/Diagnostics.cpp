@@ -106,6 +106,12 @@ std::string_view DiagnosticsEngine::templateFor(DiagnosticId id)
         return "Virtual method override does not match a base method.";
     case DiagnosticId::AbstractClassInstantiation:
         return "Compiler cannot construct an abstract class with pure virtual methods.";
+    case DiagnosticId::ModuleNotFound:
+        return "Compiler cannot locate the imported C++ module file.";
+    case DiagnosticId::ModulePrivateAccess:
+        return "Caller cannot access an unexported symbol from an imported module.";
+    case DiagnosticId::InvalidCoroutine:
+        return "Coroutine return type lacks a valid promise_type member.";
     case DiagnosticId::VerifierFailure:
         return "Internal verifier detected an invalid invariant.";
     }

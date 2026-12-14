@@ -209,46 +209,4 @@ int ABIInfo::sysVParamRegisterIndex(size_t paramIndex)
     return -1;
 }
 
-/**
- * @brief Encode a qualified or unqualified C++ identifier using Itanium ABI length-prefixing.
- * @param qualifiedName Source qualified name (such as "ns::Foo").
- * @return Itanium-encoded substring (using N...E when nested).
- */
-std::string encodeItaniumQualifiedName(std::string_view qualifiedName)
-{
-    std::string clean;
-    const auto sanitize = [](std::string_view part) -> std::string {
-        std::string s;
-        for (char ch : part) {
-            s.push_back((ch == '<' || ch == '>' || ch == ',' || ch == ' ' || ch == '*' || ch == '&') ? '_' : ch);
-        }
-        return s;
-    };
-
-    if (qualifiedName.find("::") == std::string_view::npos) {
-        const std::string part = sanitize(qualifiedName);
-        clean.append(std::to_string(part.size()));
-        clean.append(part);
-        return clean;
-    }
-
-    clean.push_back('N');
-    size_t pos = 0;
-    while (pos < qualifiedName.size()) {
-        const size_t sep = qualifiedName.find("::", pos);
-        const std::string_view rawPart = (sep == std::string_view::npos)
-            ? qualifiedName.substr(pos)
-            : qualifiedName.substr(pos, sep - pos);
-        const std::string part = sanitize(rawPart);
-        clean.append(std::to_string(part.size()));
-        clean.append(part);
-        if (sep == std::string_view::npos) {
-            break;
-        }
-        pos = sep + 2;
-    }
-    clean.push_back('E');
-    return clean;
-}
-
 } // namespace compiler
