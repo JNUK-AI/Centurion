@@ -1,17 +1,17 @@
 # Open-Source C++23 Conformance Scorecard (Layer 1 + Layer 2)
 
-- **Generated (UTC):** 2026-12-14 14:33:55 UTC
-- **Git SHA:** `89d863a`
+- **Generated (UTC):** 2026-12-14 15:51:02 UTC
+- **Git SHA:** `c0e4e11`
 - **Compiler:** `/home/jon/Documents/Code/JNUKAi/standard/build/posixcc`
-- **Overall Evaluated:** 570 / 5685 (10.03%) | Positive Pass: 246 / 4642 (5.30%) | Negative Pass: 324 / 1043 (31.06%) | XFAIL: 5115 | Regressions: 0 | Crashes: 0 | Skipped: 91
+- **Overall Evaluated:** 577 / 5685 (10.15%) | Positive Pass: 250 / 4642 (5.39%) | Negative Pass: 327 / 1043 (31.35%) | XFAIL: 5108 | Regressions: 0 | Crashes: 0 | Skipped: 91
 
 ## Suite Summary
 
 | Suite | Evaluated | Passed | Pass % | Positive Pass | Negative Pass | XFAIL | Regressions | Crashes | Timeouts | Skipped |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `clang-cxx` | 872 | 162 | 18.58% | 71/242 (29.34%) | 91/630 (14.44%) | 710 | 0 | 0 | 0 | 22 |
-| `gcc-cpp23` | 223 | 50 | 22.42% | 30/142 (21.13%) | 20/81 (24.69%) | 173 | 0 | 0 | 0 | 17 |
-| `libcxx-stdlib[host-header-audit]` | 2295 | 257 | 11.20% | 116/2129 (5.45%) | 141/166 (84.94%) | 2038 | 0 | 0 | 0 | 26 |
+| `clang-cxx` | 872 | 164 | 18.81% | 71/242 (29.34%) | 93/630 (14.76%) | 708 | 0 | 0 | 0 | 22 |
+| `gcc-cpp23` | 223 | 53 | 23.77% | 32/142 (22.54%) | 21/81 (25.93%) | 170 | 0 | 0 | 0 | 17 |
+| `libcxx-stdlib[host-header-audit]` | 2295 | 259 | 11.29% | 118/2129 (5.54%) | 141/166 (84.94%) | 2036 | 0 | 0 | 0 | 26 |
 | `libcxx-stdlib[posixcc]` | 2295 | 101 | 4.40% | 29/2129 (1.36%) | 72/166 (43.37%) | 2194 | 0 | 0 | 0 | 26 |
 
 ## Breakdown: `clang-cxx`
@@ -19,9 +19,9 @@
 | Bucket (Clause / Header) | Evaluated | Passed | Pass % | Positive Pass | Negative Pass | XFAIL | Crashes | Skipped |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `basic` | 59 | 8 | 13.56% | 2/18 (11.11%) | 6/41 (14.63%) | 51 | 0 | 3 |
-| `class` | 53 | 7 | 13.21% | 2/8 (25.00%) | 5/45 (11.11%) | 46 | 0 | 2 |
+| `class` | 53 | 8 | 15.09% | 2/8 (25.00%) | 6/45 (13.33%) | 45 | 0 | 2 |
 | `class.access` | 14 | 2 | 14.29% | 1/2 (50.00%) | 1/12 (8.33%) | 12 | 0 | 0 |
-| `class.derived` | 19 | 8 | 42.11% | 2/4 (50.00%) | 6/15 (40.00%) | 11 | 0 | 0 |
+| `class.derived` | 19 | 9 | 47.37% | 2/4 (50.00%) | 7/15 (46.67%) | 10 | 0 | 0 |
 | `conv` | 7 | 1 | 14.29% | 1/5 (20.00%) | 0/2 (0.00%) | 6 | 0 | 0 |
 | `cpp` | 1 | 1 | 100.00% | 1/1 (100.00%) | 0/0 (0.00%) | 0 | 0 | 1 |
 | `dcl` | 3 | 0 | 0.00% | 0/0 (0.00%) | 0/3 (0.00%) | 3 | 0 | 1 |
@@ -41,7 +41,7 @@
 
 | Bucket (Clause / Header) | Evaluated | Passed | Pass % | Positive Pass | Negative Pass | XFAIL | Crashes | Skipped |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `cpp23` | 223 | 50 | 22.42% | 30/142 (21.13%) | 20/81 (24.69%) | 173 | 0 | 17 |
+| `cpp23` | 223 | 53 | 23.77% | 32/142 (22.54%) | 21/81 (25.93%) | 170 | 0 | 17 |
 
 ## Breakdown: `libcxx-stdlib[host-header-audit]`
 
@@ -55,7 +55,7 @@
 | `compare` | 16 | 2 | 12.50% | 0/14 (0.00%) | 2/2 (100.00%) | 14 | 0 | 0 |
 | `concepts` | 36 | 1 | 2.78% | 0/35 (0.00%) | 1/1 (100.00%) | 35 | 0 | 0 |
 | `coroutine` | 25 | 0 | 0.00% | 0/25 (0.00%) | 0/0 (0.00%) | 25 | 0 | 0 |
-| `cstddef` | 28 | 11 | 39.29% | 5/22 (22.73%) | 6/6 (100.00%) | 17 | 0 | 0 |
+| `cstddef` | 28 | 13 | 46.43% | 7/22 (31.82%) | 6/6 (100.00%) | 15 | 0 | 0 |
 | `cstdint` | 1 | 0 | 0.00% | 0/1 (0.00%) | 0/0 (0.00%) | 1 | 0 | 0 |
 | `cstdio` | 1 | 0 | 0.00% | 0/1 (0.00%) | 0/0 (0.00%) | 1 | 0 | 0 |
 | `cstdlib` | 10 | 0 | 0.00% | 0/10 (0.00%) | 0/0 (0.00%) | 10 | 0 | 0 |
