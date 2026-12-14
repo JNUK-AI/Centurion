@@ -121,7 +121,7 @@ int main()
             "extern \"C++\" int f() { return 0; }\n",
             "unknown f() { return 0; }\n",
             "int () { return 0; }\n",
-            "int f(int ) { return 0; }\n",
+            "int f(int 123) { return 0; }\n",
             "int f(int a { return 0; }\n",
             "int f() return 0;\n",
             "int f() { int ; }\n",
@@ -203,6 +203,38 @@ int main()
         badIf->elseBranch = ctx.create<compiler::ExprStmt>();
         block->statements[0] = badIf;
         COMPILER_EXPECT_FALSE(compiler::ASTVerifier::verify(tu, diag));
+    }
+
+    {
+        // Unnamed function, constructor, method, lambda, (void), and template parameters.
+        compiler::SourceManager sm;
+        compiler::DiagnosticsEngine diag;
+        const std::string src = "int f(int) { return 0; }\n"
+                                "void g(int, char**);\n"
+                                "int h(void) { return 7; }\n"
+                                "struct S {\n"
+                                "  S(const S&) {}\n"
+                                "  int m(int, const S&) { return 0; }\n"
+                                "};\n"
+                                "struct S0 { void f0(this S0 volatile&); };\n"
+                                "int fv(int volatile*, int const volatile&);\n"
+                                "template <typename, class = int> struct Pair { int v; };\n"
+                                "template <typename T, int> struct Tag { T v; };\n"
+                                "template <typename = int> int ret_one() { return 1; }\n"
+                                "int test_lambda() { auto fn = [](int) { return 1; }; return fn(2); }\n";
+        const uint32_t fid = sm.addFile("unnamed.cpp", src);
+        compiler::Lexer lexer(sm, diag, fid);
+        auto tokens = lexer.tokenize();
+        compiler::ASTContext ctx;
+        compiler::Parser parser(tokens, ctx, diag);
+        auto* tu = parser.parseTranslationUnit();
+        COMPILER_EXPECT_TRUE(tu != nullptr);
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+        COMPILER_EXPECT_TRUE(compiler::ASTVerifier::verify(tu, diag));
+        COMPILER_EXPECT_TRUE(tu->functions.size() >= 4);
+        COMPILER_EXPECT_TRUE(tu->functions[0]->params.size() == 1);
+        COMPILER_EXPECT_TRUE(tu->functions[1]->params.size() == 2);
+        COMPILER_EXPECT_TRUE(tu->functions[2]->params.empty());
     }
 
     return 0;

@@ -416,16 +416,27 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu)
         insideTemplateHeader_ = true;
         while (true) {
             TemplateParam param;
+            auto bindTemplateParamName = [&](const char* errLabel) -> bool {
+                if (check(TokenKind::Identifier)) {
+                    param.name = advance().lexeme;
+                    localTypeNames.push_back(param.name);
+                    knownTypeNames_.push_back(param.name);
+                    return true;
+                }
+                if (check(TokenKind::Comma) || check(TokenKind::Greater) || check(TokenKind::Equal)) {
+                    // [ISO/IEC 14882:2024 §13.2] Synthesize placeholder name for unnamed template parameter.
+                    param.name = "__anon_tparam_" + std::to_string(tmpl->params.size());
+                    return true;
+                }
+                insideTemplateHeader_ = false;
+                reportError(DiagnosticId::ExpectedToken, current().location, errLabel);
+                return false;
+            };
             if (match(TokenKind::KwTypename) || match(TokenKind::KwClass)) {
                 param.isTypeParam = true;
-                if (!check(TokenKind::Identifier)) {
-                    insideTemplateHeader_ = false;
-                    reportError(DiagnosticId::ExpectedToken, current().location, "template parameter name");
+                if (!bindTemplateParamName("template parameter name")) {
                     return false;
                 }
-                param.name = advance().lexeme;
-                localTypeNames.push_back(param.name);
-                knownTypeNames_.push_back(param.name);
                 if (match(TokenKind::Equal)) {
                     param.hasDefault = true;
                     if (!parseType(param.defaultType)) {
@@ -441,11 +452,14 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu)
                 std::string cName;
                 std::vector<Type> cArgs;
                 const size_t savedPos = cursor_;
-                if (parseQualifiedName(cScopes, cScopeArgs, cName, cArgs) && check(TokenKind::Identifier)) {
+                if (parseQualifiedName(cScopes, cScopeArgs, cName, cArgs)
+                    && (check(TokenKind::Identifier)
+                        || (std::find(knownConceptNames_.begin(), knownConceptNames_.end(), cName) != knownConceptNames_.end()
+                            && (check(TokenKind::Comma) || check(TokenKind::Greater) || check(TokenKind::Equal))))) {
                     param.isTypeParam = true;
-                    param.name = advance().lexeme;
-                    localTypeNames.push_back(param.name);
-                    knownTypeNames_.push_back(param.name);
+                    if (!bindTemplateParamName("template parameter name")) {
+                        return false;
+                    }
 
                     Type argType;
                     argType.base = BaseTypeKind::TemplateParam;
@@ -458,17 +472,30 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu)
                     qref->templateArgs = std::move(cArgs);
                     qref->templateArgs.push_back(std::move(argType));
                     appendConstraintAnd(qref);
+                    if (match(TokenKind::Equal)) {
+                        param.hasDefault = true;
+                        if (!parseType(param.defaultType)) {
+                            insideTemplateHeader_ = false;
+                            return false;
+                        }
+                    }
                 } else {
                     cursor_ = savedPos;
                     param.isTypeParam = false;
-                    if (!parseType(param.nonType) || !check(TokenKind::Identifier)) {
+                    if (!parseType(param.nonType)) {
                         insideTemplateHeader_ = false;
-                        reportError(DiagnosticId::ExpectedToken, current().location, "template parameter");
                         return false;
                     }
-                    param.name = advance().lexeme;
-                    localTypeNames.push_back(param.name);
-                    knownTypeNames_.push_back(param.name);
+                    if (!bindTemplateParamName("template parameter")) {
+                        return false;
+                    }
+                    if (match(TokenKind::Equal)) {
+                        param.hasDefault = true;
+                        if (!parseType(param.defaultType)) {
+                            insideTemplateHeader_ = false;
+                            return false;
+                        }
+                    }
                 }
             } else {
                 param.isTypeParam = false;
@@ -476,14 +503,9 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu)
                     insideTemplateHeader_ = false;
                     return false;
                 }
-                if (!check(TokenKind::Identifier)) {
-                    insideTemplateHeader_ = false;
-                    reportError(DiagnosticId::ExpectedToken, current().location, "non-type template parameter");
+                if (!bindTemplateParamName("non-type template parameter")) {
                     return false;
                 }
-                param.name = advance().lexeme;
-                localTypeNames.push_back(param.name);
-                knownTypeNames_.push_back(param.name);
                 if (match(TokenKind::Equal)) {
                     param.hasDefault = true;
                     if (!parseType(param.defaultType)) {
@@ -1083,8 +1105,7 @@ StructDecl* Parser::parseStructDecl(bool isClass)
             method->scopeNamespaces = namespaceStack_;
             method->scopeNamespaces.push_back(sd->qualifiedName);
 
-            const bool allowUnnamed = (memberName == "operator++" || memberName == "operator--");
-            if (!parseParamList(method->params, !isStatic, allowUnnamed)) {
+            if (!parseParamList(method->params, !isStatic, true)) {
                 return nullptr;
             }
             if (!method->params.empty() && method->params[0].isExplicitObject) {
@@ -1379,8 +1400,7 @@ bool Parser::parseFunctionOrGlobal(
         fn->isExported = parsingExport_;
         fn->scopeNamespaces = namespaceStack_;
 
-        const bool allowUnnamed = (fn->name == "operator++" || fn->name == "operator--");
-        if (!parseParamList(fn->params, true, allowUnnamed)) {
+        if (!parseParamList(fn->params, true, true)) {
             return false;
         }
 
@@ -1478,10 +1498,19 @@ bool Parser::parseParamList(std::vector<ParamDecl>& outParams, bool allowExplici
             if (!parseType(param.richType)) {
                 return false;
             }
+            if (outParams.empty() && !param.isExplicitObject && !param.richType.isPointer()
+                && !param.richType.isReference && param.richType.base == BaseTypeKind::Void
+                && check(TokenKind::RParen)) {
+                // [ISO/IEC 14882:2024 §9.3.4.6] Single unnamed void parameter denotes an empty parameter list.
+                break;
+            }
             param.type = param.richType.toTypeKind();
             if (check(TokenKind::Identifier)) {
                 param.name = advance().lexeme;
-            } else if (!(allowUnnamed && (check(TokenKind::Comma) || check(TokenKind::RParen)))) {
+            } else if (allowUnnamed && (check(TokenKind::Comma) || check(TokenKind::RParen))) {
+                // [ISO/IEC 14882:2024 §9.3.4.6] Synthesize unique placeholder for omitted parameter name.
+                param.name = "__anon_param_" + std::to_string(outParams.size());
+            } else {
                 reportError(DiagnosticId::ExpectedToken, current().location, "parameter identifier");
                 return false;
             }
@@ -1660,7 +1689,7 @@ bool Parser::parseType(Type& outType)
     while (check(TokenKind::KwConst) || check(TokenKind::KwVolatile)) {
         if (match(TokenKind::KwConst)) {
             sawConst = true;
-        } else {
+        } else if (match(TokenKind::KwVolatile)) {
             sawVolatile = true;
         }
     }
@@ -1676,7 +1705,7 @@ bool Parser::parseType(Type& outType)
         while (check(TokenKind::KwConst) || check(TokenKind::KwVolatile)) {
             if (match(TokenKind::KwConst)) {
                 sawConst = true;
-            } else {
+            } else if (match(TokenKind::KwVolatile)) {
                 sawVolatile = true;
             }
         }
