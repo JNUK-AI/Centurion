@@ -651,7 +651,7 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
 
             if (cmd == "ifdef" || cmd == "ifndef") {
                 const bool parent = isActive();
-                const bool hasMacro = macros_.contains(std::string(arg));
+                const bool hasMacro = isMacroDefined(trimSpaces(arg));
                 const bool cond = (cmd == "ifdef") ? hasMacro : !hasMacro;
                 const bool active = parent && cond;
                 condStack.push_back(CondFrame { parent, active, active });
@@ -660,7 +660,7 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
             }
             if (cmd == "if") {
                 const bool parent = isActive();
-                const bool cond = evaluateCondition(arg);
+                const bool cond = parent && evaluateCondition(arg, filePath);
                 const bool active = parent && cond;
                 condStack.push_back(CondFrame { parent, active, active });
                 outText.push_back('\n');
@@ -669,7 +669,7 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
             if (cmd == "elif") {
                 if (!condStack.empty()) {
                     CondFrame& top = condStack.back();
-                    if (top.parentActive && !top.branchTaken && evaluateCondition(arg)) {
+                    if (top.parentActive && !top.branchTaken && evaluateCondition(arg, filePath)) {
                         top.branchTaken = true;
                         top.currentlyActive = true;
                     } else {
@@ -682,7 +682,7 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
             if (cmd == "elifdef" || cmd == "elifndef") {
                 if (!condStack.empty()) {
                     CondFrame& top = condStack.back();
-                    const bool hasMacro = macros_.contains(std::string(arg));
+                    const bool hasMacro = isMacroDefined(trimSpaces(arg));
                     const bool cond = (cmd == "elifdef") ? hasMacro : !hasMacro;
                     if (top.parentActive && !top.branchTaken && cond) {
                         top.branchTaken = true;
@@ -817,12 +817,17 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
     }
 }
 
-bool Preprocessor::resolveInclude(
+bool Preprocessor::isMacroDefined(std::string_view name) const
+{
+    return name == "__has_include" || macros_.contains(std::string(name));
+}
+
+bool Preprocessor::findIncludePath(
     std::string_view currentFile,
     std::string_view headerName,
     bool isSystem,
-    std::string& outResolved,
-    std::string& outContent) const
+    std::filesystem::path& outPath,
+    std::string& outResolved) const
 {
     std::vector<std::filesystem::path> candidates;
     if (!isSystem && !currentFile.empty()) {
@@ -846,8 +851,9 @@ bool Preprocessor::resolveInclude(
 
     for (const auto& candidate : candidates) {
         std::error_code ec;
-        if (std::filesystem::is_regular_file(candidate, ec) && readFileText(candidate, outContent)) {
+        if (std::filesystem::is_regular_file(candidate, ec)) {
             const auto canon = std::filesystem::weakly_canonical(candidate, ec);
+            outPath = candidate;
             outResolved = ec ? candidate.string() : canon.string();
             return true;
         }
@@ -855,9 +861,30 @@ bool Preprocessor::resolveInclude(
     return false;
 }
 
-bool Preprocessor::evaluateCondition(std::string_view expr) const
+bool Preprocessor::hasInclude(std::string_view currentFile, std::string_view headerName, bool isSystem) const
 {
-    // [ISO/IEC 14882:2024 §15.1] Resolve defined() operators, expand macros, and parse constant expression.
+    std::filesystem::path foundPath;
+    std::string resolved;
+    return findIncludePath(currentFile, headerName, isSystem, foundPath, resolved);
+}
+
+bool Preprocessor::resolveInclude(
+    std::string_view currentFile,
+    std::string_view headerName,
+    bool isSystem,
+    std::string& outResolved,
+    std::string& outContent) const
+{
+    std::filesystem::path foundPath;
+    if (!findIncludePath(currentFile, headerName, isSystem, foundPath, outResolved)) {
+        return false;
+    }
+    return readFileText(foundPath, outContent);
+}
+
+bool Preprocessor::evaluateCondition(std::string_view expr, std::string_view currentFile) const
+{
+    // [ISO/IEC 14882:2024 §15.1] Resolve defined() and __has_include() operators, expand macros, and parse constant expression.
     std::string withDefined;
     withDefined.reserve(expr.size());
     bool inStr = false;
@@ -875,6 +902,52 @@ bool Preprocessor::evaluateCondition(std::string_view expr) const
             withDefined.push_back(ch);
             ++i;
             continue;
+        }
+        if (!inStr && !inChar && expr.substr(i).starts_with("__has_include")
+            && (i == 0 || !isIdentChar(expr[i - 1]))
+            && (i + 13 >= expr.size() || !isIdentChar(expr[i + 13]))) {
+            // [ISO/IEC 14882:2024 §15.2] Conditional inclusion __has_include operator.
+            size_t j = i + 13;
+            while (j < expr.size() && (expr[j] == ' ' || expr[j] == '\t')) {
+                ++j;
+            }
+            if (j < expr.size() && expr[j] == '(') {
+                ++j;
+                while (j < expr.size() && (expr[j] == ' ' || expr[j] == '\t')) {
+                    ++j;
+                }
+                bool isSystem = false;
+                char closeDelim = '\0';
+                if (j < expr.size() && expr[j] == '<') {
+                    isSystem = true;
+                    closeDelim = '>';
+                    ++j;
+                } else if (j < expr.size() && expr[j] == '"') {
+                    isSystem = false;
+                    closeDelim = '"';
+                    ++j;
+                }
+                if (closeDelim != '\0') {
+                    const size_t hStart = j;
+                    while (j < expr.size() && expr[j] != closeDelim) {
+                        ++j;
+                    }
+                    const std::string_view headerName = expr.substr(hStart, j - hStart);
+                    if (j < expr.size() && expr[j] == closeDelim) {
+                        ++j;
+                    }
+                    while (j < expr.size() && (expr[j] == ' ' || expr[j] == '\t')) {
+                        ++j;
+                    }
+                    if (j < expr.size() && expr[j] == ')') {
+                        ++j;
+                    }
+                    const bool exists = !headerName.empty() && hasInclude(currentFile, headerName, isSystem);
+                    withDefined.push_back(exists ? '1' : '0');
+                    i = j;
+                    continue;
+                }
+            }
         }
         if (!inStr && !inChar && expr.substr(i).starts_with("defined")
             && (i == 0 || !isIdentChar(expr[i - 1]))
@@ -904,7 +977,7 @@ bool Preprocessor::evaluateCondition(std::string_view expr) const
                     ++j;
                 }
             }
-            withDefined.push_back(macros_.contains(macroName) ? '1' : '0');
+            withDefined.push_back(isMacroDefined(macroName) ? '1' : '0');
             i = j;
             continue;
         }

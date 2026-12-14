@@ -66,6 +66,52 @@ int main()
         COMPILER_EXPECT_TRUE(diag.diagnostics()[0].id == compiler::DiagnosticId::IncludeNotFound);
     }
 
+    {
+        // Verify __has_include and stdlib/version feature-test macros.
+        compiler::DiagnosticsEngine diag;
+        compiler::Preprocessor pp(diag, false);
+        pp.addIncludeDir(tmpRoot.string());
+        pp.addSystemIncludeDir((tmpRoot / "sys").string());
+        const auto repoStdlib = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "stdlib";
+        pp.addSystemIncludeDir(repoStdlib.string());
+
+        const std::string src = "#ifdef __has_include\n"
+                                "int has_macro_ifdef = 1;\n"
+                                "#else\n"
+                                "int has_macro_ifdef = 0;\n"
+                                "#endif\n"
+                                "#ifndef __has_include\n"
+                                "int bad_ifndef = 1;\n"
+                                "#endif\n"
+                                "#if defined(__has_include) && __has_include(<cstdint>) && __has_include(\"local.hpp\")\n"
+                                "int found_headers = 1;\n"
+                                "#else\n"
+                                "int found_headers = 0;\n"
+                                "#endif\n"
+                                "#if __has_include(<no_such_header_xyz>) || __has_include(\"missing_local.hpp\")\n"
+                                "int bad_missing = 1;\n"
+                                "#else\n"
+                                "int ok_missing = 1;\n"
+                                "#endif\n"
+                                "#if __has_include(<version>)\n"
+                                "#include <version>\n"
+                                "#endif\n"
+                                "long exp_macro = __cpp_lib_expected;\n"
+                                "long opt_macro = __cpp_lib_optional;\n"
+                                "long bit_macro = __cpp_lib_bit_cast;\n";
+
+        const std::string out = pp.preprocess((tmpRoot / "check_has_inc.cpp").string(), src);
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+        COMPILER_EXPECT_TRUE(out.find("int has_macro_ifdef = 1;") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int bad_ifndef = 1;") == std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int found_headers = 1;") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int bad_missing = 1;") == std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int ok_missing = 1;") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("long exp_macro = 202211L;") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("long opt_macro = 202110L;") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("long bit_macro = 201806L;") != std::string::npos);
+    }
+
     std::filesystem::remove_all(tmpRoot);
     return 0;
 }

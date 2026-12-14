@@ -6,6 +6,7 @@
 
 #include "compiler/diag/Diagnostics.hpp"
 
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -83,6 +84,38 @@ private:
     void processBuffer(std::string_view filePath, std::string_view text, std::string& outText, int depth);
 
     /**
+     * @brief Check if a macro name or built-in preprocessor operator is defined.
+     * @param name Macro or operator identifier.
+     * @return True if defined.
+     */
+    bool isMacroDefined(std::string_view name) const;
+
+    /**
+     * @brief Locate a candidate header file path on disk without reading content.
+     * @param currentFile Path of the including file.
+     * @param headerName Requested header name inside quotes or angle brackets.
+     * @param isSystem True for angle-bracket includes.
+     * @param outPath Resolved filesystem path when found.
+     * @param outResolved Canonical path string for pragma once tracking.
+     * @return True if the header exists on disk.
+     */
+    bool findIncludePath(
+        std::string_view currentFile,
+        std::string_view headerName,
+        bool isSystem,
+        std::filesystem::path& outPath,
+        std::string& outResolved) const;
+
+    /**
+     * @brief Check if a header file exists for __has_include evaluation.
+     * @param currentFile Path of the including file.
+     * @param headerName Requested header name inside quotes or angle brackets.
+     * @param isSystem True for angle-bracket includes.
+     * @return True if the header exists on disk.
+     */
+    bool hasInclude(std::string_view currentFile, std::string_view headerName, bool isSystem) const;
+
+    /**
      * @brief Locate and read an included header file on disk.
      * @param currentFile Path of the including file.
      * @param headerName Requested header name inside quotes or angle brackets.
@@ -101,9 +134,10 @@ private:
     /**
      * @brief Evaluate a C++23 preprocessor constant expression.
      * @param expr Condition expression after conditional directive.
+     * @param currentFile Path of the file containing the directive.
      * @return True when condition evaluates non-zero.
      */
-    bool evaluateCondition(std::string_view expr) const;
+    bool evaluateCondition(std::string_view expr, std::string_view currentFile = "") const;
 
     /**
      * @brief Expand defined macros in one non-directive source line.
