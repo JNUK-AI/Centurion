@@ -361,11 +361,11 @@ def draw_page1(ctx: cairo.Context, conf: dict, metrics: dict) -> None:
 
     stability_ok = totals["crashes"] == 0 and totals["regressions"] == 0 and ctest["failed"] == 0
     kpis = [
-        ("Clang CXX (L1)", clang_s["pass_pct"], TEAL, f"{clang_s['passed']}/{clang_s['evaluated']} pass"),
-        ("GCC C++23 (L1)", gcc_s["pass_pct"], BLUE, f"{gcc_s['passed']}/{gcc_s['evaluated']} pass"),
-        ("Host Audit (L2)", host_s["pass_pct"], AMBER, f"{host_s['passed']}/{host_s['evaluated']} pass"),
-        ("posixcc Std (L2)", posix_s["pass_pct"], PURPLE, f"{posix_s['passed']}/{posix_s['evaluated']} pass"),
-        ("Stability / Gates", 100.0 if stability_ok else 0.0, GREEN, f"{totals['crashes']} crash • {ctest['passed']}/{ctest['total']} pass"),
+        ("Clang CXX Pos", clang_s["positive_pass_pct"], TEAL, f"{clang_s['positive_passed']}/{clang_s['positive_evaluated']} pos"),
+        ("GCC C++23 Pos", gcc_s["positive_pass_pct"], BLUE, f"{gcc_s['positive_passed']}/{gcc_s['positive_evaluated']} pos"),
+        ("Host Audit Pos", host_s["positive_pass_pct"], AMBER, f"{host_s['positive_passed']}/{host_s['positive_evaluated']} pos"),
+        ("posixcc Std Pos", posix_s["positive_pass_pct"], PURPLE, f"{posix_s['positive_passed']}/{posix_s['positive_evaluated']} pos"),
+        ("Verified Neg", totals["negative_pass_pct"], GREEN if stability_ok else AMBER, f"{totals['negative_passed']}/{totals['negative_evaluated']} neg • {totals['crashes']} crash"),
     ]
     kw = (CONTENT_W - 20 - 4 * 6) / 5.0
     kx0 = MARGIN + 10
@@ -380,24 +380,24 @@ def draw_page1(ctx: cairo.Context, conf: dict, metrics: dict) -> None:
     ty = ky0 + 44.0
     fill_stroke_rect(ctx, MARGIN + 10, ty, CONTENT_W - 20, 14.5, NAVY_2, None, r=3.0)
     cx_suite = MARGIN + 14
-    cx_eval = MARGIN + 162
-    cx_pass = MARGIN + 198
-    cx_rate = MARGIN + 236
-    cx_xfail = MARGIN + 346
-    cx_reg = MARGIN + 388
-    cx_crash = MARGIN + 422
-    cx_tout = MARGIN + 462
-    cx_skip = MARGIN + 498
+    cx_eval = MARGIN + 146
+    cx_pos = MARGIN + 176
+    cx_neg = MARGIN + 242
+    cx_rate = MARGIN + 308
+    cx_xfail = MARGIN + 404
+    cx_reg = MARGIN + 440
+    cx_crash = MARGIN + 470
+    cx_skip = MARGIN + 504
 
-    draw_text(ctx, "Suite", cx_suite, ty + 2.5, 144, "Inter Bold 5.45", WHITE)
-    draw_text(ctx, "Eval", cx_eval, ty + 2.5, 34, "Inter Bold 5.45", WHITE)
-    draw_text(ctx, "Pass", cx_pass, ty + 2.5, 34, "Inter Bold 5.45", WHITE)
-    draw_text(ctx, "Pass Rate", cx_rate, ty + 2.5, 104, "Inter Bold 5.45", WHITE)
-    draw_text(ctx, "XFAIL", cx_xfail, ty + 2.5, 38, "Inter Bold 5.45", WHITE)
-    draw_text(ctx, "Reg", cx_reg, ty + 2.5, 30, "Inter Bold 5.45", WHITE)
-    draw_text(ctx, "Crash", cx_crash, ty + 2.5, 34, "Inter Bold 5.45", WHITE)
-    draw_text(ctx, "Tout", cx_tout, ty + 2.5, 30, "Inter Bold 5.45", WHITE)
-    draw_text(ctx, "Skip", cx_skip, ty + 2.5, 30, "Inter Bold 5.45", WHITE)
+    draw_text(ctx, "Suite", cx_suite, ty + 2.5, 130, "Inter Bold 5.35", WHITE)
+    draw_text(ctx, "Eval", cx_eval, ty + 2.5, 28, "Inter Bold 5.35", WHITE)
+    draw_text(ctx, "Positive", cx_pos, ty + 2.5, 64, "Inter Bold 5.35", WHITE)
+    draw_text(ctx, "Negative", cx_neg, ty + 2.5, 64, "Inter Bold 5.35", WHITE)
+    draw_text(ctx, "Overall %", cx_rate, ty + 2.5, 92, "Inter Bold 5.35", WHITE)
+    draw_text(ctx, "XFAIL", cx_xfail, ty + 2.5, 34, "Inter Bold 5.35", WHITE)
+    draw_text(ctx, "Reg", cx_reg, ty + 2.5, 28, "Inter Bold 5.35", WHITE)
+    draw_text(ctx, "Crash", cx_crash, ty + 2.5, 32, "Inter Bold 5.35", WHITE)
+    draw_text(ctx, "Skip", cx_skip, ty + 2.5, 26, "Inter Bold 5.35", WHITE)
 
     s_rows = [
         ("clang-cxx", clang_s, TEAL),
@@ -410,28 +410,44 @@ def draw_page1(ctx: cairo.Context, conf: dict, metrics: dict) -> None:
     for idx, (sname, sdata, scol) in enumerate(s_rows):
         if idx % 2 == 1:
             fill_stroke_rect(ctx, MARGIN + 10, ry, CONTENT_W - 20, s_row_h, BG_LIGHT, None, r=0.0)
-        draw_text(ctx, sname, cx_suite, ry + 2.5, 146, "Liberation Mono Bold 5.1", NAVY)
-        draw_text(ctx, str(sdata["evaluated"]), cx_eval, ry + 2.5, 34, "Inter 5.35", SLATE)
-        draw_text(ctx, str(sdata["passed"]), cx_pass, ry + 2.5, 34, "Inter Bold 5.35", NAVY)
-        bar_w = 56.0
+        draw_text(ctx, sname, cx_suite, ry + 2.5, 130, "Liberation Mono Bold 4.75", NAVY)
+        draw_text(ctx, str(sdata["evaluated"]), cx_eval, ry + 2.5, 28, "Inter 5.2", SLATE)
+        draw_text(
+            ctx,
+            f"{sdata['positive_passed']}/{sdata['positive_evaluated']} ({sdata['positive_pass_pct']:.1f}%)",
+            cx_pos,
+            ry + 2.5,
+            64,
+            "Inter Bold 4.85",
+            NAVY,
+        )
+        draw_text(
+            ctx,
+            f"{sdata['negative_passed']}/{sdata['negative_evaluated']} ({sdata['negative_pass_pct']:.1f}%)",
+            cx_neg,
+            ry + 2.5,
+            64,
+            "Inter 4.85",
+            SLATE,
+        )
+        bar_w = 46.0
         fill_stroke_rect(ctx, cx_rate, ry + 3.8, bar_w, 7.2, WHITE, BORDER, r=2.5, lw=0.5)
         fill_stroke_rect(ctx, cx_rate, ry + 3.8, max(2.0, bar_w * sdata["pass_pct"] / 100.0), 7.2, scol, None, r=2.5)
-        draw_text(ctx, f"{sdata['pass_pct']:.2f}%", cx_rate + bar_w + 5, ry + 2.5, 42, "Inter Bold 5.35", scol)
-        draw_text(ctx, str(sdata["xfail"]), cx_xfail, ry + 2.5, 38, "Inter 5.35", SLATE)
-        draw_text(ctx, str(sdata["regressions"]), cx_reg, ry + 2.5, 30, "Inter Bold 5.35", GREEN if sdata["regressions"] == 0 else AMBER)
-        draw_text(ctx, str(sdata["crashes"]), cx_crash, ry + 2.5, 34, "Inter Bold 5.35", GREEN if sdata["crashes"] == 0 else AMBER)
-        draw_text(ctx, str(sdata["timeouts"]), cx_tout, ry + 2.5, 30, "Inter 5.35", SLATE)
-        draw_text(ctx, str(sdata["skipped"]), cx_skip, ry + 2.5, 30, "Inter 5.35", MUTED)
+        draw_text(ctx, f"{sdata['pass_pct']:.2f}%", cx_rate + bar_w + 4, ry + 2.5, 42, "Inter Bold 5.15", scol)
+        draw_text(ctx, str(sdata["xfail"]), cx_xfail, ry + 2.5, 34, "Inter 5.2", SLATE)
+        draw_text(ctx, str(sdata["regressions"]), cx_reg, ry + 2.5, 28, "Inter Bold 5.2", GREEN if sdata["regressions"] == 0 else AMBER)
+        draw_text(ctx, str(sdata["crashes"]), cx_crash, ry + 2.5, 32, "Inter Bold 5.2", GREEN if sdata["crashes"] == 0 else AMBER)
+        draw_text(ctx, str(sdata["skipped"]), cx_skip, ry + 2.5, 26, "Inter 5.2", MUTED)
         ry += s_row_h
 
     draw_text(
         ctx,
-        f"Combined Baseline: {totals['passed']}/{totals['evaluated']} ({totals['pass_pct']:.2f}%)  |  XFAIL: {totals['xfail']}  |  Skipped: {totals['skipped']}  |  "
-        f"Commits: posixcc@{conf['git_sha']}, llvm@{llvm_sha}, gcc@{gcc_sha}",
+        f"Combined: {totals['passed']}/{totals['evaluated']} ({totals['pass_pct']:.2f}%) | Pos: {totals['positive_passed']}/{totals['positive_evaluated']} ({totals['positive_pass_pct']:.2f}%) | "
+        f"Neg: {totals['negative_passed']}/{totals['negative_evaluated']} ({totals['negative_pass_pct']:.2f}%) | XFAIL: {totals['xfail']} | Skip: {totals['skipped']}",
         MARGIN + 10,
         y + dash_h - 14.0,
         CONTENT_W - 20,
-        "Inter Bold 5.3",
+        "Inter Bold 5.05",
         MUTED,
     )
 
@@ -594,22 +610,22 @@ def draw_page2(ctx: cairo.Context, conf: dict, metrics: dict) -> None:
 
     cards = [
         (
-            "Core Front-End Maturity & Zero-Crash Stability",
+            "Truthful Positive vs. Negative Split & Zero-Crash Stability",
             BLUE,
-            f"<b>• High Core Clause Coverage:</b> <tt>clang-cxx</tt> achieves <b>{clang_s['pass_pct']:.2f}%</b> ({clang_s['passed']}/{clang_s['evaluated']}), led by <tt>stmt.stmt</tt> (88.9%), <tt>class.access</tt> (85.7%), <tt>class</tt> (83.0%), <tt>expr</tt> (80.0%), and <tt>dcl.dcl</tt> (78.6%).\n"
-            f"<b>• Zero Compiler Crashes:</b> Across all <b>{totals['evaluated']}</b> evaluated external tests, <tt>posixcc</tt> recorded <b>{totals['crashes']}</b> crashes; negative tests require clean diagnostic exit (<tt>rc == 1</tt>).",
+            f"<b>• Strict Diagnostic Fidelity:</b> <tt>clang-cxx</tt> achieves <b>{clang_s['positive_pass_pct']:.2f}%</b> positive ({clang_s['positive_passed']}/{clang_s['positive_evaluated']}) and <b>{clang_s['negative_pass_pct']:.2f}%</b> verified negative ({clang_s['negative_passed']}/{clang_s['negative_evaluated']}).\n"
+            f"<b>• Zero Compiler Crashes:</b> Across <b>{totals['evaluated']}</b> external tests, <tt>posixcc</tt> recorded <b>{totals['crashes']}</b> crashes; semantic negative tests reject syntax-only <tt>rc == 1</tt> errors.",
         ),
         (
             "Dual-Mode Layer 2 Diagnosis (Header vs. Compiler)",
             PURPLE,
-            f"<b>• Narrow Compiler Delta ({delta_std} Tests):</b> Host Clang (<tt>{host_s['passed']}/{host_s['evaluated']}</tt>, {host_s['pass_pct']:.2f}%) and <tt>posixcc</tt> (<tt>{posix_s['passed']}/{posix_s['evaluated']}</tt>, {posix_s['pass_pct']:.2f}%) track closely across <tt>numeric</tt> (29.6%), <tt>cstddef</tt> (21.4%), and <tt>span</tt> (20.9%).\n"
+            f"<b>• Positive Stdlib Baseline:</b> Host Clang (<tt>{host_s['positive_passed']}/{host_s['positive_evaluated']}</tt>, {host_s['positive_pass_pct']:.2f}% pos) vs. <tt>posixcc</tt> (<tt>{posix_s['positive_passed']}/{posix_s['positive_evaluated']}</tt>, {posix_s['positive_pass_pct']:.2f}% pos); verified neg: {host_s['negative_pass_pct']:.1f}% vs. {posix_s['negative_pass_pct']:.1f}%.\n"
             "<b>• Primary Stdlib Lever:</b> Most <tt>libc++</tt> XFAILs stem from missing <tt>stdlib/</tt> C++23 overloads, <tt>std::ranges::*</tt> views, and <tt>test_macros.h</tt> feature macros rather than backend miscompilations.",
         ),
         (
             "Targeted C++23 Core Gaps (gcc-cpp23 & clang-cxx)",
             GREEN,
-            f"<b>• Newest C++23 Papers ({gcc_s['pass_pct']:.2f}% GCC):</b> <tt>g++.dg/cpp23</tt> ({gcc_s['passed']}/{gcc_s['evaluated']}) pinpoints <tt>deducing this</tt>, multidimensional <tt>operator[]</tt>, <tt>if consteval</tt>, and <tt>static operator()</tt>.\n"
-            "<b>• Front-End Clauses:</b> Remaining <tt>clang-cxx</tt> gaps concentrate in <tt>conv</tt> (28.6%), <tt>module</tt> (42.1%), <tt>drs</tt> (61.2%), <tt>over</tt> (63.2%), and SFINAE edge cases in <tt>temp</tt> (69.6%).",
+            f"<b>• Newest C++23 Papers (GCC):</b> <tt>g++.dg/cpp23</tt> posts <b>{gcc_s['positive_pass_pct']:.2f}%</b> positive ({gcc_s['positive_passed']}/{gcc_s['positive_evaluated']}) and <b>{gcc_s['negative_pass_pct']:.2f}%</b> verified negative ({gcc_s['negative_passed']}/{gcc_s['negative_evaluated']}).\n"
+            "<b>• Next Stage Bottlenecks:</b> Closing positive gaps requires canonical recursive types (<tt>TypeSystem</tt>), full ADL/SFINAE/deduction, and full <tt>constexpr</tt> object evaluation.",
         ),
     ]
     cy = y
@@ -636,9 +652,10 @@ def draw_page2(ctx: cairo.Context, conf: dict, metrics: dict) -> None:
         f"  Repo : posixcc @ {conf['git_sha']} ({conf['generated_utc']})\n"
         "\n"
         "Live Conformance Baseline Totals:\n"
-        f"  Evaluated : {totals['evaluated']}   Passed : {totals['passed']} ({totals['pass_pct']:.2f}%)\n"
-        f"  XFAIL     : {totals['xfail']}   Skipped: {totals['skipped']}\n"
-        f"  Regress   : {totals['regressions']}      Crashes: {totals['crashes']}   Timeouts: {totals['timeouts']}\n"
+        f"  Overall   : {totals['passed']}/{totals['evaluated']} ({totals['pass_pct']:.2f}%)\n"
+        f"  Positive  : {totals['positive_passed']}/{totals['positive_evaluated']} ({totals['positive_pass_pct']:.2f}%)\n"
+        f"  Negative  : {totals['negative_passed']}/{totals['negative_evaluated']} ({totals['negative_pass_pct']:.2f}%)\n"
+        f"  Reg/Crash : {totals['regressions']} reg  |  {totals['crashes']} crash  |  {totals['skipped']} skip\n"
         "\n"
         "9/9 Engineering Gates (tools/check_gates.sh):\n"
         f"  Doxygen   : {doxy['documented']}/{doxy['total']} ({doxy['pct']:.2f}%, {doxy['uml_svg_count']} UML SVGs)\n"
@@ -658,9 +675,9 @@ def draw_page2(ctx: cairo.Context, conf: dict, metrics: dict) -> None:
     draw_text(
         ctx,
         f"<b>1. Baseline Verdict — ESTABLISHED (9/9 Gates, {totals['crashes']} Crashes, {totals['regressions']} Regressions):</b> "
-        f"The Layer 1 + Layer 2 harness establishes a repeatable, clean-room baseline of <b>{totals['passed']}/{totals['evaluated']}</b> "
-        f"(<b>{totals['pass_pct']:.2f}%</b>) across Clang <tt>test/CXX</tt> ({clang_s['pass_pct']:.2f}%), GCC <tt>g++.dg/cpp23</tt> ({gcc_s['pass_pct']:.2f}%), "
-        f"and 29 <tt>libc++</tt> <tt>stdlib/</tt> header buckets, anchored by <tt>tests/conformance/baseline.json</tt> and offline CTest unit coverage.\n"
+        f"The Stage 1 Layer 1 + Layer 2 harness establishes a truthful, diagnostic-verified baseline of <b>{totals['passed']}/{totals['evaluated']}</b> "
+        f"(<b>{totals['pass_pct']:.2f}%</b>; Positive: <b>{totals['positive_pass_pct']:.2f}%</b>, Verified Negative: <b>{totals['negative_pass_pct']:.2f}%</b>) "
+        f"across Clang <tt>test/CXX</tt>, GCC <tt>g++.dg/cpp23</tt>, and <tt>libc++</tt> <tt>stdlib/</tt> buckets.\n"
         "<b>2. Incremental Ratchet Workflow:</b> Standard library gaps can now be closed independently in <tt>host-header-audit</tt> mode before verifying full codegen in <tt>posixcc</tt> mode, "
         "while front-end semantic PRs target specific ISO clause buckets and lock gains via <tt>--update-baseline</tt>.\n"
         "<b>3. Planned Layer 3 &amp; Layer 4 Expansion:</b> Next verification layers integrate <b>YARPGen</b> UB-free random C++23 differential fuzzing (<tt>-O0</tt>/<tt>-O2</tt> vs. <tt>clang++</tt>/<tt>g++</tt>) "

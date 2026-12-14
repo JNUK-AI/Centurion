@@ -825,6 +825,8 @@ def render_html(metrics: dict) -> str:
           <th>Evaluated</th>
           <th>Passed</th>
           <th>Pass %</th>
+          <th>Positive Pass</th>
+          <th>Negative Pass</th>
           <th>XFAIL</th>
           <th>Regressions</th>
           <th>Crashes</th>
@@ -844,6 +846,8 @@ def render_html(metrics: dict) -> str:
           <th>Evaluated</th>
           <th>Passed</th>
           <th>Pass %</th>
+          <th>Positive Pass</th>
+          <th>Negative Pass</th>
           <th>XFAIL</th>
           <th>Crashes</th>
           <th>Skipped</th>
@@ -1124,7 +1128,7 @@ function renderConformance() {{
   sec.style.display = '';
   const t = conf.totals || {{}};
   document.getElementById('conformanceMeta').textContent =
-    `Generated: ${{conf.generated_utc || ''}}  |  Evaluated: ${{t.passed || 0}}/${{t.evaluated || 0}} (${{(t.pass_pct || 0).toFixed(2)}}%)  |  XFAIL: ${{t.xfail || 0}}  |  Regressions: ${{t.regressions || 0}}  |  Crashes: ${{t.crashes || 0}}`;
+    `Generated: ${{conf.generated_utc || ''}}  |  Overall: ${{t.passed || 0}}/${{t.evaluated || 0}} (${{(t.pass_pct || 0).toFixed(2)}}%)  |  Positive: ${{t.positive_passed || 0}}/${{t.positive_evaluated || 0}} (${{(t.positive_pass_pct || 0).toFixed(2)}}%)  |  Negative: ${{t.negative_passed || 0}}/${{t.negative_evaluated || 0}} (${{(t.negative_pass_pct || 0).toFixed(2)}}%)  |  Regressions: ${{t.regressions || 0}}  |  Crashes: ${{t.crashes || 0}}`;
 
   const suiteNames = Object.keys(conf.suites).sort();
   if (!activeConfSuite || !conf.suites[activeConfSuite]) {{
@@ -1133,11 +1137,17 @@ function renderConformance() {{
 
   document.getElementById('conformanceSuiteBody').innerHTML = suiteNames.map(name => {{
     const s = conf.suites[name];
+    const posPct = s.positive_pass_pct ?? 0;
+    const negPct = s.negative_pass_pct ?? 0;
+    const posLbl = `${{s.positive_passed ?? 0}}/${{s.positive_evaluated ?? 0}} (${{posPct.toFixed(1)}}%)`;
+    const negLbl = `${{s.negative_passed ?? 0}}/${{s.negative_evaluated ?? 0}} (${{negPct.toFixed(1)}}%)`;
     return `<tr>
       <td class="mono" style="font-weight:700;">${{name}}</td>
       <td class="mono">${{s.evaluated}}</td>
       <td class="mono">${{s.passed}}</td>
       <td>${{pctPill(s.pass_pct, s.pass_pct.toFixed(1) + '%')}}</td>
+      <td class="mono">${{pctPill(posPct, posLbl)}}</td>
+      <td class="mono">${{pctPill(negPct, negLbl)}}</td>
       <td class="mono">${{s.xfail}}</td>
       <td class="mono">${{s.regressions}}</td>
       <td class="mono">${{s.crashes}}</td>
@@ -1157,17 +1167,25 @@ function renderConformance() {{
 
   const bMap = (activeConfSuite && conf.suites[activeConfSuite] && conf.suites[activeConfSuite].buckets) || {{}};
   const bRows = Object.entries(bMap).sort((a, b) => a[0].localeCompare(b[0]));
-  document.getElementById('conformanceBucketBody').innerHTML = bRows.map(([bname, b]) => `
+  document.getElementById('conformanceBucketBody').innerHTML = bRows.map(([bname, b]) => {{
+    const bPosPct = b.positive_pass_pct ?? 0;
+    const bNegPct = b.negative_pass_pct ?? 0;
+    const bPosLbl = `${{b.positive_passed ?? 0}}/${{b.positive_evaluated ?? 0}} (${{bPosPct.toFixed(1)}}%)`;
+    const bNegLbl = `${{b.negative_passed ?? 0}}/${{b.negative_evaluated ?? 0}} (${{bNegPct.toFixed(1)}}%)`;
+    return `
     <tr>
       <td class="mono">${{bname}}</td>
       <td class="mono">${{b.evaluated}}</td>
       <td class="mono">${{b.passed}}</td>
       <td>${{pctPill(b.pass_pct, b.pass_pct.toFixed(1) + '%')}}</td>
+      <td class="mono">${{pctPill(bPosPct, bPosLbl)}}</td>
+      <td class="mono">${{pctPill(bNegPct, bNegLbl)}}</td>
       <td class="mono">${{b.xfail}}</td>
       <td class="mono">${{b.crashes}}</td>
       <td class="mono">${{b.skipped}}</td>
     </tr>
-  `).join('');
+  `;
+  }}).join('');
 }}
 
 renderKpis();

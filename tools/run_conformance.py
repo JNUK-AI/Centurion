@@ -25,12 +25,47 @@ CLANG_CPP23_STDS = {"c++23", "c++2b", "gnu++23", "gnu++2b"}
 CLANG_CPP26_ONLY_STDS = {"c++26", "c++2c", "gnu++26", "gnu++2c"}
 
 GCC_DG_DO_RE = re.compile(r"\{\s*dg-do\s+(compile|run|link|assemble|preprocess)([^}]*)\}")
-GCC_DG_ERR_RE = re.compile(r"\{\s*dg-error\b([^}]*)\}")
+GCC_DG_ERR_RE = re.compile(r"\{\s*dg-error\b((?:[^{}]|\{[^{}]*\})*)\}")
 GCC_TARGET_CPP26_RE = re.compile(r"\bc\+\+2[6c]\b")
 GCC_OLD_ONLY_TARGET_RE = re.compile(r"\b(?:c\+\+98|c\+\+11|c\+\+14|c\+\+17|c\+\+20|c\+\+20_down)\b")
 
 LIBCXX_UNSUPPORTED_CPP23_RE = re.compile(r"//\s*UNSUPPORTED:.*\bc\+\+23\b")
 LIBCXX_REQUIRES_CPP26_RE = re.compile(r"//\s*REQUIRES:.*\bc\+\+2[6c]\b")
+
+CLANG_DIAG_DIRECTIVE_RE = re.compile(
+    r"(?:expected|cxx23|since-cxx(?:11|14|17|20|23)|cxx20-23)-error(?:-re)?(?P<loc>@[^\s{]+)?(?:\s*\d+)?(?:\s*\{\{(?P<msg>.*?)\}\})?"
+)
+CLANG_BOOKMARK_RE = re.compile(r"//\s*#([A-Za-z_][A-Za-z0-9_]*)\b")
+SPLIT_FILE_SECTION_RE = re.compile(r"^//---\s+(.+?)\s*$")
+SPLIT_FILE_MODULE_RUN_RE = re.compile(
+    r"(?:-emit-module-interface|-emit-reduced-module-interface|-fmodule-file\b|-fprebuilt-module-path\b)"
+)
+DIAG_LINE_RE = re.compile(r"^([^:\n]+):(\d+):(\d+):\s*(.+)$")
+
+POSIXCC_SYNTAX_TEMPLATES = (
+    "Input contains an unexpected character.",
+    "Block comment has no closing delimiter.",
+    "Parser requires the expected token.",
+    "Parser requires a valid expression.",
+    "Parser requires a valid type specifier.",
+)
+
+SYNTAX_ERR_KEYWORDS = (
+    "expected",
+    "syntax",
+    "token",
+    "parse",
+    "character",
+    "utf-8",
+    "literal",
+    "unterminated",
+    "invalid suffix",
+    "escape",
+    "trigraph",
+    "digraph",
+    "preprocessing",
+    "stray",
+)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -43,6 +78,10 @@ class TestSpec:
     path: pathlib.Path
     kind: str  # positive_compile | positive_run | negative | skip
     mode: str  # posixcc | host-header-audit
+    expected_error_lines: tuple[int, ...] = ()
+    allows_syntax_error: bool = False
+    allows_any_line: bool = False
+    split_files: tuple[tuple[str, str], ...] = ()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -75,6 +114,123 @@ def read_text_lossy(path: pathlib.Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
+def _msg_allows_syntax(msg: str) -> bool:
+    lower = msg.lower()
+    return any(kw in lower for kw in SYNTAX_ERR_KEYWORDS)
+
+
+def extract_clang_expected_errors(text: str, bucket: str) -> tuple[tuple[int, ...], bool, bool]:
+    """Extract expected error line numbers, syntax allowance, and wildcard-line flag from Clang/libc++ verify directives."""
+    lines = text.splitlines()
+    bookmarks: dict[str, int] = {}
+    for idx, line in enumerate(lines, start=1):
+        for bm in CLANG_BOOKMARK_RE.finditer(line):
+            bookmarks.setdefault(bm.group(1), idx)
+
+    expected_lines: list[int] = []
+    allows_any_line = False
+    allows_syntax_error = bucket in {"lex", "cpp"}
+
+    for idx, line in enumerate(lines, start=1):
+        for m in CLANG_DIAG_DIRECTIVE_RE.finditer(line):
+            msg = m.group("msg") or ""
+            if _msg_allows_syntax(msg):
+                allows_syntax_error = True
+            loc = (m.group("loc") or "").strip()
+            if not loc:
+                expected_lines.append(idx)
+                continue
+            loc_body = loc[1:]  # strip '@'
+            if loc_body in {"*", "*:*"}:
+                allows_any_line = True
+            elif loc_body.startswith("+") and loc_body[1:].isdigit():
+                expected_lines.append(idx + int(loc_body[1:]))
+            elif loc_body.startswith("-") and loc_body[1:].isdigit():
+                expected_lines.append(max(1, idx - int(loc_body[1:])))
+            elif loc_body.isdigit():
+                expected_lines.append(int(loc_body))
+            elif loc_body.startswith("#"):
+                bname = loc_body[1:]
+                if bname in bookmarks:
+                    expected_lines.append(bookmarks[bname])
+                else:
+                    allows_any_line = True
+            elif ":" in loc_body:
+                allows_any_line = True
+            else:
+                allows_any_line = True
+
+    dedup_lines = tuple(sorted(set(expected_lines)))
+    if not dedup_lines:
+        allows_any_line = True
+    return dedup_lines, allows_syntax_error, allows_any_line
+
+
+def extract_gcc_expected_errors(text: str, bucket: str) -> tuple[tuple[int, ...], bool, bool]:
+    """Extract active C++23 dg-error line numbers, syntax allowance, and wildcard-line flag from GCC tests."""
+    expected_lines: list[int] = []
+    allows_any_line = False
+    allows_syntax_error = bucket in {"lex", "cpp"}
+
+    for idx, line in enumerate(text.splitlines(), start=1):
+        for m in GCC_DG_ERR_RE.finditer(line):
+            clause = m.group(1)
+            if GCC_OLD_ONLY_TARGET_RE.search(clause) and "c++23" not in clause:
+                continue
+            if GCC_TARGET_CPP26_RE.search(clause) and "c++23" not in clause:
+                continue
+            if _msg_allows_syntax(clause):
+                allows_syntax_error = True
+
+            # Check optional DejaGnu line specification after { target ... }
+            line_spec_match = re.search(r"(?:\}\s*|\"\s*)\s*(\.[+-]\d+|\d+)\s*$", clause.strip())
+            if not line_spec_match:
+                expected_lines.append(idx)
+                continue
+            spec_tok = line_spec_match.group(1)
+            if spec_tok == "0":
+                allows_any_line = True
+            elif spec_tok.startswith(".+"):
+                expected_lines.append(idx + int(spec_tok[2:]))
+            elif spec_tok.startswith(".-"):
+                expected_lines.append(max(1, idx - int(spec_tok[2:])))
+            elif spec_tok.isdigit():
+                expected_lines.append(int(spec_tok))
+
+    dedup_lines = tuple(sorted(set(expected_lines)))
+    if not dedup_lines:
+        allows_any_line = True
+    return dedup_lines, allows_syntax_error, allows_any_line
+
+
+def parse_split_files(text: str) -> tuple[tuple[str, str], ...]:
+    """Parse llvm split-file '//--- <path>' sections into ordered (relpath, content) pairs."""
+    sections: list[tuple[str, list[str]]] = []
+    cur_name: str | None = None
+    cur_lines: list[str] = []
+
+    for line in text.splitlines(keepends=True):
+        m = SPLIT_FILE_SECTION_RE.match(line.rstrip("\r\n"))
+        if m:
+            if cur_name is not None:
+                sections.append((cur_name, cur_lines))
+            cur_name = m.group(1).strip()
+            cur_lines = []
+        elif cur_name is not None:
+            cur_lines.append(line)
+
+    if cur_name is not None:
+        sections.append((cur_name, cur_lines))
+
+    result: list[tuple[str, str]] = []
+    for name, lines in sections:
+        rel = pathlib.PurePosixPath(name)
+        if rel.is_absolute() or ".." in rel.parts or not name:
+            return ()
+        result.append((rel.as_posix(), "".join(lines)))
+    return tuple(result)
+
+
 def parse_clang_test(
     path: pathlib.Path,
     test_id: str = "",
@@ -90,10 +246,8 @@ def parse_clang_test(
     text = read_text_lossy(path)
     lines = text.splitlines()
 
-    if "split-file" in text:
-        return TestSpec(tid, "clang-cxx", bkt, path, "skip", mode)
-
     run_stds: list[str] = []
+    run_lines: list[str] = []
     for line in lines:
         stripped = line.strip()
         if stripped.startswith("//") and "UNSUPPORTED:" in stripped:
@@ -101,6 +255,7 @@ def parse_clang_test(
             if "linux" in lower or "c++23" in lower:
                 return TestSpec(tid, "clang-cxx", bkt, path, "skip", mode)
         if stripped.startswith("//") and "RUN:" in stripped:
+            run_lines.append(stripped)
             for m in CLANG_STD_RUN_RE.finditer(stripped):
                 run_stds.append(m.group(1).lower())
 
@@ -109,10 +264,44 @@ def parse_clang_test(
         if not has_cpp23_or_earlier:
             return TestSpec(tid, "clang-cxx", bkt, path, "skip", mode)
 
-    if CLANG_CPP23_ERR_RE.search(text):
-        return TestSpec(tid, "clang-cxx", bkt, path, "negative", mode)
+    split_files: tuple[tuple[str, str], ...] = ()
+    error_source_text = text
+    if "split-file" in text:
+        if any(SPLIT_FILE_MODULE_RUN_RE.search(rl) for rl in run_lines):
+            return TestSpec(tid, "clang-cxx", bkt, path, "skip", mode)
+        parsed_sections = parse_split_files(text)
+        if not parsed_sections:
+            return TestSpec(tid, "clang-cxx", bkt, path, "skip", mode)
+        tu_sections = [
+            (fname, content)
+            for fname, content in parsed_sections
+            if pathlib.PurePosixPath(fname).suffix in CPP_SOURCE_SUFFIXES
+        ]
+        if len(tu_sections) != 1:
+            return TestSpec(tid, "clang-cxx", bkt, path, "skip", mode)
+        split_files = parsed_sections
+        error_source_text = tu_sections[0][1]
 
-    return TestSpec(tid, "clang-cxx", bkt, path, "positive_compile", mode)
+    if CLANG_CPP23_ERR_RE.search(text):
+        exp_lines, allow_syn, allow_any = extract_clang_expected_errors(error_source_text, bkt)
+        if error_source_text is not text and not CLANG_CPP23_ERR_RE.search(error_source_text):
+            _, allow_syn, _ = extract_clang_expected_errors(text, bkt)
+            exp_lines = ()
+            allow_any = True
+        return TestSpec(
+            tid,
+            "clang-cxx",
+            bkt,
+            path,
+            "negative",
+            mode,
+            expected_error_lines=exp_lines,
+            allows_syntax_error=allow_syn,
+            allows_any_line=allow_any,
+            split_files=split_files,
+        )
+
+    return TestSpec(tid, "clang-cxx", bkt, path, "positive_compile", mode, split_files=split_files)
 
 
 def parse_gcc_test(
@@ -140,13 +329,29 @@ def parse_gcc_test(
         if do_action == "preprocess":
             return TestSpec(tid, "gcc-cpp23", bkt, path, "skip", mode)
 
+    has_active_dg_err = False
     for m in GCC_DG_ERR_RE.finditer(text):
         clause = m.group(1)
         if GCC_OLD_ONLY_TARGET_RE.search(clause) and "c++23" not in clause:
             continue
         if GCC_TARGET_CPP26_RE.search(clause) and "c++23" not in clause:
             continue
-        return TestSpec(tid, "gcc-cpp23", bkt, path, "negative", mode)
+        has_active_dg_err = True
+        break
+
+    if has_active_dg_err:
+        exp_lines, allow_syn, allow_any = extract_gcc_expected_errors(text, bkt)
+        return TestSpec(
+            tid,
+            "gcc-cpp23",
+            bkt,
+            path,
+            "negative",
+            mode,
+            expected_error_lines=exp_lines,
+            allows_syntax_error=allow_syn,
+            allows_any_line=allow_any,
+        )
 
     if do_action == "run":
         return TestSpec(tid, "gcc-cpp23", bkt, path, "positive_run", mode)
@@ -172,8 +377,35 @@ def parse_libcxx_test(
     if LIBCXX_UNSUPPORTED_CPP23_RE.search(text) or LIBCXX_REQUIRES_CPP26_RE.search(text):
         return TestSpec(tid, suite_name, bkt, path, "skip", mode)
 
-    if name.endswith(".verify.cpp") or name.endswith(".compile.fail.cpp") or name.endswith(".fail.cpp"):
-        return TestSpec(tid, suite_name, bkt, path, "negative", mode)
+    if name.endswith(".verify.cpp"):
+        exp_lines, allow_syn, allow_any = extract_clang_expected_errors(text, bkt)
+        return TestSpec(
+            tid,
+            suite_name,
+            bkt,
+            path,
+            "negative",
+            mode,
+            expected_error_lines=exp_lines,
+            allows_syntax_error=allow_syn,
+            allows_any_line=allow_any,
+        )
+    if name.endswith(".compile.fail.cpp") or name.endswith(".fail.cpp"):
+        if CLANG_CPP23_ERR_RE.search(text):
+            exp_lines, allow_syn, allow_any = extract_clang_expected_errors(text, bkt)
+        else:
+            exp_lines, allow_syn, allow_any = (), False, True
+        return TestSpec(
+            tid,
+            suite_name,
+            bkt,
+            path,
+            "negative",
+            mode,
+            expected_error_lines=exp_lines,
+            allows_syntax_error=allow_syn,
+            allows_any_line=allow_any,
+        )
     if name.endswith(".compile.pass.cpp") or name.endswith(".link.pass.cpp"):
         return TestSpec(tid, suite_name, bkt, path, "positive_compile", mode)
     if name.endswith(".pass.cpp") or name.endswith(".run.pass.cpp"):
@@ -182,8 +414,11 @@ def parse_libcxx_test(
     return TestSpec(tid, suite_name, bkt, path, "skip", mode)
 
 
-def map_libcxx_header_bucket(rel_under_std: str) -> str | None:
-    """Map a libc++ test path under std/ to one of the 30 stdlib/ headers, or None."""
+def map_libcxx_header_bucket(
+    rel_under_std: str,
+    available_headers: set[str] | None = None,
+) -> str | None:
+    """Map a libc++ test path under std/ to a stdlib/ header bucket, or None."""
     norm = rel_under_std.replace("\\", "/")
     prefix_map: list[tuple[str, str]] = [
         ("algorithms/", "algorithm"),
@@ -226,7 +461,84 @@ def map_libcxx_header_bucket(rel_under_std: str) -> str | None:
         if "cstring" in norm:
             return "cstring"
         return None
+
+    if available_headers:
+        extended_map: list[tuple[str, str]] = [
+            ("atomics/", "atomic"),
+            ("containers/associative/map/", "map"),
+            ("containers/associative/set/", "set"),
+            ("containers/container.adaptors/flat.map/", "flat_map"),
+            ("containers/container.adaptors/flat.set/", "flat_set"),
+            ("containers/container.adaptors/queue/", "queue"),
+            ("containers/container.adaptors/stack/", "stack"),
+            ("containers/sequences/deque/", "deque"),
+            ("containers/sequences/forwardlist/", "forward_list"),
+            ("containers/sequences/list/", "list"),
+            ("containers/unord/unord.map/", "unordered_map"),
+            ("containers/unord/unord.set/", "unordered_set"),
+            ("containers/views/views.mdspan/", "mdspan"),
+            ("diagnostics/stacktrace/", "stacktrace"),
+            ("diagnostics/syserr/", "system_error"),
+            ("input.output/file.streams/fstreams/", "fstream"),
+            ("input.output/filesystems/", "filesystem"),
+            ("input.output/iostream.format/", "iomanip"),
+            ("input.output/iostream.objects/", "iostream"),
+            ("input.output/iostreams.base/", "ios"),
+            ("input.output/stream.buffers/", "streambuf"),
+            ("input.output/string.streams/", "sstream"),
+            ("language.support/support.srcloc/", "source_location"),
+            ("localization/", "locale"),
+            ("numerics/complex.number/", "complex"),
+            ("numerics/numarray/", "valarray"),
+            ("numerics/numbers/", "numbers"),
+            ("numerics/rand/", "random"),
+            ("ranges/", "ranges"),
+            ("re/", "regex"),
+            ("thread/futures/", "future"),
+            ("thread/thread.barrier/", "barrier"),
+            ("thread/thread.condition/", "condition_variable"),
+            ("thread/thread.latch/", "latch"),
+            ("thread/thread.mutex/", "mutex"),
+            ("thread/thread.semaphore/", "semaphore"),
+            ("thread/thread.threads/", "thread"),
+            ("time/", "chrono"),
+            ("utilities/allocator.adaptor/", "scoped_allocator"),
+            ("utilities/any/", "any"),
+            ("utilities/charconv/", "charconv"),
+            ("utilities/format/", "format"),
+            ("utilities/ratio/", "ratio"),
+            ("utilities/time/", "chrono"),
+            ("utilities/tuple/", "tuple"),
+            ("utilities/variant/", "variant"),
+            ("utilities/template.bitset/", "bitset"),
+            ("utilities/bitset/", "bitset"),
+        ]
+        for prefix, header in extended_map:
+            if norm.startswith(prefix) and header in available_headers:
+                return header
     return None
+
+
+def _is_posixcc_syntax_diag(msg: str) -> bool:
+    return any(msg.startswith(tmpl) for tmpl in POSIXCC_SYNTAX_TEMPLATES)
+
+
+def _parse_stderr_diags(stderr_text: str) -> list[tuple[str, int, str]]:
+    diags: list[tuple[str, int, str]] = []
+    for line in stderr_text.splitlines():
+        m = DIAG_LINE_RE.match(line.strip())
+        if not m:
+            continue
+        fname = pathlib.Path(m.group(1)).name
+        lineno = int(m.group(2))
+        msg = m.group(4).strip()
+        lower = msg.lower()
+        if lower.startswith("note:") or lower.startswith("warning:"):
+            continue
+        if lower.startswith("error: "):
+            msg = msg[7:].strip()
+        diags.append((fname, lineno, msg))
+    return diags
 
 
 def classify_process_result(
@@ -235,6 +547,7 @@ def classify_process_result(
     run_rc: int | None,
     timed_out: bool,
     output_exists: bool,
+    stderr_text: str = "",
 ) -> Outcome:
     """Classify subprocess return codes, treating crashes and timeouts as FAIL."""
     if timed_out:
@@ -248,6 +561,41 @@ def classify_process_result(
 
     if spec.kind == "negative":
         if compile_rc == 1:
+            if stderr_text.strip():
+                diags = _parse_stderr_diags(stderr_text)
+                if spec.mode == "posixcc" and not spec.allows_syntax_error:
+                    if diags and all(_is_posixcc_syntax_diag(msg) for _, _, msg in diags):
+                        return Outcome(
+                            "FAIL",
+                            crash=False,
+                            timeout=False,
+                            detail="rejected by syntax/lexer error instead of semantic diagnostic",
+                        )
+                if spec.expected_error_lines and not spec.allows_any_line:
+                    target_name = spec.path.name
+                    if spec.split_files:
+                        for fname, _ in spec.split_files:
+                            if pathlib.PurePosixPath(fname).suffix in CPP_SOURCE_SUFFIXES:
+                                target_name = pathlib.PurePosixPath(fname).name
+                                break
+                    matched_diags = [(fn, ln, msg) for fn, ln, msg in diags if fn == target_name]
+                    if not matched_diags:
+                        matched_diags = diags
+                    actual_lines = [ln for _, ln, _ in matched_diags]
+                    valid_hit = False
+                    for _, ln, msg in matched_diags:
+                        if any(abs(ln - exp) <= 1 for exp in spec.expected_error_lines):
+                            if spec.mode == "posixcc" and not spec.allows_syntax_error and _is_posixcc_syntax_diag(msg):
+                                continue
+                            valid_hit = True
+                            break
+                    if not valid_hit:
+                        return Outcome(
+                            "FAIL",
+                            crash=False,
+                            timeout=False,
+                            detail=f"diagnostic lines {sorted(set(actual_lines))} missed expected {list(spec.expected_error_lines)}",
+                        )
             return Outcome("PASS", crash=False, timeout=False, detail="expected diagnostic rc=1")
         if compile_rc == 0:
             return Outcome("FAIL", crash=False, timeout=False, detail="unexpected compile success")
@@ -289,6 +637,43 @@ def execute_single_test(
         is_compile_only = spec.kind in {"positive_compile", "negative"}
         out_path = tmp_dir / ("out.o" if is_compile_only else "out.exe")
 
+        source_path = spec.path
+        extra_include_dir = spec.path.parent
+        if spec.split_files:
+            primary_path: pathlib.Path | None = None
+            for rel_name, content in spec.split_files:
+                dest = (tmp_dir / rel_name).resolve()
+                if tmp_dir.resolve() not in dest.parents and dest != tmp_dir.resolve():
+                    return TestResult(
+                        spec.test_id,
+                        spec.suite,
+                        spec.bucket,
+                        spec.kind,
+                        spec.mode,
+                        "FAIL",
+                        False,
+                        False,
+                        "unsafe split-file path",
+                    )
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_text(content, encoding="utf-8")
+                if primary_path is None and dest.suffix in CPP_SOURCE_SUFFIXES:
+                    primary_path = dest
+            if primary_path is None:
+                return TestResult(
+                    spec.test_id,
+                    spec.suite,
+                    spec.bucket,
+                    spec.kind,
+                    spec.mode,
+                    "FAIL",
+                    False,
+                    False,
+                    "missing split-file translation unit",
+                )
+            source_path = primary_path
+            extra_include_dir = tmp_dir
+
         if spec.mode == "host-header-audit":
             cmd: list[str] = [
                 str(host_cxx),
@@ -297,14 +682,16 @@ def execute_single_test(
                 "-isystem",
                 str(stdlib_dir),
                 "-I",
-                str(spec.path.parent),
+                str(extra_include_dir),
                 "-pedantic-errors",
             ]
+            if spec.split_files:
+                cmd.extend(["-I", str(spec.path.parent)])
             if libcxx_support.exists():
                 cmd.extend(["-I", str(libcxx_support)])
             if is_compile_only:
                 cmd.append("-c")
-            cmd.extend([str(spec.path), "-o", str(out_path)])
+            cmd.extend([str(source_path), "-o", str(out_path)])
         else:
             cmd = [
                 str(posixcc),
@@ -312,13 +699,15 @@ def execute_single_test(
                 "-std=c++23",
                 "-c" if is_compile_only else "--emit-exe",
                 "-I",
-                str(spec.path.parent),
+                str(extra_include_dir),
                 "-isystem",
                 str(stdlib_dir),
             ]
+            if spec.split_files:
+                cmd.extend(["-I", str(spec.path.parent)])
             if spec.suite.startswith("libcxx-stdlib") and libcxx_support.exists():
                 cmd.extend(["-I", str(libcxx_support)])
-            cmd.extend([str(spec.path), "-o", str(out_path)])
+            cmd.extend([str(source_path), "-o", str(out_path)])
 
         try:
             comp_proc = subprocess.run(
@@ -350,7 +739,14 @@ def execute_single_test(
             except subprocess.TimeoutExpired:
                 timed_out = True
 
-        out = classify_process_result(spec, comp_proc.returncode, run_rc, timed_out=timed_out, output_exists=out_exists)
+        out = classify_process_result(
+            spec,
+            comp_proc.returncode,
+            run_rc,
+            timed_out=timed_out,
+            output_exists=out_exists,
+            stderr_text=comp_proc.stderr,
+        )
         return TestResult(spec.test_id, spec.suite, spec.bucket, spec.kind, spec.mode, out.status, out.crash, out.timeout, out.detail)
 
 
@@ -361,10 +757,14 @@ def discover_tests(
     libcxx_mode: str,
     bucket_filter: str,
     max_tests_per_bucket: int,
+    stdlib_dir: pathlib.Path | None = None,
 ) -> list[TestSpec]:
     """Discover and classify external conformance tests from the cache directory."""
     specs: list[TestSpec] = []
     bucket_counts: dict[tuple[str, str], int] = {}
+    available_headers: set[str] | None = None
+    if stdlib_dir is not None and stdlib_dir.is_dir():
+        available_headers = {p.name for p in stdlib_dir.iterdir() if p.is_file()}
 
     def accept_spec(spec: TestSpec) -> None:
         if bucket_filter and bucket_filter not in spec.bucket:
@@ -408,7 +808,7 @@ def discover_tests(
                 if not path.is_file():
                     continue
                 rel = path.relative_to(std_root).as_posix()
-                header_bucket = map_libcxx_header_bucket(rel)
+                header_bucket = map_libcxx_header_bucket(rel, available_headers=available_headers)
                 if header_bucket is None:
                     continue
                 for mode in modes:
@@ -462,36 +862,53 @@ def build_report(
     progressions: list[str] = []
     crashes: list[dict] = []
 
+    def _empty_kind_stats() -> dict:
+        return {
+            "evaluated": 0,
+            "passed": 0,
+            "xfail": 0,
+            "regressions": 0,
+            "progressions": 0,
+            "crashes": 0,
+            "timeouts": 0,
+            "pass_pct": 0.0,
+        }
+
+    def _empty_acc() -> dict:
+        return {
+            "evaluated": 0,
+            "passed": 0,
+            "xfail": 0,
+            "regressions": 0,
+            "progressions": 0,
+            "crashes": 0,
+            "timeouts": 0,
+            "skipped": 0,
+            "pass_pct": 0.0,
+            "positive_evaluated": 0,
+            "positive_passed": 0,
+            "positive_pass_pct": 0.0,
+            "negative_evaluated": 0,
+            "negative_passed": 0,
+            "negative_pass_pct": 0.0,
+            "by_kind": {
+                "positive_compile": _empty_kind_stats(),
+                "positive_run": _empty_kind_stats(),
+                "negative": _empty_kind_stats(),
+            },
+        }
+
     def ensure_bucket(suite_obj: dict, bucket: str) -> dict:
         buckets = suite_obj["buckets"]
         if bucket not in buckets:
-            buckets[bucket] = {
-                "evaluated": 0,
-                "passed": 0,
-                "xfail": 0,
-                "regressions": 0,
-                "progressions": 0,
-                "crashes": 0,
-                "timeouts": 0,
-                "skipped": 0,
-                "pass_pct": 0.0,
-            }
+            buckets[bucket] = _empty_acc()
         return buckets[bucket]
 
     for r in results:
         if r.suite not in suites_acc:
-            suites_acc[r.suite] = {
-                "evaluated": 0,
-                "passed": 0,
-                "xfail": 0,
-                "regressions": 0,
-                "progressions": 0,
-                "crashes": 0,
-                "timeouts": 0,
-                "skipped": 0,
-                "pass_pct": 0.0,
-                "buckets": {},
-            }
+            s_entry = _empty_acc()
+            s_entry["buckets"] = {}
+            suites_acc[r.suite] = s_entry
         s_obj = suites_acc[r.suite]
         b_obj = ensure_bucket(s_obj, r.bucket)
 
@@ -502,55 +919,80 @@ def build_report(
 
         s_obj["evaluated"] += 1
         b_obj["evaluated"] += 1
+        kind_key = r.kind if r.kind in s_obj["by_kind"] else "positive_compile"
+        s_kind = s_obj["by_kind"][kind_key]
+        b_kind = b_obj["by_kind"][kind_key]
+        s_kind["evaluated"] += 1
+        b_kind["evaluated"] += 1
         base_set = baseline_passing.get(r.suite, set())
 
         if r.status == "PASS":
             s_obj["passed"] += 1
             b_obj["passed"] += 1
+            s_kind["passed"] += 1
+            b_kind["passed"] += 1
             if baseline_passing and r.test_id not in base_set:
                 s_obj["progressions"] += 1
                 b_obj["progressions"] += 1
+                s_kind["progressions"] += 1
+                b_kind["progressions"] += 1
                 if len(progressions) < 50:
                     progressions.append(r.test_id)
         else:
             if r.crash:
                 s_obj["crashes"] += 1
                 b_obj["crashes"] += 1
+                s_kind["crashes"] += 1
+                b_kind["crashes"] += 1
                 if len(crashes) < 50:
                     crashes.append({"test_id": r.test_id, "detail": r.detail})
             if r.timeout:
                 s_obj["timeouts"] += 1
                 b_obj["timeouts"] += 1
+                s_kind["timeouts"] += 1
+                b_kind["timeouts"] += 1
             if r.test_id in base_set:
                 s_obj["regressions"] += 1
                 b_obj["regressions"] += 1
+                s_kind["regressions"] += 1
+                b_kind["regressions"] += 1
                 if len(regressions) < 50:
                     regressions.append({"test_id": r.test_id, "detail": r.detail})
             else:
                 s_obj["xfail"] += 1
                 b_obj["xfail"] += 1
+                s_kind["xfail"] += 1
+                b_kind["xfail"] += 1
 
-    totals = {
-        "evaluated": 0,
-        "passed": 0,
-        "xfail": 0,
-        "regressions": 0,
-        "progressions": 0,
-        "crashes": 0,
-        "timeouts": 0,
-        "skipped": 0,
-        "pass_pct": 0.0,
-    }
+    def _finalize_acc(acc: dict) -> None:
+        ev = acc["evaluated"]
+        acc["pass_pct"] = round((acc["passed"] / ev) * 100.0, 2) if ev else 0.0
+        for k_obj in acc["by_kind"].values():
+            kev = k_obj["evaluated"]
+            k_obj["pass_pct"] = round((k_obj["passed"] / kev) * 100.0, 2) if kev else 0.0
+        pos_ev = acc["by_kind"]["positive_compile"]["evaluated"] + acc["by_kind"]["positive_run"]["evaluated"]
+        pos_pa = acc["by_kind"]["positive_compile"]["passed"] + acc["by_kind"]["positive_run"]["passed"]
+        neg_ev = acc["by_kind"]["negative"]["evaluated"]
+        neg_pa = acc["by_kind"]["negative"]["passed"]
+        acc["positive_evaluated"] = pos_ev
+        acc["positive_passed"] = pos_pa
+        acc["positive_pass_pct"] = round((pos_pa / pos_ev) * 100.0, 2) if pos_ev else 0.0
+        acc["negative_evaluated"] = neg_ev
+        acc["negative_passed"] = neg_pa
+        acc["negative_pass_pct"] = round((neg_pa / neg_ev) * 100.0, 2) if neg_ev else 0.0
+
+    totals = _empty_acc()
     for s_obj in suites_acc.values():
-        ev = s_obj["evaluated"]
-        s_obj["pass_pct"] = round((s_obj["passed"] / ev) * 100.0, 2) if ev else 0.0
+        _finalize_acc(s_obj)
         for b_obj in s_obj["buckets"].values():
-            bev = b_obj["evaluated"]
-            b_obj["pass_pct"] = round((b_obj["passed"] / bev) * 100.0, 2) if bev else 0.0
+            _finalize_acc(b_obj)
         for k in ("evaluated", "passed", "xfail", "regressions", "progressions", "crashes", "timeouts", "skipped"):
             totals[k] += s_obj[k]
+        for kname in ("positive_compile", "positive_run", "negative"):
+            for k in ("evaluated", "passed", "xfail", "regressions", "progressions", "crashes", "timeouts"):
+                totals["by_kind"][kname][k] += s_obj["by_kind"][kname][k]
 
-    totals["pass_pct"] = round((totals["passed"] / totals["evaluated"]) * 100.0, 2) if totals["evaluated"] else 0.0
+    _finalize_acc(totals)
 
     return {
         "generated_utc": generated_utc,
@@ -574,17 +1016,19 @@ def render_markdown(report: dict) -> str:
         f"- **Generated (UTC):** {report['generated_utc']}",
         f"- **Git SHA:** `{report['git_sha']}`",
         f"- **Compiler:** `{report['posixcc']}`",
-        f"- **Overall Evaluated:** {t['passed']} / {t['evaluated']} ({t['pass_pct']:.2f}%) | XFAIL: {t['xfail']} | Regressions: {t['regressions']} | Crashes: {t['crashes']} | Skipped: {t['skipped']}",
+        f"- **Overall Evaluated:** {t['passed']} / {t['evaluated']} ({t['pass_pct']:.2f}%) | Positive Pass: {t['positive_passed']} / {t['positive_evaluated']} ({t['positive_pass_pct']:.2f}%) | Negative Pass: {t['negative_passed']} / {t['negative_evaluated']} ({t['negative_pass_pct']:.2f}%) | XFAIL: {t['xfail']} | Regressions: {t['regressions']} | Crashes: {t['crashes']} | Skipped: {t['skipped']}",
         "",
         "## Suite Summary",
         "",
-        "| Suite | Evaluated | Passed | Pass % | XFAIL | Regressions | Crashes | Timeouts | Skipped |",
-        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Suite | Evaluated | Passed | Pass % | Positive Pass | Negative Pass | XFAIL | Regressions | Crashes | Timeouts | Skipped |",
+        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
     for suite_name, s in sorted(report["suites"].items()):
+        pos_str = f"{s['positive_passed']}/{s['positive_evaluated']} ({s['positive_pass_pct']:.2f}%)"
+        neg_str = f"{s['negative_passed']}/{s['negative_evaluated']} ({s['negative_pass_pct']:.2f}%)"
         lines.append(
             f"| `{suite_name}` | {s['evaluated']} | {s['passed']} | {s['pass_pct']:.2f}% | "
-            f"{s['xfail']} | {s['regressions']} | {s['crashes']} | {s['timeouts']} | {s['skipped']} |"
+            f"{pos_str} | {neg_str} | {s['xfail']} | {s['regressions']} | {s['crashes']} | {s['timeouts']} | {s['skipped']} |"
         )
 
     for suite_name, s in sorted(report["suites"].items()):
@@ -593,14 +1037,16 @@ def render_markdown(report: dict) -> str:
                 "",
                 f"## Breakdown: `{suite_name}`",
                 "",
-                "| Bucket (Clause / Header) | Evaluated | Passed | Pass % | XFAIL | Crashes | Skipped |",
-                "| :--- | ---: | ---: | ---: | ---: | ---: | ---: |",
+                "| Bucket (Clause / Header) | Evaluated | Passed | Pass % | Positive Pass | Negative Pass | XFAIL | Crashes | Skipped |",
+                "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
             ]
         )
         for bname, b in sorted(s["buckets"].items()):
+            bpos = f"{b['positive_passed']}/{b['positive_evaluated']} ({b['positive_pass_pct']:.2f}%)"
+            bneg = f"{b['negative_passed']}/{b['negative_evaluated']} ({b['negative_pass_pct']:.2f}%)"
             lines.append(
                 f"| `{bname}` | {b['evaluated']} | {b['passed']} | {b['pass_pct']:.2f}% | "
-                f"{b['xfail']} | {b['crashes']} | {b['skipped']} |"
+                f"{bpos} | {bneg} | {b['xfail']} | {b['crashes']} | {b['skipped']} |"
             )
 
     if report["regressions"]:
@@ -661,6 +1107,7 @@ def main() -> int:
     parser.add_argument("--stdlib-dir", default="stdlib", help="Sovereign C++23 stdlib header directory")
     parser.add_argument("--suites", default="all", help="Comma-separated: clang-cxx,gcc-cpp23,libcxx-stdlib or all")
     parser.add_argument("--gcc-subdirs", default="cpp23", help="Comma-separated subdirs under g++.dg/")
+    parser.add_argument("--all-gcc-subdirs", action="store_true", help="Evaluate all fetched GCC subdirs (cpp23,cpp2a,cpp2b,concepts,coroutines)")
     parser.add_argument("--libcxx-mode", default="both", choices=["posixcc", "host-header-audit", "both"], help="libc++ evaluation mode")
     parser.add_argument("--host-cxx", default="/usr/bin/clang++", help="Host C++ compiler for header audit")
     parser.add_argument("--baseline", default="tests/conformance/baseline.json", help="Baseline passing test manifest")
@@ -698,7 +1145,10 @@ def main() -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
 
-    gcc_subdirs = [s.strip() for s in args.gcc_subdirs.split(",") if s.strip()]
+    if args.all_gcc_subdirs:
+        gcc_subdirs = ["cpp23", "cpp2a", "cpp2b", "concepts", "coroutines"]
+    else:
+        gcc_subdirs = [s.strip() for s in args.gcc_subdirs.split(",") if s.strip()]
     specs = discover_tests(
         cache_dir=cache_dir,
         suites=suites,
@@ -706,6 +1156,7 @@ def main() -> int:
         libcxx_mode=args.libcxx_mode,
         bucket_filter=args.bucket,
         max_tests_per_bucket=args.max_tests_per_bucket,
+        stdlib_dir=stdlib_dir,
     )
 
     if not specs:
@@ -747,11 +1198,15 @@ def main() -> int:
     t = report["totals"]
     print(
         f"Conformance summary: {t['passed']}/{t['evaluated']} passed ({t['pass_pct']:.2f}%), "
+        f"pos={t['positive_passed']}/{t['positive_evaluated']} ({t['positive_pass_pct']:.2f}%), "
+        f"neg={t['negative_passed']}/{t['negative_evaluated']} ({t['negative_pass_pct']:.2f}%), "
         f"xfail={t['xfail']}, regressions={t['regressions']}, crashes={t['crashes']}, skipped={t['skipped']}"
     )
     for sname, sobj in sorted(report["suites"].items()):
         print(
             f"  {sname:34s} | {sobj['passed']:4d}/{sobj['evaluated']:4d} ({sobj['pass_pct']:6.2f}%) "
+            f"| pos={sobj['positive_passed']:3d}/{sobj['positive_evaluated']:4d} ({sobj['positive_pass_pct']:5.1f}%) "
+            f"| neg={sobj['negative_passed']:3d}/{sobj['negative_evaluated']:3d} ({sobj['negative_pass_pct']:5.1f}%) "
             f"| xfail={sobj['xfail']:4d} | reg={sobj['regressions']} | crash={sobj['crashes']}"
         )
 

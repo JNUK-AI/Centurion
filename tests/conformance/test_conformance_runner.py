@@ -115,6 +115,105 @@ class DirectiveParserTests(unittest.TestCase):
             unsup.write_text("// UNSUPPORTED: c++23\nint main() { return 0; }\n", encoding="utf-8")
             self.assertEqual(rc.parse_libcxx_test(unsup).kind, "skip")
 
+    def test_expected_error_line_and_syntax_extraction(self) -> None:
+        rc = import_runner()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = pathlib.Path(tmp)
+
+            clang_f = tmp_dir / "clang_lines.cpp"
+            clang_f.write_text(
+                "// RUN: %clang_cc1 -std=c++23 -verify %s\n"
+                "// expected-error@+1 {{undeclared identifier}}\n"
+                "int a = nope;\n"
+                "int b = bad; // #mark\n"
+                "// expected-error@#mark {{undeclared}}\n"
+                "int c = ok;\n"
+                "// expected-error@-1 {{undeclared}}\n",
+                encoding="utf-8",
+            )
+            spec = rc.parse_clang_test(clang_f, bucket="basic")
+            self.assertEqual(spec.kind, "negative")
+            self.assertEqual(spec.expected_error_lines, (3, 4, 6))
+            self.assertFalse(spec.allows_syntax_error)
+            self.assertFalse(spec.allows_any_line)
+
+            clang_syn = tmp_dir / "clang_syn.cpp"
+            clang_syn.write_text(
+                "// RUN: %clang_cc1 -std=c++23 -verify %s\n"
+                "int x = ; // expected-error {{expected expression}}\n",
+                encoding="utf-8",
+            )
+            syn_spec = rc.parse_clang_test(clang_syn, bucket="expr")
+            self.assertEqual(syn_spec.expected_error_lines, (2,))
+            self.assertTrue(syn_spec.allows_syntax_error)
+
+            gcc_f = tmp_dir / "gcc_lines.C"
+            gcc_f.write_text(
+                "// { dg-do compile }\n"
+                "int a = bad;\n"
+                "// { dg-error \"undeclared\" \"\" { target *-*-* } .-1 }\n"
+                "// { dg-error \"type\" \"\" { target *-*-* } .+1 }\n"
+                "int b = bad2;\n"
+                "int c = bad3; // { dg-error \"invalid\" }\n",
+                encoding="utf-8",
+            )
+            gcc_spec = rc.parse_gcc_test(gcc_f, bucket="cpp23")
+            self.assertEqual(gcc_spec.kind, "negative")
+            self.assertEqual(gcc_spec.expected_error_lines, (2, 5, 6))
+            self.assertFalse(gcc_spec.allows_syntax_error)
+
+            libcxx_v = tmp_dir / "anyline.verify.cpp"
+            libcxx_v.write_text(
+                "// expected-error@*:* {{static assertion failed}}\n"
+                "static_assert(false);\n",
+                encoding="utf-8",
+            )
+            libcxx_spec = rc.parse_libcxx_test(libcxx_v, bucket="concepts")
+            self.assertEqual(libcxx_spec.kind, "negative")
+            self.assertTrue(libcxx_spec.allows_any_line)
+            self.assertFalse(libcxx_spec.allows_syntax_error)
+
+    def test_split_file_and_dynamic_stdlib_buckets(self) -> None:
+        rc = import_runner()
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = pathlib.Path(tmp)
+
+            simple_split = tmp_dir / "simple_split.cpp"
+            simple_split.write_text(
+                "// RUN: split-file %s %t\n"
+                "// RUN: %clang_cc1 -std=c++23 -fsyntax-only -verify %t/main.cpp\n"
+                "// expected-no-diagnostics\n"
+                "//--- inc.h\n"
+                "inline int helper() { return 7; }\n"
+                "//--- main.cpp\n"
+                "#include \"inc.h\"\n"
+                "int f() { return helper(); }\n",
+                encoding="utf-8",
+            )
+            split_spec = rc.parse_clang_test(simple_split, bucket="basic")
+            self.assertEqual(split_spec.kind, "positive_compile")
+            self.assertEqual(len(split_spec.split_files), 2)
+            self.assertEqual(split_spec.split_files[0][0], "inc.h")
+            self.assertEqual(split_spec.split_files[1][0], "main.cpp")
+
+            mod_split = tmp_dir / "mod_split.cpp"
+            mod_split.write_text(
+                "// RUN: split-file %s %t\n"
+                "// RUN: %clang_cc1 -std=c++20 %t/M.cpp -emit-module-interface -o %t/M.pcm\n"
+                "//--- M.cpp\n"
+                "export module M;\n"
+                "//--- use.cpp\n"
+                "import M;\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(rc.parse_clang_test(mod_split, bucket="module").kind, "skip")
+
+            self.assertIsNone(rc.map_libcxx_header_bucket("utilities/tuple/tuple.tuple/empty.pass.cpp"))
+            self.assertEqual(
+                rc.map_libcxx_header_bucket("utilities/tuple/tuple.tuple/empty.pass.cpp", available_headers={"tuple"}),
+                "tuple",
+            )
+
 
 class CrashClassificationTests(unittest.TestCase):
     """Verify negative tests never pass when the compiler crashes or times out."""
@@ -196,6 +295,91 @@ class CrashClassificationTests(unittest.TestCase):
             self.assertTrue(res.crash)
 
 
+class NegativeDiagnosticFidelityTests(unittest.TestCase):
+    """Verify negative tests check diagnostic phase (syntax vs semantic) and line matching."""
+
+    def test_rejects_syntax_error_on_semantic_negative_test(self) -> None:
+        rc = import_runner()
+        spec = rc.TestSpec(
+            test_id="clang-cxx::temp/sem.cpp",
+            suite="clang-cxx",
+            bucket="temp",
+            path=pathlib.Path("sem.cpp"),
+            kind="negative",
+            mode="posixcc",
+            expected_error_lines=(12,),
+            allows_syntax_error=False,
+            allows_any_line=False,
+        )
+        stderr_syntax = "sem.cpp:12:5: Parser requires the expected token. Detail: expected ';'.\n"
+        out = rc.classify_process_result(
+            spec, compile_rc=1, run_rc=None, timed_out=False, output_exists=False, stderr_text=stderr_syntax
+        )
+        self.assertEqual(out.status, "FAIL")
+        self.assertFalse(out.crash)
+
+    def test_rejects_wrong_line_and_accepts_matching_semantic_line(self) -> None:
+        rc = import_runner()
+        spec = rc.TestSpec(
+            test_id="clang-cxx::basic/sem.cpp",
+            suite="clang-cxx",
+            bucket="basic",
+            path=pathlib.Path("sem.cpp"),
+            kind="negative",
+            mode="posixcc",
+            expected_error_lines=(20,),
+            allows_syntax_error=False,
+            allows_any_line=False,
+        )
+        stderr_wrong_line = "sem.cpp:2:9: Identifier has no prior declaration in scope. Detail: nope.\n"
+        out_wrong = rc.classify_process_result(
+            spec, compile_rc=1, run_rc=None, timed_out=False, output_exists=False, stderr_text=stderr_wrong_line
+        )
+        self.assertEqual(out_wrong.status, "FAIL")
+
+        stderr_right_line = "sem.cpp:21:9: Identifier has no prior declaration in scope. Detail: nope.\n"
+        out_ok = rc.classify_process_result(
+            spec, compile_rc=1, run_rc=None, timed_out=False, output_exists=False, stderr_text=stderr_right_line
+        )
+        self.assertEqual(out_ok.status, "PASS")
+
+    def test_allows_syntax_error_and_any_line_when_flagged(self) -> None:
+        rc = import_runner()
+        syn_spec = rc.TestSpec(
+            test_id="clang-cxx::lex/syn.cpp",
+            suite="clang-cxx",
+            bucket="lex",
+            path=pathlib.Path("syn.cpp"),
+            kind="negative",
+            mode="posixcc",
+            expected_error_lines=(5,),
+            allows_syntax_error=True,
+            allows_any_line=False,
+        )
+        stderr_syn = "syn.cpp:5:1: Parser requires a valid expression.\n"
+        out_syn = rc.classify_process_result(
+            syn_spec, compile_rc=1, run_rc=None, timed_out=False, output_exists=False, stderr_text=stderr_syn
+        )
+        self.assertEqual(out_syn.status, "PASS")
+
+        any_spec = rc.TestSpec(
+            test_id="libcxx-stdlib[posixcc]::concepts/c.verify.cpp",
+            suite="libcxx-stdlib[posixcc]",
+            bucket="concepts",
+            path=pathlib.Path("c.verify.cpp"),
+            kind="negative",
+            mode="posixcc",
+            expected_error_lines=(),
+            allows_syntax_error=False,
+            allows_any_line=True,
+        )
+        stderr_sem = "c.verify.cpp:99:3: Type mismatch. Detail: bad.\n"
+        out_any = rc.classify_process_result(
+            any_spec, compile_rc=1, run_rc=None, timed_out=False, output_exists=False, stderr_text=stderr_sem
+        )
+        self.assertEqual(out_any.status, "PASS")
+
+
 class SyntheticSuiteIntegrationTests(unittest.TestCase):
     """End-to-end integration tests running tools/run_conformance.py against real posixcc."""
 
@@ -212,6 +396,17 @@ class SyntheticSuiteIntegrationTests(unittest.TestCase):
         )
         (clang_basic / "cpp26.cpp").write_text(
             "// RUN: %clang_cc1 -std=c++26 -verify %s\nint future = 1;\n",
+            encoding="utf-8",
+        )
+        (clang_basic / "split_ok.cpp").write_text(
+            "// RUN: split-file %s %t\n"
+            "// RUN: %clang_cc1 -std=c++23 -fsyntax-only -verify %t/tu.cpp\n"
+            "// expected-no-diagnostics\n"
+            "//--- defs.h\n"
+            "inline int add_one(int v) { return v + 1; }\n"
+            "//--- tu.cpp\n"
+            "#include \"defs.h\"\n"
+            "int call_it() { return add_one(41); }\n",
             encoding="utf-8",
         )
 
@@ -292,6 +487,7 @@ class SyntheticSuiteIntegrationTests(unittest.TestCase):
             baseline = json.loads(baseline_file.read_text(encoding="utf-8"))
             self.assertEqual(baseline["version"], 1)
             self.assertIn("clang-cxx::basic/ok.cpp", baseline["passing_tests"]["clang-cxx"])
+            self.assertIn("clang-cxx::basic/split_ok.cpp", baseline["passing_tests"]["clang-cxx"])
             self.assertIn("clang-cxx::basic/err.cpp", baseline["passing_tests"]["clang-cxx"])
             self.assertIn("gcc-cpp23::cpp23/run_ok.C", baseline["passing_tests"]["gcc-cpp23"])
             self.assertNotIn("gcc-cpp23::cpp23/bad_gap.C", baseline["passing_tests"]["gcc-cpp23"])
@@ -311,12 +507,26 @@ class SyntheticSuiteIntegrationTests(unittest.TestCase):
             self.assertEqual(report["totals"]["regressions"], 0)
             self.assertGreaterEqual(report["totals"]["skipped"], 1)
             self.assertGreaterEqual(report["totals"]["xfail"], 1)
-            self.assertGreaterEqual(report["totals"]["passed"], 5)
+            self.assertGreaterEqual(report["totals"]["passed"], 6)
+            for field in (
+                "positive_evaluated",
+                "positive_passed",
+                "positive_pass_pct",
+                "negative_evaluated",
+                "negative_passed",
+                "negative_pass_pct",
+                "by_kind",
+            ):
+                self.assertIn(field, report["totals"])
+                self.assertIn(field, report["suites"]["clang-cxx"])
+                self.assertIn(field, report["suites"]["clang-cxx"]["buckets"]["basic"])
 
             md_text = out_md.read_text(encoding="utf-8")
             self.assertIn("clang-cxx", md_text)
             self.assertIn("gcc-cpp23", md_text)
             self.assertIn("libcxx-stdlib", md_text)
+            self.assertIn("Positive Pass", md_text)
+            self.assertIn("Negative Pass", md_text)
 
             # Check regressions passes when unchanged
             check_cmd = [
