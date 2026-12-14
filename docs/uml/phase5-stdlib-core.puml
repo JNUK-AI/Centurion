@@ -5,6 +5,10 @@ skinparam monochrome false
 skinparam shadowing false
 
 package "compiler::parse" {
+    class TypePhase5 {
+        +isReference : bool
+        +isRvalueRef : bool
+    }
     class TemplateParamPhase5 {
         +hasDefault : bool
         +defaultType : Type
