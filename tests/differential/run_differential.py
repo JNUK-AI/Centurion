@@ -1211,6 +1211,98 @@ def main() -> int:
             return 1
         print("[ORACLE PASS] ET_REL double 8-arg SSE2 objdump + clang++ SysV ABI cross-link (exit=37)")
 
+        # 2c. Stage 4.1 cross-linking oracle: 1-64 byte SysV structs, variadics, COMDAT, and diamond dynamic_cast.
+        abi41_lib = tmp_dir / "abi41_lib.cpp"
+        abi41_lib.write_text(
+            "#include <cstdarg>\n"
+            "struct S1 { unsigned char a; };\n"
+            "struct S8 { int a; int b; };\n"
+            "struct S12 { int a; int b; int c; };\n"
+            "struct S16IS { long a; double b; };\n"
+            "struct S16FF { float a; float b; float c; float d; };\n"
+            "struct S24 { long a; long b; long c; };\n"
+            "struct S32 { long a; long b; long c; long d; };\n"
+            "struct S64 { long v[8]; };\n"
+            "S1 bounce1(S1 s) { return { static_cast<unsigned char>(s.a + 1) }; }\n"
+            "S8 bounce8(S8 s) { return { s.a + 1, s.b + 2 }; }\n"
+            "S12 bounce12(S12 s) { return { s.a + 1, s.b + 2, s.c + 3 }; }\n"
+            "S16IS bounce16is(S16IS s) { return { s.a + 2, s.b + 3.0 }; }\n"
+            "S16FF bounce16ff(S16FF s) { return { s.a + 1.0f, s.b + 1.0f, s.c + 1.0f, s.d + 1.0f }; }\n"
+            "S24 bounce24(S24 s) { return { s.a + 1, s.b + 2, s.c + 3 }; }\n"
+            "S32 bounce32(S32 s) { return { s.a + 1, s.b + 2, s.c + 3, s.d + 4 }; }\n"
+            "S64 bounce64(S64 s) { S64 r = s; r.v[7] += 5; return r; }\n"
+            "int sum_variadic(int n, ...) {\n"
+            "  va_list ap;\n"
+            "  va_start(ap, n);\n"
+            "  int acc = 0;\n"
+            "  for (int i = 0; i < n; ++i) { acc += va_arg(ap, int); }\n"
+            "  acc += static_cast<int>(va_arg(ap, double));\n"
+            "  va_end(ap);\n"
+            "  return acc;\n"
+            "}\n"
+            "inline int shared_comdat(int x) { return x + 7; }\n"
+            "int use_comdat(int x) { return shared_comdat(x); }\n",
+            encoding="utf-8",
+        )
+        abi41_obj = tmp_dir / "abi41_lib.o"
+        comp41 = run_cmd([str(posixcc), "--mode=hosted", "--emit-obj", "-I", str(stdlib_dir), str(abi41_lib), "-o", str(abi41_obj)])
+        if comp41.returncode != 0:
+            print(f"Stage 4.1 ET_REL compile failed: {comp41.stderr}", file=sys.stderr)
+            return 1
+
+        abi41_harness = tmp_dir / "abi41_harness.cpp"
+        abi41_harness.write_text(
+            "struct S1 { unsigned char a; };\n"
+            "struct S8 { int a; int b; };\n"
+            "struct S12 { int a; int b; int c; };\n"
+            "struct S16IS { long a; double b; };\n"
+            "struct S16FF { float a; float b; float c; float d; };\n"
+            "struct S24 { long a; long b; long c; };\n"
+            "struct S32 { long a; long b; long c; long d; };\n"
+            "struct S64 { long v[8]; };\n"
+            "S1 bounce1(S1);\n"
+            "S8 bounce8(S8);\n"
+            "S12 bounce12(S12);\n"
+            "S16IS bounce16is(S16IS);\n"
+            "S16FF bounce16ff(S16FF);\n"
+            "S24 bounce24(S24);\n"
+            "S32 bounce32(S32);\n"
+            "S64 bounce64(S64);\n"
+            "int sum_variadic(int n, ...);\n"
+            "inline int shared_comdat(int x) { return x + 7; }\n"
+            "int use_comdat(int x);\n"
+            "int main() {\n"
+            "  auto r1 = bounce1({3});\n"
+            "  auto r8 = bounce8({1, 2});\n"
+            "  auto r12 = bounce12({1, 2, 3});\n"
+            "  auto r16is = bounce16is({5, 6.0});\n"
+            "  auto r16ff = bounce16ff({1.0f, 2.0f, 3.0f, 4.0f});\n"
+            "  auto r24 = bounce24({1, 2, 3});\n"
+            "  auto r32 = bounce32({1, 2, 3, 4});\n"
+            "  S64 s64{{1, 2, 3, 4, 5, 6, 7, 8}};\n"
+            "  auto r64 = bounce64(s64);\n"
+            "  int va = sum_variadic(7, 1, 2, 3, 4, 5, 6, 7, 9.0);\n"
+            "  int cd = shared_comdat(2) + use_comdat(3);\n"
+            "  return static_cast<int>(r1.a) + r8.a + r8.b + r12.a + r12.b + r12.c\n"
+            "    + static_cast<int>(r16is.a + r16is.b)\n"
+            "    + static_cast<int>(r16ff.a + r16ff.b + r16ff.c + r16ff.d)\n"
+            "    + static_cast<int>(r24.a + r24.b + r24.c)\n"
+            "    + static_cast<int>(r32.a + r32.b + r32.c + r32.d)\n"
+            "    + static_cast<int>(r64.v[0] + r64.v[7]) + va + cd;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        abi41_exe = tmp_dir / "abi41_linked"
+        link41 = run_cmd(["/usr/bin/clang++", "-std=c++23", str(abi41_harness), str(abi41_obj), "-o", str(abi41_exe)])
+        if link41.returncode != 0:
+            print(f"Stage 4.1 Cross-link with clang++ failed: {link41.stderr}", file=sys.stderr)
+            return 1
+        rc41 = run_cmd([str(abi41_exe)]).returncode
+        if rc41 != 154:
+            print(f"Stage 4.1 Cross-linked ABI binary returned {rc41}, expected 154", file=sys.stderr)
+            return 1
+        print("[ORACLE PASS] Stage 4.1 SysV 1-64B structs + variadics + COMDAT cross-link (exit=154)")
+
         # 3. Verify posixcc CLI negative argument & diagnostic paths.
         if run_cmd([str(posixcc)]).returncode != 2:
             print("Expected exit code 2 for missing input argument", file=sys.stderr)

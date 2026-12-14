@@ -25,6 +25,7 @@ compiler::CompileResult compileHosted(const std::string& src)
     compiler::CompileOptions opts;
     opts.mode = compiler::TargetMode::HostedUserspace;
     opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+    opts.targetTriple = "x86_64-unknown-linux-gnu";
     opts.optLevel = compiler::OptLevel::O1;
     opts.includeDirs.push_back(std::filesystem::path(COMPILER_TEST_STDLIB_DIR).string());
     return compiler::CompilerDriver::compileSource(src, opts);

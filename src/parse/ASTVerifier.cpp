@@ -144,6 +144,16 @@ namespace {
         if (dynamic_cast<const AlignofExpr*>(expr) != nullptr) {
             return true;
         }
+        if (const auto* bva = dynamic_cast<const BuiltinVaExpr*>(expr)) {
+            if (!verifyExpr(bva->listExpr, diag)) {
+                return false;
+            }
+            if ((bva->kind == VaBuiltinKind::Start || bva->kind == VaBuiltinKind::Copy)
+                && !verifyExpr(bva->secondExpr, diag)) {
+                return false;
+            }
+            return true;
+        }
         if (const auto* mem = dynamic_cast<const MemberExpr*>(expr)) {
             if (mem->memberName.empty()) {
                 diag.emitError(DiagnosticId::VerifierFailure, mem->location, "Empty MemberExpr field");

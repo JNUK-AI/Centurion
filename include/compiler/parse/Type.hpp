@@ -209,6 +209,8 @@ struct Type {
     uint64_t arrayLength { 0 }; ///< Non-zero fixed array element count.
     std::string arrayLengthParam; ///< Optional non-type template parameter name for array length.
     Expr* nonTypeExpr { nullptr }; ///< Optional non-type template argument expression AST node.
+    bool hasConstVal { false }; ///< True when carrying a constant integer non-type template argument.
+    int64_t constVal { 0 }; ///< Constant integer value for non-type template arguments.
     QualType canonicalType; ///< Canonical recursive TypeSystem descriptor when interned.
 
     /**

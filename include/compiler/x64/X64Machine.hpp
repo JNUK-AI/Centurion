@@ -64,7 +64,8 @@ enum class X64Section {
     Text, ///< Executable instructions (.text).
     Rodata, ///< Read-only constants and strings (.rodata).
     Data, ///< Initialized mutable global storage (.data).
-    Bss ///< Zero-initialized mutable global storage (.bss).
+    Bss, ///< Zero-initialized mutable global storage (.bss).
+    InitArray ///< Dynamic constructor pointer array (.init_array).
 };
 
 /**
@@ -82,6 +83,8 @@ struct X64Global {
     uint64_t alignBytes { 1 }; ///< Alignment requirement in bytes.
     std::vector<uint8_t> bytes; ///< Initialized data bytes for .rodata and .data.
     std::vector<X64DataReloc> relocations; ///< 64-bit relocations for vtables and RTTI.
+    std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
+    bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
 };
 
 /**
@@ -246,6 +249,7 @@ enum class X64Mnemonic {
     Nop, ///< Single-byte no-operation.
     Pause, ///< Spin-loop pause hint.
     Mfence, ///< Full memory fence barrier.
+    LockCmpxchg, ///< Atomic compare-and-exchange (LOCK CMPXCHG [mem], reg).
     Cpuid, ///< CPU identification leaf query.
     Rdtsc, ///< Read 64-bit time-stamp counter into EDX:EAX.
     Syscall, ///< Fast system call instruction (0F 05).
@@ -307,6 +311,8 @@ struct X64Function {
     uint32_t frameSizeBytes { 0 }; ///< Allocated stack frame bytes below saved RBP.
     bool hasBody { false }; ///< True for defined functions.
     bool usesRedZone { false }; ///< True if any instruction accesses negative RSP offsets.
+    std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
+    bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
     std::vector<X64Instruction> instructions; ///< Ordered machine instructions.
 };
 

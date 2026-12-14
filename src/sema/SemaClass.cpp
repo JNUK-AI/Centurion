@@ -580,6 +580,29 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
                 }
             }
         }
+        for (const std::string& vbName : vbaseOrder) {
+            const StructDecl* vbSd = structs_.at(vbName);
+            for (const FunctionDecl* bvm : vbSd->vtableMethods) {
+                if (bvm == nullptr) {
+                    continue;
+                }
+                const bool bothDtors = bvm->isDestructor && method->isDestructor;
+                if (bothDtors || (bvm->name == method->name && classParamsMatch(bvm->params, method->params))) {
+                    return true;
+                }
+            }
+            for (const auto& secVtbl : vbSd->secondaryVtables) {
+                for (const FunctionDecl* bvm : secVtbl) {
+                    if (bvm == nullptr) {
+                        continue;
+                    }
+                    const bool bothDtors = bvm->isDestructor && method->isDestructor;
+                    if (bothDtors || (bvm->name == method->name && classParamsMatch(bvm->params, method->params))) {
+                        return true;
+                    }
+                }
+            }
+        }
         return false;
     };
 
@@ -605,6 +628,11 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
             m->isVirtual = true;
             m->vtableSlot = matchedSlot;
             sd->vtableMethods[static_cast<size_t>(matchedSlot)] = m;
+            if (m->isDestructor && static_cast<size_t>(matchedSlot + 1) < sd->vtableMethods.size()
+                && sd->vtableMethods[static_cast<size_t>(matchedSlot + 1)] != nullptr
+                && sd->vtableMethods[static_cast<size_t>(matchedSlot + 1)]->isDestructor) {
+                sd->vtableMethods[static_cast<size_t>(matchedSlot + 1)] = m;
+            }
         } else {
             if (m->isOverride && !matchesAnyBaseVirtual(m)) {
                 diagnostics_.emitError(DiagnosticId::OverrideError, m->location, m->name);
@@ -612,9 +640,14 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
             }
             if (m->isOverride) {
                 m->isVirtual = true;
-            } else if (m->isVirtual) {
+            }
+            if (m->isVirtual) {
                 m->vtableSlot = static_cast<int32_t>(sd->vtableMethods.size());
                 sd->vtableMethods.push_back(m);
+                if (m->isDestructor) {
+                    // [Itanium C++ ABI §2.5.2] Virtual destructors occupy two vtable slots: D1 (complete) and D0 (deleting).
+                    sd->vtableMethods.push_back(m);
+                }
             }
         }
     }
@@ -700,6 +733,7 @@ bool Sema::layoutStruct(StructDecl* sd)
             if (sec[i] == nullptr) {
                 continue;
             }
+            bool replaced = false;
             for (FunctionDecl* m : sd->methods) {
                 if (m == nullptr) {
                     continue;
@@ -707,7 +741,43 @@ bool Sema::layoutStruct(StructDecl* sd)
                 const bool bothDtors = sec[i]->isDestructor && m->isDestructor;
                 if (bothDtors || (sec[i]->name == m->name && classParamsMatch(sec[i]->params, m->params))) {
                     sec[i] = m;
+                    replaced = true;
                     break;
+                }
+            }
+            if (!replaced) {
+                for (FunctionDecl* m : sd->vtableMethods) {
+                    if (m == nullptr || m->isPureVirtual) {
+                        continue;
+                    }
+                    const bool bothDtors = sec[i]->isDestructor && m->isDestructor;
+                    if (bothDtors || (sec[i]->name == m->name && classParamsMatch(sec[i]->params, m->params))) {
+                        sec[i] = m;
+                        replaced = true;
+                        break;
+                    }
+                }
+            }
+            if (!replaced) {
+                for (const BaseClassSpec& bs : sd->bases) {
+                    const auto bit = structs_.find(bs.baseName);
+                    if (bit == structs_.end() || bit->second == nullptr) {
+                        continue;
+                    }
+                    for (FunctionDecl* m : bit->second->vtableMethods) {
+                        if (m == nullptr || m->isPureVirtual) {
+                            continue;
+                        }
+                        const bool bothDtors = sec[i]->isDestructor && m->isDestructor;
+                        if (bothDtors || (sec[i]->name == m->name && classParamsMatch(sec[i]->params, m->params))) {
+                            sec[i] = m;
+                            replaced = true;
+                            break;
+                        }
+                    }
+                    if (replaced) {
+                        break;
+                    }
                 }
             }
         }
@@ -961,6 +1031,10 @@ bool Sema::layoutStruct(StructDecl* sd)
         vbInfo.effectiveAccess = vbAccess;
         vbInfo.isVirtual = true;
         vbInfo.isEmpty = vbSd->isEmpty;
+        if (vbSd->isPolymorphic) {
+            sd->secondaryVtables.push_back(buildSecondaryTable(vbSd->vtableMethods));
+            vbInfo.vptrIndex = static_cast<int32_t>(sd->secondaryVtables.size());
+        }
         sd->virtualBases.push_back(std::move(vbInfo));
         sd->vbaseOffsetEntries.emplace_back(vbName, vbOff);
     }
@@ -1063,9 +1137,21 @@ bool Sema::layoutStruct(StructDecl* sd)
             if (bit != structs_.end() && bit->second != nullptr && bit->second->destructor != nullptr
                 && bit->second->destructor->isVirtual) {
                 dtor->isVirtual = true;
-                dtor->vtableSlot = bit->second->destructor->vtableSlot;
-                if (dtor->vtableSlot >= 0 && static_cast<size_t>(dtor->vtableSlot) < sd->vtableMethods.size()) {
-                    sd->vtableMethods[static_cast<size_t>(dtor->vtableSlot)] = dtor;
+                const int32_t baseSlot = bit->second->destructor->vtableSlot;
+                if (baseSlot >= 0 && static_cast<size_t>(baseSlot) < sd->vtableMethods.size()
+                    && sd->vtableMethods[static_cast<size_t>(baseSlot)] != nullptr
+                    && sd->vtableMethods[static_cast<size_t>(baseSlot)]->isDestructor) {
+                    dtor->vtableSlot = baseSlot;
+                    sd->vtableMethods[static_cast<size_t>(baseSlot)] = dtor;
+                    if (static_cast<size_t>(baseSlot + 1) < sd->vtableMethods.size()
+                        && sd->vtableMethods[static_cast<size_t>(baseSlot + 1)] != nullptr
+                        && sd->vtableMethods[static_cast<size_t>(baseSlot + 1)]->isDestructor) {
+                        sd->vtableMethods[static_cast<size_t>(baseSlot + 1)] = dtor;
+                    }
+                } else {
+                    dtor->vtableSlot = static_cast<int32_t>(sd->vtableMethods.size());
+                    sd->vtableMethods.push_back(dtor);
+                    sd->vtableMethods.push_back(dtor);
                 }
             }
         }

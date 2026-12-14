@@ -158,8 +158,14 @@ namespace {
      */
     bool isInlineCandidate(const SSAFunction& fn)
     {
-        if (!fn.hasBody || fn.symbolName == "main" || fn.blocks.size() != 1u) {
+        if (!fn.hasBody || fn.symbolName == "main" || fn.blocks.size() != 1u
+            || fn.hasSretParam || fn.isVariadic || fn.returnABI.isAggregate) {
             return false;
+        }
+        for (const SysVParamABI& pAbi : fn.paramABIs) {
+            if (pAbi.isAggregate) {
+                return false;
+            }
         }
         const SSABasicBlock& bb = fn.blocks[0];
         if (bb.instructions.empty() || bb.instructions.size() > 24u) {
@@ -234,7 +240,9 @@ bool SSAOptimizer::runMem2Reg(SSAFunction& fn, SSAOptStats& stats)
             if (inst.opcode == SSAOpcode::Alloca && inst.sizeBytes <= 8u) {
                 scalarSlots.insert(inst.id);
             } else if ((inst.opcode == SSAOpcode::AddrOf || inst.opcode == SSAOpcode::EhPush
-                           || inst.opcode == SSAOpcode::EhPop || inst.opcode == SSAOpcode::InlineAsm)
+                           || inst.opcode == SSAOpcode::EhPop || inst.opcode == SSAOpcode::InlineAsm
+                           || inst.opcode == SSAOpcode::VaStart
+                           || (inst.opcode == SSAOpcode::Param && !inst.hasResult))
                 && !inst.operands.empty()) {
                 escapedSlots.insert(inst.operands[0]);
             }

@@ -99,6 +99,7 @@ int main() {
         COMPILER_EXPECT_TRUE(elfStr.find("_ZTV7Derived") != std::string::npos);
 
         opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        opts.targetTriple = "x86_64-unknown-linux-gnu";
         const auto exeRes = compiler::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(exeRes.success);
         COMPILER_EXPECT_EQ(runElfExecutable(exeRes.elfBytes, "vtable"), 27);

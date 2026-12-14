@@ -265,6 +265,26 @@ struct OffsetofExpr : Expr {
 };
 
 /**
+ * @brief Variadic argument builtin operation kind.
+ */
+enum class VaBuiltinKind {
+    Start, ///< __builtin_va_start(ap, lastParam).
+    End, ///< __builtin_va_end(ap).
+    Copy, ///< __builtin_va_copy(dest, src).
+    Arg ///< __builtin_va_arg(ap, type).
+};
+
+/**
+ * @brief Builtin variadic argument list operation expression.
+ */
+struct BuiltinVaExpr : Expr {
+    VaBuiltinKind kind { VaBuiltinKind::Arg }; ///< Builtin operation kind.
+    Expr* listExpr { nullptr }; ///< Target va_list expression.
+    Expr* secondExpr { nullptr }; ///< Source va_list or last named parameter expression.
+    Type targetType; ///< Target type for __builtin_va_arg.
+};
+
+/**
  * @brief Compile-time sizeof(Type) or sizeof(expr) query.
  */
 struct SizeofExpr : Expr {
@@ -809,6 +829,11 @@ struct FunctionDecl : ASTNode {
     FunctionDecl* delegatingTargetDecl { nullptr }; ///< Target sibling constructor for delegating initializers.
     bool isVariadic { false }; ///< True when parameter list ends with C variadic ellipsis.
     bool isTemplateInstantiation { false }; ///< True when instantiated from a function template.
+    std::string templateBaseName; ///< Unspecialized template base name for Itanium mangling.
+    std::vector<Type> templateArgs; ///< Substituted template arguments for Itanium mangling.
+    std::vector<std::string> templateParamNames; ///< Template parameter names in declaration order.
+    Type templateReturnPattern; ///< Unsubstituted template return type pattern.
+    std::vector<Type> templateParamPatterns; ///< Unsubstituted template parameter type patterns.
     int32_t vtableSlot { -1 }; ///< Assigned primary vtable slot index, or -1 if non-virtual.
     Expr* requiresClause { nullptr }; ///< Optional trailing requires constraint expression.
     bool isExported { false }; ///< True when declaration is exported from a C++23 module.
@@ -944,6 +969,7 @@ struct GlobalVarDecl : ASTNode {
     uint64_t alignAsBytes { 0 }; ///< Requested alignas alignment, or zero.
     bool isExtern { false }; ///< True if extern declaration without storage.
     bool isExported { false }; ///< True when declaration is exported from a C++23 module.
+    FunctionDecl* resolvedCtorDecl { nullptr }; ///< Resolved constructor declaration for global object initialization.
 };
 
 /**

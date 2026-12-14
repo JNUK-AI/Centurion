@@ -234,10 +234,40 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
     std::unordered_map<std::string, uint64_t> labelOffsets;
     std::vector<PendingFixup> fixups;
 
-    // Pack globals into .rodata, .data, and .bss sections.
+    // Pack globals into .rodata, .data, .bss, .init_array, and COMDAT sections.
     for (const X64Global& g : mir.globals) {
         const uint64_t align = g.alignBytes == 0 ? 1u : g.alignBytes;
         const uint64_t size = g.sizeBytes > g.bytes.size() ? g.sizeBytes : g.bytes.size();
+        if (!g.comdatGroup.empty() && g.section == X64Section::Rodata) {
+            EncodedComdatSection cs;
+            cs.groupSymbol = g.symbolName;
+            cs.sectionName = ".rodata." + g.symbolName;
+            cs.section = X64Section::Rodata;
+            cs.isWeak = g.isWeak;
+            cs.byteSize = size;
+            cs.alignBytes = align;
+            cs.bytes = g.bytes;
+            while (cs.bytes.size() < size) {
+                cs.bytes.push_back(0u);
+            }
+            for (const X64DataReloc& dr : g.relocations) {
+                cs.dataRelocations.push_back(X64DataRelocEntry { dr.offset, dr.symbolName, dr.addend });
+            }
+            encoded.comdatSections.push_back(std::move(cs));
+            continue;
+        }
+        if (g.section == X64Section::InitArray) {
+            padBufferTo(encoded.initArrayBytes, 8u);
+            const uint64_t off = encoded.initArrayBytes.size();
+            encoded.initArrayBytes.insert(encoded.initArrayBytes.end(), g.bytes.begin(), g.bytes.end());
+            while (encoded.initArrayBytes.size() < off + size) {
+                encoded.initArrayBytes.push_back(0u);
+            }
+            for (const X64DataReloc& dr : g.relocations) {
+                encoded.initArrayRelocations.push_back(X64DataRelocEntry { off + dr.offset, dr.symbolName, dr.addend });
+            }
+            continue;
+        }
         EncodedGlobal meta;
         meta.symbolName = g.symbolName;
         meta.section = g.section;
@@ -272,34 +302,19 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
         encoded.globals.push_back(std::move(meta));
     }
 
-    for (const X64Function& fn : mir.functions) {
-        EncodedFunction fnMeta;
-        fnMeta.symbolName = fn.symbolName;
-        fnMeta.hasBody = fn.hasBody;
-
-        if (!fn.hasBody) {
-            encoded.functions.push_back(std::move(fnMeta));
-            continue;
-        }
-
-        // Align each function start on a 16-byte boundary using 0x90 NOP padding.
-        while ((encoded.textBytes.size() % 16u) != 0) {
-            encoded.textBytes.push_back(0x90u);
-        }
-
-        const uint64_t fnStart = encoded.textBytes.size();
-        fnMeta.textOffset = fnStart;
-        encoded.symbolOffsets[fn.symbolName] = fnStart;
-
-        for (const X64Instruction& inst : fn.instructions) {
+    auto encodeInstList = [&](
+                              const std::vector<X64Instruction>& insts,
+                              std::vector<uint8_t>& out,
+                              std::unordered_map<std::string, uint64_t>& lblMap,
+                              std::vector<PendingFixup>& fixupList) {
+        for (const X64Instruction& inst : insts) {
             const bool is64 = (inst.width == X64Width::Bits64);
             const bool is16 = (inst.width == X64Width::Bits16);
             const bool is8 = (inst.width == X64Width::Bits8);
-            auto& out = encoded.textBytes;
 
             switch (inst.mnemonic) {
             case X64Mnemonic::Label:
-                labelOffsets[inst.dst.symbol] = out.size();
+                lblMap[inst.dst.symbol] = out.size();
                 break;
             case X64Mnemonic::Push:
                 emitRex(out, false, false, false, isExt(inst.dst.reg));
@@ -379,14 +394,14 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                 emitRex(out, true, isExt(inst.dst.reg), false, false);
                 out.push_back(0x8Du);
                 out.push_back(makeModRM(0, regCode(inst.dst.reg), 5u));
-                fixups.push_back(PendingFixup { out.size(), inst.src.symbol, false, inst.relocKind });
+                fixupList.push_back(PendingFixup { out.size(), inst.src.symbol, false, inst.relocKind });
                 appendLE<int32_t>(out, 0);
                 break;
             case X64Mnemonic::LeaLabelRip:
                 emitRex(out, true, isExt(inst.dst.reg), false, false);
                 out.push_back(0x8Du);
                 out.push_back(makeModRM(0, regCode(inst.dst.reg), 5u));
-                fixups.push_back(PendingFixup { out.size(), inst.src.symbol, true, RelocationKind::None });
+                fixupList.push_back(PendingFixup { out.size(), inst.src.symbol, true, RelocationKind::None });
                 appendLE<int32_t>(out, 0);
                 break;
             case X64Mnemonic::Movsxd:
@@ -515,18 +530,18 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                 break;
             case X64Mnemonic::Jmp:
                 out.push_back(0xE9u);
-                fixups.push_back(PendingFixup { out.size(), inst.dst.symbol, true, RelocationKind::None });
+                fixupList.push_back(PendingFixup { out.size(), inst.dst.symbol, true, RelocationKind::None });
                 appendLE<int32_t>(out, 0);
                 break;
             case X64Mnemonic::Jcc:
                 out.push_back(0x0Fu);
                 out.push_back(static_cast<uint8_t>(0x80u + condCode(inst.condition)));
-                fixups.push_back(PendingFixup { out.size(), inst.dst.symbol, true, RelocationKind::None });
+                fixupList.push_back(PendingFixup { out.size(), inst.dst.symbol, true, RelocationKind::None });
                 appendLE<int32_t>(out, 0);
                 break;
             case X64Mnemonic::Call:
                 out.push_back(0xE8u);
-                fixups.push_back(PendingFixup { out.size(), inst.dst.symbol, false, inst.relocKind });
+                fixupList.push_back(PendingFixup { out.size(), inst.dst.symbol, false, inst.relocKind });
                 appendLE<int32_t>(out, 0);
                 break;
             case X64Mnemonic::CallReg:
@@ -623,6 +638,14 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                 out.push_back(0x0Fu);
                 out.push_back(0xAEu);
                 out.push_back(0xF0u);
+                break;
+            case X64Mnemonic::LockCmpxchg:
+                // [Intel SDM Vol. 2A] LOCK CMPXCHG [mem], reg: F0 [REX.W] 0F B1 ModR/M.
+                out.push_back(0xF0u);
+                emitRex(out, is64, isExt(inst.src.reg), false, isExt(inst.dst.reg));
+                out.push_back(0x0Fu);
+                out.push_back(0xB1u);
+                emitMemModRM(out, regCode(inst.src.reg), inst.dst.reg, inst.dst.imm);
                 break;
             case X64Mnemonic::Cpuid:
                 out.push_back(0x0Fu);
@@ -760,7 +783,58 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                 break;
             }
         }
+    };
 
+    for (const X64Function& fn : mir.functions) {
+        if (!fn.hasBody) {
+            EncodedFunction fnMeta;
+            fnMeta.symbolName = fn.symbolName;
+            fnMeta.hasBody = false;
+            encoded.functions.push_back(std::move(fnMeta));
+            continue;
+        }
+        if (!fn.comdatGroup.empty()) {
+            EncodedComdatSection cs;
+            cs.groupSymbol = fn.symbolName;
+            cs.sectionName = ".text." + fn.symbolName;
+            cs.section = X64Section::Text;
+            cs.isWeak = fn.isWeak;
+            cs.alignBytes = 16u;
+            std::unordered_map<std::string, uint64_t> localLbls;
+            std::vector<PendingFixup> localFixups;
+            encodeInstList(fn.instructions, cs.bytes, localLbls, localFixups);
+            cs.byteSize = cs.bytes.size();
+            for (const PendingFixup& fixup : localFixups) {
+                if (fixup.isLocalLabel) {
+                    const auto it = localLbls.find(fixup.target);
+                    if (it == localLbls.end()) {
+                        diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Undefined MIR branch label");
+                        continue;
+                    }
+                    const int64_t rel = static_cast<int64_t>(it->second) - static_cast<int64_t>(fixup.rel32Offset + 4);
+                    patchLE32(cs.bytes, fixup.rel32Offset, static_cast<int32_t>(rel));
+                } else {
+                    cs.textRelocations.push_back(X64Relocation {
+                        fixup.rel32Offset,
+                        fixup.target,
+                        fixup.relocKind,
+                        -4 });
+                }
+            }
+            encoded.comdatSections.push_back(std::move(cs));
+            continue;
+        }
+
+        EncodedFunction fnMeta;
+        fnMeta.symbolName = fn.symbolName;
+        fnMeta.hasBody = true;
+        while ((encoded.textBytes.size() % 16u) != 0) {
+            encoded.textBytes.push_back(0x90u);
+        }
+        const uint64_t fnStart = encoded.textBytes.size();
+        fnMeta.textOffset = fnStart;
+        encoded.symbolOffsets[fn.symbolName] = fnStart;
+        encodeInstList(fn.instructions, encoded.textBytes, labelOffsets, fixups);
         fnMeta.byteSize = encoded.textBytes.size() - fnStart;
         encoded.functions.push_back(std::move(fnMeta));
     }

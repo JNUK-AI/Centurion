@@ -307,6 +307,32 @@ ImplicitConversionSequence Sema::buildICS(
                         return ics;
                     }
                 }
+            } else {
+                const auto sit = structs_.find(paramType.structName);
+                if (sit != structs_.end() && sit->second != nullptr && sit->second->bases.empty()
+                    && il->elements.size() <= sit->second->fields.size()) {
+                    bool ok = true;
+                    for (size_t k = 0; k < il->elements.size(); ++k) {
+                        const Type& ft = sit->second->fields[k].type;
+                        if (ft.isArray()) {
+                            if (dynamic_cast<const InitListExpr*>(il->elements[k]) == nullptr) {
+                                ok = false;
+                                break;
+                            }
+                        } else {
+                            const ImplicitConversionSequence eIcs = buildICS(il->elements[k], il->elements[k]->richType, ft, false, false, false);
+                            if (!eIcs.isValid()) {
+                                ok = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (ok) {
+                        ics.rank = ConversionRank::ExactMatch;
+                        ics.primaryKind = ConversionKind::Identity;
+                        return ics;
+                    }
+                }
             }
         }
         if (!paramType.isReference && il->elements.size() == 1 && paramType.base != BaseTypeKind::Struct) {
@@ -892,6 +918,18 @@ bool Sema::applyDefaultArgsAndConversions(CallExpr* call, const OverloadCandidat
         }
         if ((i + paramOffset) < decl->params.size() && !inUnevaluatedContext_ && call->args[i] != nullptr) {
             const Type& paramT = decl->params[i + paramOffset].richType;
+            if (auto* il = dynamic_cast<InitListExpr*>(call->args[i]);
+                il != nullptr && il->typeName.empty() && paramT.base == BaseTypeKind::Struct && !paramT.isPointer()
+                && ics.userConvDecl == nullptr) {
+                Type st = paramT;
+                st.isReference = false;
+                st.isRvalueRef = false;
+                st.isConst = false;
+                st.isPointeeConst = false;
+                il->typeName = st.structName;
+                il->richType = st;
+                il->inferredType = st.toTypeKind();
+            }
             const Type& argT = call->args[i]->richType;
             if (!paramT.isPointer() && !paramT.isReference && paramT.base == BaseTypeKind::Struct
                 && !argT.isPointer() && argT.base == BaseTypeKind::Struct && argT.structName == paramT.structName

@@ -889,6 +889,7 @@ bool Sema::analyze(TranslationUnit* tu)
                 const FunctionSignature* ctorSig = resolveOverload(ctorKey, ctorArgs, false, gv->location, ambig);
                 if (ctorSig != nullptr) {
                     gvCtor = ctorSig->decl;
+                    gv->resolvedCtorDecl = gvCtor;
                 }
             }
         }
@@ -2766,6 +2767,32 @@ bool Sema::analyzeExpr(Expr* expr)
         offExpr->inferredType = TypeKind::Int64;
         offExpr->hasConstValue = true;
         offExpr->constValue = evalOff;
+        return true;
+    }
+
+    if (auto* bva = dynamic_cast<BuiltinVaExpr*>(expr)) {
+        if (!analyzeExpr(bva->listExpr)) {
+            return false;
+        }
+        if (bva->kind == VaBuiltinKind::Start || bva->kind == VaBuiltinKind::Copy) {
+            if (!analyzeExpr(bva->secondExpr)) {
+                return false;
+            }
+        }
+        if (bva->kind == VaBuiltinKind::Start && (activeFuncDecl_ == nullptr || !activeFuncDecl_->isVariadic)) {
+            diagnostics_.emitError(DiagnosticId::TypeMismatch, bva->location, "__builtin_va_start");
+            return false;
+        }
+        if (bva->kind == VaBuiltinKind::Arg) {
+            bva->targetType = resolveType(bva->targetType, activeNamespaces_);
+            bva->richType = bva->targetType;
+            bva->inferredType = bva->richType.toTypeKind();
+            bva->isLValue = false;
+        } else {
+            bva->richType = Type::fromTypeKind(TypeKind::Void);
+            bva->inferredType = TypeKind::Void;
+            bva->isLValue = false;
+        }
         return true;
     }
 

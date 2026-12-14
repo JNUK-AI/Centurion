@@ -4920,6 +4920,48 @@ Expr* Parser::parseUnary()
         return off;
     }
 
+    if (check(TokenKind::Identifier)
+        && (current().lexeme == "__builtin_va_start" || current().lexeme == "__builtin_va_end"
+            || current().lexeme == "__builtin_va_copy" || current().lexeme == "__builtin_va_arg")) {
+        const SourceLocation loc = advance().location;
+        const std::string& bname = tokens_[cursor_ - 1].lexeme;
+        if (!expect(TokenKind::LParen, "(")) {
+            return nullptr;
+        }
+        auto* va = context_.create<BuiltinVaExpr>();
+        va->location = loc;
+        if (bname == "__builtin_va_start") {
+            va->kind = VaBuiltinKind::Start;
+        } else if (bname == "__builtin_va_end") {
+            va->kind = VaBuiltinKind::End;
+        } else if (bname == "__builtin_va_copy") {
+            va->kind = VaBuiltinKind::Copy;
+        } else {
+            va->kind = VaBuiltinKind::Arg;
+        }
+        va->listExpr = parseAssignment();
+        if (va->listExpr == nullptr) {
+            return nullptr;
+        }
+        if (va->kind == VaBuiltinKind::Start || va->kind == VaBuiltinKind::Copy) {
+            if (!expect(TokenKind::Comma, ",")) {
+                return nullptr;
+            }
+            va->secondExpr = parseAssignment();
+            if (va->secondExpr == nullptr) {
+                return nullptr;
+            }
+        } else if (va->kind == VaBuiltinKind::Arg) {
+            if (!expect(TokenKind::Comma, ",") || !parseTypeId(va->targetType)) {
+                return nullptr;
+            }
+        }
+        if (!expect(TokenKind::RParen, ")")) {
+            return nullptr;
+        }
+        return va;
+    }
+
     // C-style cast (Type)unary_expr when parenthesized content is a type followed by ')'.
     if (check(TokenKind::LParen)) {
         const size_t saved = cursor_;

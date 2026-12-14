@@ -86,6 +86,9 @@ namespace {
                     return false;
                 }
             }
+            if (call->aggRetDest != nullptr && !verifyHIRExpr(call->aggRetDest.get(), localCount, diag)) {
+                return false;
+            }
             return true;
         }
         if (const auto* icall = dynamic_cast<const HIRCallIndirectExpr*>(expr)) {
@@ -97,7 +100,13 @@ namespace {
                     return false;
                 }
             }
+            if (icall->aggRetDest != nullptr && !verifyHIRExpr(icall->aggRetDest.get(), localCount, diag)) {
+                return false;
+            }
             return true;
+        }
+        if (const auto* vas = dynamic_cast<const HIRVaStartExpr*>(expr)) {
+            return verifyHIRExpr(vas->vaListAddr.get(), localCount, diag);
         }
         if (const auto* dc = dynamic_cast<const HIRDynCastExpr*>(expr)) {
             if (dc->targetRttiSym.empty()) {

@@ -36,6 +36,7 @@ enum class SSAOpcode {
     EhPop, ///< Pop exception try-frame on normal exit from try block.
     EhThrow, ///< Raise exception and unwind to matching catch handler.
     EhLoadValue, ///< Load caught exception payload value.
+    VaStart, ///< Initialize SysV AMD64 va_list descriptor.
     InlineAsm, ///< Privileged or volatile inline assembly instruction.
     Branch, ///< Unconditional jump to targetBlockA.
     CondBranch, ///< Conditional branch to targetBlockA or targetBlockB.
@@ -63,6 +64,8 @@ struct SSAGlobal {
     uint64_t alignBytes { 1 }; ///< Object alignment in bytes.
     std::vector<uint8_t> bytes; ///< Initialized data bytes for .rodata and .data.
     std::vector<HIRDataReloc> relocations; ///< 64-bit data relocations for vtables and RTTI.
+    std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
+    bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
 };
 
 /**
@@ -88,6 +91,11 @@ struct SSAInstruction {
     bool isFloat { false }; ///< True when result or operation uses IEEE-754 floating-point semantics.
     bool srcIsFloat { false }; ///< True when source operand uses IEEE-754 floating-point semantics.
     std::vector<TypeKind> callArgTypes { }; ///< Ordered argument TypeKinds for SysV call lowering.
+    std::vector<SysVParamABI> callArgABIs { }; ///< Ordered SysV argument ABI descriptors.
+    SysVAggregateABI callReturnABI { }; ///< SysV aggregate return classification for Call/CallIndirect.
+    bool callHasSret { false }; ///< True when arg 0 is a hidden sret output pointer.
+    bool callIsVariadic { false }; ///< True when calling a variadic function.
+    bool hasAggRetDest { false }; ///< True when last operand is 1-16B aggregate return destination address.
     SSAAsmPayload asmData { }; ///< Inline assembly payload when opcode is InlineAsm.
 };
 
@@ -110,6 +118,12 @@ struct SSAFunction {
     TypeKind returnType { TypeKind::Int32 }; ///< Function return type.
     std::vector<TypeKind> paramTypes; ///< Ordered parameter types.
     bool hasBody { false }; ///< True when function has executable blocks.
+    bool isVariadic { false }; ///< True when function accepts C variadic arguments.
+    bool hasSretParam { false }; ///< True when param 0 is a hidden sret output pointer.
+    SysVAggregateABI returnABI; ///< SysV aggregate return classification.
+    std::vector<SysVParamABI> paramABIs; ///< Ordered SysV parameter ABI descriptors.
+    std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
+    bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
     std::vector<SSABasicBlock> blocks; ///< Control-flow graph basic blocks.
     uint32_t nextValueId { 1 }; ///< Monotonic SSA value identifier counter.
 };

@@ -55,6 +55,21 @@ struct X64DataRelocEntry {
 };
 
 /**
+ * @brief Encoded ELF64 COMDAT section group member with its own bytes and relocations.
+ */
+struct EncodedComdatSection {
+    std::string groupSymbol; ///< Signature symbol name for SHT_GROUP.
+    std::string sectionName; ///< ELF section name (such as `.text.sym` or `.rodata.sym`).
+    X64Section section { X64Section::Text }; ///< Target section kind (Text or Rodata).
+    bool isWeak { true }; ///< True to emit signature symbol with STB_WEAK.
+    uint64_t byteSize { 0 }; ///< Section payload size in bytes.
+    uint64_t alignBytes { 16 }; ///< Section alignment in bytes.
+    std::vector<uint8_t> bytes; ///< Raw machine code or read-only data bytes.
+    std::vector<X64Relocation> textRelocations; ///< Relocations for Text COMDAT section.
+    std::vector<X64DataRelocEntry> dataRelocations; ///< Relocations for Rodata COMDAT section.
+};
+
+/**
  * @brief Complete encoded sections, symbol offsets, and relocations.
  */
 struct EncodedModule {
@@ -67,6 +82,9 @@ struct EncodedModule {
     std::vector<uint8_t> dataBytes; ///< Raw mutable initialized bytes (.data).
     uint64_t bssSizeBytes { 0 }; ///< Total zero-initialized .bss byte size.
     std::vector<X64DataRelocEntry> rodataRelocations; ///< 64-bit relocations inside .rodata.
+    std::vector<uint8_t> initArrayBytes; ///< Raw .init_array pointer table bytes.
+    std::vector<X64DataRelocEntry> initArrayRelocations; ///< 64-bit relocations inside .init_array.
+    std::vector<EncodedComdatSection> comdatSections; ///< Emitted ELF SHT_GROUP COMDAT sections.
 };
 
 /**

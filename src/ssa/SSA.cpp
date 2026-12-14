@@ -112,6 +112,12 @@ namespace {
             ssaFn_.returnType = hirFn.returnType;
             ssaFn_.paramTypes = hirFn.paramTypes;
             ssaFn_.hasBody = hirFn.hasBody;
+            ssaFn_.isVariadic = hirFn.isVariadic;
+            ssaFn_.hasSretParam = hirFn.hasSretParam;
+            ssaFn_.returnABI = hirFn.returnABI;
+            ssaFn_.paramABIs = hirFn.paramABIs;
+            ssaFn_.comdatGroup = hirFn.comdatGroup;
+            ssaFn_.isWeak = hirFn.isWeak;
         }
 
         /**
@@ -158,6 +164,17 @@ namespace {
 
             // Store incoming parameters into their local slots.
             for (size_t idx = 0; idx < hirFn_.paramTypes.size(); ++idx) {
+                const bool isAggParam = idx < hirFn_.paramABIs.size()
+                    && hirFn_.paramABIs[idx].isAggregate
+                    && !hirFn_.paramABIs[idx].isNonTrivialForCalls;
+                if (isAggParam) {
+                    SSAInstruction pInst {
+                        0, SSAOpcode::Param, hirFn_.paramTypes[idx], static_cast<int64_t>(idx), { }, { }, { slotValues_[idx] }, "", 0, 0, false
+                    };
+                    pInst.sizeBytes = hirFn_.paramABIs[idx].sizeBytes;
+                    emit(std::move(pInst));
+                    continue;
+                }
                 const uint32_t paramVal = nextId();
                 SSAInstruction pInst {
                     paramVal, SSAOpcode::Param, hirFn_.paramTypes[idx], static_cast<int64_t>(idx), { }, { }, { }, "", 0, 0, true
@@ -553,13 +570,17 @@ namespace {
             if (const auto* call = dynamic_cast<const HIRCallExpr*>(expr)) {
                 std::vector<uint32_t> argIds;
                 std::vector<TypeKind> argTypes;
-                argIds.reserve(call->args.size());
+                argIds.reserve(call->args.size() + (call->aggRetDest != nullptr ? 1u : 0u));
                 argTypes.reserve(call->args.size());
                 for (const auto& arg : call->args) {
                     argIds.push_back(lowerExpr(arg.get()));
                     argTypes.push_back(arg->richType.toTypeKind());
                 }
-                const bool returnsValue = call->type != TypeKind::Void;
+                const bool hasAggDest = (call->aggRetDest != nullptr);
+                if (hasAggDest) {
+                    argIds.push_back(lowerExpr(call->aggRetDest.get()));
+                }
+                const bool returnsValue = (call->type != TypeKind::Void) && !hasAggDest;
                 const uint32_t id = returnsValue ? nextId() : 0;
                 SSAInstruction inst {
                     id, SSAOpcode::Call, call->type, 0, { }, { }, std::move(argIds), call->calleeSymbol, 0, 0, returnsValue
@@ -568,20 +589,29 @@ namespace {
                 inst.isUnsigned = isUnsignedRich(call->richType);
                 inst.isFloat = call->richType.isFloatingPoint();
                 inst.callArgTypes = std::move(argTypes);
+                inst.callArgABIs = call->callArgABIs;
+                inst.callReturnABI = call->callReturnABI;
+                inst.callHasSret = call->callHasSret;
+                inst.callIsVariadic = call->callIsVariadic;
+                inst.hasAggRetDest = hasAggDest;
                 emit(std::move(inst));
                 return id;
             }
             if (const auto* icall = dynamic_cast<const HIRCallIndirectExpr*>(expr)) {
                 std::vector<uint32_t> opIds;
                 std::vector<TypeKind> argTypes;
-                opIds.reserve(1u + icall->args.size());
+                opIds.reserve(1u + icall->args.size() + (icall->aggRetDest != nullptr ? 1u : 0u));
                 argTypes.reserve(icall->args.size());
                 opIds.push_back(lowerExpr(icall->calleeAddr.get()));
                 for (const auto& arg : icall->args) {
                     opIds.push_back(lowerExpr(arg.get()));
                     argTypes.push_back(arg->richType.toTypeKind());
                 }
-                const bool returnsValue = icall->type != TypeKind::Void;
+                const bool hasAggDest = (icall->aggRetDest != nullptr);
+                if (hasAggDest) {
+                    opIds.push_back(lowerExpr(icall->aggRetDest.get()));
+                }
+                const bool returnsValue = (icall->type != TypeKind::Void) && !hasAggDest;
                 const uint32_t id = returnsValue ? nextId() : 0;
                 SSAInstruction inst {
                     id, SSAOpcode::CallIndirect, icall->type, 0, { }, { }, std::move(opIds), "", 0, 0, returnsValue
@@ -590,8 +620,21 @@ namespace {
                 inst.isUnsigned = isUnsignedRich(icall->richType);
                 inst.isFloat = icall->richType.isFloatingPoint();
                 inst.callArgTypes = std::move(argTypes);
+                inst.callArgABIs = icall->callArgABIs;
+                inst.callReturnABI = icall->callReturnABI;
+                inst.callHasSret = icall->callHasSret;
+                inst.callIsVariadic = icall->callIsVariadic;
+                inst.hasAggRetDest = hasAggDest;
                 emit(std::move(inst));
                 return id;
+            }
+            if (const auto* vas = dynamic_cast<const HIRVaStartExpr*>(expr)) {
+                const uint32_t addrId = lowerExpr(vas->vaListAddr.get());
+                SSAInstruction inst {
+                    0, SSAOpcode::VaStart, TypeKind::Void, 0, { }, { }, { addrId }, "", 0, 0, false
+                };
+                emit(std::move(inst));
+                return 0;
             }
             if (const auto* dc = dynamic_cast<const HIRDynCastExpr*>(expr)) {
                 const uint32_t srcId = lowerExpr(dc->srcPtr.get());
@@ -1143,7 +1186,8 @@ SSAModule SSABuilder::build(const HIRModule& hir)
     SSAModule module;
     module.globals.reserve(hir.globals.size() + 3u);
     for (const HIRGlobal& g : hir.globals) {
-        module.globals.push_back(SSAGlobal { g.symbolName, g.section, g.sizeBytes, g.alignBytes, g.bytes, g.relocations });
+        module.globals.push_back(SSAGlobal {
+            g.symbolName, g.section, g.sizeBytes, g.alignBytes, g.bytes, g.relocations, g.comdatGroup, g.isWeak });
     }
     module.functions.reserve(hir.functions.size());
     bool usesEh = false;
@@ -1167,9 +1211,9 @@ SSAModule SSABuilder::build(const HIRModule& hir)
         module.functions.push_back(std::move(ssaFn));
     }
     if (usesEh) {
-        module.globals.push_back(SSAGlobal { "__posixcc_eh_head", SectionKind::Bss, 8, 8, { }, { } });
-        module.globals.push_back(SSAGlobal { "__posixcc_eh_val", SectionKind::Bss, 8, 8, { }, { } });
-        module.globals.push_back(SSAGlobal { "__posixcc_eh_rtti", SectionKind::Bss, 8, 8, { }, { } });
+        module.globals.push_back(SSAGlobal { "__posixcc_eh_head", SectionKind::Bss, 8, 8, { }, { }, "", false });
+        module.globals.push_back(SSAGlobal { "__posixcc_eh_val", SectionKind::Bss, 8, 8, { }, { }, "", false });
+        module.globals.push_back(SSAGlobal { "__posixcc_eh_rtti", SectionKind::Bss, 8, 8, { }, { }, "", false });
     }
     return module;
 }

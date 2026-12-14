@@ -3377,6 +3377,24 @@ bool Sema::resolveFunctionTemplateCall(
         cf->isDefaulted = tmplFn->isDefaulted;
         cf->isVariadic = tmplFn->isVariadic;
         cf->isTemplateInstantiation = true;
+        cf->templateBaseName = tmplFn->qualifiedName.empty() ? tmplFn->name : tmplFn->qualifiedName;
+        cf->templateReturnPattern = tmplFn->returnRichType;
+        for (const ParamDecl& tp : tmplFn->params) {
+            cf->templateParamPatterns.push_back(tp.richType);
+        }
+        for (const TemplateParam& tpar : win.td->params) {
+            cf->templateParamNames.push_back(tpar.name);
+            if (!tpar.isTypeParam && !tpar.isTemplateTemplate) {
+                Type nt = tpar.nonType;
+                nt.hasConstVal = true;
+                const auto vit = valBindings.find(tpar.name);
+                nt.constVal = (vit != valBindings.end()) ? vit->second : 0;
+                cf->templateArgs.push_back(std::move(nt));
+            } else {
+                const auto tit = typeBindings.find(tpar.name);
+                cf->templateArgs.push_back(tit != typeBindings.end() ? tit->second : Type::fromTypeKind(TypeKind::Int32));
+            }
+        }
         cf->params = std::move(expandedParams);
         cf->body = dynamic_cast<CompoundStmt*>(cloneStmt(tmplFn->body, typeBindings, valBindings, tu_, &packBindings));
 
@@ -3645,6 +3663,24 @@ std::string Sema::instantiateFunctionTemplate(
     cf->isDefaulted = tmplFn->isDefaulted;
     cf->isVariadic = tmplFn->isVariadic;
     cf->isTemplateInstantiation = true;
+    cf->templateBaseName = tmplFn->qualifiedName.empty() ? tmplFn->name : tmplFn->qualifiedName;
+    cf->templateReturnPattern = tmplFn->returnRichType;
+    for (const ParamDecl& tp : tmplFn->params) {
+        cf->templateParamPatterns.push_back(tp.richType);
+    }
+    for (const TemplateParam& tpar : chosen->params) {
+        cf->templateParamNames.push_back(tpar.name);
+        if (!tpar.isTypeParam && !tpar.isTemplateTemplate) {
+            Type nt = tpar.nonType;
+            nt.hasConstVal = true;
+            const auto vit = valBindings.find(tpar.name);
+            nt.constVal = (vit != valBindings.end()) ? vit->second : 0;
+            cf->templateArgs.push_back(std::move(nt));
+        } else {
+            const auto tit = typeBindings.find(tpar.name);
+            cf->templateArgs.push_back(tit != typeBindings.end() ? tit->second : Type::fromTypeKind(TypeKind::Int32));
+        }
+    }
 
     cf->params = std::move(expandedParams);
     cf->body = dynamic_cast<CompoundStmt*>(cloneStmt(tmplFn->body, typeBindings, valBindings, tu_, &packBindings));
@@ -4172,6 +4208,24 @@ std::string Sema::instantiateMemberTemplate(
     cf->isDefaulted = tmplFn->isDefaulted;
     cf->isVariadic = tmplFn->isVariadic;
     cf->isTemplateInstantiation = true;
+    cf->templateBaseName = tmplFn->qualifiedName.empty() ? tmplFn->name : tmplFn->qualifiedName;
+    cf->templateReturnPattern = tmplFn->returnRichType;
+    for (const ParamDecl& tp : tmplFn->params) {
+        cf->templateParamPatterns.push_back(tp.richType);
+    }
+    for (const TemplateParam& tpar : td->params) {
+        cf->templateParamNames.push_back(tpar.name);
+        if (!tpar.isTypeParam && !tpar.isTemplateTemplate) {
+            Type nt = tpar.nonType;
+            nt.hasConstVal = true;
+            const auto vit = valBindings.find(tpar.name);
+            nt.constVal = (vit != valBindings.end()) ? vit->second : 0;
+            cf->templateArgs.push_back(std::move(nt));
+        } else {
+            const auto tit = typeBindings.find(tpar.name);
+            cf->templateArgs.push_back(tit != typeBindings.end() ? tit->second : Type::fromTypeKind(TypeKind::Int32));
+        }
+    }
 
     std::vector<Type> pTypes;
     for (const ParamDecl& p : tmplFn->params) {

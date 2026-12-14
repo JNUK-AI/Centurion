@@ -150,16 +150,19 @@ add_test(NAME unit.sema_hir COMMAND test_sema_hir)
 add_executable(test_sema_lookup_overload tests/unit/test_sema_lookup_overload.cpp)
 target_link_libraries(test_sema_lookup_overload PRIVATE compiler_driver)
 target_compile_definitions(test_sema_lookup_overload PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
+add_dependencies(test_sema_lookup_overload posixcc_runtime)
 add_test(NAME unit.sema_lookup_overload COMMAND test_sema_lookup_overload)
 
 add_executable(test_sema_class_model tests/unit/test_sema_class_model.cpp)
 target_link_libraries(test_sema_class_model PRIVATE compiler_driver)
 target_compile_definitions(test_sema_class_model PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
+add_dependencies(test_sema_class_model posixcc_runtime)
 add_test(NAME unit.sema_class_model COMMAND test_sema_class_model)
 
 add_executable(test_sema_templates_concepts tests/unit/test_sema_templates_concepts.cpp)
 target_link_libraries(test_sema_templates_concepts PRIVATE compiler_driver)
 target_compile_definitions(test_sema_templates_concepts PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
+add_dependencies(test_sema_templates_concepts posixcc_runtime)
 add_test(NAME unit.sema_templates_concepts COMMAND test_sema_templates_concepts)
 
 add_executable(test_sema_consteval tests/unit/test_sema_consteval.cpp)
@@ -193,6 +196,7 @@ add_test(NAME unit.phase2_cpp23_frontend COMMAND test_phase2_cpp23_frontend)
 
 add_executable(test_phase2_itanium_abi tests/unit/test_phase2_itanium_abi.cpp)
 target_link_libraries(test_phase2_itanium_abi PRIVATE compiler_driver)
+add_dependencies(test_phase2_itanium_abi posixcc_runtime)
 add_test(NAME unit.phase2_itanium_abi COMMAND test_phase2_itanium_abi)
 
 add_executable(test_phase3_ssa_optimizer tests/unit/test_phase3_ssa_optimizer.cpp)
@@ -231,6 +235,12 @@ add_executable(test_posixos_libc_link tests/unit/test_posixos_libc_link.cpp)
 target_link_libraries(test_posixos_libc_link PRIVATE compiler_driver)
 add_dependencies(test_posixos_libc_link posixcc_runtime)
 add_test(NAME unit.posixos_libc_link COMMAND test_posixos_libc_link)
+
+add_executable(test_stage4_abi tests/unit/test_stage4_abi.cpp)
+target_link_libraries(test_stage4_abi PRIVATE compiler_driver)
+target_compile_definitions(test_stage4_abi PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
+add_dependencies(test_stage4_abi posixcc_runtime)
+add_test(NAME unit.stage4_abi COMMAND test_stage4_abi)
 
 add_test(
     NAME differential.clang_gcc_oracle

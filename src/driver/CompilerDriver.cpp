@@ -592,7 +592,10 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
     if (options.outputKind == ELFOutputKind::RelocatableObject) {
         elfBytes = ELF64Writer::writeObject(encoded);
     } else {
-        const bool needExtLink = hasUnresolvedExternals(encoded) || !options.extraObjectPaths.empty();
+        const bool needExtLink = hasUnresolvedExternals(encoded)
+            || !options.extraObjectPaths.empty()
+            || (target.triple == "x86_64-unknown-linux-gnu"
+                && (!encoded.comdatSections.empty() || !encoded.initArrayRelocations.empty()));
         std::error_code ec;
         const std::filesystem::path libcBuildDir = posixRoot.empty() ? std::filesystem::path() : (posixRoot / "build" / "libc");
         const bool hasPosixLibc = (target.triple == "x86_64-unknown-posixos")

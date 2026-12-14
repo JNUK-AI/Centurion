@@ -22,7 +22,8 @@ enum class SectionKind {
     Text, ///< Executable machine instructions (.text).
     Rodata, ///< Read-only constants and string literals (.rodata).
     Data, ///< Initialized mutable global data (.data).
-    Bss ///< Zero-initialized mutable global data (.bss).
+    Bss, ///< Zero-initialized mutable global data (.bss).
+    InitArray ///< Dynamic constructor pointer array (.init_array).
 };
 
 /**
@@ -44,6 +45,8 @@ struct HIRGlobal {
     uint64_t alignBytes { 1 }; ///< Alignment requirement in bytes.
     std::vector<uint8_t> bytes; ///< Initial bytes for .rodata and .data.
     std::vector<HIRDataReloc> relocations; ///< 64-bit pointer relocations for vtables and RTTI.
+    std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
+    bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
 };
 
 /**
@@ -178,6 +181,11 @@ struct HIRAssignExpr : HIRExpr {
 struct HIRCallExpr : HIRExpr {
     std::string calleeSymbol; ///< Resolved ELF symbol name.
     std::vector<std::unique_ptr<HIRExpr>> args; ///< Ordered call argument expressions.
+    std::vector<SysVParamABI> callArgABIs; ///< SysV parameter ABI descriptors for args.
+    SysVAggregateABI callReturnABI; ///< SysV return ABI descriptor.
+    bool callHasSret { false }; ///< True when arg 0 is a hidden sret destination pointer.
+    bool callIsVariadic { false }; ///< True when calling a variadic function.
+    std::unique_ptr<HIRExpr> aggRetDest; ///< Optional destination address for 1-16B aggregate return.
 };
 
 /**
@@ -186,6 +194,18 @@ struct HIRCallExpr : HIRExpr {
 struct HIRCallIndirectExpr : HIRExpr {
     std::unique_ptr<HIRExpr> calleeAddr; ///< Computed function pointer address expression.
     std::vector<std::unique_ptr<HIRExpr>> args; ///< Ordered call argument expressions (receiver first).
+    std::vector<SysVParamABI> callArgABIs; ///< SysV parameter ABI descriptors for args.
+    SysVAggregateABI callReturnABI; ///< SysV return ABI descriptor.
+    bool callHasSret { false }; ///< True when arg 0 is a hidden sret destination pointer.
+    bool callIsVariadic { false }; ///< True when calling a variadic function.
+    std::unique_ptr<HIRExpr> aggRetDest; ///< Optional destination address for 1-16B aggregate return.
+};
+
+/**
+ * @brief Initializes a SysV AMD64 va_list descriptor at vaListAddr.
+ */
+struct HIRVaStartExpr : HIRExpr {
+    std::unique_ptr<HIRExpr> vaListAddr; ///< Address of 24-byte struct __va_list_tag.
 };
 
 /**
@@ -374,6 +394,12 @@ struct HIRFunction {
     std::vector<Type> localRichTypes; ///< Full types by local slot.
     std::vector<uint64_t> localSizes; ///< Byte size allocated for each local slot.
     bool hasBody { false }; ///< True when function body exists.
+    bool isVariadic { false }; ///< True when function accepts C variadic arguments.
+    bool hasSretParam { false }; ///< True when param 0 is a hidden sret output pointer.
+    SysVAggregateABI returnABI; ///< SysV aggregate return classification.
+    std::vector<SysVParamABI> paramABIs; ///< Ordered SysV parameter ABI descriptors.
+    std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
+    bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
     std::vector<std::unique_ptr<HIRStmt>> body; ///< Top-level body statements.
 };
 

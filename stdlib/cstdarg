@@ -1,0 +1,15 @@
+/**
+ * @file cstdarg
+ * @brief C++23 wrapper exporting stdarg.h variadic argument definitions into namespace std.
+ */
+#pragma once
+
+#include <stdarg.h>
+
+// [ISO/IEC 14882:2024 §17.13] Variable argument list type.
+
+namespace std {
+
+using ::va_list;
+
+} // namespace std

@@ -24,10 +24,13 @@ namespace {
     constexpr uint32_t kShtStrtab = 3;
     constexpr uint32_t kShtRela = 4;
     constexpr uint32_t kShtNobits = 8;
+    constexpr uint32_t kShtInitArray = 14;
+    constexpr uint32_t kShtGroup = 17;
 
     constexpr uint64_t kShfWrite = 0x1;
     constexpr uint64_t kShfAlloc = 0x2;
     constexpr uint64_t kShfExecInstr = 0x4;
+    constexpr uint64_t kShfGroup = 0x200;
 
     constexpr uint32_t kPtLoad = 1;
     constexpr uint32_t kPfX = 1;
@@ -36,6 +39,7 @@ namespace {
 
     constexpr uint8_t kStbLocal = 0;
     constexpr uint8_t kStbGlobal = 1;
+    constexpr uint8_t kStbWeak = 2;
     constexpr uint8_t kSttObject = 1;
     constexpr uint8_t kSttFunc = 2;
 
@@ -216,6 +220,8 @@ namespace {
             return 3u;
         case X64Section::Bss:
             return 4u;
+        case X64Section::InitArray:
+            return 6u;
         }
         return 2u;
     }
@@ -245,14 +251,58 @@ namespace {
 
 std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
 {
-    // Build .strtab and symbol list.
     std::vector<uint8_t> strtab { 0 };
+    std::vector<uint8_t> shstrtab { 0 };
     auto addStr = [&](std::vector<uint8_t>& table, const std::string& s) -> uint32_t {
         const uint32_t offset = static_cast<uint32_t>(table.size());
         table.insert(table.end(), s.begin(), s.end());
         table.push_back(0u);
         return offset;
     };
+
+    struct SectionEntry {
+        uint32_t nameOff { 0 };
+        uint32_t type { 0 };
+        uint64_t flags { 0 };
+        uint64_t offset { 0 };
+        uint64_t size { 0 };
+        uint32_t link { 0 };
+        uint32_t info { 0 };
+        uint64_t align { 1 };
+        uint64_t entsize { 0 };
+        std::vector<uint8_t> data;
+        bool isNobits { false };
+        bool needsSymtabLink { false };
+    };
+
+    std::vector<SectionEntry> sections(6);
+    // [0] Null, [1] .text, [2] .rodata, [3] .data, [4] .bss, [5] .eh_frame
+    sections[0] = SectionEntry { 0, kShtNull, 0, 0, 0, 0, 0, 0, 0, { }, false, false };
+    sections[1] = SectionEntry { addStr(shstrtab, ".text"), kShtProgbits, kShfAlloc | kShfExecInstr, 0, encoded.textBytes.size(), 0, 0, 16, 0, encoded.textBytes, false, false };
+    sections[2] = SectionEntry { addStr(shstrtab, ".rodata"), kShtProgbits, kShfAlloc, 0, encoded.rodataBytes.size(), 0, 0, 8, 0, encoded.rodataBytes, false, false };
+    sections[3] = SectionEntry { addStr(shstrtab, ".data"), kShtProgbits, kShfAlloc | kShfWrite, 0, encoded.dataBytes.size(), 0, 0, 8, 0, encoded.dataBytes, false, false };
+    sections[4] = SectionEntry { addStr(shstrtab, ".bss"), kShtNobits, kShfAlloc | kShfWrite, 0, encoded.bssSizeBytes, 0, 0, 8, 0, { }, true, false };
+
+    // Reserve COMDAT member section indices so symbols can reference their exact shndx.
+    const bool hasInitArray = !encoded.initArrayBytes.empty() || !encoded.initArrayRelocations.empty();
+    struct ComdatPlan {
+        size_t groupSecIdx { 0 };
+        size_t memberSecIdx { 0 };
+        size_t relaSecIdx { 0 };
+        bool hasRela { false };
+    };
+    std::vector<ComdatPlan> comdatPlans(encoded.comdatSections.size());
+    uint16_t nextSecIdx = hasInitArray ? 8u : 6u;
+    for (size_t ci = 0; ci < encoded.comdatSections.size(); ++ci) {
+        const EncodedComdatSection& cs = encoded.comdatSections[ci];
+        comdatPlans[ci].groupSecIdx = nextSecIdx++;
+        comdatPlans[ci].memberSecIdx = nextSecIdx++;
+        const bool hasRela = !cs.textRelocations.empty() || !cs.dataRelocations.empty();
+        comdatPlans[ci].hasRela = hasRela;
+        if (hasRela) {
+            comdatPlans[ci].relaSecIdx = nextSecIdx++;
+        }
+    }
 
     struct SymEntry {
         uint32_t nameOffset;
@@ -263,10 +313,9 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
     };
 
     std::vector<SymEntry> symbols;
-    // STN_UNDEF at index 0.
     symbols.push_back(SymEntry { 0, 0, 0, 0, 0 });
 
-    // [ELF64 Specification §1.6] Place all STB_LOCAL symbols before first STB_GLOBAL index in sh_info.
+    // [ELF64 Specification §1.6] Place all STB_LOCAL symbols before first STB_GLOBAL/STB_WEAK index in sh_info.
     std::unordered_map<std::string, uint32_t> symIndices;
     for (const EncodedGlobal& g : encoded.globals) {
         if (g.symbolName.rfind(".L", 0) != 0 || symIndices.contains(g.symbolName)) {
@@ -315,30 +364,53 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
             fn.hasBody ? fn.byteSize : 0u });
     }
 
-    for (const X64Relocation& rel : encoded.relocations) {
-        if (!symIndices.contains(rel.symbolName)) {
-            const uint32_t nameOff = addStr(strtab, rel.symbolName);
+    for (size_t ci = 0; ci < encoded.comdatSections.size(); ++ci) {
+        const EncodedComdatSection& cs = encoded.comdatSections[ci];
+        if (symIndices.contains(cs.groupSymbol)) {
+            continue;
+        }
+        const uint32_t nameOff = addStr(strtab, cs.groupSymbol);
+        const uint32_t symIdx = static_cast<uint32_t>(symbols.size());
+        symIndices[cs.groupSymbol] = symIdx;
+        const uint8_t bind = cs.isWeak ? kStbWeak : kStbGlobal;
+        const uint8_t stype = (cs.section == X64Section::Text) ? kSttFunc : kSttObject;
+        symbols.push_back(SymEntry {
+            nameOff,
+            static_cast<uint8_t>((bind << 4) | stype),
+            static_cast<uint16_t>(comdatPlans[ci].memberSecIdx),
+            0u,
+            cs.byteSize });
+    }
+
+    auto ensureUndefSym = [&](const std::string& symName, uint8_t stype) {
+        if (!symIndices.contains(symName)) {
+            const uint32_t nameOff = addStr(strtab, symName);
             const uint32_t symIdx = static_cast<uint32_t>(symbols.size());
-            symIndices[rel.symbolName] = symIdx;
+            symIndices[symName] = symIdx;
             symbols.push_back(SymEntry {
                 nameOff,
-                static_cast<uint8_t>((kStbGlobal << 4) | kSttFunc),
+                static_cast<uint8_t>((kStbGlobal << 4) | stype),
                 0u,
                 0u,
                 0u });
         }
+    };
+
+    for (const X64Relocation& rel : encoded.relocations) {
+        ensureUndefSym(rel.symbolName, kSttFunc);
     }
     for (const X64DataRelocEntry& rel : encoded.rodataRelocations) {
-        if (!symIndices.contains(rel.symbolName)) {
-            const uint32_t nameOff = addStr(strtab, rel.symbolName);
-            const uint32_t symIdx = static_cast<uint32_t>(symbols.size());
-            symIndices[rel.symbolName] = symIdx;
-            symbols.push_back(SymEntry {
-                nameOff,
-                static_cast<uint8_t>((kStbGlobal << 4) | kSttObject),
-                0u,
-                0u,
-                0u });
+        ensureUndefSym(rel.symbolName, kSttObject);
+    }
+    for (const X64DataRelocEntry& rel : encoded.initArrayRelocations) {
+        ensureUndefSym(rel.symbolName, kSttFunc);
+    }
+    for (const EncodedComdatSection& cs : encoded.comdatSections) {
+        for (const X64Relocation& rel : cs.textRelocations) {
+            ensureUndefSym(rel.symbolName, kSttFunc);
+        }
+        for (const X64DataRelocEntry& rel : cs.dataRelocations) {
+            ensureUndefSym(rel.symbolName, kSttObject);
         }
     }
 
@@ -352,44 +424,52 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
         appendLE<uint64_t>(symtab, sym.size);
     }
 
-    std::vector<uint8_t> relatext;
-    for (const X64Relocation& rel : encoded.relocations) {
-        const uint64_t symIdx = symIndices[rel.symbolName];
-        const uint64_t rInfo = (symIdx << 32) | static_cast<uint64_t>(elfRelocType(rel.kind));
-        appendLE<uint64_t>(relatext, rel.offsetInText);
-        appendLE<uint64_t>(relatext, rInfo);
-        appendLE<int64_t>(relatext, rel.addend);
-    }
+    auto buildTextRela = [&](const std::vector<X64Relocation>& rels) {
+        std::vector<uint8_t> buf;
+        for (const X64Relocation& rel : rels) {
+            const uint64_t symIdx = symIndices[rel.symbolName];
+            const uint64_t rInfo = (symIdx << 32) | static_cast<uint64_t>(elfRelocType(rel.kind));
+            appendLE<uint64_t>(buf, rel.offsetInText);
+            appendLE<uint64_t>(buf, rInfo);
+            appendLE<int64_t>(buf, rel.addend);
+        }
+        return buf;
+    };
+    auto buildDataRela = [&](const std::vector<X64DataRelocEntry>& rels) {
+        std::vector<uint8_t> buf;
+        for (const X64DataRelocEntry& rel : rels) {
+            const uint64_t symIdx = symIndices[rel.symbolName];
+            const uint64_t rInfo = (symIdx << 32) | static_cast<uint64_t>(kRX86_64_64);
+            appendLE<uint64_t>(buf, rel.offsetInRodata);
+            appendLE<uint64_t>(buf, rInfo);
+            appendLE<int64_t>(buf, rel.addend);
+        }
+        return buf;
+    };
 
-    std::vector<uint8_t> relarodata;
-    for (const X64DataRelocEntry& rel : encoded.rodataRelocations) {
-        const uint64_t symIdx = symIndices[rel.symbolName];
-        const uint64_t rInfo = (symIdx << 32) | static_cast<uint64_t>(kRX86_64_64);
-        appendLE<uint64_t>(relarodata, rel.offsetInRodata);
-        appendLE<uint64_t>(relarodata, rInfo);
-        appendLE<int64_t>(relarodata, rel.addend);
-    }
+    std::vector<uint8_t> relatext = buildTextRela(encoded.relocations);
+    std::vector<uint8_t> relarodata = buildDataRela(encoded.rodataRelocations);
 
     // [DWARF/LSB §10.6] Emit DWARF .eh_frame CIE + per-function FDEs + zero terminator.
     std::vector<uint8_t> ehFrame;
     std::vector<uint8_t> relaEhFrame;
     {
         const uint64_t cieStart = ehFrame.size();
-        appendLE<uint32_t>(ehFrame, 20u); // Length of CIE body
-        appendLE<uint32_t>(ehFrame, 0u); // CIE ID = 0
-        ehFrame.push_back(1u); // Version
+        appendLE<uint32_t>(ehFrame, 20u);
+        appendLE<uint32_t>(ehFrame, 0u);
+        ehFrame.push_back(1u);
         ehFrame.push_back('z');
         ehFrame.push_back('R');
         ehFrame.push_back(0u);
-        ehFrame.push_back(1u); // code_alignment_factor
-        ehFrame.push_back(0x78u); // data_alignment_factor = -8
-        ehFrame.push_back(16u); // return_address_register = RIP
-        ehFrame.push_back(1u); // augmentation data length = 1
-        ehFrame.push_back(0x1Bu); // DW_EH_PE_pcrel | DW_EH_PE_sdata4
-        ehFrame.push_back(0x0Cu); // DW_CFA_def_cfa rsp, 8
+        ehFrame.push_back(1u);
+        ehFrame.push_back(0x78u);
+        ehFrame.push_back(16u);
+        ehFrame.push_back(1u);
+        ehFrame.push_back(0x1Bu);
+        ehFrame.push_back(0x0Cu);
         ehFrame.push_back(7u);
         ehFrame.push_back(8u);
-        ehFrame.push_back(0x90u); // DW_CFA_offset rip, 1
+        ehFrame.push_back(0x90u);
         ehFrame.push_back(1u);
         ehFrame.push_back(0u);
         ehFrame.push_back(0u);
@@ -399,11 +479,11 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
                 continue;
             }
             const uint64_t fdeStart = ehFrame.size();
-            appendLE<uint32_t>(ehFrame, 20u); // Length of FDE body
+            appendLE<uint32_t>(ehFrame, 20u);
             appendLE<int32_t>(ehFrame, static_cast<int32_t>(fdeStart + 4u - cieStart));
-            appendLE<int32_t>(ehFrame, 0); // initial_location patched by .rela.eh_frame
+            appendLE<int32_t>(ehFrame, 0);
             appendLE<uint32_t>(ehFrame, static_cast<uint32_t>(fn.byteSize));
-            ehFrame.push_back(0u); // augmentation length = 0
+            ehFrame.push_back(0u);
             for (int pad = 0; pad < 7; ++pad) {
                 ehFrame.push_back(0u);
             }
@@ -413,87 +493,144 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
             appendLE<uint64_t>(relaEhFrame, rInfo);
             appendLE<int64_t>(relaEhFrame, 0);
         }
-        appendLE<uint32_t>(ehFrame, 0u); // Zero terminator record
+        appendLE<uint32_t>(ehFrame, 0u);
+    }
+    sections[5] = SectionEntry { addStr(shstrtab, ".eh_frame"), kShtProgbits, kShfAlloc, 0, ehFrame.size(), 0, 0, 8, 0, ehFrame, false, false };
+
+    if (hasInitArray) {
+        std::vector<uint8_t> relaInitArr = buildDataRela(encoded.initArrayRelocations);
+        const uint32_t initArrIdx = static_cast<uint32_t>(sections.size());
+        sections.push_back(SectionEntry {
+            addStr(shstrtab, ".init_array"),
+            kShtInitArray,
+            kShfAlloc | kShfWrite,
+            0,
+            encoded.initArrayBytes.size(),
+            0,
+            0,
+            8,
+            8,
+            encoded.initArrayBytes,
+            false,
+            false });
+        sections.push_back(SectionEntry {
+            addStr(shstrtab, ".rela.init_array"),
+            kShtRela,
+            0,
+            0,
+            relaInitArr.size(),
+            0,
+            initArrIdx,
+            8,
+            24,
+            std::move(relaInitArr),
+            false,
+            true });
     }
 
-    std::vector<uint8_t> shstrtab { 0 };
-    const uint32_t shTextName = addStr(shstrtab, ".text");
-    const uint32_t shRodataName = addStr(shstrtab, ".rodata");
-    const uint32_t shDataName = addStr(shstrtab, ".data");
-    const uint32_t shBssName = addStr(shstrtab, ".bss");
-    const uint32_t shEhFrameName = addStr(shstrtab, ".eh_frame");
-    const uint32_t shRelaName = addStr(shstrtab, ".rela.text");
-    const uint32_t shRelaRodataName = addStr(shstrtab, ".rela.rodata");
-    const uint32_t shRelaEhName = addStr(shstrtab, ".rela.eh_frame");
-    const uint32_t shSymName = addStr(shstrtab, ".symtab");
-    const uint32_t shStrName = addStr(shstrtab, ".strtab");
-    const uint32_t shGnuStackName = addStr(shstrtab, ".note.GNU-stack");
-    const uint32_t shShstrName = addStr(shstrtab, ".shstrtab");
+    // [ELF64 Specification §1.5] Emit SHT_GROUP (GRP_COMDAT) + member + .rela.* for each COMDAT item.
+    for (size_t ci = 0; ci < encoded.comdatSections.size(); ++ci) {
+        const EncodedComdatSection& cs = encoded.comdatSections[ci];
+        const ComdatPlan& plan = comdatPlans[ci];
+        std::vector<uint8_t> grpData;
+        appendLE<uint32_t>(grpData, 1u); // GRP_COMDAT
+        appendLE<uint32_t>(grpData, static_cast<uint32_t>(plan.memberSecIdx));
+        if (plan.hasRela) {
+            appendLE<uint32_t>(grpData, static_cast<uint32_t>(plan.relaSecIdx));
+        }
+        sections.push_back(SectionEntry {
+            addStr(shstrtab, ".group"),
+            kShtGroup,
+            0,
+            0,
+            grpData.size(),
+            0,
+            symIndices[cs.groupSymbol],
+            4,
+            4,
+            std::move(grpData),
+            false,
+            true });
+
+        const uint64_t memFlags = kShfAlloc | kShfGroup | (cs.section == X64Section::Text ? kShfExecInstr : 0u);
+        sections.push_back(SectionEntry {
+            addStr(shstrtab, cs.sectionName),
+            kShtProgbits,
+            memFlags,
+            0,
+            cs.bytes.size(),
+            0,
+            0,
+            cs.alignBytes == 0 ? 1u : cs.alignBytes,
+            0,
+            cs.bytes,
+            false,
+            false });
+
+        if (plan.hasRela) {
+            std::vector<uint8_t> relaBuf = (cs.section == X64Section::Text)
+                ? buildTextRela(cs.textRelocations)
+                : buildDataRela(cs.dataRelocations);
+            sections.push_back(SectionEntry {
+                addStr(shstrtab, ".rela" + cs.sectionName),
+                kShtRela,
+                kShfGroup,
+                0,
+                relaBuf.size(),
+                0,
+                static_cast<uint32_t>(plan.memberSecIdx),
+                8,
+                24,
+                std::move(relaBuf),
+                false,
+                true });
+        }
+    }
+
+    sections.push_back(SectionEntry { addStr(shstrtab, ".rela.text"), kShtRela, 0, 0, relatext.size(), 0, 1, 8, 24, std::move(relatext), false, true });
+    sections.push_back(SectionEntry { addStr(shstrtab, ".rela.rodata"), kShtRela, 0, 0, relarodata.size(), 0, 2, 8, 24, std::move(relarodata), false, true });
+    sections.push_back(SectionEntry { addStr(shstrtab, ".rela.eh_frame"), kShtRela, 0, 0, relaEhFrame.size(), 0, 5, 8, 24, std::move(relaEhFrame), false, true });
+
+    const uint32_t symtabSecIdx = static_cast<uint32_t>(sections.size());
+    const uint32_t strtabSecIdx = symtabSecIdx + 1u;
+    sections.push_back(SectionEntry { addStr(shstrtab, ".symtab"), kShtSymtab, 0, 0, symtab.size(), strtabSecIdx, firstGlobalIndex, 8, 24, std::move(symtab), false, false });
+    sections.push_back(SectionEntry { addStr(shstrtab, ".strtab"), kShtStrtab, 0, 0, strtab.size(), 0, 0, 1, 0, std::move(strtab), false, false });
+    sections.push_back(SectionEntry { addStr(shstrtab, ".note.GNU-stack"), kShtProgbits, 0, 0, 0, 0, 0, 1, 0, { }, false, false });
+
+    const uint32_t shstrtabSecIdx = static_cast<uint32_t>(sections.size());
+    const uint32_t shstrName = addStr(shstrtab, ".shstrtab");
+    sections.push_back(SectionEntry { shstrName, kShtStrtab, 0, 0, shstrtab.size(), 0, 0, 1, 0, std::move(shstrtab), false, false });
+
+    for (SectionEntry& sec : sections) {
+        if (sec.needsSymtabLink) {
+            sec.link = symtabSecIdx;
+        }
+    }
 
     std::vector<uint8_t> elf(64, 0);
-
-    padToAlign(elf, 16);
-    const uint64_t textOff = elf.size();
-    elf.insert(elf.end(), encoded.textBytes.begin(), encoded.textBytes.end());
-
-    padToAlign(elf, 8);
-    const uint64_t rodataOff = elf.size();
-    elf.insert(elf.end(), encoded.rodataBytes.begin(), encoded.rodataBytes.end());
-
-    padToAlign(elf, 8);
-    const uint64_t dataOff = elf.size();
-    elf.insert(elf.end(), encoded.dataBytes.begin(), encoded.dataBytes.end());
-
-    const uint64_t bssOff = dataOff + encoded.dataBytes.size();
-
-    padToAlign(elf, 8);
-    const uint64_t ehFrameOff = elf.size();
-    elf.insert(elf.end(), ehFrame.begin(), ehFrame.end());
-
-    padToAlign(elf, 8);
-    const uint64_t relaOff = elf.size();
-    elf.insert(elf.end(), relatext.begin(), relatext.end());
-
-    padToAlign(elf, 8);
-    const uint64_t relaRodataOff = elf.size();
-    elf.insert(elf.end(), relarodata.begin(), relarodata.end());
-
-    padToAlign(elf, 8);
-    const uint64_t relaEhOff = elf.size();
-    elf.insert(elf.end(), relaEhFrame.begin(), relaEhFrame.end());
-
-    padToAlign(elf, 8);
-    const uint64_t symOff = elf.size();
-    elf.insert(elf.end(), symtab.begin(), symtab.end());
-
-    const uint64_t strOff = elf.size();
-    elf.insert(elf.end(), strtab.begin(), strtab.end());
-
-    const uint64_t shstrOff = elf.size();
-    elf.insert(elf.end(), shstrtab.begin(), shstrtab.end());
+    for (size_t i = 1; i < sections.size(); ++i) {
+        SectionEntry& sec = sections[i];
+        if (sec.isNobits) {
+            sec.offset = elf.size();
+            continue;
+        }
+        const uint64_t a = sec.align == 0 ? 1u : sec.align;
+        if (a > 1u) {
+            padToAlign(elf, static_cast<size_t>(a));
+        }
+        sec.offset = elf.size();
+        elf.insert(elf.end(), sec.data.begin(), sec.data.end());
+    }
 
     padToAlign(elf, 8);
     const uint64_t shoff = elf.size();
-
-    // [0] Null, [1] .text, [2] .rodata, [3] .data, [4] .bss, [5] .eh_frame,
-    // [6] .rela.text, [7] .rela.rodata, [8] .rela.eh_frame, [9] .symtab, [10] .strtab, [11] .note.GNU-stack, [12] .shstrtab
-    writeShdr(elf, 0, kShtNull, 0, 0, 0, 0, 0, 0, 0);
-    writeShdr(elf, shTextName, kShtProgbits, kShfAlloc | kShfExecInstr, textOff, encoded.textBytes.size(), 0, 0, 16, 0);
-    writeShdr(elf, shRodataName, kShtProgbits, kShfAlloc, rodataOff, encoded.rodataBytes.size(), 0, 0, 8, 0);
-    writeShdr(elf, shDataName, kShtProgbits, kShfAlloc | kShfWrite, dataOff, encoded.dataBytes.size(), 0, 0, 8, 0);
-    writeShdr(elf, shBssName, kShtNobits, kShfAlloc | kShfWrite, bssOff, encoded.bssSizeBytes, 0, 0, 8, 0);
-    writeShdr(elf, shEhFrameName, kShtProgbits, kShfAlloc, ehFrameOff, ehFrame.size(), 0, 0, 8, 0);
-    writeShdr(elf, shRelaName, kShtRela, 0, relaOff, relatext.size(), 9, 1, 8, 24);
-    writeShdr(elf, shRelaRodataName, kShtRela, 0, relaRodataOff, relarodata.size(), 9, 2, 8, 24);
-    writeShdr(elf, shRelaEhName, kShtRela, 0, relaEhOff, relaEhFrame.size(), 9, 5, 8, 24);
-    writeShdr(elf, shSymName, kShtSymtab, 0, symOff, symtab.size(), 10, firstGlobalIndex, 8, 24);
-    writeShdr(elf, shStrName, kShtStrtab, 0, strOff, strtab.size(), 0, 0, 1, 0);
-    writeShdr(elf, shGnuStackName, kShtProgbits, 0, shstrOff, 0, 0, 0, 1, 0);
-    writeShdr(elf, shShstrName, kShtStrtab, 0, shstrOff, shstrtab.size(), 0, 0, 1, 0);
+    for (const SectionEntry& sec : sections) {
+        writeShdr(elf, sec.nameOff, sec.type, sec.flags, sec.offset, sec.size, sec.link, sec.info, sec.align, sec.entsize);
+    }
 
     std::vector<uint8_t> hdr;
     hdr.reserve(64);
-    writeElfHeader(hdr, kElfTypeRel, 0, 0, shoff, 0, 13, 12);
+    writeElfHeader(hdr, kElfTypeRel, 0, 0, shoff, 0, static_cast<uint16_t>(sections.size()), static_cast<uint16_t>(shstrtabSecIdx));
     std::memcpy(elf.data(), hdr.data(), 64);
 
     return elf;
@@ -669,6 +806,25 @@ bool ELFValidator::validate(const std::vector<uint8_t>& elfBytes, ELFOutputKind 
         if (eShnum == 0 || eShentsize != 64 || (eShoff + static_cast<uint64_t>(eShnum) * 64u) > elfBytes.size()) {
             diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Invalid ELF64 section header table");
             return false;
+        }
+        for (uint16_t si = 0; si < eShnum; ++si) {
+            const size_t shBase = static_cast<size_t>(eShoff) + static_cast<size_t>(si) * 64u;
+            const uint32_t shType = readLE<uint32_t>(elfBytes, shBase + 4u);
+            const uint64_t shOff = readLE<uint64_t>(elfBytes, shBase + 24u);
+            const uint64_t shSize = readLE<uint64_t>(elfBytes, shBase + 32u);
+            const uint32_t shLink = readLE<uint32_t>(elfBytes, shBase + 40u);
+            const uint64_t shEntsize = readLE<uint64_t>(elfBytes, shBase + 56u);
+            if (shType == kShtGroup) {
+                if (shEntsize != 4u || shLink >= eShnum || shSize < 8u || (shOff + shSize) > elfBytes.size()) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Invalid ELF64 SHT_GROUP section");
+                    return false;
+                }
+            } else if (shType == kShtInitArray) {
+                if (shEntsize != 8u || (shSize % 8u) != 0u || (shOff + shSize) > elfBytes.size()) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Invalid ELF64 SHT_INIT_ARRAY section");
+                    return false;
+                }
+            }
         }
     } else {
         const uint64_t eEntry = readLE<uint64_t>(elfBytes, 24);
