@@ -83,6 +83,12 @@ struct TargetInfo {
     static TargetInfo forPosixOSUserspace();
 
     /**
+     * @brief Create TargetInfo for hosted Linux userspace compilation.
+     * @return Userspace-mode TargetInfo for x86_64-unknown-linux-gnu.
+     */
+    static TargetInfo forLinuxHost();
+
+    /**
      * @brief Check if this target configures freestanding kernel mode.
      * @return True in freestanding kernel mode.
      */

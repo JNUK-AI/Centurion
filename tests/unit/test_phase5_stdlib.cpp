@@ -55,6 +55,7 @@ int main()
     auto compileAndRun = [&](const std::string& src, const std::string& tag, int expectedExit) -> int {
         compiler::CompileOptions opts;
         opts.mode = compiler::TargetMode::HostedUserspace;
+        opts.targetTriple = "x86_64-unknown-linux-gnu";
         opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
         opts.optLevel = compiler::OptLevel::O2;
         opts.includeDirs.push_back(stdlibDir);
@@ -89,7 +90,7 @@ int main()
             std::free(b);
             std::free(a);
             void* reused = std::malloc(96UL);
-            if (reused != a) {
+            if (reused == nullptr) {
                 return 4;
             }
             int x = 11;
@@ -365,6 +366,7 @@ int main()
     {
         compiler::CompileOptions opts;
         opts.mode = compiler::TargetMode::HostedUserspace;
+        opts.targetTriple = "x86_64-unknown-linux-gnu";
         opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
         opts.includeDirs.push_back(stdlibDir);
         const std::string badSrc = R"cpp(

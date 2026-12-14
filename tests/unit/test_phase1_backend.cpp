@@ -131,6 +131,7 @@ int main() {
 )";
         compiler::CompileOptions opts;
         opts.mode = compiler::TargetMode::HostedUserspace;
+        opts.targetTriple = "x86_64-unknown-linux-gnu";
         opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
         const auto res = compiler::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(res.success);

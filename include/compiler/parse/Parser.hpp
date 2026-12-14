@@ -104,9 +104,10 @@ private:
      * @brief Parse a struct, class, or union definition or forward declaration.
      * @param isClass True when introduced by keyword class.
      * @param isUnion True when introduced by keyword union.
+     * @param expectTrailingSemicolon True to consume a trailing semicolon.
      * @return Parsed StructDecl, or nullptr on error.
      */
-    StructDecl* parseStructDecl(bool isClass, bool isUnion = false);
+    StructDecl* parseStructDecl(bool isClass, bool isUnion = false, bool expectTrailingSemicolon = true);
 
     /**
      * @brief Parse a using-declaration, using-directive, or using type alias.
@@ -124,9 +125,10 @@ private:
 
     /**
      * @brief Parse an enum or enum class declaration.
+     * @param expectTrailingSemicolon True to consume a trailing semicolon.
      * @return Parsed EnumDecl, or nullptr on error.
      */
-    EnumDecl* parseEnumDecl();
+    EnumDecl* parseEnumDecl(bool expectTrailingSemicolon = true);
 
     /**
      * @brief Parse a using type alias declaration.
@@ -136,9 +138,10 @@ private:
 
     /**
      * @brief Parse a typedef declaration.
+     * @param tu Optional translation unit receiving inline tag definitions.
      * @return Parsed TypeAliasDecl, or nullptr on error.
      */
-    TypeAliasDecl* parseTypedefDecl();
+    TypeAliasDecl* parseTypedefDecl(TranslationUnit* tu = nullptr);
 
     /**
      * @brief Parse a static_assert declaration.

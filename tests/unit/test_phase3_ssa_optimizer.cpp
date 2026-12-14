@@ -137,6 +137,7 @@ int main()
 
         compiler::CompileOptions opt0;
         opt0.mode = compiler::TargetMode::HostedUserspace;
+        opt0.targetTriple = "x86_64-unknown-linux-gnu";
         opt0.outputKind = compiler::ELFOutputKind::StaticExecutable;
         opt0.optLevel = compiler::OptLevel::O0;
 

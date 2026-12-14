@@ -48,6 +48,20 @@ TargetInfo TargetInfo::forPosixOSUserspace()
     info.mode = TargetMode::HostedUserspace;
     info.codeModel = CodeModel::Small;
     info.isFreestanding = false;
+    info.disableRedZone = true;
+    info.noExceptions = false;
+    info.noRtti = false;
+    info.layout = DataLayout::lp64(true);
+    return info;
+}
+
+TargetInfo TargetInfo::forLinuxHost()
+{
+    TargetInfo info { };
+    info.triple = "x86_64-unknown-linux-gnu";
+    info.mode = TargetMode::HostedUserspace;
+    info.codeModel = CodeModel::Small;
+    info.isFreestanding = false;
     info.disableRedZone = false;
     info.noExceptions = false;
     info.noRtti = false;

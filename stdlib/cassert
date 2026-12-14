@@ -1,17 +1,6 @@
 /**
  * @file cassert
- * @brief Sovereign C++23 runtime diagnostic assertion macro header.
+ * @brief C++23 wrapper forwarding underlying libc assert macro definitions.
  */
-#pragma once
 
-#include <cstdlib>
-
-// [ISO/IEC 14882:2024 §19.3] Runtime diagnostic assertion facility.
-
-#undef assert
-
-#ifdef NDEBUG
-#define assert(expr) do { } while (false)
-#else
-#define assert(expr) do { if (expr) { } else { std::abort(); } } while (false)
-#endif
+#include <assert.h>

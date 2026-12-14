@@ -1103,7 +1103,7 @@ def main() -> int:
                 g_exe = tmp_dir / f"{name}.{opt_flag}.gcc"
 
                 for tool_cmd in (
-                    [str(posixcc), "--mode=hosted", "--emit-exe", opt_flag, *posix_flags, str(src_path), "-o", str(p_exe)],
+                    [str(posixcc), "--mode=hosted", "--target=x86_64-unknown-linux-gnu", "--emit-exe", opt_flag, *posix_flags, str(src_path), "-o", str(p_exe)],
                     ["/usr/bin/clang++", "-std=c++23", opt_flag, *host_flags, str(src_path), "-o", str(c_exe)],
                     ["/usr/bin/g++", "-std=c++23", opt_flag, *host_flags, str(src_path), "-o", str(g_exe)],
                 ):

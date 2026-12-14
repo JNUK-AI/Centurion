@@ -56,6 +56,13 @@ struct CompileOptions {
     bool noRtti { false }; ///< Explicit -fno-rtti flag.
     OptLevel optLevel { OptLevel::O0 }; ///< Optimization pipeline level (O0, O1, or O2).
     bool emitBmi { false }; ///< True to emit a serialized .pcm module interface instead of ELF64.
+    std::string targetTriple { "x86_64-unknown-posixos" }; ///< Target triple string.
+    std::string posixOSRoot; ///< Optional path to posixos root containing libc/include and build/libc.
+    std::string stdlibDir; ///< Optional path to C++23 stdlib header directory.
+    std::string runtimeObjPath; ///< Optional path to prebuilt posixcc_cxxabi.o runtime object.
+    std::string linkerPath; ///< Optional path to ld.lld linker binary.
+    std::vector<std::string> extraObjectPaths; ///< Extra ELF64 object paths linked into executable output.
+    bool noStdLibInc { false }; ///< True when -nostdlibinc disables implicit system C/C++ includes.
     std::vector<std::string> moduleSearchDirs; ///< Search directories for .pcm module interfaces.
     std::unordered_map<std::string, std::string> inMemoryModules; ///< In-memory .pcm map for unit tests.
 };

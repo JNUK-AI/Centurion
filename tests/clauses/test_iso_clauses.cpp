@@ -29,6 +29,7 @@ int main()
     auto compile = [&](const char* src, compiler::ELFOutputKind kind = compiler::ELFOutputKind::StaticExecutable) {
         compiler::CompileOptions opts;
         opts.mode = compiler::TargetMode::HostedUserspace;
+        opts.targetTriple = "x86_64-unknown-linux-gnu";
         opts.outputKind = kind;
         opts.inputPath = "clause.cpp";
         opts.includeDirs.push_back(stdlibDir);

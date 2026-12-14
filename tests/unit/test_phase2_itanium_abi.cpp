@@ -147,6 +147,7 @@ int main() {
 )";
         compiler::CompileOptions opts;
         opts.mode = compiler::TargetMode::HostedUserspace;
+        opts.targetTriple = "x86_64-unknown-linux-gnu";
         opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
         opts.includeDirs.push_back(stdlibDir);
         const auto rttiExe = compiler::CompilerDriver::compileSource(rttiSrc, opts);

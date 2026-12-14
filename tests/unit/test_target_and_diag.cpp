@@ -36,9 +36,17 @@ int main()
         COMPILER_EXPECT_EQ(user.triple, std::string("x86_64-unknown-posixos"));
         COMPILER_EXPECT_FALSE(user.isKernelMode());
         COMPILER_EXPECT_FALSE(user.isFreestanding);
-        COMPILER_EXPECT_FALSE(user.disableRedZone);
+        COMPILER_EXPECT_TRUE(user.disableRedZone);
         COMPILER_EXPECT_TRUE(user.codeModel == compiler::CodeModel::Small);
-        COMPILER_EXPECT_EQ(user.layout.redZoneBytes, 128);
+        COMPILER_EXPECT_EQ(user.layout.redZoneBytes, 0);
+
+        auto linuxHost = compiler::TargetInfo::forLinuxHost();
+        COMPILER_EXPECT_EQ(linuxHost.triple, std::string("x86_64-unknown-linux-gnu"));
+        COMPILER_EXPECT_FALSE(linuxHost.isKernelMode());
+        COMPILER_EXPECT_FALSE(linuxHost.isFreestanding);
+        COMPILER_EXPECT_FALSE(linuxHost.disableRedZone);
+        COMPILER_EXPECT_TRUE(linuxHost.codeModel == compiler::CodeModel::Small);
+        COMPILER_EXPECT_EQ(linuxHost.layout.redZoneBytes, 128);
     }
 
     {

@@ -94,9 +94,31 @@ target_link_libraries(compiler_driver PUBLIC
     compiler_ssa
     compiler_x64
 )
+target_compile_definitions(compiler_driver PRIVATE
+    COMPILER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    COMPILER_RUNTIME_OBJ_PATH="${CMAKE_CURRENT_BINARY_DIR}/posixcc_cxxabi.o"
+)
 
 add_executable(posixcc src/driver/main.cpp)
 target_link_libraries(posixcc PRIVATE compiler_driver)
+
+add_custom_command(
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/posixcc_cxxabi.o"
+    COMMAND $<TARGET_FILE:posixcc>
+        --mode=hosted
+        --target=x86_64-unknown-posixos
+        -mno-red-zone
+        -nostdlibinc
+        -O2
+        -c "${CMAKE_CURRENT_SOURCE_DIR}/runtime/cxxabi_runtime.cpp"
+        -o "${CMAKE_CURRENT_BINARY_DIR}/posixcc_cxxabi.o"
+    DEPENDS posixcc "${CMAKE_CURRENT_SOURCE_DIR}/runtime/cxxabi_runtime.cpp"
+    COMMENT "Building sovereign C++23 ABI runtime object (posixcc_cxxabi.o)"
+    VERBATIM
+)
+add_custom_target(posixcc_runtime ALL
+    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/posixcc_cxxabi.o"
+)
 
 enable_testing()
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
@@ -204,6 +226,11 @@ add_test(NAME unit.coverage_boost COMMAND test_coverage_boost)
 add_executable(test_iso_clauses tests/clauses/test_iso_clauses.cpp)
 target_link_libraries(test_iso_clauses PRIVATE compiler_driver)
 add_test(NAME clauses.iso14882_2024 COMMAND test_iso_clauses)
+
+add_executable(test_posixos_libc_link tests/unit/test_posixos_libc_link.cpp)
+target_link_libraries(test_posixos_libc_link PRIVATE compiler_driver)
+add_dependencies(test_posixos_libc_link posixcc_runtime)
+add_test(NAME unit.posixos_libc_link COMMAND test_posixos_libc_link)
 
 add_test(
     NAME differential.clang_gcc_oracle

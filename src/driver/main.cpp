@@ -46,6 +46,26 @@ int main(int argc, char** argv)
             options.optLevel = compiler::OptLevel::O2;
         } else if (arg == "--emit-bmi" || arg == "--precompile") {
             options.emitBmi = true;
+        } else if (arg.starts_with("--target=")) {
+            options.targetTriple = arg.substr(9);
+        } else if (arg == "-target" && (idx + 1) < argc) {
+            options.targetTriple = argv[++idx];
+        } else if (arg.starts_with("--posixos-root=")) {
+            options.posixOSRoot = arg.substr(15);
+        } else if (arg == "--posixos-root" && (idx + 1) < argc) {
+            options.posixOSRoot = argv[++idx];
+        } else if (arg.starts_with("--sysroot=")) {
+            options.posixOSRoot = arg.substr(10);
+        } else if (arg == "--sysroot" && (idx + 1) < argc) {
+            options.posixOSRoot = argv[++idx];
+        } else if (arg.starts_with("--stdlib-dir=")) {
+            options.stdlibDir = arg.substr(13);
+        } else if (arg.starts_with("--linker=")) {
+            options.linkerPath = arg.substr(9);
+        } else if (arg == "-fno-pie" || arg == "-fno-pic" || arg == "-fno-stack-protector") {
+            // Standard non-PIE/non-PIC/no-SSP codegen model on posixos userspace.
+        } else if (arg == "-nostdlibinc" || arg == "-nostdinc++") {
+            options.noStdLibInc = true;
         } else if (arg.starts_with("-fmodule-path=")) {
             options.moduleSearchDirs.emplace_back(arg.substr(14));
         } else if (arg == "-fmodule-path" && (idx + 1) < argc) {
@@ -71,8 +91,12 @@ int main(int argc, char** argv)
         } else if (arg == "-o" && (idx + 1) < argc) {
             options.outputPath = argv[++idx];
         } else if (!arg.empty() && arg[0] != '-') {
-            options.inputPath = arg;
-            hasInput = true;
+            if (arg.ends_with(".o") || arg.ends_with(".a")) {
+                options.extraObjectPaths.emplace_back(arg);
+            } else {
+                options.inputPath = arg;
+                hasInput = true;
+            }
         } else {
             std::cerr << "Unknown option: " << arg << "\n";
             return 2;

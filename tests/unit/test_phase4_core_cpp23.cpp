@@ -55,6 +55,7 @@ int main()
     auto compileHosted = [&](const std::string& src, compiler::CompileOptions* outOpts = nullptr) {
         compiler::CompileOptions opts;
         opts.mode = compiler::TargetMode::HostedUserspace;
+        opts.targetTriple = "x86_64-unknown-linux-gnu";
         opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
         opts.optLevel = compiler::OptLevel::O2;
         opts.includeDirs.push_back(stdlibDir);

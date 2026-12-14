@@ -170,6 +170,18 @@ namespace {
         if (part == "operator%=") {
             return "rM";
         }
+        if (part == "operator new") {
+            return "nw";
+        }
+        if (part == "operator new[]") {
+            return "na";
+        }
+        if (part == "operator delete") {
+            return "dl";
+        }
+        if (part == "operator delete[]") {
+            return "da";
+        }
 
         std::string s;
         for (char ch : part) {

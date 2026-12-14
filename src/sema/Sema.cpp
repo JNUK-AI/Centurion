@@ -2976,7 +2976,11 @@ bool Sema::analyzeExpr(Expr* expr)
             diagnostics_.emitError(DiagnosticId::TypeMismatch, tern->location, "ternary condition");
             return false;
         }
-        if (tern->thenExpr->richType.isPointer()) {
+        if (tern->thenExpr->richType.base == BaseTypeKind::Void && !tern->thenExpr->richType.isPointer()
+            && tern->elseExpr->richType.base == BaseTypeKind::Void && !tern->elseExpr->richType.isPointer()) {
+            // [ISO/IEC 14882:2024 §7.6.16] Conditional expression with both void operands has type void.
+            tern->richType = Type::fromTypeKind(TypeKind::Void);
+        } else if (tern->thenExpr->richType.isPointer()) {
             tern->richType = tern->thenExpr->richType;
         } else if (tern->elseExpr->richType.isPointer()) {
             tern->richType = tern->elseExpr->richType;

@@ -132,6 +132,7 @@ int main()
         )cpp";
         compiler::CompileOptions opts;
         opts.mode = compiler::TargetMode::HostedUserspace;
+        opts.targetTriple = "x86_64-unknown-linux-gnu";
         opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
         opts.optLevel = compiler::OptLevel::O1;
 
@@ -208,6 +209,7 @@ int main()
         )cpp";
         compiler::CompileOptions opts;
         opts.mode = compiler::TargetMode::HostedUserspace;
+        opts.targetTriple = "x86_64-unknown-linux-gnu";
         opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
         const compiler::CompileResult res = compiler::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(res.success);
@@ -294,6 +296,7 @@ int main()
         )cpp";
         compiler::CompileOptions coroOpts;
         coroOpts.mode = compiler::TargetMode::HostedUserspace;
+        coroOpts.targetTriple = "x86_64-unknown-linux-gnu";
         coroOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
         coroOpts.systemIncludeDirs.push_back(stdlibDir);
         const compiler::CompileResult coroRes = compiler::CompilerDriver::compileSource(coroFlow, coroOpts);
@@ -340,6 +343,7 @@ int main()
         )cpp";
         compiler::CompileOptions ehOpts;
         ehOpts.mode = compiler::TargetMode::HostedUserspace;
+        ehOpts.targetTriple = "x86_64-unknown-linux-gnu";
         ehOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
         const compiler::CompileResult ehRes = compiler::CompilerDriver::compileSource(ehSrc, ehOpts);
         COMPILER_EXPECT_TRUE(ehRes.success);

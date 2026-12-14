@@ -1,70 +1,50 @@
 /**
  * @file cstdio
- * @brief Sovereign C++23 hosted standard output functions backed by posixos syscalls.
+ * @brief C++23 wrapper exporting underlying libc stdio declarations into namespace std.
  */
 #pragma once
 
 #include <cstddef>
-#include <posixos/syscall.hpp>
+#include <stdio.h>
 
 // [ISO/IEC 14882:2024 §29.13] C library file and output utilities.
 
-#ifndef EOF
-#define EOF (-1)
-#endif
-
 namespace std {
 
-/**
- * @brief Write a single byte character to standard output.
- * @param ch Character value encoded in low 8 bits.
- * @return Written byte value.
- */
-inline int putchar(int ch)
-{
-    char byte = static_cast<char>(ch);
-    posixos::sys_write(1, &byte, 1UL);
-    return ch;
-}
+using FILE = ::FILE;
 
-/**
- * @brief Write a null-terminated string plus newline to standard output.
- * @param str Null-terminated character string.
- * @return Number of characters written excluding NUL.
- */
-inline int puts(const char* str)
-{
-    if (str == nullptr) {
-        return -1;
-    }
-    size_t len = 0UL;
-    while (str[len] != '\0') {
-        ++len;
-    }
-    if (len > 0UL) {
-        posixos::sys_write(1, str, len);
-    }
-    char nl = '\n';
-    posixos::sys_write(1, &nl, 1UL);
-    return static_cast<int>(len + 1UL);
-}
-
-/**
- * @brief Write a contiguous byte slice to the selected file descriptor.
- * @param ptr Pointer to source bytes.
- * @param size Size of one element in bytes.
- * @param nmemb Element count.
- * @param fd Target file descriptor (1 = stdout, 2 = stderr).
- * @return Total element count written.
- */
-inline size_t write_bytes(const void* ptr, size_t size, size_t nmemb, int fd)
-{
-    size_t total = size * nmemb;
-    if (total == 0UL || ptr == nullptr) {
-        return 0UL;
-    }
-    posixos::sys_write(fd, ptr, total);
-    return nmemb;
-}
+using ::clearerr;
+using ::fclose;
+using ::feof;
+using ::ferror;
+using ::fflush;
+using ::fgetc;
+using ::fgets;
+using ::fopen;
+using ::fprintf;
+using ::fputc;
+using ::fputs;
+using ::fread;
+using ::fscanf;
+using ::fseek;
+using ::ftell;
+using ::fwrite;
+using ::getchar;
+using ::perror;
+using ::printf;
+using ::putchar;
+using ::puts;
+using ::remove;
+using ::rename;
+using ::scanf;
+using ::setbuf;
+using ::setvbuf;
+using ::snprintf;
+using ::sprintf;
+using ::sscanf;
+using ::vfprintf;
+using ::vprintf;
+using ::vsnprintf;
+using ::vsprintf;
 
 } // namespace std

@@ -324,7 +324,7 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
     }
 
     if (check(TokenKind::KwTypedef)) {
-        TypeAliasDecl* alias = parseTypedefDecl();
+        TypeAliasDecl* alias = parseTypedefDecl(nullptr);
         if (alias == nullptr) {
             return false;
         }
@@ -1074,7 +1074,7 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
     return false;
 }
 
-StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion)
+StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrailingSemicolon)
 {
     const SourceLocation startLoc = current().location;
     advance(); // struct, class, or union
@@ -1774,13 +1774,13 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion)
     bool trailingPacked = false;
     parseAttributes(trailingPacked);
     sd->isPacked = sd->isPacked || trailingPacked;
-    if (!expect(TokenKind::Semicolon, ";")) {
+    if (expectTrailingSemicolon && !expect(TokenKind::Semicolon, ";")) {
         return nullptr;
     }
     return sd;
 }
 
-EnumDecl* Parser::parseEnumDecl()
+EnumDecl* Parser::parseEnumDecl(bool expectTrailingSemicolon)
 {
     const SourceLocation startLoc = current().location;
     if (!expect(TokenKind::KwEnum, "enum")) {
@@ -1830,7 +1830,10 @@ EnumDecl* Parser::parseEnumDecl()
             break;
         }
     }
-    if (!expect(TokenKind::RBrace, "}") || !expect(TokenKind::Semicolon, ";")) {
+    if (!expect(TokenKind::RBrace, "}")) {
+        return nullptr;
+    }
+    if (expectTrailingSemicolon && !expect(TokenKind::Semicolon, ";")) {
         return nullptr;
     }
     return ed;
@@ -1975,7 +1978,7 @@ TypeAliasDecl* Parser::parseUsingAlias()
     return alias;
 }
 
-TypeAliasDecl* Parser::parseTypedefDecl()
+TypeAliasDecl* Parser::parseTypedefDecl(TranslationUnit* tu)
 {
     const SourceLocation startLoc = current().location;
     if (!expect(TokenKind::KwTypedef, "typedef")) {
@@ -1983,7 +1986,45 @@ TypeAliasDecl* Parser::parseTypedefDecl()
     }
     auto* alias = context_.create<TypeAliasDecl>();
     alias->location = startLoc;
-    if (!parseType(alias->targetType)) {
+
+    const bool isTagStruct = check(TokenKind::KwStruct) || check(TokenKind::KwClass) || check(TokenKind::KwUnion);
+    const bool hasInlineStructDef = isTagStruct
+        && (peekToken(1).kind == TokenKind::LBrace
+            || (peekToken(1).kind == TokenKind::Identifier && peekToken(2).kind == TokenKind::LBrace));
+    const bool hasInlineEnumDef = check(TokenKind::KwEnum)
+        && (peekToken(1).kind == TokenKind::LBrace
+            || (peekToken(1).kind == TokenKind::Identifier && peekToken(2).kind == TokenKind::LBrace));
+
+    if (hasInlineStructDef) {
+        const bool isClass = check(TokenKind::KwClass);
+        const bool isUnion = check(TokenKind::KwUnion);
+        StructDecl* sd = parseStructDecl(isClass, isUnion, false);
+        if (sd == nullptr) {
+            return nullptr;
+        }
+        if (tu != nullptr) {
+            sd->isExported = parsingExport_;
+            tu->structs.push_back(sd);
+        }
+        alias->targetType.base = BaseTypeKind::Struct;
+        alias->targetType.structName = sd->qualifiedName;
+    } else if (hasInlineEnumDef) {
+        EnumDecl* ed = parseEnumDecl(false);
+        if (ed == nullptr) {
+            return nullptr;
+        }
+        if (ed->name.empty()) {
+            ed->name = "__anon_enum_" + std::to_string(anonRecordCounter_++);
+            ed->qualifiedName = qualifyName(ed->name);
+            knownTypeNames_.push_back(ed->name);
+            knownTypeNames_.push_back(ed->qualifiedName);
+        }
+        if (tu != nullptr) {
+            tu->enums.push_back(ed);
+        }
+        alias->targetType.base = BaseTypeKind::Enum;
+        alias->targetType.structName = ed->qualifiedName;
+    } else if (!parseType(alias->targetType)) {
         return nullptr;
     }
     std::vector<DeclaratorChunk> chunks;
@@ -3395,7 +3436,7 @@ Stmt* Parser::parseStatement()
     }
 
     if (check(TokenKind::KwTypedef)) {
-        TypeAliasDecl* alias = parseTypedefDecl();
+        TypeAliasDecl* alias = parseTypedefDecl(nullptr);
         if (alias == nullptr) {
             return nullptr;
         }

@@ -21,9 +21,12 @@
 #include "compiler/x64/X64Encoder.hpp"
 #include "compiler/x64/X64Machine.hpp"
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <unordered_set>
 
 namespace compiler {
@@ -137,6 +140,178 @@ namespace {
         return false;
     }
 
+    /**
+     * @brief Locate the posixos root containing libc/include and build/libc.
+     * @param options Compilation options with optional explicit posixOSRoot.
+     * @return Resolved filesystem path, or empty path when unavailable.
+     */
+    std::filesystem::path resolvePosixOSRoot(const CompileOptions& options)
+    {
+        auto isValidRoot = [](const std::filesystem::path& p) {
+            std::error_code ec;
+            return !p.empty() && std::filesystem::is_directory(p / "libc" / "include", ec);
+        };
+        if (!options.posixOSRoot.empty()) {
+            return std::filesystem::path(options.posixOSRoot);
+        }
+        if (const char* envRoot = std::getenv("POSIXOS_ROOT"); envRoot != nullptr && *envRoot != '\0') {
+            return std::filesystem::path(envRoot);
+        }
+        if (const char* envSysroot = std::getenv("POSIXOS_SYSROOT"); envSysroot != nullptr && *envSysroot != '\0') {
+            return std::filesystem::path(envSysroot);
+        }
+        const std::filesystem::path cwdCandidate = std::filesystem::current_path() / ".." / "posixos";
+        if (isValidRoot(cwdCandidate)) {
+            return std::filesystem::weakly_canonical(cwdCandidate);
+        }
+#ifdef COMPILER_SOURCE_DIR
+        const std::filesystem::path srcCandidate = std::filesystem::path(COMPILER_SOURCE_DIR) / ".." / "posixos";
+        if (isValidRoot(srcCandidate)) {
+            return std::filesystem::weakly_canonical(srcCandidate);
+        }
+#endif
+        return { };
+    }
+
+    /**
+     * @brief Locate the C++23 stdlib header directory.
+     * @param options Compilation options with optional explicit stdlibDir.
+     * @return Resolved stdlib path, or empty path when absent.
+     */
+    std::filesystem::path resolveStdlibDir(const CompileOptions& options)
+    {
+        std::error_code ec;
+        if (!options.stdlibDir.empty()) {
+            return std::filesystem::path(options.stdlibDir);
+        }
+#ifdef COMPILER_SOURCE_DIR
+        const std::filesystem::path srcStdlib = std::filesystem::path(COMPILER_SOURCE_DIR) / "stdlib";
+        if (std::filesystem::is_directory(srcStdlib, ec)) {
+            return srcStdlib;
+        }
+#endif
+        const std::filesystem::path cwdStdlib = std::filesystem::current_path() / "stdlib";
+        if (std::filesystem::is_directory(cwdStdlib, ec)) {
+            return cwdStdlib;
+        }
+        return { };
+    }
+
+    /**
+     * @brief Locate the prebuilt C++23 ABI runtime object posixcc_cxxabi.o.
+     * @param options Compilation options with optional runtimeObjPath.
+     * @return Path to posixcc_cxxabi.o when present, otherwise empty.
+     */
+    std::filesystem::path resolveRuntimeObj(const CompileOptions& options)
+    {
+        std::error_code ec;
+        if (!options.runtimeObjPath.empty()) {
+            const std::filesystem::path p(options.runtimeObjPath);
+            if (std::filesystem::is_regular_file(p, ec)) {
+                return p;
+            }
+        }
+#ifdef COMPILER_RUNTIME_OBJ_PATH
+        const std::filesystem::path builtObj(COMPILER_RUNTIME_OBJ_PATH);
+        if (std::filesystem::is_regular_file(builtObj, ec)) {
+            return builtObj;
+        }
+#endif
+        const std::filesystem::path localObj = std::filesystem::current_path() / "posixcc_cxxabi.o";
+        if (std::filesystem::is_regular_file(localObj, ec)) {
+            return localObj;
+        }
+        return { };
+    }
+
+    /**
+     * @brief Check whether encoded machine code references undefined external symbols.
+     * @param encoded Encoded x86-64 module.
+     * @return True when any relocation targets an external symbol.
+     */
+    bool hasUnresolvedExternals(const EncodedModule& encoded)
+    {
+        std::unordered_set<std::string> defined;
+        defined.reserve(encoded.symbolOffsets.size() + encoded.globals.size());
+        for (const auto& [sym, off] : encoded.symbolOffsets) {
+            (void)off;
+            defined.insert(sym);
+        }
+        for (const EncodedGlobal& g : encoded.globals) {
+            defined.insert(g.symbolName);
+        }
+        for (const X64Relocation& rel : encoded.relocations) {
+            if (!defined.contains(rel.symbolName)) {
+                return true;
+            }
+        }
+        for (const X64DataRelocEntry& rel : encoded.rodataRelocations) {
+            if (!defined.contains(rel.symbolName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @brief Execute an external linker process without invoking a shell.
+     * @param args Argument vector starting with executable name or path.
+     * @return True when the child exits normally with status zero.
+     */
+    bool runLinkerCommand(const std::vector<std::string>& args)
+    {
+        if (args.empty()) {
+            return false;
+        }
+        std::vector<char*> argv;
+        argv.reserve(args.size() + 1u);
+        for (const std::string& s : args) {
+            argv.push_back(const_cast<char*>(s.c_str()));
+        }
+        argv.push_back(nullptr);
+
+        const pid_t pid = ::fork();
+        if (pid < 0) {
+            return false;
+        }
+        if (pid == 0) {
+            ::execvp(argv[0], argv.data());
+            ::_exit(127);
+        }
+        int status = 0;
+        if (::waitpid(pid, &status, 0) < 0) {
+            return false;
+        }
+        return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    }
+
+    /**
+     * @brief Check if an include path is already present in user or system search lists.
+     * @param options Active compile options.
+     * @param dir Candidate directory path.
+     * @return True when dir matches an existing include entry.
+     */
+    bool hasIncludeDir(const CompileOptions& options, const std::filesystem::path& dir)
+    {
+        std::error_code ec;
+        const std::filesystem::path norm = std::filesystem::weakly_canonical(dir, ec);
+        auto matches = [&](const std::string& entry) {
+            const std::filesystem::path ep = std::filesystem::weakly_canonical(std::filesystem::path(entry), ec);
+            return (!norm.empty() && ep == norm) || (entry == dir.string());
+        };
+        for (const std::string& d : options.includeDirs) {
+            if (matches(d)) {
+                return true;
+            }
+        }
+        for (const std::string& d : options.systemIncludeDirs) {
+            if (matches(d)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
 } // namespace
 
 std::string ModuleInterface::serialize() const
@@ -188,9 +363,12 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
 {
     CompileResult result;
 
-    TargetInfo target = (options.mode == TargetMode::FreestandingKernel)
-        ? TargetInfo::forPosixOSKernel()
-        : TargetInfo::forPosixOSUserspace();
+    TargetInfo target = TargetInfo::forPosixOSUserspace();
+    if (options.mode == TargetMode::FreestandingKernel) {
+        target = TargetInfo::forPosixOSKernel();
+    } else if (options.targetTriple.find("linux") != std::string::npos) {
+        target = TargetInfo::forLinuxHost();
+    }
 
     if (options.disableRedZone) {
         target.disableRedZone = true;
@@ -206,6 +384,8 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
         target.noRtti = true;
     }
 
+    const std::filesystem::path posixRoot = resolvePosixOSRoot(options);
+
     SourceManager sourceManager;
     DiagnosticsEngine diagnostics;
 
@@ -217,6 +397,21 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
     }
     for (const std::string& dir : options.systemIncludeDirs) {
         preprocessor.addSystemIncludeDir(dir);
+    }
+    if (!target.isFreestanding && !options.noStdLibInc) {
+        if (!options.stdlibDir.empty() || target.triple == "x86_64-unknown-posixos") {
+            const std::filesystem::path stdlibPath = resolveStdlibDir(options);
+            if (!stdlibPath.empty() && !hasIncludeDir(options, stdlibPath)) {
+                preprocessor.addSystemIncludeDir(stdlibPath.string());
+            }
+        }
+        if (!posixRoot.empty()) {
+            const std::filesystem::path libcInc = posixRoot / "libc" / "include";
+            std::error_code ec;
+            if (std::filesystem::is_directory(libcInc, ec)) {
+                preprocessor.addSystemIncludeDir(libcInc.string());
+            }
+        }
     }
     for (const auto& [name, val] : options.defines) {
         preprocessor.defineMacro(name, val);
@@ -392,10 +587,96 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
         return result;
     }
 
-    // Stage 8: ELF64 emission + mandatory ELFValidator.
-    std::vector<uint8_t> elfBytes = (options.outputKind == ELFOutputKind::RelocatableObject)
-        ? ELF64Writer::writeObject(encoded)
-        : ELF64Writer::writeExecutable(encoded, "main");
+    // Stage 8: ELF64 emission + hosted linking + mandatory ELFValidator.
+    std::vector<uint8_t> elfBytes;
+    if (options.outputKind == ELFOutputKind::RelocatableObject) {
+        elfBytes = ELF64Writer::writeObject(encoded);
+    } else {
+        const bool needExtLink = hasUnresolvedExternals(encoded) || !options.extraObjectPaths.empty();
+        std::error_code ec;
+        const std::filesystem::path libcBuildDir = posixRoot.empty() ? std::filesystem::path() : (posixRoot / "build" / "libc");
+        const bool hasPosixLibc = (target.triple == "x86_64-unknown-posixos")
+            && !posixRoot.empty()
+            && std::filesystem::is_regular_file(libcBuildDir / "libc.a", ec)
+            && std::filesystem::is_regular_file(libcBuildDir / "libm.a", ec)
+            && std::filesystem::is_regular_file(libcBuildDir / "crti.o", ec)
+            && std::filesystem::is_regular_file(libcBuildDir / "crt0.o", ec)
+            && std::filesystem::is_regular_file(libcBuildDir / "crtn.o", ec);
+
+        if (!needExtLink && options.posixOSRoot.empty()) {
+            elfBytes = ELF64Writer::writeExecutable(encoded, "main");
+        } else {
+            const std::vector<uint8_t> objBytes = ELF64Writer::writeObject(encoded);
+            if (!objBytes.empty()) {
+                const auto tmpBase = std::filesystem::temp_directory_path()
+                    / ("posixcc_link_" + std::to_string(::getpid()));
+                const auto tmpObj = tmpBase.string() + ".o";
+                const auto tmpOut = tmpBase.string() + ".out";
+                if (ELF64Writer::writeToFile(tmpObj, objBytes, false)) {
+                    const std::filesystem::path rtObj = resolveRuntimeObj(options);
+                    std::vector<std::string> linkArgs;
+                    bool canLink = false;
+                    if (target.triple == "x86_64-unknown-posixos" && hasPosixLibc) {
+                        canLink = true;
+                        linkArgs.push_back(options.linkerPath.empty() ? "ld.lld" : options.linkerPath);
+                        linkArgs.push_back("-z");
+                        linkArgs.push_back("max-page-size=0x1000");
+                        linkArgs.push_back("-z");
+                        linkArgs.push_back("separate-code");
+                        linkArgs.push_back("-z");
+                        linkArgs.push_back("norelro");
+                        linkArgs.push_back("--gc-sections");
+                        linkArgs.push_back("-o");
+                        linkArgs.push_back(tmpOut);
+                        linkArgs.push_back((libcBuildDir / "crti.o").string());
+                        linkArgs.push_back((libcBuildDir / "crt0.o").string());
+                        linkArgs.push_back(tmpObj);
+                        for (const std::string& extra : options.extraObjectPaths) {
+                            linkArgs.push_back(extra);
+                        }
+                        if (!rtObj.empty()) {
+                            linkArgs.push_back(rtObj.string());
+                        }
+                        linkArgs.push_back("--start-group");
+                        linkArgs.push_back((libcBuildDir / "libc.a").string());
+                        linkArgs.push_back((libcBuildDir / "libm.a").string());
+                        linkArgs.push_back("--end-group");
+                        linkArgs.push_back((libcBuildDir / "crtn.o").string());
+                    } else if (target.triple != "x86_64-unknown-posixos") {
+                        canLink = true;
+                        linkArgs.push_back("/usr/bin/cc");
+                        linkArgs.push_back("-no-pie");
+                        linkArgs.push_back("-Wl,--gc-sections");
+                        linkArgs.push_back("-Wl,--build-id=none");
+                        linkArgs.push_back(tmpObj);
+                        for (const std::string& extra : options.extraObjectPaths) {
+                            linkArgs.push_back(extra);
+                        }
+                        if (!rtObj.empty()) {
+                            linkArgs.push_back(rtObj.string());
+                        }
+                        linkArgs.push_back("-lm");
+                        linkArgs.push_back("-o");
+                        linkArgs.push_back(tmpOut);
+                    }
+
+                    if (canLink && runLinkerCommand(linkArgs)) {
+                        std::ifstream linkedIn(tmpOut, std::ios::binary | std::ios::ate);
+                        if (linkedIn) {
+                            const std::streamsize sz = linkedIn.tellg();
+                            if (sz > 0) {
+                                linkedIn.seekg(0, std::ios::beg);
+                                elfBytes.resize(static_cast<size_t>(sz));
+                                linkedIn.read(reinterpret_cast<char*>(elfBytes.data()), sz);
+                            }
+                        }
+                    }
+                    std::filesystem::remove(tmpObj, ec);
+                    std::filesystem::remove(tmpOut, ec);
+                }
+            }
+        }
+    }
     if (elfBytes.empty() || !ELFValidator::validate(elfBytes, options.outputKind, diagnostics)) {
         if (!diagnostics.hasErrors()) {
             diagnostics.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "ELF64 emission failed");

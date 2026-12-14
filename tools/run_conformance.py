@@ -696,6 +696,7 @@ def execute_single_test(
             cmd = [
                 str(posixcc),
                 "--mode=hosted",
+                "--target=x86_64-unknown-linux-gnu",
                 "-std=c++23",
                 "-c" if is_compile_only else "--emit-exe",
                 "-I",

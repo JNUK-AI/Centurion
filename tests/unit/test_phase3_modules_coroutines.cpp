@@ -108,6 +108,7 @@ int main()
         )cpp";
         compiler::CompileOptions appOpts;
         appOpts.mode = compiler::TargetMode::HostedUserspace;
+        appOpts.targetTriple = "x86_64-unknown-linux-gnu";
         appOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
         appOpts.optLevel = compiler::OptLevel::O2;
         appOpts.inMemoryModules["math.core"] = modRes.bmiContent;
@@ -136,6 +137,7 @@ int main()
         )cpp";
         compiler::CompileOptions appOpts;
         appOpts.mode = compiler::TargetMode::HostedUserspace;
+        appOpts.targetTriple = "x86_64-unknown-linux-gnu";
         appOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
         appOpts.moduleSearchDirs.push_back(modDir.string());
 
@@ -229,6 +231,7 @@ int main()
 
         compiler::CompileOptions coroOpts;
         coroOpts.mode = compiler::TargetMode::HostedUserspace;
+        coroOpts.targetTriple = "x86_64-unknown-linux-gnu";
         coroOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
         coroOpts.optLevel = compiler::OptLevel::O2;
         coroOpts.systemIncludeDirs.push_back(stdlibDir);
