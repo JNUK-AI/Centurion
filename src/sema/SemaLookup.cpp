@@ -722,7 +722,32 @@ void ScopeGraph::collectADLFunctions(
             continue;
         }
         for (FunctionDecl* friendFn : fit->second) {
-            if (friendFn != nullptr && friendFn->name == name && seenDecls.insert(friendFn).second) {
+            if (friendFn == nullptr || friendFn->name != name || !seenDecls.insert(friendFn).second) {
+                continue;
+            }
+            bool duplicateSig = false;
+            for (FunctionDecl*& existing : outDecls) {
+                if (existing == nullptr || existing->qualifiedName != friendFn->qualifiedName
+                    || existing->params.size() != friendFn->params.size()
+                    || existing->isVariadic != friendFn->isVariadic) {
+                    continue;
+                }
+                bool sameParams = true;
+                for (size_t i = 0; i < friendFn->params.size(); ++i) {
+                    if (existing->params[i].richType != friendFn->params[i].richType) {
+                        sameParams = false;
+                        break;
+                    }
+                }
+                if (sameParams) {
+                    if (!friendFn->isDeclarationOnly && existing->isDeclarationOnly) {
+                        existing = friendFn;
+                    }
+                    duplicateSig = true;
+                    break;
+                }
+            }
+            if (!duplicateSig) {
                 outDecls.push_back(friendFn);
             }
         }

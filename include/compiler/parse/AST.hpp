@@ -248,6 +248,16 @@ struct CastExpr : Expr {
     CastKind kind { CastKind::Static }; ///< Syntactic cast flavor.
     Type targetType; ///< Requested destination type.
     Expr* expr { nullptr }; ///< Source expression being converted.
+    int64_t baseOffsetDelta { 0 }; ///< Pointer adjustment in bytes for base casts.
+};
+
+/**
+ * @brief Compile-time __builtin_offsetof(Type, member) query.
+ */
+struct OffsetofExpr : Expr {
+    Type targetType; ///< Target class or union type.
+    std::vector<std::string> memberPath; ///< Member field path components.
+    uint64_t computedOffset { 0 }; ///< Byte offset resolved by Sema.
 };
 
 /**
@@ -286,6 +296,10 @@ struct MemberExpr : Expr {
     bool isArrow { false }; ///< True for '->', false for '.'.
     uint64_t resolvedOffsetBytes { 0 }; ///< Field byte offset populated by Sema.
     FunctionDecl* resolvedDecl { nullptr }; ///< Resolved operator-> function, if any.
+    bool isBitfield { false }; ///< True when member accesses a bit-field storage unit.
+    uint32_t bitOffset { 0 }; ///< Bit offset inside the bit-field storage unit.
+    uint32_t bitWidth { 0 }; ///< Bit-field width in bits.
+    uint64_t bitStorageSizeBytes { 0 }; ///< Backing storage unit byte size.
 };
 
 /**
@@ -723,8 +737,9 @@ struct DeleteExpr : Expr {
  * @brief Constructor member initializer entry (member_(arg)).
  */
 struct MemberInit {
-    std::string memberName; ///< Target struct field name.
-    Expr* value { nullptr }; ///< Initializer expression.
+    std::string memberName; ///< Target struct field or base class name.
+    Expr* value { nullptr }; ///< Initializer expression for single-argument forms.
+    std::vector<Expr*> args; ///< Argument expressions for base or delegating initializers.
 };
 
 /**
@@ -761,6 +776,9 @@ struct FunctionDecl : ASTNode {
     RefQualifier refQualifier { RefQualifier::None }; ///< Member function ref-qualifier (& or &&).
     bool isVolatileMethod { false }; ///< True when trailing volatile qualifier is present.
     bool isFriend { false }; ///< True when declared as a friend inside a class.
+    AccessSpecifier access { AccessSpecifier::Public }; ///< Member access level inside owning class.
+    bool isDelegatingCtor { false }; ///< True when constructor delegates to another constructor.
+    FunctionDecl* delegatingTargetDecl { nullptr }; ///< Target sibling constructor for delegating initializers.
     bool isVariadic { false }; ///< True when parameter list ends with C variadic ellipsis.
     bool isTemplateInstantiation { false }; ///< True when instantiated from a function template.
     int32_t vtableSlot { -1 }; ///< Assigned primary vtable slot index, or -1 if non-virtual.
@@ -778,13 +796,33 @@ struct FunctionDecl : ASTNode {
 struct StructField {
     Type type; ///< Field type.
     std::string name; ///< Field identifier.
+    std::string ownerStruct; ///< Qualified owning struct name for access checks.
     Expr* defaultInit { nullptr }; ///< Optional default member initializer.
     uint64_t offsetBytes { 0 }; ///< Computed byte offset inside struct.
     bool isMutable { false }; ///< True when field is declared mutable.
     bool noUniqueAddress { false }; ///< True when [[no_unique_address]] attribute is active.
     Expr* bitfieldWidth { nullptr }; ///< Bit-field width expression, or nullptr.
+    bool isBitfield { false }; ///< True when field is a bit-field.
+    uint32_t bitOffset { 0 }; ///< Bit offset inside the backing storage unit.
+    uint32_t bitfieldWidthBits { 0 }; ///< Evaluated bit-field width in bits.
     uint64_t alignAsBytes { 0 }; ///< Requested field alignas alignment, or zero.
     AccessSpecifier access { AccessSpecifier::Public }; ///< Member access level.
+};
+
+/**
+ * @brief Layout descriptor for one direct or indirect base subobject.
+ */
+struct BaseSubobjectInfo {
+    std::string baseQualifiedName; ///< Qualified base class name.
+    std::string directParentName; ///< Immediate enclosing class along inheritance path.
+    uint64_t offsetBytes { 0 }; ///< Byte offset relative to complete derived object.
+    uint64_t sizeBytes { 0 }; ///< Non-virtual subobject byte size.
+    uint64_t alignBytes { 1 }; ///< Non-virtual subobject alignment in bytes.
+    AccessSpecifier effectiveAccess { AccessSpecifier::Public }; ///< Most restrictive access along path.
+    bool isVirtual { false }; ///< True for virtual base subobjects.
+    bool isPrimary { false }; ///< True when shared at offset zero as primary base.
+    bool isEmpty { false }; ///< True when base class holds no data and no vptr.
+    int32_t vptrIndex { -1 }; ///< Vtable section index in owning complete class, or -1.
 };
 
 /**
@@ -807,12 +845,33 @@ struct StructDecl : ASTNode {
     bool isPolymorphic { false }; ///< True when class owns or inherits a vtable.
     bool isAbstract { false }; ///< True when class retains an unimplemented pure virtual slot.
     bool hasDestructor { false }; ///< True when class, base, or field requires destruction.
+    bool isEmpty { false }; ///< True when class holds no non-static data and no virtual bases.
+    bool isPodForLayout { true }; ///< True when class qualifies as POD for tail padding rules.
+    uint64_t nvSizeBytes { 0 }; ///< Non-virtual subobject size in bytes.
+    uint64_t nvAlignBytes { 1 }; ///< Non-virtual subobject alignment in bytes.
+    uint64_t dataSizeBytes { 0 }; ///< Non-virtual byte size before tail padding.
     size_t ownFieldStartIndex { 0 }; ///< Index in fields where derived fields begin.
+    size_t ownFieldEndIndex { 0 }; ///< Past-the-end index in fields for own fields.
     FunctionDecl* destructor { nullptr }; ///< Complete object destructor declaration, if any.
     std::vector<StructField> fields; ///< Ordered non-static data members.
     std::vector<VarDeclStmt*> staticConstants; ///< Static constexpr member constants.
     std::vector<FunctionDecl*> methods; ///< Member methods and constructors.
     std::vector<FunctionDecl*> vtableMethods; ///< Ordered primary vtable slot dispatch targets.
+    std::vector<BaseSubobjectInfo> baseSubobjects; ///< All non-virtual base subobjects with byte offsets.
+    std::vector<BaseSubobjectInfo> virtualBases; ///< Deduplicated virtual base subobjects in pre-order.
+    std::vector<std::vector<FunctionDecl*>> secondaryVtables; ///< Secondary vtable method tables for non-primary bases.
+    std::vector<std::pair<std::string, uint64_t>> vbaseOffsetEntries; ///< Virtual base offsets stored for vtable emission.
+    bool hasUserDeclaredCtor { false }; ///< True when class declares any constructor.
+    bool hasUserDeclaredCopyCtor { false }; ///< True when class declares a copy constructor.
+    bool hasUserDeclaredMoveCtor { false }; ///< True when class declares a move constructor.
+    bool hasUserDeclaredCopyAssign { false }; ///< True when class declares copy assignment.
+    bool hasUserDeclaredMoveAssign { false }; ///< True when class declares move assignment.
+    bool hasUserDeclaredDtor { false }; ///< True when class declares a destructor.
+    bool defaultCtorDeleted { false }; ///< True when implicit default constructor is deleted.
+    bool copyCtorDeleted { false }; ///< True when implicit copy constructor is deleted.
+    bool moveCtorDeleted { false }; ///< True when implicit move constructor is suppressed.
+    bool copyAssignDeleted { false }; ///< True when implicit copy assignment is deleted.
+    bool moveAssignDeleted { false }; ///< True when implicit move assignment is suppressed.
     uint64_t sizeBytes { 0 }; ///< Total SysV ABI struct size in bytes.
     uint64_t alignBytes { 1 }; ///< Struct alignment requirement in bytes.
     bool isTemplateInstantiation { false }; ///< True for instantiated templates.

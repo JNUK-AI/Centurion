@@ -427,6 +427,17 @@ ImplicitConversionSequence Sema::buildICS(
             if (argType.base == BaseTypeKind::Struct && paramType.base == BaseTypeKind::Struct) {
                 const int depth = inheritanceDepth(argType.structName, paramType.structName);
                 if (depth >= 0) {
+                    if (depth > 0) {
+                        uint64_t off = 0;
+                        bool ambig = false;
+                        AccessSpecifier baseAcc = AccessSpecifier::Public;
+                        if (!findBaseSubobjectOffset(argType.structName, paramType.structName, off, ambig, baseAcc) || ambig) {
+                            return ics;
+                        }
+                        if (baseAcc == AccessSpecifier::Private && !isFriendOf(argType.structName)) {
+                            return ics;
+                        }
+                    }
                     if (argType.isPointeeConst && !paramType.isPointeeConst) {
                         return ics;
                     }
@@ -472,6 +483,15 @@ ImplicitConversionSequence Sema::buildICS(
             }
             const int depth = inheritanceDepth(argType.structName, paramType.structName);
             if (depth > 0) {
+                uint64_t off = 0;
+                bool ambig = false;
+                AccessSpecifier baseAcc = AccessSpecifier::Public;
+                if (!findBaseSubobjectOffset(argType.structName, paramType.structName, off, ambig, baseAcc) || ambig) {
+                    return ics;
+                }
+                if (baseAcc == AccessSpecifier::Private && !isFriendOf(argType.structName)) {
+                    return ics;
+                }
                 ics.rank = ConversionRank::StandardConversion;
                 ics.primaryKind = ConversionKind::DerivedToBase;
                 ics.isDerivedToBase = true;
@@ -843,18 +863,56 @@ bool Sema::applyDefaultArgsAndConversions(CallExpr* call, const OverloadCandidat
     const size_t origArgs = call->args.size();
     for (size_t i = 0; i < origArgs && i < winner.icsList.size(); ++i) {
         const ImplicitConversionSequence& ics = winner.icsList[i];
-        // [ISO/IEC 14882:2024 §7.6.1.3] Reject deleted copy constructors on evaluated ellipsis arguments.
+        // [ISO/IEC 14882:2024 §7.6.1.3] Reject deleted or inaccessible copy constructors on evaluated ellipsis arguments.
         if (ics.primaryKind == ConversionKind::EllipsisConv && !inUnevaluatedContext_ && call->args[i] != nullptr) {
             const Type& argT = call->args[i]->richType;
             if (argT.base == BaseTypeKind::Struct && !argT.isPointer()) {
+                if (const auto sit = structs_.find(argT.structName); sit != structs_.end() && sit->second != nullptr && sit->second->copyCtorDeleted) {
+                    diagnostics_.emitError(DiagnosticId::DeletedFunctionCall, call->args[i]->location, argT.structName + "::__ctor");
+                    return false;
+                }
                 const std::string ctorKey = argT.structName + "::__ctor";
                 if (const auto ovIt = overloads_.find(ctorKey); ovIt != overloads_.end()) {
                     for (const FunctionSignature& sig : ovIt->second) {
-                        if (sig.decl != nullptr && sig.decl->isDeleted && sig.paramTypes.size() == 1) {
+                        if (sig.decl != nullptr && sig.paramTypes.size() == 1) {
                             const Type& p0 = sig.paramTypes[0];
                             if (p0.isReference && !p0.isRvalueRef && !p0.isPointer() && p0.structName == argT.structName) {
-                                diagnostics_.emitError(DiagnosticId::DeletedFunctionCall, call->args[i]->location, ctorKey);
-                                return false;
+                                if (sig.decl->isDeleted) {
+                                    diagnostics_.emitError(DiagnosticId::DeletedFunctionCall, call->args[i]->location, ctorKey);
+                                    return false;
+                                }
+                                if (!checkMemberAccess(sig.decl->ownerStruct, sig.decl->access, call->args[i]->location, ctorKey)) {
+                                    return false;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if ((i + paramOffset) < decl->params.size() && !inUnevaluatedContext_ && call->args[i] != nullptr) {
+            const Type& paramT = decl->params[i + paramOffset].richType;
+            const Type& argT = call->args[i]->richType;
+            if (!paramT.isPointer() && !paramT.isReference && paramT.base == BaseTypeKind::Struct
+                && !argT.isPointer() && argT.base == BaseTypeKind::Struct && argT.structName == paramT.structName
+                && call->args[i]->isLValue) {
+                if (const auto sit = structs_.find(paramT.structName); sit != structs_.end() && sit->second != nullptr && sit->second->copyCtorDeleted) {
+                    diagnostics_.emitError(DiagnosticId::DeletedFunctionCall, call->args[i]->location, paramT.structName + "::__ctor");
+                    return false;
+                }
+                const std::string ctorKey = paramT.structName + "::__ctor";
+                if (const auto ovIt = overloads_.find(ctorKey); ovIt != overloads_.end()) {
+                    for (const FunctionSignature& sig : ovIt->second) {
+                        if (sig.decl != nullptr && sig.paramTypes.size() == 1) {
+                            const Type& p0 = sig.paramTypes[0];
+                            if (p0.isReference && !p0.isRvalueRef && !p0.isPointer() && p0.structName == paramT.structName) {
+                                if (sig.decl->isDeleted) {
+                                    diagnostics_.emitError(DiagnosticId::DeletedFunctionCall, call->args[i]->location, ctorKey);
+                                    return false;
+                                }
+                                if (!checkMemberAccess(sig.decl->ownerStruct, sig.decl->access, call->args[i]->location, ctorKey)) {
+                                    return false;
+                                }
                             }
                         }
                     }

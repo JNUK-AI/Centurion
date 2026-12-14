@@ -1,0 +1,1370 @@
+/**
+ * @file SemaClass.cpp
+ * @brief Itanium class layout, multiple/virtual inheritance, access control, and special members.
+ */
+#include "compiler/sema/Sema.hpp"
+
+#include <algorithm>
+#include <queue>
+#include <unordered_set>
+
+namespace compiler {
+
+namespace {
+
+    /**
+     * @brief Align an unsigned byte offset upward to an alignment boundary.
+     * @param value Raw byte offset or size.
+     * @param align Power-of-two alignment requirement.
+     * @return Aligned byte offset.
+     */
+    uint64_t alignUp(uint64_t value, uint64_t align)
+    {
+        if (align <= 1) {
+            return value;
+        }
+        return ((value + align - 1u) / align) * align;
+    }
+
+    /**
+     * @brief Return the stricter of two C++ access specifiers along a base path.
+     * @param baseAccess Access specifier of the base edge.
+     * @param memberAccess Access specifier inherited or declared below.
+     * @return Most restrictive effective AccessSpecifier.
+     */
+    AccessSpecifier combineAccess(AccessSpecifier baseAccess, AccessSpecifier memberAccess)
+    {
+        if (baseAccess == AccessSpecifier::Private || memberAccess == AccessSpecifier::Private) {
+            return AccessSpecifier::Private;
+        }
+        if (baseAccess == AccessSpecifier::Protected || memberAccess == AccessSpecifier::Protected) {
+            return AccessSpecifier::Protected;
+        }
+        return AccessSpecifier::Public;
+    }
+
+    /**
+     * @brief Check if two parameter lists have matching parameter types in order.
+     * @param lhs First parameter list.
+     * @param rhs Second parameter list.
+     * @return True when parameter counts and types match.
+     */
+    bool classParamsMatch(const std::vector<ParamDecl>& lhs, const std::vector<ParamDecl>& rhs)
+    {
+        if (lhs.size() != rhs.size()) {
+            return false;
+        }
+        for (size_t i = 0; i < lhs.size(); ++i) {
+            if (!(lhs[i].richType == rhs[i].richType)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * @brief Extract the terminal unqualified identifier from a qualified name.
+     * @param qname Qualified symbol or class name.
+     * @return Terminal identifier slice.
+     */
+    std::string leafName(const std::string& qname)
+    {
+        const size_t sep = qname.rfind("::");
+        return (sep == std::string::npos) ? qname : qname.substr(sep + 2);
+    }
+
+    /**
+     * @brief Check if placing an empty subobject of typeName at offset conflicts with an earlier subobject.
+     * @param occupied Recorded empty subobject placements inside the enclosing class.
+     * @param typeName Candidate empty class qualified name.
+     * @param offset Proposed byte offset inside the enclosing class.
+     * @return True when the same empty type already occupies offset.
+     */
+    bool hasEmptyOffsetConflict(
+        const std::vector<std::pair<std::string, uint64_t>>& occupied,
+        const std::string& typeName,
+        uint64_t offset)
+    {
+        for (const auto& [existingType, existingOff] : occupied) {
+            if (existingOff == offset && existingType == typeName) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @brief Collect deduplicated virtual base names in left-to-right inheritance pre-order.
+     * @param sd Current derived class declaration.
+     * @param structs Registered class table.
+     * @param visited Set of already visited virtual base names.
+     * @param outOrder Output vector receiving unique virtual base names in construction order.
+     */
+    void collectVirtualBasesPreOrder(
+        const StructDecl* sd,
+        const std::unordered_map<std::string, StructDecl*>& structs,
+        std::unordered_set<std::string>& visited,
+        std::vector<std::string>& outOrder)
+    {
+        if (sd == nullptr) {
+            return;
+        }
+        for (const BaseClassSpec& bs : sd->bases) {
+            const auto bit = structs.find(bs.baseName);
+            if (bit == structs.end() || bit->second == nullptr) {
+                continue;
+            }
+            const StructDecl* baseSd = bit->second;
+            if (bs.isVirtual) {
+                for (const BaseSubobjectInfo& bvb : baseSd->virtualBases) {
+                    if (visited.insert(bvb.baseQualifiedName).second) {
+                        outOrder.push_back(bvb.baseQualifiedName);
+                    }
+                }
+                if (visited.insert(baseSd->qualifiedName).second) {
+                    outOrder.push_back(baseSd->qualifiedName);
+                }
+            } else {
+                collectVirtualBasesPreOrder(baseSd, structs, visited, outOrder);
+            }
+        }
+    }
+
+    /**
+     * @brief Check if a field offset matches inside an enclosing struct using its recorded empty subobjects.
+     * @param baseSd Nested struct declaration placed at baseOffset.
+     * @param baseOffset Offset of baseSd inside the parent struct.
+     * @param occupied Target empty placement list of the parent struct.
+     */
+    void recordEmptySubobjectPlacements(
+        const StructDecl* baseSd,
+        uint64_t baseOffset,
+        std::vector<std::pair<std::string, uint64_t>>& occupied)
+    {
+        if (baseSd == nullptr) {
+            return;
+        }
+        if (baseSd->isEmpty) {
+            occupied.emplace_back(baseSd->qualifiedName, baseOffset);
+        }
+        for (const BaseSubobjectInfo& sub : baseSd->baseSubobjects) {
+            if (sub.isEmpty) {
+                occupied.emplace_back(sub.baseQualifiedName, baseOffset + sub.offsetBytes);
+            }
+        }
+    }
+
+    /**
+     * @brief Test if a constructor signature represents a copy or move constructor of ownerStruct.
+     * @param ctor Candidate constructor declaration.
+     * @param ownerStruct Owning class qualified name.
+     * @param outIsMove Output flag set true for move constructors, false for copy constructors.
+     * @return True when ctor takes a reference to ownerStruct as its sole required parameter.
+     */
+    bool isCopyOrMoveCtor(const FunctionDecl* ctor, const std::string& ownerStruct, bool& outIsMove)
+    {
+        if (ctor == nullptr || !ctor->isConstructor || ctor->params.empty()) {
+            return false;
+        }
+        for (size_t i = 1; i < ctor->params.size(); ++i) {
+            if (ctor->params[i].defaultValue == nullptr) {
+                return false;
+            }
+        }
+        const Type& p0 = ctor->params[0].richType;
+        if (!p0.isReference || p0.isPointer() || p0.base != BaseTypeKind::Struct) {
+            return false;
+        }
+        if (p0.structName != ownerStruct && leafName(p0.structName) != leafName(ownerStruct)) {
+            return false;
+        }
+        outIsMove = p0.isRvalueRef;
+        return true;
+    }
+
+    /**
+     * @brief Test if a member operator= takes a copy or move parameter of ownerStruct.
+     * @param method Candidate member operator=.
+     * @param ownerStruct Owning class qualified name.
+     * @param outIsMove Output flag set true for move assignment, false for copy assignment.
+     * @return True when method is a copy or move assignment operator.
+     */
+    bool isCopyOrMoveAssign(const FunctionDecl* method, const std::string& ownerStruct, bool& outIsMove)
+    {
+        if (method == nullptr || method->name != "operator=" || method->params.size() != 1) {
+            return false;
+        }
+        const Type& p0 = method->params[0].richType;
+        if (p0.isPointer() || p0.base != BaseTypeKind::Struct) {
+            return false;
+        }
+        if (p0.structName != ownerStruct && leafName(p0.structName) != leafName(ownerStruct)) {
+            return false;
+        }
+        outIsMove = p0.isReference && p0.isRvalueRef;
+        return true;
+    }
+
+} // namespace
+
+bool Sema::isDerivedFrom(const std::string& derivedStruct, const std::string& baseStruct) const
+{
+    if (derivedStruct.empty() || baseStruct.empty()) {
+        return false;
+    }
+    if (derivedStruct == baseStruct) {
+        return true;
+    }
+    std::queue<std::string> work;
+    std::unordered_set<std::string> visited;
+    work.push(derivedStruct);
+    visited.insert(derivedStruct);
+    while (!work.empty()) {
+        const std::string cur = std::move(work.front());
+        work.pop();
+        const auto it = structs_.find(cur);
+        if (it == structs_.end() || it->second == nullptr) {
+            continue;
+        }
+        const StructDecl* sd = it->second;
+        if (!sd->baseStructName.empty()) {
+            if (sd->baseStructName == baseStruct) {
+                return true;
+            }
+            if (visited.insert(sd->baseStructName).second) {
+                work.push(sd->baseStructName);
+            }
+        }
+        for (const BaseClassSpec& bs : sd->bases) {
+            if (bs.baseName == baseStruct) {
+                return true;
+            }
+            if (visited.insert(bs.baseName).second) {
+                work.push(bs.baseName);
+            }
+        }
+    }
+    return false;
+}
+
+bool Sema::findBaseSubobjectOffset(
+    const std::string& derivedStruct,
+    const std::string& baseStruct,
+    uint64_t& outOffset,
+    bool& outAmbiguous,
+    AccessSpecifier& outAccess) const
+{
+    outOffset = 0;
+    outAmbiguous = false;
+    outAccess = AccessSpecifier::Public;
+    if (derivedStruct.empty() || baseStruct.empty()) {
+        return false;
+    }
+    if (derivedStruct == baseStruct) {
+        return true;
+    }
+    const auto sit = structs_.find(derivedStruct);
+    if (sit == structs_.end() || sit->second == nullptr) {
+        return false;
+    }
+    const StructDecl* sd = sit->second;
+
+    size_t matchCount = 0;
+    uint64_t foundOffset = 0;
+    AccessSpecifier foundAccess = AccessSpecifier::Public;
+    for (const BaseSubobjectInfo& sub : sd->baseSubobjects) {
+        if (sub.baseQualifiedName == baseStruct) {
+            ++matchCount;
+            if (matchCount == 1) {
+                foundOffset = sub.offsetBytes;
+                foundAccess = sub.effectiveAccess;
+            } else if (foundOffset != sub.offsetBytes) {
+                outAmbiguous = true;
+                return false;
+            } else {
+                outAmbiguous = true;
+                return false;
+            }
+        }
+    }
+    for (const BaseSubobjectInfo& vb : sd->virtualBases) {
+        if (vb.baseQualifiedName == baseStruct) {
+            if (matchCount > 0) {
+                outAmbiguous = true;
+                return false;
+            }
+            ++matchCount;
+            foundOffset = vb.offsetBytes;
+            foundAccess = vb.effectiveAccess;
+        }
+    }
+    if (matchCount == 0) {
+        return false;
+    }
+    outOffset = foundOffset;
+    outAccess = foundAccess;
+    return true;
+}
+
+bool Sema::resolveFieldLookup(
+    const StructDecl* sd,
+    const std::string& memberName,
+    StructField& outField,
+    bool& outAmbiguous) const
+{
+    outAmbiguous = false;
+    if (sd == nullptr || memberName.empty()) {
+        return false;
+    }
+
+    // 1. [ISO/IEC 14882:2024 §6.5.2] Own fields hide base class fields of the same name.
+    const size_t start = std::min(sd->ownFieldStartIndex, sd->fields.size());
+    const size_t end = std::min(sd->ownFieldEndIndex, sd->fields.size());
+    for (size_t i = start; i < end; ++i) {
+        if (sd->fields[i].name == memberName) {
+            outField = sd->fields[i];
+            if (outField.ownerStruct.empty()) {
+                outField.ownerStruct = sd->qualifiedName;
+            }
+            return true;
+        }
+    }
+
+    // 2. Search inherited fields across non-virtual and virtual base subobjects.
+    size_t matchCount = 0;
+    StructField winningField;
+    for (size_t i = 0; i < sd->fields.size(); ++i) {
+        if (i >= start && i < end) {
+            continue;
+        }
+        const StructField& candidate = sd->fields[i];
+        if (candidate.name == memberName) {
+            if (matchCount == 0) {
+                winningField = candidate;
+                ++matchCount;
+            } else if (candidate.offsetBytes != winningField.offsetBytes
+                || candidate.ownerStruct != winningField.ownerStruct) {
+                outAmbiguous = true;
+                return false;
+            }
+        }
+    }
+    if (matchCount > 0) {
+        outField = winningField;
+        return true;
+    }
+    return false;
+}
+
+bool Sema::isFriendOf(const std::string& ownerStruct) const
+{
+    if (ownerStruct.empty()) {
+        return true;
+    }
+    if (activeStruct_ == ownerStruct) {
+        return true;
+    }
+    // [ISO/IEC 14882:2024 §11.8.8] Nested classes have member access to enclosing class members.
+    if (!activeStruct_.empty() && activeStruct_.starts_with(ownerStruct + "::")) {
+        return true;
+    }
+    const auto it = structs_.find(ownerStruct);
+    if (it == structs_.end() || it->second == nullptr) {
+        return false;
+    }
+    const StructDecl* sd = it->second;
+    const std::string structLeaf = leafName(activeStruct_);
+    const std::string fnLeaf = leafName(activeFunction_);
+    for (const std::string& fdecl : sd->friendDecls) {
+        if (!activeStruct_.empty() && (fdecl == activeStruct_ || fdecl == structLeaf)) {
+            return true;
+        }
+        if (!activeFunction_.empty() && (fdecl == activeFunction_ || fdecl == fnLeaf)) {
+            return true;
+        }
+    }
+    for (const FunctionDecl* ffn : sd->friendFunctions) {
+        if (ffn == nullptr || activeFunction_.empty()) {
+            continue;
+        }
+        if (ffn->qualifiedName == activeFunction_ || ffn->name == activeFunction_) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool Sema::checkMemberAccess(
+    const std::string& ownerStruct,
+    AccessSpecifier access,
+    SourceLocation loc,
+    const std::string& detail) const
+{
+    if (access == AccessSpecifier::Public || ownerStruct.empty()) {
+        return true;
+    }
+    if (isFriendOf(ownerStruct)) {
+        return true;
+    }
+    if (access == AccessSpecifier::Protected && !activeStruct_.empty() && isDerivedFrom(activeStruct_, ownerStruct)) {
+        return true;
+    }
+    diagnostics_.emitError(DiagnosticId::AccessViolation, loc, detail);
+    return false;
+}
+
+bool Sema::layoutPolymorphicClass(StructDecl* sd)
+{
+    if (sd == nullptr) {
+        return false;
+    }
+
+    // 1. Resolve all declared bases and validate inheritance constraints.
+    if (sd->bases.empty() && !sd->baseStructName.empty()) {
+        BaseClassSpec fallback;
+        fallback.baseName = sd->baseStructName;
+        fallback.access = sd->isClass ? AccessSpecifier::Private : AccessSpecifier::Public;
+        sd->bases.push_back(std::move(fallback));
+    }
+
+    auto resolveBaseStruct = [&](std::string& ioName) -> StructDecl* {
+        if (ioName.starts_with("::")) {
+            const std::string globalName = ioName.substr(2);
+            const auto bit = structs_.find(globalName);
+            if (bit != structs_.end() && bit->second != nullptr) {
+                ioName = bit->second->qualifiedName;
+                return bit->second;
+            }
+            return nullptr;
+        }
+        // [ISO/IEC 14882:2024 §6.5.2] Search enclosing scopes from innermost to outermost before global fallback.
+        size_t nsSep = sd->qualifiedName.rfind("::");
+        while (nsSep != std::string::npos) {
+            const auto bit = structs_.find(sd->qualifiedName.substr(0, nsSep + 2) + ioName);
+            if (bit != structs_.end() && bit->second != nullptr) {
+                ioName = bit->second->qualifiedName;
+                return bit->second;
+            }
+            nsSep = (nsSep == 0) ? std::string::npos : sd->qualifiedName.rfind("::", nsSep - 1);
+        }
+        const auto bit = structs_.find(ioName);
+        if (bit == structs_.end() || bit->second == nullptr) {
+            return nullptr;
+        }
+        ioName = bit->second->qualifiedName;
+        return bit->second;
+    };
+
+    std::vector<StructDecl*> directBases;
+    directBases.reserve(sd->bases.size());
+    for (BaseClassSpec& bs : sd->bases) {
+        StructDecl* baseSd = resolveBaseStruct(bs.baseName);
+        if (baseSd == nullptr) {
+            diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, sd->location, bs.baseName);
+            return false;
+        }
+        if (baseSd == sd) {
+            diagnostics_.emitError(DiagnosticId::OverrideError, sd->location, bs.baseName);
+            return false;
+        }
+        if (baseSd->isFinal || baseSd->isUnion) {
+            diagnostics_.emitError(DiagnosticId::OverrideError, sd->location, baseSd->qualifiedName);
+            return false;
+        }
+        if (!layoutStruct(baseSd)) {
+            return false;
+        }
+        bs.baseName = baseSd->qualifiedName;
+        directBases.push_back(baseSd);
+    }
+    if (!sd->bases.empty()) {
+        sd->baseStructName = sd->bases[0].baseName;
+    }
+
+    // 2. Collect virtual bases and compute virtual/polymorphic status before offset calculation.
+    std::vector<std::string> vbaseOrder;
+    std::unordered_set<std::string> vbaseSeen;
+    collectVirtualBasesPreOrder(sd, structs_, vbaseSeen, vbaseOrder);
+
+    bool anyVirtualMethods = false;
+    for (const FunctionDecl* m : sd->methods) {
+        if (m != nullptr && (m->isVirtual || m->isOverride || m->isPureVirtual)) {
+            anyVirtualMethods = true;
+            break;
+        }
+    }
+    bool basePolymorphic = false;
+    bool allBasesEmpty = true;
+    for (size_t i = 0; i < directBases.size(); ++i) {
+        if (directBases[i]->isPolymorphic) {
+            basePolymorphic = true;
+        }
+        if (!directBases[i]->isEmpty || sd->bases[i].isVirtual) {
+            allBasesEmpty = false;
+        }
+    }
+    sd->isPolymorphic = anyVirtualMethods || basePolymorphic;
+
+    bool ownNonZeroFields = false;
+    bool allPublicOwn = true;
+    bool hasDefaultMemberInit = false;
+    for (const StructField& f : sd->fields) {
+        if (f.access != AccessSpecifier::Public) {
+            allPublicOwn = false;
+        }
+        if (f.defaultInit != nullptr) {
+            hasDefaultMemberInit = true;
+        }
+        if (f.bitfieldWidth != nullptr) {
+            int64_t bw = 1;
+            if (evalConstExpr(f.bitfieldWidth, bw) && bw > 0) {
+                ownNonZeroFields = true;
+            }
+        } else {
+            ownNonZeroFields = true;
+        }
+    }
+    sd->isEmpty = !sd->isUnion && !sd->isPolymorphic && vbaseOrder.empty() && allBasesEmpty && !ownNonZeroFields;
+    sd->isPodForLayout = !sd->isPolymorphic && vbaseOrder.empty() && sd->bases.empty() && allPublicOwn && !hasDefaultMemberInit;
+
+    // 3. Identify primary polymorphic base (Itanium C++ ABI §2.4).
+    int64_t primaryBaseIdx = -1;
+    for (size_t i = 0; i < directBases.size(); ++i) {
+        if (sd->bases[i].isVirtual) {
+            continue;
+        }
+        const bool baseHasVptr = directBases[i]->isPolymorphic || !directBases[i]->virtualBases.empty();
+        if (baseHasVptr) {
+            primaryBaseIdx = static_cast<int64_t>(i);
+            break;
+        }
+    }
+
+    sd->vtableMethods.clear();
+    if (primaryBaseIdx >= 0) {
+        sd->vtableMethods = directBases[static_cast<size_t>(primaryBaseIdx)]->vtableMethods;
+    }
+
+    auto matchesAnyBaseVirtual = [&](const FunctionDecl* method) -> bool {
+        if (method == nullptr) {
+            return false;
+        }
+        for (const StructDecl* bSd : directBases) {
+            for (const FunctionDecl* bvm : bSd->vtableMethods) {
+                if (bvm == nullptr) {
+                    continue;
+                }
+                const bool bothDtors = bvm->isDestructor && method->isDestructor;
+                if (bothDtors || (bvm->name == method->name && classParamsMatch(bvm->params, method->params))) {
+                    return true;
+                }
+            }
+            for (const auto& secVtbl : bSd->secondaryVtables) {
+                for (const FunctionDecl* bvm : secVtbl) {
+                    if (bvm == nullptr) {
+                        continue;
+                    }
+                    const bool bothDtors = bvm->isDestructor && method->isDestructor;
+                    if (bothDtors || (bvm->name == method->name && classParamsMatch(bvm->params, method->params))) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    };
+
+    for (FunctionDecl* m : sd->methods) {
+        int32_t matchedSlot = -1;
+        for (size_t i = 0; i < sd->vtableMethods.size(); ++i) {
+            const bool bothDtors = sd->vtableMethods[i]->isDestructor && m->isDestructor;
+            if (bothDtors || (sd->vtableMethods[i]->name == m->name && classParamsMatch(sd->vtableMethods[i]->params, m->params))) {
+                matchedSlot = static_cast<int32_t>(i);
+                break;
+            }
+        }
+        if (matchedSlot >= 0) {
+            if (sd->vtableMethods[static_cast<size_t>(matchedSlot)]->isFinal) {
+                diagnostics_.emitError(DiagnosticId::OverrideError, m->location, m->name);
+                return false;
+            }
+            m->isVirtual = true;
+            m->vtableSlot = matchedSlot;
+            sd->vtableMethods[static_cast<size_t>(matchedSlot)] = m;
+        } else {
+            if (m->isOverride && !matchesAnyBaseVirtual(m)) {
+                diagnostics_.emitError(DiagnosticId::OverrideError, m->location, m->name);
+                return false;
+            }
+            if (m->isOverride) {
+                m->isVirtual = true;
+            } else if (m->isVirtual) {
+                m->vtableSlot = static_cast<int32_t>(sd->vtableMethods.size());
+                sd->vtableMethods.push_back(m);
+            }
+        }
+    }
+
+    sd->isAbstract = false;
+    for (const FunctionDecl* vm : sd->vtableMethods) {
+        if (vm != nullptr && vm->isPureVirtual) {
+            sd->isAbstract = true;
+            break;
+        }
+    }
+    return true;
+}
+
+bool Sema::layoutStruct(StructDecl* sd)
+{
+    if (sd == nullptr) {
+        return false;
+    }
+    if (laidOutStructs_.contains(sd)) {
+        return laidOutStructs_[sd];
+    }
+    laidOutStructs_[sd] = true;
+
+    if (!layoutPolymorphicClass(sd)) {
+        laidOutStructs_[sd] = false;
+        return false;
+    }
+
+    // Collect deduplicated virtual base names in construction order.
+    std::vector<std::string> vbaseOrder;
+    std::unordered_set<std::string> vbaseSeen;
+    collectVirtualBasesPreOrder(sd, structs_, vbaseSeen, vbaseOrder);
+
+    const bool hasVptr = sd->isPolymorphic || !vbaseOrder.empty();
+    int64_t primaryBaseIdx = -1;
+    for (size_t i = 0; i < sd->bases.size(); ++i) {
+        if (sd->bases[i].isVirtual) {
+            continue;
+        }
+        const auto bit = structs_.find(sd->bases[i].baseName);
+        if (bit != structs_.end() && bit->second != nullptr
+            && (bit->second->isPolymorphic || !bit->second->virtualBases.empty())) {
+            primaryBaseIdx = static_cast<int64_t>(i);
+            break;
+        }
+    }
+
+    // Separate user-declared own fields before merging inherited fields.
+    std::vector<StructField> ownFields = sd->fields;
+    std::vector<std::string> fieldScopeHints;
+    if (!sd->qualifiedName.empty()) {
+        const size_t sep = sd->qualifiedName.rfind("::");
+        if (sep != std::string::npos) {
+            fieldScopeHints.push_back(sd->qualifiedName.substr(0, sep));
+        }
+        fieldScopeHints.push_back(sd->qualifiedName);
+    }
+    for (StructField& field : ownFields) {
+        field.ownerStruct = sd->qualifiedName;
+        field.type = resolveType(field.type, fieldScopeHints);
+        if (field.type.base == BaseTypeKind::Struct && !field.type.isPointer() && !field.type.isReference) {
+            if (const auto fit = structs_.find(field.type.structName); fit != structs_.end() && fit->second != nullptr) {
+                layoutStruct(fit->second);
+            }
+        }
+    }
+
+    // [Itanium C++ ABI §2.4] Step 1: Allocate vptr or primary base subobject at offset 0.
+    sd->baseSubobjects.clear();
+    sd->virtualBases.clear();
+    sd->secondaryVtables.clear();
+    sd->vbaseOffsetEntries.clear();
+
+    uint64_t offset = 0;
+    uint64_t maxAlign = 1;
+    uint64_t dataSize = 0;
+    std::vector<std::pair<std::string, uint64_t>> occupiedEmptyOffsets;
+
+    auto buildSecondaryTable = [&](const std::vector<FunctionDecl*>& baseTable) -> std::vector<FunctionDecl*> {
+        std::vector<FunctionDecl*> sec = baseTable;
+        for (size_t i = 0; i < sec.size(); ++i) {
+            if (sec[i] == nullptr) {
+                continue;
+            }
+            for (FunctionDecl* m : sd->methods) {
+                if (m == nullptr) {
+                    continue;
+                }
+                const bool bothDtors = sec[i]->isDestructor && m->isDestructor;
+                if (bothDtors || (sec[i]->name == m->name && classParamsMatch(sec[i]->params, m->params))) {
+                    sec[i] = m;
+                    break;
+                }
+            }
+        }
+        return sec;
+    };
+
+    auto appendBaseSubobjects = [&](const StructDecl* bSd, uint64_t bOff, AccessSpecifier edgeAccess, bool isPrimary) {
+        for (const BaseSubobjectInfo& sub : bSd->baseSubobjects) {
+            BaseSubobjectInfo propagated = sub;
+            propagated.directParentName = bSd->qualifiedName;
+            propagated.offsetBytes += bOff;
+            propagated.effectiveAccess = combineAccess(edgeAccess, sub.effectiveAccess);
+            propagated.isPrimary = isPrimary && sub.isPrimary;
+            if (sub.vptrIndex >= 0) {
+                if (propagated.isPrimary) {
+                    propagated.vptrIndex = 0;
+                } else {
+                    const std::vector<FunctionDecl*>& srcVtbl = (sub.vptrIndex == 0)
+                        ? bSd->vtableMethods
+                        : bSd->secondaryVtables[static_cast<size_t>(sub.vptrIndex - 1)];
+                    sd->secondaryVtables.push_back(buildSecondaryTable(srcVtbl));
+                    propagated.vptrIndex = static_cast<int32_t>(sd->secondaryVtables.size());
+                }
+            }
+            sd->baseSubobjects.push_back(std::move(propagated));
+        }
+
+        BaseSubobjectInfo directInfo;
+        directInfo.baseQualifiedName = bSd->qualifiedName;
+        directInfo.directParentName = sd->qualifiedName;
+        directInfo.offsetBytes = bOff;
+        directInfo.sizeBytes = bSd->nvSizeBytes > 0 ? bSd->nvSizeBytes : bSd->sizeBytes;
+        directInfo.alignBytes = bSd->nvAlignBytes;
+        directInfo.effectiveAccess = edgeAccess;
+        directInfo.isVirtual = false;
+        directInfo.isPrimary = isPrimary;
+        directInfo.isEmpty = bSd->isEmpty;
+        const bool bHasVptr = bSd->isPolymorphic || !bSd->virtualBases.empty();
+        if (bHasVptr) {
+            if (isPrimary) {
+                directInfo.vptrIndex = 0;
+            } else {
+                sd->secondaryVtables.push_back(buildSecondaryTable(bSd->vtableMethods));
+                directInfo.vptrIndex = static_cast<int32_t>(sd->secondaryVtables.size());
+            }
+        }
+        sd->baseSubobjects.push_back(std::move(directInfo));
+    };
+
+    if (primaryBaseIdx >= 0) {
+        const size_t pIdx = static_cast<size_t>(primaryBaseIdx);
+        const StructDecl* pBase = structs_.at(sd->bases[pIdx].baseName);
+        appendBaseSubobjects(pBase, 0, sd->bases[pIdx].access, true);
+        recordEmptySubobjectPlacements(pBase, 0, occupiedEmptyOffsets);
+        offset = pBase->isPodForLayout ? pBase->nvSizeBytes : pBase->dataSizeBytes;
+        dataSize = pBase->dataSizeBytes;
+        maxAlign = std::max(maxAlign, pBase->nvAlignBytes);
+    } else if (hasVptr) {
+        offset = 8;
+        dataSize = 8;
+        maxAlign = 8;
+    }
+
+    // [Itanium C++ ABI §2.4] Step 2: Place remaining direct non-virtual bases with EBO.
+    for (size_t i = 0; i < sd->bases.size(); ++i) {
+        if (static_cast<int64_t>(i) == primaryBaseIdx || sd->bases[i].isVirtual) {
+            continue;
+        }
+        const StructDecl* bSd = structs_.at(sd->bases[i].baseName);
+        const uint64_t bAlign = std::max<uint64_t>(1, bSd->nvAlignBytes);
+        const uint64_t bSize = bSd->nvSizeBytes > 0 ? bSd->nvSizeBytes : bSd->sizeBytes;
+        const uint64_t bData = bSd->dataSizeBytes;
+
+        uint64_t chosenOff = 0;
+        if (bSd->isEmpty) {
+            chosenOff = 0;
+            while (hasEmptyOffsetConflict(occupiedEmptyOffsets, bSd->qualifiedName, chosenOff)) {
+                chosenOff += bAlign;
+            }
+            if (chosenOff >= offset) {
+                dataSize = std::max(dataSize, chosenOff + 1);
+            }
+        } else {
+            chosenOff = sd->isPacked ? offset : alignUp(offset, bAlign);
+            while (true) {
+                bool conflict = false;
+                for (const BaseSubobjectInfo& sub : bSd->baseSubobjects) {
+                    if (sub.isEmpty && hasEmptyOffsetConflict(occupiedEmptyOffsets, sub.baseQualifiedName, chosenOff + sub.offsetBytes)) {
+                        conflict = true;
+                        break;
+                    }
+                }
+                if (!conflict) {
+                    break;
+                }
+                chosenOff += bAlign;
+            }
+            offset = chosenOff + (bSd->isPodForLayout ? bSize : bData);
+            dataSize = std::max(dataSize, chosenOff + bData);
+            maxAlign = std::max(maxAlign, bAlign);
+        }
+
+        appendBaseSubobjects(bSd, chosenOff, sd->bases[i].access, false);
+        recordEmptySubobjectPlacements(bSd, chosenOff, occupiedEmptyOffsets);
+    }
+
+    // [SysV AMD64 ABI §3.1.2] Step 3: Allocate own data members and bit-fields.
+    uint64_t bfUnitOffset = 0;
+    uint64_t bfUnitBytes = 0;
+    uint32_t bfNextBit = 0;
+    bool inBitfieldUnit = false;
+
+    for (StructField& field : ownFields) {
+        auto [sz, al] = typeSizeAndAlign(field.type);
+        sz = std::max<uint64_t>(1, sz);
+        if (field.alignAsBytes > al) {
+            al = field.alignAsBytes;
+        }
+        if (sd->isPacked) {
+            al = 1;
+        }
+
+        if (field.bitfieldWidth != nullptr) {
+            int64_t widthVal = 0;
+            if (!evalConstExpr(field.bitfieldWidth, widthVal) || widthVal < 0) {
+                diagnostics_.emitError(DiagnosticId::TypeMismatch, sd->location, field.name);
+                return false;
+            }
+            field.isBitfield = true;
+            field.bitfieldWidthBits = static_cast<uint32_t>(widthVal);
+            if (widthVal == 0) {
+                if (inBitfieldUnit) {
+                    offset = std::max(offset, bfUnitOffset + bfUnitBytes);
+                }
+                offset = alignUp(offset, al);
+                field.offsetBytes = offset;
+                field.bitOffset = 0;
+                dataSize = std::max(dataSize, offset);
+                inBitfieldUnit = false;
+                continue;
+            }
+            if (inBitfieldUnit && sz <= bfUnitBytes && (bfNextBit + static_cast<uint32_t>(widthVal)) <= (bfUnitBytes * 8u)) {
+                field.offsetBytes = bfUnitOffset;
+                field.bitOffset = bfNextBit;
+                bfNextBit += static_cast<uint32_t>(widthVal);
+                dataSize = std::max(dataSize, bfUnitOffset + ((bfNextBit + 7u) / 8u));
+            } else {
+                const uint64_t unitOff = sd->isPacked ? offset : alignUp(offset, al);
+                bfUnitOffset = unitOff;
+                bfUnitBytes = sz;
+                bfNextBit = static_cast<uint32_t>(widthVal);
+                inBitfieldUnit = true;
+                field.offsetBytes = unitOff;
+                field.bitOffset = 0;
+                offset = unitOff + sz;
+                dataSize = std::max(dataSize, unitOff + ((bfNextBit + 7u) / 8u));
+            }
+            if (!field.name.empty()) {
+                maxAlign = std::max(maxAlign, al);
+            }
+            continue;
+        }
+
+        inBitfieldUnit = false;
+        const StructDecl* fieldSd = (field.type.base == BaseTypeKind::Struct && !field.type.isPointer() && !field.type.isReference)
+            ? (structs_.contains(field.type.structName) ? structs_.at(field.type.structName) : nullptr)
+            : nullptr;
+
+        if (sd->isUnion) {
+            field.offsetBytes = 0;
+            offset = std::max(offset, sz);
+            dataSize = std::max(dataSize, offset);
+            maxAlign = std::max(maxAlign, al);
+            continue;
+        }
+
+        if (field.noUniqueAddress && fieldSd != nullptr && fieldSd->isEmpty) {
+            uint64_t chosenOff = 0;
+            while (hasEmptyOffsetConflict(occupiedEmptyOffsets, fieldSd->qualifiedName, chosenOff)) {
+                chosenOff += al;
+            }
+            field.offsetBytes = chosenOff;
+            occupiedEmptyOffsets.emplace_back(fieldSd->qualifiedName, chosenOff);
+            dataSize = std::max(dataSize, chosenOff + 1);
+            if (chosenOff > 0) {
+                offset = std::max(offset, chosenOff + 1);
+            }
+            maxAlign = std::max(maxAlign, al);
+            continue;
+        }
+
+        offset = sd->isPacked ? offset : alignUp(offset, al);
+        field.offsetBytes = offset;
+        const uint64_t advanceSz = (field.noUniqueAddress && fieldSd != nullptr && !fieldSd->isPodForLayout)
+            ? std::max<uint64_t>(1, fieldSd->dataSizeBytes)
+            : sz;
+        if (fieldSd != nullptr) {
+            recordEmptySubobjectPlacements(fieldSd, field.offsetBytes, occupiedEmptyOffsets);
+        }
+        offset += advanceSz;
+        dataSize = std::max(dataSize, offset);
+        maxAlign = std::max(maxAlign, al);
+    }
+
+    sd->nvAlignBytes = sd->isPacked ? 1 : maxAlign;
+    sd->dataSizeBytes = std::max(offset, dataSize);
+    if (sd->isEmpty) {
+        sd->nvSizeBytes = 1;
+    } else if (sd->isPacked) {
+        sd->nvSizeBytes = std::max<uint64_t>(1, sd->dataSizeBytes);
+    } else {
+        sd->nvSizeBytes = alignUp(sd->dataSizeBytes, sd->nvAlignBytes);
+        if (sd->nvSizeBytes == 0) {
+            sd->nvSizeBytes = 1;
+        }
+    }
+
+    // [Itanium C++ ABI §2.4] Step 4: Place deduplicated virtual base subobjects.
+    uint64_t fullDataSize = sd->dataSizeBytes;
+    uint64_t fullMaxAlign = sd->nvAlignBytes;
+    for (const std::string& vbName : vbaseOrder) {
+        const StructDecl* vbSd = structs_.at(vbName);
+        const uint64_t vbAlign = std::max<uint64_t>(1, vbSd->nvAlignBytes);
+        const uint64_t vbSize = vbSd->nvSizeBytes > 0 ? vbSd->nvSizeBytes : vbSd->sizeBytes;
+        uint64_t vbOff = sd->isPacked ? fullDataSize : alignUp(fullDataSize, vbAlign);
+        if (vbSd->isEmpty) {
+            vbOff = 0;
+            while (hasEmptyOffsetConflict(occupiedEmptyOffsets, vbSd->qualifiedName, vbOff)) {
+                vbOff += vbAlign;
+            }
+            fullDataSize = std::max(fullDataSize, vbOff + 1);
+        } else {
+            fullDataSize = vbOff + (vbSd->isPodForLayout ? vbSize : vbSd->dataSizeBytes);
+            fullMaxAlign = std::max(fullMaxAlign, vbAlign);
+        }
+        recordEmptySubobjectPlacements(vbSd, vbOff, occupiedEmptyOffsets);
+
+        AccessSpecifier vbAccess = AccessSpecifier::Public;
+        for (const BaseClassSpec& bs : sd->bases) {
+            if (bs.baseName == vbName) {
+                vbAccess = bs.access;
+                break;
+            }
+        }
+        BaseSubobjectInfo vbInfo;
+        vbInfo.baseQualifiedName = vbName;
+        vbInfo.directParentName = sd->qualifiedName;
+        vbInfo.offsetBytes = vbOff;
+        vbInfo.sizeBytes = vbSize;
+        vbInfo.alignBytes = vbAlign;
+        vbInfo.effectiveAccess = vbAccess;
+        vbInfo.isVirtual = true;
+        vbInfo.isEmpty = vbSd->isEmpty;
+        sd->virtualBases.push_back(std::move(vbInfo));
+        sd->vbaseOffsetEntries.emplace_back(vbName, vbOff);
+    }
+
+    if (sd->virtualBases.empty()) {
+        sd->alignBytes = sd->nvAlignBytes;
+        sd->sizeBytes = sd->nvSizeBytes;
+    } else if (sd->isPacked) {
+        sd->alignBytes = 1;
+        sd->sizeBytes = std::max<uint64_t>(1, fullDataSize);
+    } else {
+        sd->alignBytes = fullMaxAlign;
+        sd->sizeBytes = std::max<uint64_t>(1, alignUp(fullDataSize, sd->alignBytes));
+    }
+
+    // Step 5: Assemble flattened field list preserving exact complete-object byte offsets.
+    std::vector<StructField> flattened;
+    for (size_t i = 0; i < sd->bases.size(); ++i) {
+        if (sd->bases[i].isVirtual) {
+            continue;
+        }
+        const StructDecl* bSd = structs_.at(sd->bases[i].baseName);
+        uint64_t directOffset = 0;
+        for (const BaseSubobjectInfo& sub : sd->baseSubobjects) {
+            if (sub.baseQualifiedName == bSd->qualifiedName && sub.directParentName == sd->qualifiedName) {
+                directOffset = sub.offsetBytes;
+                break;
+            }
+        }
+        const size_t nvLimit = std::min(bSd->ownFieldEndIndex, bSd->fields.size());
+        for (size_t fi = 0; fi < nvLimit; ++fi) {
+            StructField bf = bSd->fields[fi];
+            bf.offsetBytes += directOffset;
+            bf.access = combineAccess(sd->bases[i].access, bf.access);
+            flattened.push_back(std::move(bf));
+        }
+    }
+    sd->ownFieldStartIndex = flattened.size();
+    for (const StructField& f : ownFields) {
+        if (f.isBitfield && f.name.empty()) {
+            continue;
+        }
+        flattened.push_back(f);
+    }
+    sd->ownFieldEndIndex = flattened.size();
+    for (const BaseSubobjectInfo& vb : sd->virtualBases) {
+        const StructDecl* vbSd = structs_.at(vb.baseQualifiedName);
+        const size_t vbEnd = std::min(vbSd->ownFieldEndIndex, vbSd->fields.size());
+        for (size_t fi = 0; fi < vbEnd; ++fi) {
+            StructField vf = vbSd->fields[fi];
+            vf.offsetBytes += vb.offsetBytes;
+            vf.access = combineAccess(vb.effectiveAccess, vf.access);
+            flattened.push_back(std::move(vf));
+        }
+    }
+    sd->fields = std::move(flattened);
+
+    // Determine RAII destructor requirement and synthesize implicit ~T() if needed.
+    bool needsDtor = (sd->destructor != nullptr);
+    for (const BaseClassSpec& bs : sd->bases) {
+        if (const auto bit = structs_.find(bs.baseName); bit != structs_.end() && bit->second != nullptr && bit->second->hasDestructor) {
+            needsDtor = true;
+        }
+    }
+    for (const BaseSubobjectInfo& vb : sd->virtualBases) {
+        if (const auto bit = structs_.find(vb.baseQualifiedName); bit != structs_.end() && bit->second != nullptr && bit->second->hasDestructor) {
+            needsDtor = true;
+        }
+    }
+    for (const StructField& f : sd->fields) {
+        if (f.type.base == BaseTypeKind::Struct && !f.type.isPointer() && !f.type.isReference) {
+            const auto fit = structs_.find(f.type.structName);
+            if (fit != structs_.end() && fit->second != nullptr) {
+                layoutStruct(fit->second);
+                if (fit->second->hasDestructor) {
+                    needsDtor = true;
+                }
+            }
+        }
+    }
+    sd->hasDestructor = needsDtor;
+    if (sd->hasDestructor && sd->destructor == nullptr && tu_ != nullptr) {
+        auto dtorOwned = std::make_unique<FunctionDecl>();
+        FunctionDecl* dtor = dtorOwned.get();
+        dtor->location = sd->location;
+        dtor->name = "~" + sd->name;
+        dtor->qualifiedName = sd->qualifiedName + "::" + dtor->name;
+        dtor->returnRichType = Type::fromTypeKind(TypeKind::Void);
+        dtor->returnType = TypeKind::Void;
+        dtor->isDestructor = true;
+        dtor->isMemberMethod = true;
+        dtor->ownerStruct = sd->qualifiedName;
+        auto bodyOwned = std::make_unique<CompoundStmt>();
+        bodyOwned->location = sd->location;
+        dtor->body = bodyOwned.get();
+        if (!sd->baseStructName.empty()) {
+            const auto bit = structs_.find(sd->baseStructName);
+            if (bit != structs_.end() && bit->second != nullptr && bit->second->destructor != nullptr
+                && bit->second->destructor->isVirtual) {
+                dtor->isVirtual = true;
+                dtor->vtableSlot = bit->second->destructor->vtableSlot;
+                if (dtor->vtableSlot >= 0 && static_cast<size_t>(dtor->vtableSlot) < sd->vtableMethods.size()) {
+                    sd->vtableMethods[static_cast<size_t>(dtor->vtableSlot)] = dtor;
+                }
+            }
+        }
+        sd->destructor = dtor;
+        sd->methods.push_back(dtor);
+        FunctionSignature dtorSig {
+            dtor->returnRichType, { }, LinkageKind::CPlusPlus, true, false, true, sd->qualifiedName, dtor, false
+        };
+        overloads_[dtor->qualifiedName].push_back(dtorSig);
+        functions_[dtor->qualifiedName] = std::move(dtorSig);
+        tu_->synthesizedNodes.push_back(std::move(bodyOwned));
+        tu_->synthesizedNodes.push_back(std::move(dtorOwned));
+    }
+
+    // [ISO/IEC 14882:2024 §11.7.4] Recompute abstract status across primary, secondary, and virtual base subobjects.
+    auto matchesPureVirtual = [](const FunctionDecl* cand, const FunctionDecl* pureVm) -> bool {
+        if (cand == nullptr || pureVm == nullptr) {
+            return false;
+        }
+        const bool bothDtors = cand->isDestructor && pureVm->isDestructor;
+        return bothDtors || (cand->name == pureVm->name && classParamsMatch(pureVm->params, cand->params));
+    };
+    auto inheritsVirtualBase = [](const StructDecl* subSd, const std::string& vbName) -> bool {
+        if (subSd == nullptr) {
+            return false;
+        }
+        for (const BaseSubobjectInfo& subVb : subSd->virtualBases) {
+            if (subVb.baseQualifiedName == vbName) {
+                return true;
+            }
+        }
+        return false;
+    };
+    auto isPureVirtualOverriddenInVirtualBase = [&](const FunctionDecl* pureVm, const std::string& vbName) -> bool {
+        for (const FunctionDecl* m : sd->methods) {
+            if (matchesPureVirtual(m, pureVm)) {
+                return !m->isPureVirtual;
+            }
+        }
+        for (const BaseSubobjectInfo& sub : sd->baseSubobjects) {
+            const auto sit = structs_.find(sub.baseQualifiedName);
+            const StructDecl* subSd = (sit != structs_.end()) ? sit->second : nullptr;
+            if (!inheritsVirtualBase(subSd, vbName)) {
+                continue;
+            }
+            for (const FunctionDecl* m : subSd->methods) {
+                if (matchesPureVirtual(m, pureVm) && !m->isPureVirtual) {
+                    return true;
+                }
+            }
+        }
+        for (const BaseSubobjectInfo& otherVb : sd->virtualBases) {
+            const auto sit = structs_.find(otherVb.baseQualifiedName);
+            const StructDecl* subSd = (sit != structs_.end()) ? sit->second : nullptr;
+            if (!inheritsVirtualBase(subSd, vbName)) {
+                continue;
+            }
+            for (const FunctionDecl* m : subSd->methods) {
+                if (matchesPureVirtual(m, pureVm) && !m->isPureVirtual) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    sd->isAbstract = false;
+    for (const FunctionDecl* vm : sd->vtableMethods) {
+        if (vm != nullptr && vm->isPureVirtual) {
+            sd->isAbstract = true;
+            break;
+        }
+    }
+    if (!sd->isAbstract) {
+        for (const auto& secVtbl : sd->secondaryVtables) {
+            for (const FunctionDecl* vm : secVtbl) {
+                if (vm == nullptr || !vm->isPureVirtual) {
+                    continue;
+                }
+                if (vm->isDestructor && sd->destructor != nullptr && !sd->destructor->isPureVirtual) {
+                    continue;
+                }
+                sd->isAbstract = true;
+                break;
+            }
+            if (sd->isAbstract) {
+                break;
+            }
+        }
+    }
+    if (!sd->isAbstract) {
+        for (const BaseSubobjectInfo& vb : sd->virtualBases) {
+            const auto vbit = structs_.find(vb.baseQualifiedName);
+            const StructDecl* vbSd = (vbit != structs_.end()) ? vbit->second : nullptr;
+            if (vbSd == nullptr) {
+                continue;
+            }
+            for (const FunctionDecl* vm : vbSd->vtableMethods) {
+                if (vm != nullptr && vm->isPureVirtual && !isPureVirtualOverriddenInVirtualBase(vm, vb.baseQualifiedName)) {
+                    sd->isAbstract = true;
+                    break;
+                }
+            }
+            if (sd->isAbstract) {
+                break;
+            }
+            for (const auto& secVtbl : vbSd->secondaryVtables) {
+                for (const FunctionDecl* vm : secVtbl) {
+                    if (vm != nullptr && vm->isPureVirtual && !isPureVirtualOverriddenInVirtualBase(vm, vb.baseQualifiedName)) {
+                        sd->isAbstract = true;
+                        break;
+                    }
+                }
+                if (sd->isAbstract) {
+                    break;
+                }
+            }
+            if (sd->isAbstract) {
+                break;
+            }
+        }
+    }
+
+    for (VarDeclStmt* sc : sd->staticConstants) {
+        if (sc->name.starts_with("__type_alias__:")) {
+            const std::string aliasShort = sc->name.substr(15);
+            aliases_[sd->qualifiedName + "::" + aliasShort] = resolveType(sc->richType, { });
+            continue;
+        }
+        sc->richType = resolveType(sc->richType, { });
+        if (sc->initializer != nullptr) {
+            if (!analyzeExpr(sc->initializer)) {
+                return false;
+            }
+            int64_t val = 0;
+            if (evalConstExpr(sc->initializer, val)) {
+                constants_[sd->qualifiedName + "::" + sc->name] = val;
+            }
+        }
+    }
+
+    return true;
+}
+
+void Sema::declareImplicitSpecialMembers(StructDecl* sd)
+{
+    if (sd == nullptr) {
+        return;
+    }
+
+    sd->hasUserDeclaredDtor = (sd->destructor != nullptr && sd->destructor->body != nullptr && !sd->destructor->isDeleted);
+    for (const FunctionDecl* m : sd->methods) {
+        if (m == nullptr) {
+            continue;
+        }
+        if (m->isConstructor) {
+            sd->hasUserDeclaredCtor = true;
+            bool isMove = false;
+            if (isCopyOrMoveCtor(m, sd->qualifiedName, isMove)) {
+                if (isMove) {
+                    sd->hasUserDeclaredMoveCtor = true;
+                } else {
+                    sd->hasUserDeclaredCopyCtor = true;
+                }
+            }
+        } else if (m->name == "operator=") {
+            bool isMove = false;
+            if (isCopyOrMoveAssign(m, sd->qualifiedName, isMove)) {
+                if (isMove) {
+                    sd->hasUserDeclaredMoveAssign = true;
+                } else {
+                    sd->hasUserDeclaredCopyAssign = true;
+                }
+            }
+        }
+    }
+
+    // [ISO/IEC 14882:2024 §11.4.5.3] User-declared move operations implicitly delete copy operations.
+    sd->defaultCtorDeleted = sd->hasUserDeclaredCtor;
+    for (const FunctionDecl* m : sd->methods) {
+        if (m != nullptr && m->isConstructor && m->params.empty()) {
+            sd->defaultCtorDeleted = m->isDeleted;
+            break;
+        }
+    }
+
+    sd->copyCtorDeleted = (sd->hasUserDeclaredMoveCtor || sd->hasUserDeclaredMoveAssign) && !sd->hasUserDeclaredCopyCtor;
+    sd->copyAssignDeleted = (sd->hasUserDeclaredMoveCtor || sd->hasUserDeclaredMoveAssign) && !sd->hasUserDeclaredCopyAssign;
+    sd->moveCtorDeleted = sd->hasUserDeclaredCopyCtor || sd->hasUserDeclaredCopyAssign || sd->hasUserDeclaredDtor;
+    sd->moveAssignDeleted = sd->hasUserDeclaredCopyCtor || sd->hasUserDeclaredCopyAssign || sd->hasUserDeclaredDtor;
+
+    for (const FunctionDecl* m : sd->methods) {
+        if (m == nullptr || !m->isDeleted) {
+            continue;
+        }
+        bool isMove = false;
+        if (m->isConstructor && isCopyOrMoveCtor(m, sd->qualifiedName, isMove)) {
+            if (isMove) {
+                sd->moveCtorDeleted = true;
+            } else {
+                sd->copyCtorDeleted = true;
+            }
+        } else if (m->name == "operator=" && isCopyOrMoveAssign(m, sd->qualifiedName, isMove)) {
+            if (isMove) {
+                sd->moveAssignDeleted = true;
+            } else {
+                sd->copyAssignDeleted = true;
+            }
+        }
+    }
+
+    // Synthesize forwarding constructors imported by `using Base::Base;`.
+    if (tu_ == nullptr) {
+        return;
+    }
+    for (const UsingDecl* mud : sd->memberUsings) {
+        if (mud == nullptr || mud->isDirective || mud->scopes.empty()) {
+            continue;
+        }
+        std::string rawBase;
+        for (size_t i = 0; i < mud->scopes.size(); ++i) {
+            if (i > 0) {
+                rawBase.append("::");
+            }
+            rawBase.append(mud->scopes[i]);
+        }
+        std::string targetBase;
+        std::string sgBase;
+        if (scopeGraph_.resolveTypeName(rawBase, mud->enclosingNamespaces, { }, sgBase) && structs_.contains(sgBase)) {
+            targetBase = structs_.at(sgBase)->qualifiedName;
+        } else if (const auto rbit = structs_.find(rawBase); rbit != structs_.end() && rbit->second != nullptr) {
+            targetBase = rbit->second->qualifiedName;
+        }
+        const auto bit = structs_.find(targetBase);
+        if (bit == structs_.end() || bit->second == nullptr || mud->name != bit->second->name) {
+            continue;
+        }
+        const auto ovIt = overloads_.find(targetBase + "::__ctor");
+        if (ovIt == overloads_.end()) {
+            continue;
+        }
+        for (const FunctionSignature& baseSig : ovIt->second) {
+            if (baseSig.decl == nullptr) {
+                continue;
+            }
+            bool isMove = false;
+            if (isCopyOrMoveCtor(baseSig.decl, targetBase, isMove) && baseSig.decl->params.size() == 1) {
+                continue;
+            }
+            bool alreadyDeclared = false;
+            for (const FunctionDecl* dm : sd->methods) {
+                if (dm != nullptr && dm->isConstructor && classParamsMatch(dm->params, baseSig.decl->params)) {
+                    alreadyDeclared = true;
+                    break;
+                }
+            }
+            if (alreadyDeclared) {
+                continue;
+            }
+
+            auto inhOwned = std::make_unique<FunctionDecl>();
+            FunctionDecl* inh = inhOwned.get();
+            inh->location = mud->location;
+            inh->name = sd->name;
+            inh->qualifiedName = sd->qualifiedName + "::" + sd->name;
+            inh->returnRichType = Type::fromTypeKind(TypeKind::Void);
+            inh->returnType = TypeKind::Void;
+            inh->isConstructor = true;
+            inh->isMemberMethod = true;
+            inh->access = baseSig.decl->access;
+            inh->ownerStruct = sd->qualifiedName;
+            inh->scopeNamespaces = sd->methods.empty() ? mud->enclosingNamespaces : sd->methods[0]->scopeNamespaces;
+            inh->params = baseSig.decl->params;
+
+            MemberInit baseInit;
+            baseInit.memberName = targetBase;
+            for (size_t pi = 0; pi < inh->params.size(); ++pi) {
+                if (inh->params[pi].name.empty()) {
+                    inh->params[pi].name = "__inh_p" + std::to_string(pi);
+                }
+                auto argOwned = std::make_unique<DeclRefExpr>();
+                argOwned->location = mud->location;
+                argOwned->name = inh->params[pi].name;
+                DeclRefExpr* argRaw = argOwned.get();
+                tu_->synthesizedNodes.push_back(std::move(argOwned));
+                baseInit.args.push_back(argRaw);
+            }
+            if (!baseInit.args.empty()) {
+                baseInit.value = baseInit.args[0];
+            }
+            inh->memberInits.push_back(std::move(baseInit));
+
+            auto bodyOwned = std::make_unique<CompoundStmt>();
+            bodyOwned->location = mud->location;
+            inh->body = bodyOwned.get();
+
+            sd->methods.push_back(inh);
+            FunctionSignature sig {
+                inh->returnRichType,
+                baseSig.paramTypes,
+                inh->linkage,
+                true,
+                inh->isConstexpr || inh->isConsteval,
+                true,
+                sd->qualifiedName,
+                inh,
+                false
+            };
+            overloads_[inh->qualifiedName].push_back(sig);
+            overloads_[sd->qualifiedName + "::__ctor"].push_back(sig);
+            functions_[inh->qualifiedName + "#" + std::to_string(sig.paramTypes.size())] = std::move(sig);
+            tu_->synthesizedNodes.push_back(std::move(bodyOwned));
+            tu_->synthesizedNodes.push_back(std::move(inhOwned));
+        }
+    }
+}
+
+} // namespace compiler

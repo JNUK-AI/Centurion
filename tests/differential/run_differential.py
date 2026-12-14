@@ -764,6 +764,127 @@ PHASE4_CASES = [
         False,
         False,
     ),
+    (
+        "m32_layout_ebo_bitfield_union",
+        "#include <cstddef>\n"
+        "struct Empty1 {};\n"
+        "struct Empty2 {};\n"
+        "struct EboPair : Empty1, Empty2 { int x; };\n"
+        "struct SameEmptyHolder {\n"
+        "  [[no_unique_address]] Empty1 a;\n"
+        "  [[no_unique_address]] Empty1 b;\n"
+        "};\n"
+        "union Packet { int i; unsigned char bytes[4]; };\n"
+        "struct Bits {\n"
+        "  unsigned int low : 3;\n"
+        "  int mid : 5;\n"
+        "  unsigned int : 0;\n"
+        "  unsigned int high : 4;\n"
+        "  int tail;\n"
+        "};\n"
+        "int main() {\n"
+        "  EboPair ep;\n"
+        "  ep.x = 7;\n"
+        "  SameEmptyHolder sh;\n"
+        "  Packet pk;\n"
+        "  pk.i = 0x12345678;\n"
+        "  Bits bf { 5, -3, 9, 11 };\n"
+        "  return static_cast<int>(sizeof(ep) + sizeof(sh) + sizeof(bf) + offsetof(Bits, tail)\n"
+        "      + pk.bytes[0] + bf.low + bf.mid + bf.high + bf.tail + ep.x);\n"
+        "}\n",
+        True,
+        True,
+    ),
+    (
+        "m32_multi_virtual_diamond",
+        "struct A {\n"
+        "  long a;\n"
+        "  A(long v) : a(v) {}\n"
+        "  virtual long getA() const { return a; }\n"
+        "};\n"
+        "struct B {\n"
+        "  long b;\n"
+        "  B(long v) : b(v) {}\n"
+        "  virtual long getB() const { return b; }\n"
+        "};\n"
+        "struct C : A, B {\n"
+        "  long c;\n"
+        "  C(long va, long vb, long vc) : A(va), B(vb), c(vc) {}\n"
+        "  long getA() const override { return a + c; }\n"
+        "  long getB() const override { return b + c; }\n"
+        "};\n"
+        "struct VBase {\n"
+        "  long vx;\n"
+        "  VBase(long v) : vx(v) {}\n"
+        "};\n"
+        "struct VLeft : virtual VBase {\n"
+        "  long lx;\n"
+        "  VLeft(long v, long l) : VBase(v), lx(l) {}\n"
+        "};\n"
+        "struct VRight : virtual VBase {\n"
+        "  long rx;\n"
+        "  VRight(long v, long r) : VBase(v), rx(r) {}\n"
+        "};\n"
+        "struct Diamond : VLeft, VRight {\n"
+        "  Diamond(long v, long l, long r) : VBase(v), VLeft(0, l), VRight(0, r) {}\n"
+        "};\n"
+        "int main() {\n"
+        "  C obj(10, 20, 5);\n"
+        "  A* pa = &obj;\n"
+        "  B* pb = &obj;\n"
+        "  Diamond d(7, 11, 13);\n"
+        "  VBase* p1 = static_cast<VLeft*>(&d);\n"
+        "  VBase* p2 = static_cast<VRight*>(&d);\n"
+        "  int sameVb = (p1 == p2 && static_cast<C*>(pb) == &obj) ? 1 : 0;\n"
+        "  return static_cast<int>(pa->getA() + pb->getB() + d.vx + d.lx + d.rx + sameVb);\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "m32_delegating_inheriting_friends",
+        "class Vault {\n"
+        "private:\n"
+        "  int secret;\n"
+        "  friend int readVault(const Vault& v);\n"
+        "  friend class Inspector;\n"
+        "public:\n"
+        "  class Key {\n"
+        "  public:\n"
+        "    int peek(const Vault& v) const { return v.secret + 1; }\n"
+        "  };\n"
+        "  Vault(int s) : secret(s) {}\n"
+        "};\n"
+        "class Inspector {\n"
+        "public:\n"
+        "  int read(const Vault& v) const { return v.secret; }\n"
+        "};\n"
+        "int readVault(const Vault& v) { return v.secret; }\n"
+        "struct Base {\n"
+        "  int x;\n"
+        "  int y;\n"
+        "  Base(int a, int b) : x(a), y(b) {}\n"
+        "};\n"
+        "struct Derived : Base { using Base::Base; };\n"
+        "struct Deleg {\n"
+        "  int a;\n"
+        "  int b;\n"
+        "  Deleg(int x) : Deleg(x, 12) {}\n"
+        "  Deleg(int x, int y) : a(x), b(y) {}\n"
+        "};\n"
+        "int fA() { struct Local { int v() const { return 3; } }; Local l; return l.v(); }\n"
+        "int fB() { struct Local { int v() const { return 4; } }; Local l; return l.v(); }\n"
+        "int main() {\n"
+        "  Vault v(10);\n"
+        "  Inspector ins;\n"
+        "  Vault::Key k;\n"
+        "  Derived drv(5, 6);\n"
+        "  Deleg dlg(8);\n"
+        "  return readVault(v) + ins.read(v) + k.peek(v) + drv.x + drv.y + dlg.a + dlg.b + fA() + fB();\n"
+        "}\n",
+        False,
+        False,
+    ),
 ]
 
 

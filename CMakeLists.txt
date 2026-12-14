@@ -54,6 +54,7 @@ add_library(compiler_sema STATIC
     src/sema/Sema.cpp
     src/sema/SemaLookup.cpp
     src/sema/SemaOverload.cpp
+    src/sema/SemaClass.cpp
 )
 target_link_libraries(compiler_sema PUBLIC compiler_options compiler_parse compiler_target compiler_diag)
 
@@ -126,6 +127,11 @@ add_executable(test_sema_lookup_overload tests/unit/test_sema_lookup_overload.cp
 target_link_libraries(test_sema_lookup_overload PRIVATE compiler_driver)
 target_compile_definitions(test_sema_lookup_overload PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
 add_test(NAME unit.sema_lookup_overload COMMAND test_sema_lookup_overload)
+
+add_executable(test_sema_class_model tests/unit/test_sema_class_model.cpp)
+target_link_libraries(test_sema_class_model PRIVATE compiler_driver)
+target_compile_definitions(test_sema_class_model PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
+add_test(NAME unit.sema_class_model COMMAND test_sema_class_model)
 
 add_executable(test_ssa_verifier tests/unit/test_ssa_verifier.cpp)
 target_link_libraries(test_ssa_verifier PRIVATE compiler_ssa compiler_hir compiler_sema compiler_parse compiler_lex compiler_target compiler_diag)

@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace compiler {
@@ -521,6 +522,8 @@ private:
     bool parsingExport_ { false }; ///< True when parsing inside a C++23 module export declaration.
     bool insideAnonNamespace_ { false }; ///< True while inside an anonymous namespace block.
     uint32_t anonRecordCounter_ { 0 }; ///< Monotonic counter for unnamed struct and union names.
+    uint64_t localClassCounter_ { 0 }; ///< Monotonic counter for unique local class scopes.
+    std::vector<std::unordered_map<std::string, std::string>> localTypeScopes_; ///< Block-scoped local type aliases.
 };
 
 } // namespace compiler

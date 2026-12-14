@@ -118,6 +118,13 @@ namespace {
         if (const auto* cast = dynamic_cast<const CastExpr*>(expr)) {
             return verifyExpr(cast->expr, diag);
         }
+        if (const auto* off = dynamic_cast<const OffsetofExpr*>(expr)) {
+            if (off->memberPath.empty()) {
+                diag.emitError(DiagnosticId::VerifierFailure, off->location, "Empty OffsetofExpr member path");
+                return false;
+            }
+            return true;
+        }
         if (const auto* sz = dynamic_cast<const SizeofExpr*>(expr)) {
             if (sz->isPackSize) {
                 if (sz->packName.empty()) {

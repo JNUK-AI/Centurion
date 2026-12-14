@@ -67,3 +67,7 @@ using max_align_t = long double;
 #ifndef NULL
 #define NULL 0L
 #endif
+
+#ifndef offsetof
+#define offsetof(type, member) __builtin_offsetof(type, member)
+#endif

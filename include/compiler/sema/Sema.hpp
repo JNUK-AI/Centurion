@@ -150,6 +150,63 @@ private:
     bool isDerivedFrom(const std::string& derivedStruct, const std::string& baseStruct) const;
 
     /**
+     * @brief Compute unique subobject byte offset and effective path access from derived to base.
+     * @param derivedStruct Derived class qualified name.
+     * @param baseStruct Target base class qualified name.
+     * @param outOffset Output byte offset relative to complete object.
+     * @param outAmbiguous Output flag set true when multiple non-virtual paths reach baseStruct.
+     * @param outAccess Output most restrictive inheritance access along the winning path.
+     * @return True when baseStruct is an unambiguous base of derivedStruct.
+     */
+    bool findBaseSubobjectOffset(
+        const std::string& derivedStruct,
+        const std::string& baseStruct,
+        uint64_t& outOffset,
+        bool& outAmbiguous,
+        AccessSpecifier& outAccess) const;
+
+    /**
+     * @brief Resolve a non-static data member inside a class and its bases.
+     * @param sd Enclosing or receiver class declaration.
+     * @param memberName Unqualified field identifier.
+     * @param outField Output resolved StructField copy with complete-object offset.
+     * @param outAmbiguous Output flag set true when distinct base paths declare memberName.
+     * @return True when a single unambiguous member field matches.
+     */
+    bool resolveFieldLookup(
+        const StructDecl* sd,
+        const std::string& memberName,
+        StructField& outField,
+        bool& outAmbiguous) const;
+
+    /**
+     * @brief Test if active function or class context is a friend of ownerStruct.
+     * @param ownerStruct Target class granting friendship or owning a member.
+     * @return True when friendship or enclosing-class access applies.
+     */
+    bool isFriendOf(const std::string& ownerStruct) const;
+
+    /**
+     * @brief Enforce C++ class access control on a member reference or call.
+     * @param ownerStruct Declaring struct qualified name.
+     * @param access Declared access specifier on the member.
+     * @param loc Source location for access-violation diagnostics.
+     * @param detail Symbol detail string for diagnostics.
+     * @return True when active context can access the member.
+     */
+    bool checkMemberAccess(
+        const std::string& ownerStruct,
+        AccessSpecifier access,
+        SourceLocation loc,
+        const std::string& detail) const;
+
+    /**
+     * @brief Populate Rule of 0/3/5 special-member flags and synthesize inherited constructors.
+     * @param sd Struct declaration after method registration.
+     */
+    void declareImplicitSpecialMembers(StructDecl* sd);
+
+    /**
      * @brief Compute inheritance hop distance between derivedStruct and baseStruct.
      * @param derivedStruct Qualified name of derived class or struct.
      * @param baseStruct Qualified name of candidate base class or struct.
@@ -357,6 +414,7 @@ private:
     ScopeGraph scopeGraph_; ///< Hierarchical namespace, inline, alias, using, and friend graph.
     std::vector<std::string> activeNamespaces_; ///< Enclosing namespaces of current function.
     std::string activeStruct_; ///< Enclosing struct qualified name inside a member method.
+    std::string activeFunction_; ///< Enclosing function qualified name during analysis.
     int loopDepth_ { 0 }; ///< Current loop nesting depth for break/continue validation.
     int switchDepth_ { 0 }; ///< Current switch nesting depth for break validation.
     std::unordered_set<std::string> functionLabels_; ///< Declared goto labels in active function.

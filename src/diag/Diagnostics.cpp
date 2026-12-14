@@ -118,6 +118,10 @@ std::string_view DiagnosticsEngine::templateFor(DiagnosticId id)
         return "Caller cannot access an unexported symbol from an imported module.";
     case DiagnosticId::InvalidCoroutine:
         return "Coroutine return type lacks a valid promise_type member.";
+    case DiagnosticId::AccessViolation:
+        return "Member access breaks class access control.";
+    case DiagnosticId::AmbiguousMember:
+        return "Member or base class lookup is ambiguous.";
     case DiagnosticId::VerifierFailure:
         return "Internal verifier detected an invalid invariant.";
     }

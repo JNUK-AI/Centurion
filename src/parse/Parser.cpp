@@ -1249,6 +1249,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion)
                 conv->explicitCond = explicitCond;
                 conv->isMemberMethod = true;
                 conv->ownerStruct = sd->qualifiedName;
+                conv->access = currentAccess;
                 conv->scopeNamespaces = namespaceStack_;
                 conv->scopeNamespaces.push_back(sd->qualifiedName);
                 if (!expect(TokenKind::LParen, "(") || !expect(TokenKind::RParen, ")")) {
@@ -1303,6 +1304,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion)
             dtor->isInline = isInline;
             dtor->isConstexpr = isConstexpr;
             dtor->ownerStruct = sd->qualifiedName;
+            dtor->access = currentAccess;
             dtor->scopeNamespaces = namespaceStack_;
             dtor->scopeNamespaces.push_back(sd->qualifiedName);
             if (!expect(TokenKind::LParen, "(") || !expect(TokenKind::RParen, ")")) {
@@ -1344,6 +1346,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion)
             ctor->explicitCond = explicitCond;
             ctor->isMemberMethod = true;
             ctor->ownerStruct = sd->qualifiedName;
+            ctor->access = currentAccess;
             ctor->scopeNamespaces = namespaceStack_;
             ctor->scopeNamespaces.push_back(sd->qualifiedName);
             if (!expect(TokenKind::LParen, "(") || !parseParamList(ctor->params, false)) {
@@ -1359,28 +1362,34 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion)
                     }
                     MemberInit init;
                     init.memberName = advance().lexeme;
-                    if (match(TokenKind::LBrace)) {
-                        if (!check(TokenKind::RBrace)) {
-                            init.value = parseExpression();
-                            if (init.value == nullptr) {
+                    const bool isBraced = match(TokenKind::LBrace);
+                    if (!isBraced && !expect(TokenKind::LParen, "(")) {
+                        return nullptr;
+                    }
+                    const TokenKind closeKind = isBraced ? TokenKind::RBrace : TokenKind::RParen;
+                    const char* closeDetail = isBraced ? "}" : ")";
+                    if (!check(closeKind)) {
+                        while (true) {
+                            Expr* arg = parseExpression();
+                            if (arg == nullptr) {
                                 return nullptr;
                             }
-                        } else {
-                            auto* zeroLit = context_.create<IntLiteralExpr>();
-                            zeroLit->location = current().location;
-                            zeroLit->value = 0;
-                            init.value = zeroLit;
+                            init.args.push_back(arg);
+                            if (!match(TokenKind::Comma)) {
+                                break;
+                            }
                         }
-                        if (!expect(TokenKind::RBrace, "}")) {
-                            return nullptr;
-                        }
-                    } else if (expect(TokenKind::LParen, "(")) {
-                        init.value = parseExpression();
-                        if (init.value == nullptr || !expect(TokenKind::RParen, ")")) {
-                            return nullptr;
-                        }
-                    } else {
+                    }
+                    if (!expect(closeKind, closeDetail)) {
                         return nullptr;
+                    }
+                    if (init.args.empty()) {
+                        auto* zeroLit = context_.create<IntLiteralExpr>();
+                        zeroLit->location = current().location;
+                        zeroLit->value = 0;
+                        init.value = zeroLit;
+                    } else {
+                        init.value = init.args[0];
                     }
                     ctor->memberInits.push_back(std::move(init));
                     if (!match(TokenKind::Comma)) {
@@ -1491,6 +1500,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion)
             method->isNoexcept = fnChunk.isNoexcept;
             method->refQualifier = fnChunk.refQual;
             method->ownerStruct = sd->qualifiedName;
+            method->access = currentAccess;
             method->scopeNamespaces = namespaceStack_;
             if (!isFriend) {
                 method->scopeNamespaces.push_back(sd->qualifiedName);
@@ -2426,6 +2436,14 @@ bool Parser::parseType(Type& outType)
                     full.append("::");
                 }
                 full.append(name);
+                if (scopes.empty()) {
+                    for (auto it = localTypeScopes_.rbegin(); it != localTypeScopes_.rend(); ++it) {
+                        if (const auto lit = it->find(name); lit != it->end()) {
+                            full = lit->second;
+                            break;
+                        }
+                    }
+                }
                 outType.structName = full;
                 outType.templateArgs = std::move(tArgs);
                 outType.hasTemplateArgs = hasArgs;
@@ -2947,15 +2965,18 @@ CompoundStmt* Parser::parseCompoundStmt()
 
     auto* block = context_.create<CompoundStmt>();
     block->location = startLoc;
+    localTypeScopes_.emplace_back();
 
     while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
         Stmt* stmt = parseStatement();
         if (stmt == nullptr) {
+            localTypeScopes_.pop_back();
             return nullptr;
         }
         block->statements.push_back(stmt);
     }
 
+    localTypeScopes_.pop_back();
     if (!expect(TokenKind::RBrace, "}")) {
         return nullptr;
     }
@@ -3123,9 +3144,15 @@ Stmt* Parser::parseStatement()
                     || peekToken(1).kind == TokenKind::Colon || peekToken(1).kind == TokenKind::KwFinal
                     || peekToken(1).kind == TokenKind::KwAlignas))) {
             cursor_ = saved;
+            const std::string localTag = "__local_" + std::to_string(localClassCounter_++);
+            namespaceStack_.push_back(localTag);
             StructDecl* localSd = parseStructDecl(isClass, isUnion);
+            namespaceStack_.pop_back();
             if (localSd == nullptr) {
                 return nullptr;
+            }
+            if (!localTypeScopes_.empty() && !localSd->name.empty()) {
+                localTypeScopes_.back()[localSd->name] = localSd->qualifiedName;
             }
             pendingStructs_.push_back(localSd);
             auto* empty = context_.create<CompoundStmt>();
@@ -4537,6 +4564,34 @@ Expr* Parser::parseUnary()
         return al;
     }
 
+    if (check(TokenKind::Identifier) && current().lexeme == "__builtin_offsetof") {
+        const SourceLocation loc = advance().location;
+        if (!expect(TokenKind::LParen, "(")) {
+            return nullptr;
+        }
+        auto* off = context_.create<OffsetofExpr>();
+        off->location = loc;
+        if (!parseTypeId(off->targetType) || !expect(TokenKind::Comma, ",")) {
+            return nullptr;
+        }
+        if (!check(TokenKind::Identifier)) {
+            reportError(DiagnosticId::ExpectedToken, current().location, "member name");
+            return nullptr;
+        }
+        off->memberPath.push_back(advance().lexeme);
+        while (match(TokenKind::Dot)) {
+            if (!check(TokenKind::Identifier)) {
+                reportError(DiagnosticId::ExpectedToken, current().location, "member name");
+                return nullptr;
+            }
+            off->memberPath.push_back(advance().lexeme);
+        }
+        if (!expect(TokenKind::RParen, ")")) {
+            return nullptr;
+        }
+        return off;
+    }
+
     // C-style cast (Type)unary_expr when parenthesized content is a type followed by ')'.
     if (check(TokenKind::LParen)) {
         const size_t saved = cursor_;
@@ -4896,6 +4951,14 @@ Expr* Parser::parsePrimary()
             fullName.append("::");
         }
         fullName.append(name);
+        if (scopes.empty()) {
+            for (auto it = localTypeScopes_.rbegin(); it != localTypeScopes_.rend(); ++it) {
+                if (const auto lit = it->find(name); lit != it->end()) {
+                    fullName = lit->second;
+                    break;
+                }
+            }
+        }
 
         const bool isTypeInit = std::find(knownTypeNames_.begin(), knownTypeNames_.end(), name) != knownTypeNames_.end()
             || std::find(knownTypeNames_.begin(), knownTypeNames_.end(), fullName) != knownTypeNames_.end();
@@ -4930,7 +4993,7 @@ Expr* Parser::parsePrimary()
         if (scopes.empty() && tArgs.empty() && !hasArgs) {
             auto* ref = context_.create<DeclRefExpr>();
             ref->location = loc;
-            ref->name = std::move(name);
+            ref->name = (fullName != name) ? std::move(fullName) : std::move(name);
             return ref;
         }
 

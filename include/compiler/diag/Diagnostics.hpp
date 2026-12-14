@@ -46,6 +46,8 @@ enum class DiagnosticId {
     ModuleNotFound, ///< Imported C++23 module interface file cannot be found.
     ModulePrivateAccess, ///< External code accesses a non-exported module declaration.
     InvalidCoroutine, ///< Coroutine function lacks valid promise_type contract.
+    AccessViolation, ///< Member access breaks class access control.
+    AmbiguousMember, ///< Member or base class lookup is ambiguous.
     VerifierFailure ///< Internal IR or binary verifier failure.
 };
 
