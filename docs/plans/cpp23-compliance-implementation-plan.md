@@ -135,12 +135,12 @@ Every milestone below follows the exact order required by [AGENTS.md](../../AGEN
 * **Scope:**
   * Full SysV AMD64 eightbyte struct classification (`INTEGER`, `SSE`, `X87`, `MEMORY`, hidden `sret` for >16-byte or non-trivial aggregates) and `va_list` variadic call ABI (`AL` XMM count + register save area).
   * Complete Itanium C++ ABI mangling: substitutions (`S_`, `S0_`, `St`, etc.), template args (`I...E`), return types on function templates, constructors (`C1`/`C2`), destructors (`D0`/`D1`/`D2`), non-virtual/virtual thunks, VTT, and `__vmi_class_type_info` / `__dynamic_cast`.
-  * ELF COMDAT section groups (`SHT_GROUP`) for inline/template deduplication, `.init_array` + `__cxa_atexit` for dynamic global initialization/destruction, and thread-safe static-local guards (`__cxa_guard_acquire`/`release`/`abort`).
+  * ELF COMDAT section groups (`SHT_GROUP`) for inline/template deduplication, `.init_array` + `__cxa_atexit` (provided by `../posixos/build/libc/libc.a`) for dynamic global initialization/destruction, and upgrading [runtime/cxxabi_runtime.cpp](../../runtime/cxxabi_runtime.cpp) (`posixcc_cxxabi.o`) static-local guards (`__cxa_guard_acquire`/`release`/`abort`) to atomic/thread-safe synchronization.
 * **Exit Criteria:** Cross-linking `posixcc` `.o` files with host `clang++`/`g++` passes `abidiff` and differential runtime oracle on structs (1–64 bytes), variadics, diamond inheritance, and `dynamic_cast`.
 
 ### Milestone 4.2: Zero-Cost Exception Unwinding Runtime (`.eh_frame` + LSDA)
 * **UML Contract:** `docs/uml/stage4-exceptions-unwind.puml`.
-* **Files & Symbols:** [HIR.hpp](../../include/compiler/hir/HIR.hpp), [SSA.hpp](../../include/compiler/ssa/SSA.hpp), [X64Machine.cpp](../../src/x64/X64Machine.cpp), [ELF64Writer.cpp](../../src/x64/ELF64Writer.cpp), plus clean-room runtime in `stdlib/` / runtime support.
+* **Files & Symbols:** [HIR.hpp](../../include/compiler/hir/HIR.hpp), [SSA.hpp](../../include/compiler/ssa/SSA.hpp), [X64Machine.cpp](../../src/x64/X64Machine.cpp), [ELF64Writer.cpp](../../src/x64/ELF64Writer.cpp), plus clean-room C++ ABI runtime in [runtime/cxxabi_runtime.cpp](../../runtime/cxxabi_runtime.cpp) (owned by `standard`, not `libc`).
 * **Scope:**
   * Extend `HIRTryStmt` and SSA invoke/landing-pad edges to support multiple ordered `catch` handlers, rethrow, function-try-blocks, and `noexcept` termination.
   * Emit DWARF CFI `.eh_frame` FDEs + `.gcc_except_table` LSDA call-site/action tables.
@@ -152,26 +152,26 @@ Every milestone below follows the exact order required by [AGENTS.md](../../AGEN
 * **Files & Symbols:** [HIR.cpp](../../src/hir/HIR.cpp), [CompilerDriver.cpp](../../src/driver/CompilerDriver.cpp).
 * **Scope:**
   * **Coroutines:** Lower `co_await`/`co_yield`/`co_return` into heap-allocated coroutine state frames (split resume/destroy functions, live-across-suspend spill slots, `promise_type` protocol, symmetric transfer, `unhandled_exception`).
-  * **Modules:** Replace text-stripping `PCM0` in [CompilerDriver.cpp](../../src/driver/CompilerDriver.cpp#L39-L185) with binary AST/symbol BMI serialization supporting global module fragments (`module;`), private module fragments (`module :private;`), module partitions (`:part`), header units (`import <header>;`), and module-linkage ODR isolation.
+  * **Modules:** Replace text-stripping `PCM0` in [CompilerDriver.cpp](../../src/driver/CompilerDriver.cpp#L42-L360) with binary AST/symbol BMI serialization supporting global module fragments (`module;`), private module fragments (`module :private;`), module partitions (`:part`), header units (`import <header>;`), and module-linkage ODR isolation.
 * **Exit Criteria:** `clang-cxx` `module` and GCC `coroutines` positive suites ≥85%; `libc++` `<coroutine>` tests pass on `posixcc`.
 
 ### Milestone 4.4: x86-64 Codegen, Atomics, TLS, Register Allocator & Toolchain
 * **UML Contract:** `docs/uml/stage4-x64-backend-toolchain.puml`.
 * **Files & Symbols:** [X64Machine.hpp](../../include/compiler/x64/X64Machine.hpp), [X64Encoder.hpp](../../include/compiler/x64/X64Encoder.hpp), [ELF64Writer.hpp](../../include/compiler/x64/ELF64Writer.hpp), [MIRVerifier.cpp](../../src/x64/MIRVerifier.cpp).
 * **Scope:**
-  * Replace 64 KiB/256 KiB `.bss` allocator pools with OS-backed `mmap`/`brk` heap management (retaining freestanding override hooks for `../posixos`).
-  * Encode x86-64 atomic instructions (`LOCK CMPXCHG`, `LOCK XADD`, `XCHG`, `MFENCE`/`LFENCE`/`SFENCE`) and `FS:`-relative TLS relocations (`R_X86_64_TPOFF32`) for `thread_local`.
-  * Add linear-scan / graph-coloring register allocation (preserving `-mno-red-zone` and `-mcmodel=kernel` static invariants in `MIRVerifier`), x87 `long double` instructions, `-fPIC` / `ET_DYN` (`.so`) emission, DWARF `.debug_info`, and multi-TU static linking / `.a` archives.
+  * Hosted allocation already delegates via [runtime/cxxabi_runtime.cpp](../../runtime/cxxabi_runtime.cpp) (`_Znwm`/`_Znam`/`_ZdlPv`/`_ZdaPv`) to `../posixos/build/libc/libc.a` (`VmMap=13`; no `brk`); eliminate the remaining 64 KiB `__posixcc_coro_pool` in [HIR.cpp](../../src/hir/HIR.cpp) once Milestone 4.3 moves coroutine frames to `operator new` (retaining freestanding override hooks for `../posixos`).
+  * Encode x86-64 atomic instructions (`LOCK CMPXCHG`, `LOCK XADD`, `XCHG`, `MFENCE`/`LFENCE`/`SFENCE`) and prepare `FS:`-relative TLS relocations (`R_X86_64_TPOFF32`) for `thread_local` alongside `../posixos`'s `%fs:0` `ThreadControlBlock` (noting `posixos` has no ELF `PT_TLS` loader yet).
+  * Add linear-scan / graph-coloring register allocation (preserving `../posixos`'s `-mno-red-zone -fno-pie -fno-pic -fno-stack-protector` userspace ABI and `-mcmodel=kernel` kernel invariants in `MIRVerifier`), x87 `long double` instructions, `-fPIC` / `ET_DYN` (`.so`) emission where supported, DWARF `.debug_info`, and extend the existing `ld.lld` link pipeline (`crti.o crt0.o <objs...> posixcc_cxxabi.o --start-group libc.a libm.a --end-group crtn.o`, zero `libgcc.a`) with `.a` archive support.
 * **Exit Criteria:** `objdump -d -M intel` audit passes on all new encodings; `gcc-cpp23` positive runtime passes ≥85%; `../posixos` QEMU kernel boot remains green.
 
 ---
 
 ## Stage 5 — Sovereign C++23 Standard Library (`stdlib/`) in Dual-Audit Waves
 
-*Goal: Expand `stdlib/` from ~30 minimal headers to the full ISO/IEC 14882:2024 library (~105+ headers). Each wave first targets ≥95% positive pass rate in `libcxx-stdlib[host-header-audit]` (verifying header conformance independently under `clang++`), then ratchets `libcxx-stdlib[posixcc]` to match.*
+*Goal: Expand `stdlib/` from ~30 minimal headers to the full ISO/IEC 14882:2024 library (~105+ headers), keeping `stdlib/` strictly a pure C++23 STL + compiler-builtin header layer (`stddef.h`, `stdint.h`, `stdarg.h`) with `<c*>` headers wrapping `../posixos/libc/include/*.h` into `namespace std`. Each wave first targets ≥95% positive pass rate in `libcxx-stdlib[host-header-audit]` (verifying header conformance independently under `clang++`), then ratchets `libcxx-stdlib[posixcc]` to match.*
 
 * **Wave 5.1 — Language Support & Metaprogramming:**
-  Complete `<type_traits>`, `<concepts>`, `<compare>`, `<utility>`, `<limits>`, `<new>`, `<exception>`, `<stdexcept>`, `<typeinfo>`, `<initializer_list>`, `<version>`; add `<tuple>`, `<source_location>`, `<system_error>`, `<typeindex>`, `<stacktrace>`, `<stdfloat>`, and remaining C compatibility wrappers (`<cctype>`, `<cfenv>`, `<cinttypes>`, `<clocale>`, `<csetjmp>`, `<csignal>`, `<cstdarg>`, `<ctime>`, `<cuchar>`, `<cwchar>`, `<cwctype>`).
+  Complete `<type_traits>`, `<concepts>`, `<compare>`, `<utility>`, `<limits>`, `<new>`, `<exception>`, `<stdexcept>`, `<typeinfo>`, `<initializer_list>`, `<version>`; add `<tuple>`, `<source_location>`, `<system_error>`, `<typeindex>`, `<stacktrace>`, `<stdfloat>`, and wrap remaining `../posixos/libc/include/*.h` headers into `namespace std` (`<cctype>`, `<cfenv>`, `<cinttypes>`, `<clocale>`, `<csetjmp>`, `<csignal>`, `<cstdarg>`, `<ctime>`, `<cuchar>`, `<cwchar>`, `<cwctype>`).
 * **Wave 5.2 — Iterators, Ranges, Memory & Algorithms:**
   Complete `<iterator>`, `<memory>`, `<algorithm>`, `<numeric>`, `<functional>`; add `<ranges>` (all C++20/23 range adaptors, views, `ranges::to`, `views::zip`/`enumerate`/`chunk`/`slide`/`cartesian_product`), `<memory_resource>`, `<scoped_allocator>`.
 * **Wave 5.3 — Vocabulary Types & Containers:**
