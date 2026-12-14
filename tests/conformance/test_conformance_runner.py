@@ -149,6 +149,22 @@ class CrashClassificationTests(unittest.TestCase):
         self.assertEqual(outcome_timeout.status, "FAIL")
         self.assertTrue(outcome_timeout.timeout)
 
+        run_spec = rc.TestSpec(
+            test_id="libcxx-stdlib[host-header-audit]::utilities/optional/reset.pass.cpp",
+            suite="libcxx-stdlib[host-header-audit]",
+            bucket="optional",
+            path=pathlib.Path("reset.pass.cpp"),
+            kind="positive_run",
+            mode="host-header-audit",
+        )
+        outcome_assert = rc.classify_process_result(run_spec, compile_rc=0, run_rc=134, timed_out=False, output_exists=True)
+        self.assertEqual(outcome_assert.status, "FAIL")
+        self.assertFalse(outcome_assert.crash)
+
+        outcome_run_segv = rc.classify_process_result(run_spec, compile_rc=0, run_rc=-11, timed_out=False, output_exists=True)
+        self.assertEqual(outcome_run_segv.status, "FAIL")
+        self.assertTrue(outcome_run_segv.crash)
+
     def test_mocked_sigsegv_increments_crashes_in_runner(self) -> None:
         rc = import_runner()
         with tempfile.TemporaryDirectory() as tmp:

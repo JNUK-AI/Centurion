@@ -261,6 +261,8 @@ def classify_process_result(
 
     if run_rc is None:
         return Outcome("FAIL", crash=False, timeout=False, detail="missing runtime exit code")
+    if run_rc in {-6, 134}:
+        return Outcome("FAIL", crash=False, timeout=False, detail=f"runtime assert abort rc={run_rc}")
     if run_rc < 0 or run_rc >= 128:
         return Outcome("FAIL", crash=True, timeout=False, detail=f"runtime crash rc={run_rc}")
     if run_rc != 0:
