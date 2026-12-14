@@ -54,6 +54,7 @@ Development runs under a two-tier LLM workflow governed by [AGENTS.md](AGENTS.md
 * [docs/reports/phase3-engineering-report.pdf](docs/reports/phase3-engineering-report.pdf) — 2-page A4 Phase 3 technical engineering report detailing the multi-pass SSA optimizer (`-O2`), `.pcm` modules, stackless coroutines, hosted `stdlib/`, reproducible Stage-2 self-hosting, and telemetry dashboard.
 * [docs/reports/phase4-engineering-report.pdf](docs/reports/phase4-engineering-report.pdf) — 2-page A4 Phase 4 technical engineering report detailing IEEE-754 SSE2 floating-point, full SysV stack/XMM ABI, control flow, RAII destructors, overloading, lambdas, function-like preprocessor macros, `72/72` oracle parity, and telemetry dashboard.
 * [docs/reports/phase5-engineering-report.pdf](docs/reports/phase5-engineering-report.pdf) — 2-page A4 Phase 5 technical engineering report detailing the 30-header sovereign C++23 standard library expansion, 256 KiB coalescing free-list allocator, 8-byte `memory`/`string` handles, template/rvalue/operator enablers, live `<memory>`/`<vector>` disassembly audit, `86` differential oracle passes, and 9/9 gate metrics.
+* [docs/reports/cpp23-conformance-baseline-report.pdf](docs/reports/cpp23-conformance-baseline-report.pdf) — 2-page A4 Layer 1 + Layer 2 open-source C++23 conformance baseline report covering Clang `test/CXX`, GCC `g++.dg/cpp23`, dual-mode `libc++` `stdlib/` audit, gap analysis, and Layer 3+4 verification roadmap.
 * [docs/dashboard/index.html](docs/dashboard/index.html) — Interactive Doxygen documentation coverage and GCC `gcov` test coverage dashboard (data in [docs/dashboard/metrics.json](docs/dashboard/metrics.json)).
 
 ---
@@ -72,6 +73,17 @@ Latest verified gate metrics (Phase 5):
 * **ASD-STE100 Linter:** `0` violations across `1,778` descriptions and `29` diagnostics
 * **Test Coverage (GCC `gcov`):** `84.17%` lines (`13628/16192`), `99.30%` functions (`424/427`), `71.00%` logical branches (`9579/13491`)
 * **CTest Suite:** `21 / 21` passed (unit tests, Phase 5 stdlib end-to-end suite, SSE2 floating-point suite, core C++23 suite, `21` ISO C++23 clauses, `86` differential oracle passes across `-O0`/`-O2` and `ET_REL` cross-links, higher-half QEMU `x86-64` kernel boot)
+
+### Open-Source C++23 Conformance (Layer 1 + Layer 2)
+
+Fetch pinned external Clang `test/CXX`, GCC `g++.dg/cpp23`, and `libc++` test suites into the git-ignored `.conformance-cache/` boundary, then run black-box regression checks against [tests/conformance/baseline.json](tests/conformance/baseline.json):
+
+```bash
+python3 tools/fetch_conformance_suites.py --suites all
+python3 tools/run_conformance.py --check-regressions
+```
+
+See [docs/dashboard/conformance_scorecard.md](docs/dashboard/conformance_scorecard.md) (and the embedded section in [docs/dashboard/index.html](docs/dashboard/index.html)) for the baseline scorecard across ISO C++23 clauses and `stdlib/` headers.
 
 ---
 
