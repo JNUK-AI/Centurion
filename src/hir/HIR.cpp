@@ -2937,6 +2937,14 @@ namespace {
                     c->value = call->constevalValue;
                     return c;
                 }
+                if (call->hasConstevalFloat) {
+                    auto fc = std::make_unique<HIRFloatConst>();
+                    fc->type = call->inferredType;
+                    fc->richType = call->richType;
+                    fc->value = call->constevalFloat;
+                    fc->isFloat32 = (call->richType.base == BaseTypeKind::Float32);
+                    return fc;
+                }
                 const std::string& targetName = !call->resolvedCallee.empty() ? call->resolvedCallee : call->callee;
                 if (targetName == "__posixcc_coro_call" && call->args.size() == 2) {
                     auto icall = std::make_unique<HIRCallIndirectExpr>();
@@ -3658,7 +3666,9 @@ namespace {
                 return block;
             }
             if (const auto* ic = dynamic_cast<const IfConstevalStmt*>(stmt)) {
-                const Stmt* rt = ic->isNegated ? ic->constevalBranch : ic->runtimeBranch;
+                const Stmt* rt = isConstevalFunc_
+                    ? (ic->isNegated ? ic->runtimeBranch : ic->constevalBranch)
+                    : (ic->isNegated ? ic->constevalBranch : ic->runtimeBranch);
                 if (rt == nullptr) {
                     return std::make_unique<HIRBlockStmt>();
                 }
@@ -4217,6 +4227,15 @@ namespace {
         }
 
         /**
+         * @brief Record whether the enclosing AST function is declared consteval.
+         * @param flag True when lowering a consteval function body.
+         */
+        void setIsConstevalFunc(bool flag)
+        {
+            isConstevalFunc_ = flag;
+        }
+
+        /**
          * @brief Set enclosing struct qualified name when lowering a struct method.
          * @param ownerStruct Struct qualified name.
          */
@@ -4489,6 +4508,7 @@ namespace {
         std::vector<size_t> loopScopeBase_; ///< Dtor scope stack depths at loop/switch entries.
         const StructDecl* currentDtorStruct_ { nullptr }; ///< Owning struct when lowering a destructor.
         std::string currentOwnerStruct_; ///< Active owning struct for member methods.
+        bool isConstevalFunc_ { false }; ///< True when lowering a consteval function body.
         bool inCoroResume_ { false }; ///< True when lowering a coroutine resume state machine.
         uint32_t coroFrameLocalIdx_ { 0 }; ///< Local slot index storing coroutine frame address.
         std::unordered_map<std::string, uint64_t> coroFrameOffsets_; ///< Frame byte offsets per variable.
@@ -5218,6 +5238,10 @@ namespace {
         const ABIInfo& abi,
         std::unordered_set<std::string>& emittedRtti)
     {
+        if (fn->isConsteval && !fn->isVirtual) {
+            // [ISO/IEC 14882:2024 §7.7] Immediate functions exist only for compile-time evaluation.
+            return;
+        }
         if (fn->isCoroutine && !fn->isDeclarationOnly && fn->body != nullptr) {
             lowerCoroutineFunction(fn, tu, module, globalSymbols, abi, emittedRtti);
             return;
@@ -5232,6 +5256,7 @@ namespace {
 
             LoweringState state(tu, module, module.mangledSymbols, globalSymbols, hirFn, abi, emittedRtti);
             state.setOwnerStruct(fn->ownerStruct);
+            state.setIsConstevalFunc(fn->isConsteval);
 
             const bool isExplicitObj = !fn->params.empty() && fn->params[0].isExplicitObject;
             if (fn->isMemberMethod && !isExplicitObj) {

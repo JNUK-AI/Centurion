@@ -597,6 +597,11 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
                 diagnostics_.emitError(DiagnosticId::OverrideError, m->location, m->name);
                 return false;
             }
+            if (sd->vtableMethods[static_cast<size_t>(matchedSlot)]->isDeleted != m->isDeleted) {
+                // [ISO/IEC 14882:2024 §11.7.3/16] Deleted and non-deleted virtual functions cannot override each other.
+                diagnostics_.emitError(DiagnosticId::OverrideError, m->location, m->name);
+                return false;
+            }
             m->isVirtual = true;
             m->vtableSlot = matchedSlot;
             sd->vtableMethods[static_cast<size_t>(matchedSlot)] = m;
@@ -1046,6 +1051,8 @@ bool Sema::layoutStruct(StructDecl* sd)
         dtor->returnRichType = Type::fromTypeKind(TypeKind::Void);
         dtor->returnType = TypeKind::Void;
         dtor->isDestructor = true;
+        dtor->isDefaulted = true;
+        dtor->isConstexpr = true;
         dtor->isMemberMethod = true;
         dtor->ownerStruct = sd->qualifiedName;
         auto bodyOwned = std::make_unique<CompoundStmt>();

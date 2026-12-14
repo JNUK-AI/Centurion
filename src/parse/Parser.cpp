@@ -3581,7 +3581,7 @@ Stmt* Parser::parseStatement()
                 return nullptr;
             }
             if (match(TokenKind::KwElse)) {
-                ic->runtimeBranch = parseStatement();
+                ic->runtimeBranch = parseCompoundStmt();
                 if (ic->runtimeBranch == nullptr) {
                     return nullptr;
                 }

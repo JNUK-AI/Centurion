@@ -6,6 +6,7 @@
 
 #include "compiler/diag/Diagnostics.hpp"
 #include "compiler/parse/AST.hpp"
+#include "compiler/sema/ConstEval.hpp"
 #include "compiler/sema/Overload.hpp"
 #include "compiler/sema/ScopeGraph.hpp"
 #include "compiler/target/TargetInfo.hpp"
@@ -22,6 +23,7 @@ namespace compiler {
  */
 class Sema {
 public:
+    friend class ConstEvalVM;
     /**
      * @brief Construct a semantic analyzer for a target configuration.
      * @param target Target ABI and mode configuration.
@@ -393,6 +395,34 @@ private:
         const std::unordered_map<std::string, int64_t>* env = nullptr);
 
     /**
+     * @brief Evaluate any scalar, float, pointer, struct, union, or array constant expression.
+     * @param expr Expression AST node.
+     * @param outValue Evaluated APValue result.
+     * @param env Optional scalar parameter bindings.
+     * @return True if expr is a valid compile-time constant expression.
+     */
+    bool evalConstValue(
+        Expr* expr,
+        APValue& outValue,
+        const std::unordered_map<std::string, int64_t>* env = nullptr);
+
+    /**
+     * @brief Evaluate a constexpr or constinit variable initialization into an APValue.
+     * @param varType Declared variable type.
+     * @param initializer Optional copy-initializer expression.
+     * @param initValues Optional brace-initializer element expressions.
+     * @param ctorDecl Optional resolved constructor declaration.
+     * @param outValue Evaluated APValue representing the initialized variable.
+     * @return True when constant initialization succeeds without undefined behavior.
+     */
+    bool evalConstVarInit(
+        const Type& varType,
+        Expr* initializer,
+        const std::vector<Expr*>& initValues,
+        FunctionDecl* ctorDecl,
+        APValue& outValue);
+
+    /**
      * @brief Analyze one function definition body.
      * @param func Function declaration to analyze.
      * @return True when function semantics pass.
@@ -475,7 +505,9 @@ private:
     std::unordered_map<std::string, FunctionSignature> functions_; ///< Function symbol table.
     std::unordered_map<std::string, std::vector<FunctionSignature>> overloads_; ///< Overload candidate lists keyed by qualified name.
     std::unordered_map<std::string, Type> globals_; ///< Global variable types.
-    std::unordered_map<std::string, int64_t> constants_; ///< Constexpr & enum integer values.
+    std::unordered_map<std::string, int64_t> constants_; ///< Constexpr and enum integer values.
+    std::unordered_map<std::string, APValue> constValues_; ///< Global and static constexpr object values.
+    std::vector<std::unordered_map<std::string, APValue>> localConstValues_; ///< Scoped local constexpr object values.
     std::unordered_map<std::string, Type> aliases_; ///< Type alias definitions.
     std::unordered_map<std::string, StructDecl*> structs_; ///< Struct definitions by qualified name.
     std::unordered_map<std::string, EnumDecl*> enums_; ///< Enum definitions by qualified name.
@@ -487,6 +519,7 @@ private:
     std::vector<std::string> activeNamespaces_; ///< Enclosing namespaces of current function.
     std::string activeStruct_; ///< Enclosing struct qualified name inside a member method.
     std::string activeFunction_; ///< Enclosing function qualified name during analysis.
+    FunctionDecl* activeFuncDecl_ { nullptr }; ///< Enclosing function declaration during body analysis.
     int loopDepth_ { 0 }; ///< Current loop nesting depth for break/continue validation.
     int switchDepth_ { 0 }; ///< Current switch nesting depth for break validation.
     std::unordered_set<std::string> functionLabels_; ///< Declared goto labels in active function.

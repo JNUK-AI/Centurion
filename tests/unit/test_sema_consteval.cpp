@@ -1,0 +1,441 @@
+/**
+ * @file test_sema_consteval.cpp
+ * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.4 ConstEvalVM.
+ */
+
+#include "TestHarness.hpp"
+#include "compiler/driver/CompilerDriver.hpp"
+#include "compiler/x64/ELF64Writer.hpp"
+
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <sys/wait.h>
+#include <unistd.h>
+
+namespace {
+
+/**
+ * @brief Compile a C++23 source string into a hosted x86-64 ELF64 executable.
+ * @param src Source code text.
+ * @return CompileResult from CompilerDriver.
+ */
+compiler::CompileResult compileHosted(const std::string& src)
+{
+    compiler::CompileOptions opts;
+    opts.mode = compiler::TargetMode::HostedUserspace;
+    opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+    opts.optLevel = compiler::OptLevel::O1;
+    opts.includeDirs.push_back(std::filesystem::path(COMPILER_TEST_STDLIB_DIR).string());
+    return compiler::CompilerDriver::compileSource(src, opts);
+}
+
+/**
+ * @brief Execute a compiled ELF64 binary and return its exit status code.
+ * @param elfBytes Executable ELF64 byte vector.
+ * @param tag Unique temporary binary suffix.
+ * @return Process exit code, or -1 on execution failure.
+ */
+int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
+{
+    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
+        / ("posixcc_m34_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+        return -1;
+    }
+    const int status = std::system(tmpExe.c_str());
+    std::error_code ec;
+    std::filesystem::remove(tmpExe, ec);
+    if (status < 0 || !WIFEXITED(status)) {
+        return -1;
+    }
+    return WEXITSTATUS(status);
+}
+
+} // namespace
+
+/**
+ * @brief Exercise APValue object-model evaluation, UB trapping, virtual dispatch, and C++23 constexpr constructs.
+ * @return Zero on test suite success.
+ */
+int main()
+{
+    // Group 1: IEEE-754 floats, structs, union active members, arrays, pointers, and pointer-to-member.
+    {
+        const std::string objModelSrc = R"(
+struct Vec2 {
+    double x;
+    double y;
+    constexpr Vec2(double ax, double ay) : x(ax), y(ay) {}
+    constexpr double dot(const Vec2& other) const {
+        return x * other.x + y * other.y;
+    }
+};
+
+union VariantVal {
+    int i;
+    double d;
+};
+
+consteval int testObjectModel() {
+    Vec2 a(1.5, 2.5);
+    Vec2 b(4.0, 2.0);
+    double d = a.dot(b); // 6.0 + 5.0 = 11.0
+
+    VariantVal u { 7 };
+    int first = u.i;
+    u.d = 3.5;
+    int second = static_cast<int>(u.d * 2.0); // 7
+
+    int arr[5] { 10, 20, 30 };
+    int* p = arr;
+    *(p + 3) = 40;
+    int diff = static_cast<int>((arr + 5) - p); // 5
+
+    int Vec2::* mp = nullptr;
+    (void)mp;
+    double Vec2::* mx = &Vec2::x;
+    double Vec2::* my = &Vec2::y;
+    double pxVal = a.*mx;
+    Vec2* pb = &b;
+    double pyVal = pb->*my;
+    if (mx == my) {
+        return 0;
+    }
+    return static_cast<int>(d + pxVal + pyVal) + first + second + diff + arr[3] + arr[4];
+}
+
+static_assert(testObjectModel() == 73, "object model evaluation failed");
+
+int main() {
+    constexpr int k = testObjectModel();
+    return k;
+}
+)";
+        const auto res = compileHosted(objModelSrc);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "objmodel"), 73);
+    }
+
+    // Group 2: Virtual dispatch and transient constexpr new/delete + negative lifetime checks.
+    {
+        const std::string virtNewSrc = R"(
+struct BaseOp {
+    int baseVal;
+    constexpr BaseOp(int b) : baseVal(b) {}
+    constexpr virtual ~BaseOp() = default;
+    constexpr virtual int eval(int x) const { return baseVal + x; }
+};
+
+struct MulOp : BaseOp {
+    int factor;
+    constexpr MulOp(int b, int f) : BaseOp(b), factor(f) {}
+    constexpr int eval(int x) const override { return baseVal + x * factor; }
+};
+
+constexpr int evalPoly(int k) {
+    MulOp m(5, 3);
+    BaseOp* bp = &m;
+    int r1 = bp->eval(4); // 5 + 12 = 17
+
+    BaseOp* dyn = new MulOp(2, 6);
+    int r2 = dyn->eval(3); // 2 + 18 = 20
+    delete dyn;
+
+    int* buf = new int[k];
+    for (int i = 0; i < k; ++i) {
+        buf[i] = (i + 1) * 2;
+    }
+    int sum = 0;
+    for (int i = 0; i < k; ++i) {
+        sum += buf[i];
+    }
+    delete[] buf;
+    return r1 + r2 + sum;
+}
+
+static_assert(evalPoly(4) == 57, "virtual + heap eval failed");
+
+int main() {
+    return evalPoly(4);
+}
+)";
+        const auto res = compileHosted(virtNewSrc);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "virt_new"), 57);
+
+        const std::string leakSrc = R"(
+constexpr int leak() {
+    int* p = new int(5);
+    return *p;
+}
+static_assert(leak() == 5, "should fail due to leak");
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(leakSrc).success);
+
+        const std::string mismatchDelSrc = R"(
+constexpr int badDel() {
+    int* p = new int[3];
+    delete p;
+    return 1;
+}
+static_assert(badDel() == 1, "delete[] vs delete mismatch");
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(mismatchDelSrc).success);
+
+        const std::string doubleFreeSrc = R"(
+constexpr int dblFree() {
+    int* p = new int(2);
+    delete p;
+    delete p;
+    return 1;
+}
+static_assert(dblFree() == 1, "double delete");
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(doubleFreeSrc).success);
+
+        const std::string escapingPtrSrc = R"(
+constexpr int* dangling() {
+    int local = 9;
+    return &local;
+}
+constexpr int* gp = dangling();
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(escapingPtrSrc).success);
+    }
+
+    // Group 3: constexpr std::vector<int> and constexpr std::string.
+    {
+        const std::string containersSrc = R"(
+#include <string>
+#include <vector>
+
+consteval int sumVectorAndString() {
+    std::vector<int> v;
+    v.push_back(10);
+    v.push_back(20);
+    v.push_back(30);
+    v[1] = 25;
+    int vSum = 0;
+    for (int x : v) {
+        vSum += x;
+    }
+
+    std::string s("posix");
+    s += "os";
+    s.push_back('!');
+    std::string sub = s.substr(5UL, 2UL);
+    int bonus = (sub == "os" && s.size() == 8UL) ? 12 : 0;
+    return vSum + bonus; // (10 + 25 + 30) + 12 = 77
+}
+
+static_assert(sumVectorAndString() == 77, "constexpr containers failed");
+
+int main() {
+    return sumVectorAndString();
+}
+)";
+        const auto res = compileHosted(containersSrc);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "containers"), 77);
+    }
+
+    // Group 4: if constexpr, if [!] consteval (P1938), constinit, P2564 escalation, P2242 rules.
+    {
+        const std::string cpp23ConstSrc = R"(
+constinit int gCounter = 21;
+
+consteval int addImm(int x) {
+    return x + 10;
+}
+
+consteval double scaleDouble(double d) {
+    return d * 2.5;
+}
+
+template <typename T>
+constexpr int p2564Escalate(T x) {
+    return addImm(x);
+}
+
+constexpr int branchSelect(int x) {
+    if consteval {
+        return addImm(x);
+    } else {
+        return x + 1;
+    }
+}
+
+constexpr int notConstevalBranch(int x) {
+    if not consteval {
+        return x + 2;
+    } else {
+        return addImm(x);
+    }
+}
+
+constexpr int unreachedNonLit(int x) {
+    if (!x) {
+        return 6;
+    }
+    goto done;
+    static int sVar = 1;
+done:
+    return sVar + 1;
+}
+
+template <typename T>
+constexpr int ifConstexprDiscard() {
+    if constexpr (sizeof(T) == 4) {
+        return 5;
+    } else {
+        T bad;
+        return bad.nonexistent_member();
+    }
+}
+
+static_assert(branchSelect(5) == 15, "if consteval true");
+static_assert(notConstevalBranch(5) == 15, "if not consteval else immediate");
+static_assert(unreachedNonLit(0) == 6, "P2242 unreached non-literal path ok");
+static_assert(ifConstexprDiscard<int>() == 5, "if constexpr suppressed discarded branch");
+static_assert(p2564Escalate(7) == 17, "P2564 escalated template callable at compile time");
+
+int main() {
+    static constinit int sLocal = 9;
+    int runtimeArg = 4;
+    int r1 = branchSelect(runtimeArg); // runtime else: 5
+    int r2 = notConstevalBranch(runtimeArg); // runtime then: 6
+    int r3 = p2564Escalate(3); // constant arg allowed after escalation: 13
+    int r4 = static_cast<int>(scaleDouble(4.0)); // consteval float folding: 10
+    return gCounter + sLocal + r1 + r2 + r3 + r4; // 21 + 9 + 5 + 6 + 13 + 10 = 64
+}
+)";
+        const auto res = compileHosted(cpp23ConstSrc);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "cpp23_const"), 64);
+
+        const std::string badEscalateRuntimeSrc = R"(
+consteval int addImm(int x) { return x + 1; }
+template <typename T>
+constexpr int p2564Escalate(T x) { return addImm(x); }
+int main() {
+    int y = 5;
+    return p2564Escalate(y);
+}
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(badEscalateRuntimeSrc).success);
+
+        const std::string badConstinitSrc = R"(
+int rt() { return 3; }
+constinit int g = rt();
+int main() { return g; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(badConstinitSrc).success);
+
+        const std::string badLocalConstinitSrc = R"(
+int main() {
+    constinit int x = 4;
+    return x;
+}
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(badLocalConstinitSrc).success);
+
+        const std::string badIfConstevalSyntaxSrc = R"(
+constexpr int f() {
+    if consteval (true) {}
+    else return 1;
+    return 0;
+}
+int main() { return f(); }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(badIfConstevalSyntaxSrc).success);
+    }
+
+    // Group 5: ISO §7.7 undefined behavior trapping in constant evaluation.
+    {
+        const std::string signedOvSrc = R"(
+constexpr int ov() {
+    int x = 2147483647;
+    return x + 1;
+}
+static_assert(ov() > 0, "signed overflow must fail");
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(signedOvSrc).success);
+
+        const std::string divZeroSrc = R"(
+constexpr int dz() { return 10 / 0; }
+static_assert(dz() == 0, "div by zero must fail");
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(divZeroSrc).success);
+
+        const std::string shiftUbSrc = R"(
+constexpr int sh() { return 1 << 40; }
+static_assert(sh() == 0, "shift >= width must fail");
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(shiftUbSrc).success);
+
+        const std::string oobDerefSrc = R"(
+constexpr int oob() {
+    int a[3] { 1, 2, 3 };
+    int* p = a + 3;
+    return *p;
+}
+static_assert(oob() == 0, "one-past-end deref must fail");
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(oobDerefSrc).success);
+
+        const std::string nullDerefSrc = R"(
+constexpr int nd() {
+    int* p = nullptr;
+    return *p;
+}
+static_assert(nd() == 0, "null deref must fail");
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(nullDerefSrc).success);
+
+        const std::string uninitReadSrc = R"(
+constexpr int uninit() {
+    int x;
+    return x;
+}
+static_assert(uninit() == 0, "uninit read must fail");
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(uninitReadSrc).success);
+
+        const std::string inactiveUnionSrc = R"(
+union U { int a; double b; };
+constexpr int badU() {
+    U u { 5 };
+    return static_cast<int>(u.b);
+}
+static_assert(badU() == 5, "inactive union member read must fail");
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(inactiveUnionSrc).success);
+
+        const std::string constMutSrc = R"(
+constexpr int mutC() {
+    const int x = 4;
+    const int* pc = &x;
+    int* pm = const_cast<int*>(pc);
+    *pm = 9;
+    return x;
+}
+static_assert(mutC() == 9, "const mutation must fail");
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(constMutSrc).success);
+    }
+
+    return 0;
+}

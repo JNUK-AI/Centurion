@@ -43,7 +43,7 @@ public:
      * @brief Construct a vector containing count default-initialized elements.
      * @param count Initial element count.
      */
-    explicit vector(size_t count)
+    constexpr explicit vector(size_t count)
         : data_(nullptr)
         , size_(0UL)
         , capacity_(0UL)
@@ -66,7 +66,7 @@ public:
      * @param count Initial element count.
      * @param val Initial fill value.
      */
-    vector(size_t count, const T& val)
+    constexpr vector(size_t count, const T& val)
         : data_(nullptr)
         , size_(0UL)
         , capacity_(0UL)
@@ -88,7 +88,7 @@ public:
      * @brief Copy-construct a vector duplicating elements of other.
      * @param other Source vector.
      */
-    vector(const vector& other)
+    constexpr vector(const vector& other)
         : data_(nullptr)
         , size_(0UL)
         , capacity_(0UL)
@@ -110,7 +110,7 @@ public:
      * @brief Move-construct a vector transferring heap storage from other.
      * @param other Source vector left empty.
      */
-    vector(vector&& other) noexcept
+    constexpr vector(vector&& other) noexcept
         : data_(std::exchange(other.data_, nullptr))
         , size_(std::exchange(other.size_, 0UL))
         , capacity_(std::exchange(other.capacity_, 0UL))
@@ -120,7 +120,7 @@ public:
     /**
      * @brief Release heap storage owned by this vector.
      */
-    ~vector() noexcept
+    constexpr ~vector() noexcept
     {
         if (data_ != nullptr) {
             allocator<T> alloc;
@@ -136,7 +136,7 @@ public:
      * @param other Source vector.
      * @return Reference to *this.
      */
-    vector& operator=(const vector& other)
+    constexpr vector& operator=(const vector& other)
     {
         if (this == &other) {
             return *this;
@@ -165,7 +165,7 @@ public:
      * @param other Source vector.
      * @return Reference to *this.
      */
-    vector& operator=(vector&& other) noexcept
+    constexpr vector& operator=(vector&& other) noexcept
     {
         if (this == &other) {
             return *this;
@@ -184,7 +184,7 @@ public:
      * @brief Ensure storage capacity is at least new_cap elements.
      * @param new_cap Minimum desired element capacity.
      */
-    void reserve(size_t new_cap)
+    constexpr void reserve(size_t new_cap)
     {
         if (new_cap <= capacity_) {
             return;
@@ -208,7 +208,7 @@ public:
      * @brief Append a copy of val to the end of the vector, growing geometrically if needed.
      * @param val Element value to append.
      */
-    void push_back(const T& val)
+    constexpr void push_back(const T& val)
     {
         if (size_ >= capacity_) {
             size_t next_cap = (capacity_ == 0UL) ? 4UL : (capacity_ * 2UL);
@@ -223,7 +223,7 @@ public:
     /**
      * @brief Remove the last element if non-empty.
      */
-    void pop_back() noexcept
+    constexpr void pop_back() noexcept
     {
         if (size_ > 0UL) {
             --size_;
@@ -234,7 +234,7 @@ public:
      * @brief Resize container to new_size default-initializing new elements if expanded.
      * @param new_size Target element count.
      */
-    void resize(size_t new_size)
+    constexpr void resize(size_t new_size)
     {
         if (new_size > capacity_) {
             this->reserve(new_size);
@@ -254,7 +254,7 @@ public:
      * @param new_size Target element count.
      * @param val Fill value for new trailing elements.
      */
-    void resize(size_t new_size, const T& val)
+    constexpr void resize(size_t new_size, const T& val)
     {
         if (new_size > capacity_) {
             this->reserve(new_size);
@@ -272,7 +272,7 @@ public:
     /**
      * @brief Erase all elements without releasing allocated capacity.
      */
-    void clear() noexcept
+    constexpr void clear() noexcept
     {
         size_ = 0UL;
     }
@@ -308,7 +308,7 @@ public:
      * @brief Return pointer to underlying contiguous element buffer.
      * @return Mutable element pointer or nullptr.
      */
-    T* data() noexcept
+    constexpr T* data() noexcept
     {
         return data_;
     }
@@ -317,7 +317,7 @@ public:
      * @brief Return const pointer to underlying contiguous element buffer.
      * @return Const element pointer or nullptr.
      */
-    const T* data() const noexcept
+    constexpr const T* data() const noexcept
     {
         return data_;
     }
@@ -327,7 +327,7 @@ public:
      * @param idx Zero-based element index.
      * @return Mutable reference to element.
      */
-    T& operator[](size_t idx) noexcept
+    constexpr T& operator[](size_t idx) noexcept
     {
         return data_[idx];
     }
@@ -337,7 +337,7 @@ public:
      * @param idx Zero-based element index.
      * @return Const reference to element.
      */
-    const T& operator[](size_t idx) const noexcept
+    constexpr const T& operator[](size_t idx) const noexcept
     {
         return data_[idx];
     }
@@ -372,7 +372,7 @@ public:
      * @brief Access first stored element.
      * @return Mutable reference to data()[0].
      */
-    T& front() noexcept
+    constexpr T& front() noexcept
     {
         return data_[0UL];
     }
@@ -381,7 +381,7 @@ public:
      * @brief Access const first stored element.
      * @return Const reference to data()[0].
      */
-    const T& front() const noexcept
+    constexpr const T& front() const noexcept
     {
         return data_[0UL];
     }
@@ -390,7 +390,7 @@ public:
      * @brief Access last stored element.
      * @return Mutable reference to data()[size() - 1].
      */
-    T& back() noexcept
+    constexpr T& back() noexcept
     {
         return data_[size_ - 1UL];
     }
@@ -399,7 +399,7 @@ public:
      * @brief Access const last stored element.
      * @return Const reference to data()[size() - 1].
      */
-    const T& back() const noexcept
+    constexpr const T& back() const noexcept
     {
         return data_[size_ - 1UL];
     }
@@ -408,7 +408,7 @@ public:
      * @brief Return mutable iterator to the beginning of the vector.
      * @return Pointer to first element.
      */
-    T* begin() noexcept
+    constexpr T* begin() noexcept
     {
         return data_;
     }
@@ -417,7 +417,7 @@ public:
      * @brief Return const iterator to the beginning of the vector.
      * @return Const pointer to first element.
      */
-    const T* begin() const noexcept
+    constexpr const T* begin() const noexcept
     {
         return data_;
     }
@@ -426,7 +426,7 @@ public:
      * @brief Return mutable iterator one past the last element.
      * @return Pointer past end of vector.
      */
-    T* end() noexcept
+    constexpr T* end() noexcept
     {
         return data_ + size_;
     }
@@ -435,7 +435,7 @@ public:
      * @brief Return const iterator one past the last element.
      * @return Const pointer past end of vector.
      */
-    const T* end() const noexcept
+    constexpr const T* end() const noexcept
     {
         return data_ + size_;
     }
@@ -444,7 +444,7 @@ public:
      * @brief Exchange contents with another vector in constant time.
      * @param other Partner vector.
      */
-    void swap(vector& other) noexcept
+    constexpr void swap(vector& other) noexcept
     {
         std::swap(data_, other.data_);
         std::swap(size_, other.size_);

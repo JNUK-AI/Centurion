@@ -947,6 +947,93 @@ PHASE4_CASES = [
         False,
         False,
     ),
+    (
+        "m34_consteval_structs_unions_virt",
+        "constinit int gInit = 14;\n"
+        "struct Base {\n"
+        "  int bias;\n"
+        "  constexpr Base(int b) : bias(b) {}\n"
+        "  constexpr virtual ~Base() = default;\n"
+        "  constexpr virtual int calc(int v) const { return bias + v; }\n"
+        "};\n"
+        "struct Derived : Base {\n"
+        "  double scale;\n"
+        "  constexpr Derived(int b, double s) : Base(b), scale(s) {}\n"
+        "  constexpr int calc(int v) const override { return bias + static_cast<int>(v * scale); }\n"
+        "};\n"
+        "union PairU { int i; double d; };\n"
+        "consteval int evalAll() {\n"
+        "  Derived d(4, 2.5);\n"
+        "  Base* bp = &d;\n"
+        "  int v1 = bp->calc(6);\n"
+        "  PairU u { 5 };\n"
+        "  int u1 = u.i;\n"
+        "  u.d = 4.5;\n"
+        "  int u2 = static_cast<int>(u.d * 2.0);\n"
+        "  double Derived::* ms = &Derived::scale;\n"
+        "  int v2 = static_cast<int>((d.*ms) * 4.0);\n"
+        "  return v1 + u1 + u2 + v2;\n"
+        "}\n"
+        "static_assert(evalAll() == 43);\n"
+        "int main() {\n"
+        "  return evalAll() + gInit;\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "m34_consteval_new_delete_vec_str",
+        "#include <string>\n"
+        "#include <vector>\n"
+        "consteval int computeContainers() {\n"
+        "  int* p = new int(9);\n"
+        "  int pv = *p;\n"
+        "  delete p;\n"
+        "  std::vector<int> vec;\n"
+        "  vec.push_back(3);\n"
+        "  vec.push_back(7);\n"
+        "  vec.push_back(11);\n"
+        "  vec[0] = 5;\n"
+        "  int vs = 0;\n"
+        "  for (int x : vec) { vs += x; }\n"
+        "  std::string s(\"posix\");\n"
+        "  s += \"23\";\n"
+        "  int sl = static_cast<int>(s.size());\n"
+        "  return pv + vs + sl;\n"
+        "}\n"
+        "static_assert(computeContainers() == 39);\n"
+        "int main() {\n"
+        "  return computeContainers();\n"
+        "}\n",
+        True,
+        True,
+    ),
+    (
+        "m34_consteval_p2564_p2242",
+        "consteval int bump(int x) { return x + 12; }\n"
+        "template <typename T> constexpr int escal(T x) { return bump(x); }\n"
+        "constexpr int modeSel(int x) {\n"
+        "  if consteval { return bump(x); } else { return x + 3; }\n"
+        "}\n"
+        "constexpr int negSel(int x) {\n"
+        "  if !consteval { return x + 4; } else { return bump(x); }\n"
+        "}\n"
+        "constexpr int okP2242(int x) {\n"
+        "  if (!x) return 8;\n"
+        "  static int s = 1;\n"
+        "  return s;\n"
+        "}\n"
+        "static_assert(modeSel(5) == 17);\n"
+        "static_assert(negSel(5) == 17);\n"
+        "static_assert(okP2242(0) == 8);\n"
+        "static_assert(escal(6) == 18);\n"
+        "int main() {\n"
+        "  int rt = 5;\n"
+        "  return modeSel(rt) + negSel(rt) + escal(6) + okP2242(0);\n"
+        "}\n",
+        False,
+        False,
+    ),
 ]
 
 

@@ -354,8 +354,10 @@ struct CallExpr : Expr {
     bool hasTemplateArgs { false }; ///< True when call specifies explicit template angle brackets.
     std::vector<Expr*> args; ///< Argument expression list.
     std::string resolvedCallee; ///< Canonical function name resolved by Sema.
-    bool hasConstevalValue { false }; ///< True if consteval call folded to constant.
-    int64_t constevalValue { 0 }; ///< Constant result when hasConstevalValue is true.
+    bool hasConstevalValue { false }; ///< True if consteval call folded to integer constant.
+    int64_t constevalValue { 0 }; ///< Constant integer result when hasConstevalValue is true.
+    bool hasConstevalFloat { false }; ///< True if consteval call folded to floating-point constant.
+    double constevalFloat { 0.0 }; ///< Constant floating-point result when hasConstevalFloat is true.
     FunctionDecl* resolvedDecl { nullptr }; ///< Resolved callee overload declaration.
 };
 

@@ -96,12 +96,16 @@ struct allocator {
      * @param count Number of elements to allocate.
      * @return Typed pointer to allocated storage, or nullptr on exhaustion.
      */
-    inline T* allocate(size_t count)
+    constexpr inline T* allocate(size_t count)
     {
         if (count == 0UL) {
             return nullptr;
         }
-        return static_cast<T*>(std::malloc(count * sizeof(T)));
+        if consteval {
+            return new T[count];
+        } else {
+            return static_cast<T*>(std::malloc(count * sizeof(T)));
+        }
     }
 
     /**
@@ -109,10 +113,32 @@ struct allocator {
      * @param ptr Pointer to storage block.
      * @param count Element count hint (unused by underlying free-list).
      */
-    inline void deallocate(T* ptr, size_t count) noexcept
+    constexpr inline void deallocate(T* ptr, size_t count) noexcept
     {
         (void)count;
-        std::free(ptr);
+        if (ptr == nullptr) {
+            return;
+        }
+        if consteval {
+            delete[] ptr;
+        } else {
+            std::free(ptr);
+        }
+    }
+};
+
+/**
+ * @brief Explicit void specialization for std::allocator.
+ */
+template <>
+struct allocator<void> {
+    using value_type = void; ///< Element type managed by this allocator specialization.
+
+    /**
+     * @brief Construct a default void allocator.
+     */
+    constexpr allocator() noexcept
+    {
     }
 };
 
