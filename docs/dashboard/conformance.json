@@ -1,7 +1,7 @@
 {
-  "generated_utc": "2026-12-14 13:31:37 UTC",
+  "generated_utc": "2026-12-14 14:33:55 UTC",
   "posixcc": "/home/jon/Documents/Code/JNUKAi/standard/build/posixcc",
-  "git_sha": "ad44639",
+  "git_sha": "89d863a",
   "manifest": {
     "llvm": {
       "url": "https://github.com/llvm/llvm-project.git",
@@ -56,30 +56,30 @@
   },
   "totals": {
     "evaluated": 5685,
-    "passed": 564,
-    "xfail": 5121,
+    "passed": 570,
+    "xfail": 5115,
     "regressions": 0,
     "progressions": 0,
     "crashes": 0,
     "timeouts": 0,
     "skipped": 91,
-    "pass_pct": 9.92,
+    "pass_pct": 10.03,
     "positive_evaluated": 4642,
-    "positive_passed": 243,
-    "positive_pass_pct": 5.23,
+    "positive_passed": 246,
+    "positive_pass_pct": 5.3,
     "negative_evaluated": 1043,
-    "negative_passed": 321,
-    "negative_pass_pct": 30.78,
+    "negative_passed": 324,
+    "negative_pass_pct": 31.06,
     "by_kind": {
       "positive_compile": {
         "evaluated": 699,
-        "passed": 108,
-        "xfail": 591,
+        "passed": 111,
+        "xfail": 588,
         "regressions": 0,
         "progressions": 0,
         "crashes": 0,
         "timeouts": 0,
-        "pass_pct": 15.45
+        "pass_pct": 15.88
       },
       "positive_run": {
         "evaluated": 3943,
@@ -93,43 +93,43 @@
       },
       "negative": {
         "evaluated": 1043,
-        "passed": 321,
-        "xfail": 722,
+        "passed": 324,
+        "xfail": 719,
         "regressions": 0,
         "progressions": 0,
         "crashes": 0,
         "timeouts": 0,
-        "pass_pct": 30.78
+        "pass_pct": 31.06
       }
     }
   },
   "suites": {
     "clang-cxx": {
       "evaluated": 872,
-      "passed": 157,
-      "xfail": 715,
+      "passed": 162,
+      "xfail": 710,
       "regressions": 0,
       "progressions": 0,
       "crashes": 0,
       "timeouts": 0,
       "skipped": 22,
-      "pass_pct": 18.0,
+      "pass_pct": 18.58,
       "positive_evaluated": 242,
-      "positive_passed": 68,
-      "positive_pass_pct": 28.1,
+      "positive_passed": 71,
+      "positive_pass_pct": 29.34,
       "negative_evaluated": 630,
-      "negative_passed": 89,
-      "negative_pass_pct": 14.13,
+      "negative_passed": 91,
+      "negative_pass_pct": 14.44,
       "by_kind": {
         "positive_compile": {
           "evaluated": 242,
-          "passed": 68,
-          "xfail": 174,
+          "passed": 71,
+          "xfail": 171,
           "regressions": 0,
           "progressions": 0,
           "crashes": 0,
           "timeouts": 0,
-          "pass_pct": 28.1
+          "pass_pct": 29.34
         },
         "positive_run": {
           "evaluated": 0,
@@ -143,32 +143,32 @@
         },
         "negative": {
           "evaluated": 630,
-          "passed": 89,
-          "xfail": 541,
+          "passed": 91,
+          "xfail": 539,
           "regressions": 0,
           "progressions": 0,
           "crashes": 0,
           "timeouts": 0,
-          "pass_pct": 14.13
+          "pass_pct": 14.44
         }
       },
       "buckets": {
         "basic": {
           "evaluated": 59,
-          "passed": 7,
-          "xfail": 52,
+          "passed": 8,
+          "xfail": 51,
           "regressions": 0,
           "progressions": 0,
           "crashes": 0,
           "timeouts": 0,
           "skipped": 3,
-          "pass_pct": 11.86,
+          "pass_pct": 13.56,
           "positive_evaluated": 18,
           "positive_passed": 2,
           "positive_pass_pct": 11.11,
           "negative_evaluated": 41,
-          "negative_passed": 5,
-          "negative_pass_pct": 12.2,
+          "negative_passed": 6,
+          "negative_pass_pct": 14.63,
           "by_kind": {
             "positive_compile": {
               "evaluated": 18,
@@ -192,13 +192,13 @@
             },
             "negative": {
               "evaluated": 41,
-              "passed": 5,
-              "xfail": 36,
+              "passed": 6,
+              "xfail": 35,
               "regressions": 0,
               "progressions": 0,
               "crashes": 0,
               "timeouts": 0,
-              "pass_pct": 12.2
+              "pass_pct": 14.63
             }
           }
         },
@@ -498,30 +498,30 @@
         },
         "dcl.decl": {
           "evaluated": 70,
-          "passed": 11,
-          "xfail": 59,
+          "passed": 12,
+          "xfail": 58,
           "regressions": 0,
           "progressions": 0,
           "crashes": 0,
           "timeouts": 0,
           "skipped": 0,
-          "pass_pct": 15.71,
+          "pass_pct": 17.14,
           "positive_evaluated": 15,
-          "positive_passed": 3,
-          "positive_pass_pct": 20.0,
+          "positive_passed": 4,
+          "positive_pass_pct": 26.67,
           "negative_evaluated": 55,
           "negative_passed": 8,
           "negative_pass_pct": 14.55,
           "by_kind": {
             "positive_compile": {
               "evaluated": 15,
-              "passed": 3,
-              "xfail": 12,
+              "passed": 4,
+              "xfail": 11,
               "regressions": 0,
               "progressions": 0,
               "crashes": 0,
               "timeouts": 0,
-              "pass_pct": 20.0
+              "pass_pct": 26.67
             },
             "positive_run": {
               "evaluated": 0,
@@ -841,30 +841,30 @@
         },
         "over": {
           "evaluated": 57,
-          "passed": 11,
-          "xfail": 46,
+          "passed": 12,
+          "xfail": 45,
           "regressions": 0,
           "progressions": 0,
           "crashes": 0,
           "timeouts": 0,
           "skipped": 0,
-          "pass_pct": 19.3,
+          "pass_pct": 21.05,
           "positive_evaluated": 15,
-          "positive_passed": 8,
-          "positive_pass_pct": 53.33,
+          "positive_passed": 9,
+          "positive_pass_pct": 60.0,
           "negative_evaluated": 42,
           "negative_passed": 3,
           "negative_pass_pct": 7.14,
           "by_kind": {
             "positive_compile": {
               "evaluated": 15,
-              "passed": 8,
-              "xfail": 7,
+              "passed": 9,
+              "xfail": 6,
               "regressions": 0,
               "progressions": 0,
               "crashes": 0,
               "timeouts": 0,
-              "pass_pct": 53.33
+              "pass_pct": 60.0
             },
             "positive_run": {
               "evaluated": 0,
@@ -988,30 +988,30 @@
         },
         "temp": {
           "evaluated": 207,
-          "passed": 15,
-          "xfail": 192,
+          "passed": 17,
+          "xfail": 190,
           "regressions": 0,
           "progressions": 0,
           "crashes": 0,
           "timeouts": 0,
           "skipped": 0,
-          "pass_pct": 7.25,
+          "pass_pct": 8.21,
           "positive_evaluated": 58,
-          "positive_passed": 6,
-          "positive_pass_pct": 10.34,
+          "positive_passed": 7,
+          "positive_pass_pct": 12.07,
           "negative_evaluated": 149,
-          "negative_passed": 9,
-          "negative_pass_pct": 6.04,
+          "negative_passed": 10,
+          "negative_pass_pct": 6.71,
           "by_kind": {
             "positive_compile": {
               "evaluated": 58,
-              "passed": 6,
-              "xfail": 52,
+              "passed": 7,
+              "xfail": 51,
               "regressions": 0,
               "progressions": 0,
               "crashes": 0,
               "timeouts": 0,
-              "pass_pct": 10.34
+              "pass_pct": 12.07
             },
             "positive_run": {
               "evaluated": 0,
@@ -1025,13 +1025,13 @@
             },
             "negative": {
               "evaluated": 149,
-              "passed": 9,
-              "xfail": 140,
+              "passed": 10,
+              "xfail": 139,
               "regressions": 0,
               "progressions": 0,
               "crashes": 0,
               "timeouts": 0,
-              "pass_pct": 6.04
+              "pass_pct": 6.71
             }
           }
         }
@@ -2611,20 +2611,20 @@
     },
     "libcxx-stdlib[posixcc]": {
       "evaluated": 2295,
-      "passed": 100,
-      "xfail": 2195,
+      "passed": 101,
+      "xfail": 2194,
       "regressions": 0,
       "progressions": 0,
       "crashes": 0,
       "timeouts": 0,
       "skipped": 26,
-      "pass_pct": 4.36,
+      "pass_pct": 4.4,
       "positive_evaluated": 2129,
       "positive_passed": 29,
       "positive_pass_pct": 1.36,
       "negative_evaluated": 166,
-      "negative_passed": 71,
-      "negative_pass_pct": 42.77,
+      "negative_passed": 72,
+      "negative_pass_pct": 43.37,
       "by_kind": {
         "positive_compile": {
           "evaluated": 181,
@@ -2648,13 +2648,13 @@
         },
         "negative": {
           "evaluated": 166,
-          "passed": 71,
-          "xfail": 95,
+          "passed": 72,
+          "xfail": 94,
           "regressions": 0,
           "progressions": 0,
           "crashes": 0,
           "timeouts": 0,
-          "pass_pct": 42.77
+          "pass_pct": 43.37
         }
       },
       "buckets": {
@@ -4032,20 +4032,20 @@
         },
         "utility": {
           "evaluated": 169,
-          "passed": 6,
-          "xfail": 163,
+          "passed": 7,
+          "xfail": 162,
           "regressions": 0,
           "progressions": 0,
           "crashes": 0,
           "timeouts": 0,
           "skipped": 0,
-          "pass_pct": 3.55,
+          "pass_pct": 4.14,
           "positive_evaluated": 148,
           "positive_passed": 2,
           "positive_pass_pct": 1.35,
           "negative_evaluated": 21,
-          "negative_passed": 4,
-          "negative_pass_pct": 19.05,
+          "negative_passed": 5,
+          "negative_pass_pct": 23.81,
           "by_kind": {
             "positive_compile": {
               "evaluated": 4,
@@ -4069,13 +4069,13 @@
             },
             "negative": {
               "evaluated": 21,
-              "passed": 4,
-              "xfail": 17,
+              "passed": 5,
+              "xfail": 16,
               "regressions": 0,
               "progressions": 0,
               "crashes": 0,
               "timeouts": 0,
-              "pass_pct": 19.05
+              "pass_pct": 23.81
             }
           }
         }

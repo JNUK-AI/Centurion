@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_utc": "2026-12-14 13:31:13 UTC",
+  "generated_utc": "2026-12-14 14:33:55 UTC",
   "manifest_refs": {
     "llvm": {
       "ref": "llvmorg-20.1.0",
@@ -13,6 +13,7 @@
   },
   "passing_tests": {
     "clang-cxx": [
+      "clang-cxx::basic/basic.lookup/basic.lookup.argdep/p2.cpp",
       "clang-cxx::basic/basic.lookup/basic.lookup.elab/p2.cpp",
       "clang-cxx::basic/basic.lookup/basic.lookup.qual/basic.lookup.qual.general/p2.cpp",
       "clang-cxx::basic/basic.lookup/basic.lookup.qual/namespace.qual/p2.cpp",
@@ -61,6 +62,7 @@
       "clang-cxx::dcl.decl/dcl.init/dcl.init.string/p1.cpp",
       "clang-cxx::dcl.decl/dcl.meaning/dcl.array/p1.cpp",
       "clang-cxx::dcl.decl/dcl.meaning/dcl.fct.default/p10.cpp",
+      "clang-cxx::dcl.decl/dcl.meaning/dcl.fct.default/p2.cpp",
       "clang-cxx::dcl.decl/dcl.meaning/dcl.fct/p13.cpp",
       "clang-cxx::dcl.decl/dcl.meaning/dcl.fct/p14.cpp",
       "clang-cxx::dcl.decl/dcl.meaning/dcl.fct/p6-cxx23.cpp",
@@ -141,6 +143,7 @@
       "clang-cxx::over/over.built/p9.cpp",
       "clang-cxx::over/over.match/over.match.best/over.best.ics/over.ics.scs/p3.cpp",
       "clang-cxx::over/over.match/over.match.funcs/over.match.oper/p3.cpp",
+      "clang-cxx::over/over.match/over.match.funcs/over.match.ref/p1.cpp",
       "clang-cxx::over/over.oper/over.literal/p8.cpp",
       "clang-cxx::special/class.conv/class.conv.ctor/p1.cpp",
       "clang-cxx::special/class.copy/implicit-move-def.cpp",
@@ -167,9 +170,11 @@
       "clang-cxx::temp/temp.fct.spec/temp.deduct/temp.deduct.type/p17.cpp",
       "clang-cxx::temp/temp.names/p3-0x.cpp",
       "clang-cxx::temp/temp.res/p4.cpp",
+      "clang-cxx::temp/temp.res/temp.dep.res/temp.point/p1.cpp",
       "clang-cxx::temp/temp.res/temp.local/p3.cpp",
       "clang-cxx::temp/temp.spec/temp.expl.spec/p11.cpp",
-      "clang-cxx::temp/temp.spec/temp.expl.spec/p13.cpp"
+      "clang-cxx::temp/temp.spec/temp.expl.spec/p13.cpp",
+      "clang-cxx::temp/temp.spec/temp.inst/p11.cpp"
     ],
     "gcc-cpp23": [
       "gcc-cpp23::cpp23/attr-assume-opt.C",
@@ -577,6 +582,7 @@
       "libcxx-stdlib[posixcc]::utilities/optional/optional.object/optional_requires_destructible_object.verify.cpp",
       "libcxx-stdlib[posixcc]::utilities/optional/optional.syn/optional_in_place_t.verify.cpp",
       "libcxx-stdlib[posixcc]::utilities/optional/optional.syn/optional_nullopt_t.verify.cpp",
+      "libcxx-stdlib[posixcc]::utilities/utility/as_const/as_const.compile.fail.cpp",
       "libcxx-stdlib[posixcc]::utilities/utility/forward/forward.verify.cpp",
       "libcxx-stdlib[posixcc]::utilities/utility/mem.res/mem.poly.allocator.class/mem.poly.allocator.mem/allocate_deallocate_vocabulary.nodiscard.verify.cpp",
       "libcxx-stdlib[posixcc]::utilities/utility/mem.res/mem.res.aliases/header_vector_synop2.pass.cpp",
