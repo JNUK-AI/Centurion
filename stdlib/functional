@@ -295,4 +295,18 @@ constexpr reference_wrapper<const T> cref(const T& x) noexcept
     return reference_wrapper<const T>(x);
 }
 
+/**
+ * @brief Reject binding std::ref to temporary rvalue objects.
+ * @tparam T Candidate rvalue type.
+ */
+template <typename T>
+void ref(const T&&) = delete;
+
+/**
+ * @brief Reject binding std::cref to temporary rvalue objects.
+ * @tparam T Candidate rvalue type.
+ */
+template <typename T>
+void cref(const T&&) = delete;
+
 } // namespace std

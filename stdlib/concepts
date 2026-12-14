@@ -89,4 +89,11 @@ concept copyable = requires(T a, const T b) {
 template <typename T>
 concept regular = copyable<T> && equality_comparable<T>;
 
+/**
+ * @brief Require type T to be nothrow-destructible.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept destructible = is_nothrow_destructible_v<T>;
+
 } // namespace std

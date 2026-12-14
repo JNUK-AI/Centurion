@@ -885,6 +885,68 @@ PHASE4_CASES = [
         False,
         False,
     ),
+    (
+        "m33_sfinae_partial_order",
+        "template <bool B, typename T = void> struct enable_if {};\n"
+        "template <typename T> struct enable_if<true, T> { using type = T; };\n"
+        "template <bool B, typename T = void> using enable_if_t = typename enable_if<B, T>::type;\n"
+        "template <typename T> struct Box { T v; };\n"
+        "struct Item { using value_type = int; value_type v; };\n"
+        "template <typename T> typename T::value_type pick(T x) { return x.v; }\n"
+        "int pick(...) { return 9; }\n"
+        "template <typename T> int rank(T) { return 1; }\n"
+        "template <typename T> int rank(T*) { return 10; }\n"
+        "template <typename T> int rank(Box<T>) { return 20; }\n"
+        "template <typename T> enable_if_t<sizeof(T) == 4, int> tag(T x) { return static_cast<int>(x) + 2; }\n"
+        "template <typename T> enable_if_t<sizeof(T) != 4, int> tag(T) { return 5; }\n"
+        "int main() {\n"
+        "  Item it { 11 };\n"
+        "  int n = 4;\n"
+        "  double d = 1.0;\n"
+        "  Box<int> b { 3 };\n"
+        "  return pick(it) + pick(42) + rank(n) + rank(&n) + rank(b) + tag(n) + tag(d);\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "m33_folds_packs_ctad",
+        "template <typename... Args> int fl(Args... a) { return (... - a); }\n"
+        "template <typename... Args> int fr(Args... a) { return (a - ...); }\n"
+        "template <typename... Args> int bl(Args... a) { return (50 - ... - a); }\n"
+        "template <typename... Args> int br(Args... a) { return (a - ... - 1); }\n"
+        "template <typename T> struct Holder { T v; Holder(T x) : v(x) {} };\n"
+        "template <typename T> struct Guide { T v; Guide(T x) : v(x) {} };\n"
+        "Guide(double) -> Guide<int>;\n"
+        "template <int N = 4, auto K = 3> struct Scaled { static constexpr int val = N * K; };\n"
+        "int main() {\n"
+        "  Holder h(7);\n"
+        "  Guide g(6.25);\n"
+        "  return fl(10, 3, 2) + fr(10, 3, 2) + bl(5, 10) + br(10, 3) + h.v + g.v + Scaled<>::val;\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "m33_concepts_subsumption_abbrev",
+        "template <typename A, typename B> struct is_same_trait { static constexpr bool value = false; };\n"
+        "template <typename T> struct is_same_trait<T, T> { static constexpr bool value = true; };\n"
+        "template <typename T, typename U> concept Same = is_same_trait<T, U>::value;\n"
+        "template <typename T> concept Base = Same<T, int> || Same<T, long>;\n"
+        "template <typename T> concept Refined = Base<T> && requires(T x) {\n"
+        "  { x + 1 } noexcept -> Same<int>;\n"
+        "};\n"
+        "template <Base T> int pickC(T) { return 3; }\n"
+        "template <Refined T> int pickC(T) { return 19; }\n"
+        "int addAbbrev(auto a, Refined auto b) { return static_cast<int>(a) + b; }\n"
+        "int main() {\n"
+        "  bool ok = requires(int v) { { v + 2 } noexcept -> Same<int>; };\n"
+        "  bool st = Refined<int>;\n"
+        "  return pickC(5) + addAbbrev(4, 6) + (ok ? 7 : 0) + (st ? 8 : 0);\n"
+        "}\n",
+        False,
+        False,
+    ),
 ]
 
 

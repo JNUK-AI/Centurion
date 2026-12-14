@@ -1669,6 +1669,13 @@ namespace {
                 return cnode;
             }
             if (const auto* qref = dynamic_cast<const QualifiedRefExpr*>(expr)) {
+                if (qref->isConceptId) {
+                    auto b = std::make_unique<HIRBoolConst>();
+                    b->type = TypeKind::Bool;
+                    b->richType = qref->richType;
+                    b->value = qref->conceptValue;
+                    return b;
+                }
                 if (qref->richType.isArray()) {
                     return lowerLValueAddr(qref);
                 }
@@ -2867,11 +2874,11 @@ namespace {
             if (const auto* ad = dynamic_cast<const AutoDecayExpr*>(expr)) {
                 return lowerExpr(ad->operand);
             }
-            if (dynamic_cast<const RequiresExpr*>(expr) != nullptr) {
+            if (const auto* rq = dynamic_cast<const RequiresExpr*>(expr)) {
                 auto b = std::make_unique<HIRBoolConst>();
                 b->type = TypeKind::Bool;
                 b->richType = Type::fromTypeKind(TypeKind::Bool);
-                b->value = true;
+                b->value = rq->cachedResult;
                 return b;
             }
             if (const auto* init = dynamic_cast<const InitListExpr*>(expr)) {

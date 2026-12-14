@@ -458,6 +458,15 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
     std::vector<StructDecl*> directBases;
     directBases.reserve(sd->bases.size());
     for (BaseClassSpec& bs : sd->bases) {
+        if (bs.baseType.hasTemplateArgs || !bs.baseType.templateArgs.empty()) {
+            std::vector<std::string> baseNsHints;
+            const size_t nsSep = sd->qualifiedName.rfind("::");
+            if (nsSep != std::string::npos) {
+                baseNsHints.push_back(sd->qualifiedName.substr(0, nsSep));
+            }
+            const Type resolvedBase = resolveType(bs.baseType, baseNsHints);
+            bs.baseName = resolvedBase.structName;
+        }
         StructDecl* baseSd = resolveBaseStruct(bs.baseName);
         if (baseSd == nullptr) {
             diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, sd->location, bs.baseName);

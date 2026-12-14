@@ -97,7 +97,7 @@ namespace {
         }
         if (const auto* req = dynamic_cast<const RequiresExpr*>(expr)) {
             for (const RequiresRequirement& r : req->requirements) {
-                if (!verifyExpr(r.expr, diag)) {
+                if (r.kind != RequiresRequirementKind::Type && !verifyExpr(r.expr, diag)) {
                     return false;
                 }
             }
@@ -425,10 +425,22 @@ bool ASTVerifier::verify(const TranslationUnit* tu, DiagnosticsEngine& diag)
         }
     }
 
+    for (const DeductionGuideDecl* dg : tu->deductionGuides) {
+        if (dg == nullptr || dg->name.empty()) {
+            diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Invalid DeductionGuideDecl");
+            return false;
+        }
+    }
+
     for (const StructDecl* sd : tu->structs) {
         if (sd == nullptr || sd->name.empty()) {
             diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Invalid StructDecl");
             return false;
+        }
+        for (const StaticAssertDecl* sa : sd->staticAsserts) {
+            if (sa == nullptr || !verifyExpr(sa->condition, diag)) {
+                return false;
+            }
         }
         for (const StructField& field : sd->fields) {
             if (!verifyCanonicalType(field.type, tu->typeSystem, sd->location, diag)) {

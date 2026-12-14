@@ -142,6 +142,78 @@ private:
         bool isConstReceiver);
 
     /**
+     * @brief Check if a name resolves to any class template in active namespaces.
+     * @param name Unqualified or qualified template name.
+     * @param scopeNamespaces Active enclosing namespace stack.
+     * @return True when name identifies a declared class template.
+     */
+    bool isClassTemplateName(const std::string& name, const std::vector<std::string>& scopeNamespaces) const;
+
+    /**
+     * @brief Instantiate a variable template reference and cache its constant value.
+     * @param qref Qualified reference expression carrying template arguments.
+     * @param fullName Resolved variable template qualified name.
+     * @return True when qref matched and instantiated a variable template.
+     */
+    bool instantiateVarTemplate(QualifiedRefExpr* qref, const std::string& fullName);
+
+    /**
+     * @brief Resolve, filter, rank, and instantiate function template candidates for a call.
+     * @param lookupName Target function template name (updated on namespace resolution).
+     * @param explicitArgs Explicit template arguments from call syntax.
+     * @param callArgs Analyzed call argument expressions.
+     * @param outInstDecls Output vector receiving surviving instantiated FunctionDecl pointers.
+     * @param outAmbiguous Output flag set true on ambiguous partial ordering or overloads.
+     * @param callLoc Optional call-site source location for diagnostics.
+     * @return True when one or more viable specializations were instantiated.
+     */
+    bool resolveFunctionTemplateCall(
+        std::string& lookupName,
+        const std::vector<Type>& explicitArgs,
+        const std::vector<Expr*>& callArgs,
+        std::vector<FunctionDecl*>& outInstDecls,
+        bool& outAmbiguous,
+        SourceLocation callLoc = { });
+
+    /**
+     * @brief Deduce class template arguments with explicit deduction guides or constructors.
+     * @param tmplName Unspecialized class template identifier.
+     * @param ctorArgs Constructor or aggregate initializer argument expressions.
+     * @param scopeNamespaces Active enclosing namespace stack.
+     * @return Canonical instantiated struct qualified name, or empty on failure.
+     */
+    std::string deduceClassTemplateArgs(
+        const std::string& tmplName,
+        const std::vector<Expr*>& ctorArgs,
+        const std::vector<std::string>& scopeNamespaces);
+
+    /**
+     * @brief Evaluate a concept specialization expression with active parameter bindings.
+     * @param qref Qualified reference naming a concept with template arguments.
+     * @param typeBindings Active template type parameter bindings.
+     * @param valBindings Active template non-type parameter bindings.
+     * @param outResult Output boolean concept satisfaction result.
+     * @return True when qref refers to a known concept.
+     */
+    bool evaluateConceptId(
+        const QualifiedRefExpr* qref,
+        const std::unordered_map<std::string, Type>& typeBindings,
+        const std::unordered_map<std::string, int64_t>& valBindings,
+        bool& outResult);
+
+    /**
+     * @brief Clone an AST expression tree while substituting template bindings into the active TU.
+     * @param expr Source expression subtree.
+     * @param typeBindings Active type parameter map.
+     * @param valBindings Active value parameter map.
+     * @return Cloned expression pointer, or nullptr when expr is nullptr.
+     */
+    Expr* cloneSubstitutedExpr(
+        const Expr* expr,
+        const std::unordered_map<std::string, Type>& typeBindings,
+        const std::unordered_map<std::string, int64_t>& valBindings);
+
+    /**
      * @brief Check if derivedStruct inherits publicly from baseStruct.
      * @param derivedStruct Qualified name of derived struct.
      * @param baseStruct Qualified name of candidate base struct.

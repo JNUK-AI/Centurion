@@ -90,8 +90,10 @@ enum class AccessSpecifier {
  */
 struct BaseClassSpec {
     std::string baseName; ///< Qualified base class name.
+    Type baseType; ///< Full base class type descriptor including template arguments.
     AccessSpecifier access { AccessSpecifier::Public }; ///< Base access specifier.
     bool isVirtual { false }; ///< True when base is inherited virtually.
+    bool isPackExpansion { false }; ///< True when base specifier ends with ellipsis.
 };
 
 /**
@@ -188,6 +190,8 @@ struct QualifiedRefExpr : Expr {
     std::vector<Type> templateArgs; ///< Optional template arguments on final identifier.
     bool hasTemplateArgs { false }; ///< True when terminal name has explicit template angle brackets.
     std::string resolvedQualifiedName; ///< Resolved canonical symbol or constant name.
+    bool isConceptId { false }; ///< True when expression evaluates a concept specialization.
+    bool conceptValue { false }; ///< Evaluated boolean result of a concept-id expression.
 };
 
 /**
@@ -526,6 +530,7 @@ struct UsingDecl : Stmt {
     std::vector<std::string> scopes; ///< Qualified scope path components.
     std::string name; ///< Target symbol or final namespace identifier.
     std::vector<std::string> enclosingNamespaces; ///< Active namespace stack where declared.
+    bool isPackExpansion { false }; ///< True when declarator ends with ellipsis.
 };
 
 /**
@@ -594,27 +599,46 @@ struct ParamDecl {
     Expr* defaultValue { nullptr }; ///< Optional default argument expression.
     bool isExplicitObject { false }; ///< True for C++23 explicit object this parameter.
     bool isPackExpansion { false }; ///< True when parameter declares a function parameter pack.
+    Expr* placeholderConstraint { nullptr }; ///< Optional type-constraint expression for auto parameters.
 };
 
 /**
- * @brief Template parameter descriptor (type or non-type parameter).
+ * @brief Requirement clause flavor inside a C++20/23 requires expression.
+ */
+enum class RequiresRequirementKind {
+    Simple, ///< Simple validity check for one expression.
+    Type, ///< Type requirement checking typename resolution.
+    Compound, ///< Compound check with optional noexcept and return constraint.
+    Nested ///< Nested boolean constraint requirement.
+};
+
+/**
+ * @brief Template parameter descriptor (type, value, or template-template parameter).
  */
 struct TemplateParam {
     bool isTypeParam { true }; ///< True for typename/class T, false for value param.
     bool isParameterPack { false }; ///< True when template parameter declares a parameter pack.
+    bool isTemplateTemplate { false }; ///< True for template-template parameter declarations.
+    bool isAutoNTTP { false }; ///< True when non-type parameter uses auto placeholder.
     Type nonType; ///< Value parameter type when isTypeParam is false.
     std::string name; ///< Parameter identifier.
-    bool hasDefault { false }; ///< True when a default template type argument is present.
+    bool hasDefault { false }; ///< True when a default template argument is present.
     Type defaultType; ///< Default template type argument when hasDefault is true.
+    Expr* defaultExpr { nullptr }; ///< Default template value expression when hasDefault is true.
+    std::vector<TemplateParam> templateTemplateParams; ///< Inner parameter list for template-template params.
 };
 
 /**
  * @brief Single requirement item inside a C++20/23 requires expression.
  */
 struct RequiresRequirement {
+    RequiresRequirementKind kind { RequiresRequirementKind::Simple }; ///< Requirement syntactic form.
     Expr* expr { nullptr }; ///< Candidate expression checked for validity.
+    Type typeReq; ///< Candidate type specifier for Type requirements.
+    bool isNoexcept { false }; ///< True when compound requirement mandates noexcept.
     bool hasReturnConstraint { false }; ///< True when compound requirement checks return concept.
     std::string returnConceptName; ///< Target concept name when hasReturnConstraint is true.
+    std::vector<Type> returnConceptArgs; ///< Extra explicit template args for return type constraint.
 };
 
 /**
@@ -623,6 +647,7 @@ struct RequiresRequirement {
 struct RequiresExpr : Expr {
     std::vector<ParamDecl> params; ///< Optional local parameter declarations.
     std::vector<RequiresRequirement> requirements; ///< Ordered requirement items.
+    bool cachedResult { false }; ///< Evaluated boolean result cached by Sema.
 };
 
 /**
@@ -740,6 +765,7 @@ struct MemberInit {
     std::string memberName; ///< Target struct field or base class name.
     Expr* value { nullptr }; ///< Initializer expression for single-argument forms.
     std::vector<Expr*> args; ///< Argument expressions for base or delegating initializers.
+    bool isPackExpansion { false }; ///< True when mem-initializer ends with ellipsis.
 };
 
 /**
@@ -855,6 +881,7 @@ struct StructDecl : ASTNode {
     FunctionDecl* destructor { nullptr }; ///< Complete object destructor declaration, if any.
     std::vector<StructField> fields; ///< Ordered non-static data members.
     std::vector<VarDeclStmt*> staticConstants; ///< Static constexpr member constants.
+    std::vector<StaticAssertDecl*> staticAsserts; ///< Class-scope static_assert declarations.
     std::vector<FunctionDecl*> methods; ///< Member methods and constructors.
     std::vector<FunctionDecl*> vtableMethods; ///< Ordered primary vtable slot dispatch targets.
     std::vector<BaseSubobjectInfo> baseSubobjects; ///< All non-virtual base subobjects with byte offsets.
@@ -950,6 +977,20 @@ struct TemplateDecl : ASTNode {
 };
 
 /**
+ * @brief Class template argument deduction guide declaration.
+ */
+struct DeductionGuideDecl : ASTNode {
+    std::string name; ///< Unqualified target class template name.
+    std::string qualifiedName; ///< Namespace-qualified target template name.
+    std::vector<TemplateParam> templateParams; ///< Guide template parameter list.
+    std::vector<ParamDecl> params; ///< Guide constructor parameter list.
+    Type targetType; ///< Deduced specialization target type after arrow.
+    bool isExplicit { false }; ///< True when explicit specifier applies to the guide.
+    Expr* requiresClause { nullptr }; ///< Optional guide constraint expression.
+    std::vector<std::string> scopeNamespaces; ///< Enclosing namespace components.
+};
+
+/**
  * @brief C++20/23 module unit declaration (export module M; or module M;).
  */
 struct ModuleDecl : ASTNode {
@@ -980,6 +1021,7 @@ struct TranslationUnit : ASTNode {
     std::vector<ConceptDecl*> concepts; ///< Declared concepts.
     std::vector<StaticAssertDecl*> staticAsserts; ///< File-scope static assertions.
     std::vector<TemplateDecl*> templates; ///< Uninstantiated templates and specializations.
+    std::vector<DeductionGuideDecl*> deductionGuides; ///< Explicit class template deduction guides.
     std::vector<UsingDecl*> usingDecls; ///< File-scope and namespace-scope using declarations and directives.
     std::vector<std::string> inlineNamespaces; ///< Qualified names of inline namespaces.
     std::vector<std::unique_ptr<ASTNode>> synthesizedNodes; ///< AST nodes synthesized by template instantiation.

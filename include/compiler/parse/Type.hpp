@@ -10,6 +10,8 @@
 
 namespace compiler {
 
+struct Expr;
+
 /**
  * @brief Compact index identifying an interned node in TypeSystem.
  */
@@ -206,6 +208,7 @@ struct Type {
     bool isPackExpansion { false }; ///< True when type pattern expands a parameter pack.
     uint64_t arrayLength { 0 }; ///< Non-zero fixed array element count.
     std::string arrayLengthParam; ///< Optional non-type template parameter name for array length.
+    Expr* nonTypeExpr { nullptr }; ///< Optional non-type template argument expression AST node.
     QualType canonicalType; ///< Canonical recursive TypeSystem descriptor when interned.
 
     /**

@@ -208,9 +208,10 @@ private:
     /**
      * @brief Parse a base decl-specifier-seq and trailing/reference qualifiers into outType.
      * @param outType Output Type descriptor.
+     * @param outPlaceholderConstraint Optional output concept constraint attached to auto.
      * @return True when a valid type specifier was parsed.
      */
-    bool parseType(Type& outType);
+    bool parseType(Type& outType, Expr** outPlaceholderConstraint = nullptr);
 
     /**
      * @brief Parse a full C++23 type-id including abstract declarator chunks.
@@ -508,16 +509,38 @@ private:
      */
     void reportError(DiagnosticId id, SourceLocation loc, std::string_view detail);
 
+    /**
+     * @brief Consume a closing angle bracket, splitting a ShiftRight token when needed.
+     * @return True when a closing '>' token was matched and consumed.
+     */
+    bool matchTemplateGreater();
+
+    /**
+     * @brief Require a closing template angle bracket or emit a diagnostic.
+     * @return True on success.
+     */
+    bool expectTemplateGreater();
+
+    /**
+     * @brief Synthesize a TemplateDecl when a function declaration uses abbreviated auto parameters.
+     * @param fn Candidate parsed function declaration.
+     * @return Synthesized TemplateDecl pointer, or nullptr when fn has no auto parameters.
+     */
+    TemplateDecl* tryBuildAbbreviatedTemplate(FunctionDecl* fn);
+
     const std::vector<Token>& tokens_; ///< Input token stream.
     ASTContext& context_; ///< AST arena allocator.
     DiagnosticsEngine& diagnostics_; ///< Diagnostic engine.
     size_t cursor_ { 0 }; ///< Current token index.
+    bool pendingRightAngle_ { false }; ///< True when half of a ShiftRight token remains unread as Greater.
+    Token pendingGreaterToken_ { }; ///< Synthetic Greater token for split ShiftRight.
     std::vector<std::string> namespaceStack_; ///< Active enclosing namespaces.
     std::vector<std::string> knownTypeNames_; ///< Declared struct, enum, alias, and template names.
     std::vector<std::string> knownConceptNames_; ///< Declared concept names for shorthand constraints.
     std::vector<TemplateDecl*> pendingTemplates_; ///< Member templates queued inside struct definitions.
     std::vector<StructDecl*> pendingStructs_; ///< Nested structs queued inside struct definitions.
     bool insideTemplateHeader_ { false }; ///< True while parsing template parameter or pattern.
+    bool parsingTemplateArgExpr_ { false }; ///< True while parsing unparenthesized non-type template argument expressions.
     bool silentProbe_ { false }; ///< True during speculative lookahead parsing.
     bool parsingExport_ { false }; ///< True when parsing inside a C++23 module export declaration.
     bool insideAnonNamespace_ { false }; ///< True while inside an anonymous namespace block.
