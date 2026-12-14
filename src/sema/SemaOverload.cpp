@@ -1,0 +1,1283 @@
+/**
+ * @file SemaOverload.cpp
+ * @brief Implicit conversion sequences, overload resolution, default arguments, and C++23 comparisons.
+ */
+#include "compiler/sema/Sema.hpp"
+
+#include <algorithm>
+#include <queue>
+#include <unordered_set>
+
+namespace compiler {
+
+namespace {
+
+    /**
+     * @brief Map BinaryOp comparison operator to C++ operator function name.
+     * @param op Binary operator kind.
+     * @return Operator function name such as "operator==", or empty string.
+     */
+    std::string cmpOpName(BinaryOp op)
+    {
+        switch (op) {
+        case BinaryOp::Eq:
+            return "operator==";
+        case BinaryOp::Ne:
+            return "operator!=";
+        case BinaryOp::Lt:
+            return "operator<";
+        case BinaryOp::Le:
+            return "operator<=";
+        case BinaryOp::Gt:
+            return "operator>";
+        case BinaryOp::Ge:
+            return "operator>=";
+        case BinaryOp::Spaceship:
+            return "operator<=>";
+        default:
+            return "";
+        }
+    }
+
+    /**
+     * @brief Flip a relational operator for reversed C++20/23 operator<=> synthesis.
+     * @param op Original relational operator.
+     * @return Reversed relational operator against zero.
+     */
+    BinaryOp flipRelationalOp(BinaryOp op)
+    {
+        switch (op) {
+        case BinaryOp::Lt:
+            return BinaryOp::Gt;
+        case BinaryOp::Le:
+            return BinaryOp::Ge;
+        case BinaryOp::Gt:
+            return BinaryOp::Lt;
+        case BinaryOp::Ge:
+            return BinaryOp::Le;
+        default:
+            return op;
+        }
+    }
+
+    /**
+     * @brief Check if an AST Type is an instantiation of std::initializer_list.
+     * @param t Input type descriptor.
+     * @return True when base is Struct named std::initializer_list<...>.
+     */
+    bool isStdInitializerListType(const Type& t)
+    {
+        return t.base == BaseTypeKind::Struct && !t.isPointer()
+            && t.structName.rfind("std::initializer_list", 0) == 0;
+    }
+
+    /**
+     * @brief Count cv-qualifiers added by a conversion sequence.
+     * @param ics ImplicitConversionSequence to score.
+     * @return Added qualifier count (0, 1, or 2).
+     */
+    int cvAddedScore(const ImplicitConversionSequence& ics)
+    {
+        return (ics.addsConst ? 1 : 0) + (ics.addsVolatile ? 1 : 0);
+    }
+
+} // namespace
+
+int compareICS(const ImplicitConversionSequence& a, const ImplicitConversionSequence& b)
+{
+    if (!a.isValid() && !b.isValid()) {
+        return 0;
+    }
+    if (!a.isValid()) {
+        return 1;
+    }
+    if (!b.isValid()) {
+        return -1;
+    }
+
+    // [ISO/IEC 14882:2024 §12.2.4.3.2] List-initialization prefers std::initializer_list overloads.
+    if (a.isListInit && b.isListInit && (a.isInitListParam != b.isInitListParam)) {
+        return a.isInitListParam ? -1 : 1;
+    }
+
+    if (a.rank != b.rank) {
+        return static_cast<int>(a.rank) - static_cast<int>(b.rank);
+    }
+
+    // [ISO/IEC 14882:2024 §12.2.4.3.3] Exact match & reference binding tie-breakers.
+    if (a.rank == ConversionRank::ExactMatch) {
+        if (a.bindsRvalueToRvalueRef != b.bindsRvalueToRvalueRef) {
+            return a.bindsRvalueToRvalueRef ? -1 : 1;
+        }
+        if (a.bindsLvalueToLvalueRef != b.bindsLvalueToLvalueRef) {
+            return a.bindsLvalueToLvalueRef ? -1 : 1;
+        }
+        const int cvA = cvAddedScore(a);
+        const int cvB = cvAddedScore(b);
+        if (cvA != cvB) {
+            return cvA - cvB;
+        }
+        return 0;
+    }
+
+    // [ISO/IEC 14882:2024 §12.2.4.3.4] Standard conversion tie-breakers.
+    if (a.rank == ConversionRank::StandardConversion) {
+        if (a.isPointerToBool != b.isPointerToBool) {
+            return a.isPointerToBool ? 1 : -1;
+        }
+        if (a.isDerivedToBase != b.isDerivedToBase) {
+            return a.isDerivedToBase ? -1 : 1;
+        }
+        if (a.isDerivedToBase && b.isDerivedToBase && a.inheritanceDepth != b.inheritanceDepth) {
+            return a.inheritanceDepth - b.inheritanceDepth;
+        }
+        if (a.primaryKind != b.primaryKind) {
+            if (a.primaryKind == ConversionKind::BooleanConversion && b.primaryKind != ConversionKind::BooleanConversion) {
+                return 1;
+            }
+            if (b.primaryKind == ConversionKind::BooleanConversion && a.primaryKind != ConversionKind::BooleanConversion) {
+                return -1;
+            }
+        }
+        return 0;
+    }
+
+    // [ISO/IEC 14882:2024 §12.2.4.3.3] User-defined conversions compare only when using the same conversion function.
+    if (a.rank == ConversionRank::UserDefined) {
+        if (a.userConvDecl != nullptr && a.userConvDecl == b.userConvDecl && a.secondKind != b.secondKind) {
+            return static_cast<int>(a.secondKind) - static_cast<int>(b.secondKind);
+        }
+        return 0;
+    }
+
+    return 0;
+}
+
+int Sema::inheritanceDepth(const std::string& derivedStruct, const std::string& baseStruct) const
+{
+    if (derivedStruct.empty() || baseStruct.empty()) {
+        return -1;
+    }
+    if (derivedStruct == baseStruct) {
+        return 0;
+    }
+    std::queue<std::pair<std::string, int>> work;
+    std::unordered_set<std::string> visited;
+    work.push({ derivedStruct, 0 });
+    visited.insert(derivedStruct);
+    while (!work.empty()) {
+        const auto [curName, depth] = work.front();
+        work.pop();
+        const auto sit = structs_.find(curName);
+        if (sit == structs_.end() || sit->second == nullptr) {
+            continue;
+        }
+        const StructDecl* sd = sit->second;
+        auto pushBase = [&](const std::string& bName) {
+            if (bName.empty() || !visited.insert(bName).second) {
+                return;
+            }
+            if (bName == baseStruct) {
+                work.push({ bName, depth + 1 });
+                return;
+            }
+            work.push({ bName, depth + 1 });
+        };
+        if (!sd->baseStructName.empty()) {
+            if (sd->baseStructName == baseStruct) {
+                return depth + 1;
+            }
+            pushBase(sd->baseStructName);
+        }
+        for (const BaseClassSpec& bs : sd->bases) {
+            if (bs.baseName == baseStruct) {
+                return depth + 1;
+            }
+            pushBase(bs.baseName);
+        }
+    }
+    return -1;
+}
+
+bool Sema::isExplicitConstructorOrOp(const FunctionDecl* decl)
+{
+    if (decl == nullptr || !decl->isExplicit) {
+        return false;
+    }
+    if (decl->explicitCond == nullptr) {
+        return true;
+    }
+    int64_t val = 1;
+    if (evalConstExpr(decl->explicitCond, val)) {
+        return val != 0;
+    }
+    return true;
+}
+
+ImplicitConversionSequence Sema::buildICS(
+    const Expr* argExpr,
+    const Type& argType,
+    const Type& paramType,
+    bool allowUserDefined,
+    bool allowExplicit,
+    bool isTemplateInst)
+{
+    ImplicitConversionSequence ics;
+
+    // Preserve generic pattern matching for unresolved template parameters.
+    if (argType.base == BaseTypeKind::TemplateParam || paramType.base == BaseTypeKind::TemplateParam) {
+        ics.rank = ConversionRank::ExactMatch;
+        ics.primaryKind = ConversionKind::Identity;
+        return ics;
+    }
+
+    const bool argIsRValue = argType.isRvalueRef || (argExpr != nullptr && !argExpr->isLValue);
+    const bool paramIsLValueRef = paramType.isReference && !paramType.isRvalueRef;
+    const bool paramIsRValueRef = paramType.isReference && paramType.isRvalueRef;
+
+    // [ISO/IEC 14882:2024 §12.2.4.1.5] Braced-init-list argument matching.
+    if (const auto* il = dynamic_cast<const InitListExpr*>(argExpr);
+        il != nullptr && il->typeName.empty()) {
+        ics.isListInit = true;
+        ics.initListSize = il->elements.size();
+        if (isStdInitializerListType(paramType)) {
+            // Unwrap reference wrapper check for const std::initializer_list<E>&.
+            if (paramType.base == BaseTypeKind::Struct && !paramType.isPointer()
+                && paramType.structName.rfind("std::initializer_list", 0) == 0
+                && (!paramType.isReference || paramType.isPointeeConst || paramIsRValueRef)) {
+                Type elemParam = Type::fromTypeKind(TypeKind::Int32);
+                const auto sit = structs_.find(paramType.structName);
+                if (sit != structs_.end() && sit->second != nullptr && !sit->second->fields.empty()) {
+                    elemParam = sit->second->fields[0].type;
+                    if (elemParam.pointerDepth > 0) {
+                        --elemParam.pointerDepth;
+                    }
+                    elemParam.isPointeeConst = false;
+                }
+                bool allOk = true;
+                for (const Expr* elem : il->elements) {
+                    const ImplicitConversionSequence elemIcs = buildICS(elem, elem->richType, elemParam, false, false, false);
+                    if (!elemIcs.isValid()) {
+                        allOk = false;
+                        break;
+                    }
+                }
+                if (allOk) {
+                    ics.rank = ConversionRank::ExactMatch;
+                    ics.primaryKind = ConversionKind::InitializerList;
+                    ics.isInitListParam = true;
+                    return ics;
+                }
+            }
+        }
+        if (paramType.base == BaseTypeKind::Struct && !paramType.isPointer() && !paramType.isReference) {
+            const std::string ctorKey = paramType.structName + "::__ctor";
+            const auto ovIt = overloads_.find(ctorKey);
+            if (ovIt != overloads_.end()) {
+                for (const FunctionSignature& sig : ovIt->second) {
+                    if (sig.decl != nullptr && !allowExplicit && isExplicitConstructorOrOp(sig.decl)) {
+                        continue;
+                    }
+                    if (sig.paramTypes.size() < il->elements.size()) {
+                        continue;
+                    }
+                    bool hasAllDefaults = true;
+                    for (size_t k = il->elements.size(); k < sig.paramTypes.size(); ++k) {
+                        if (sig.decl == nullptr || k >= sig.decl->params.size() || sig.decl->params[k].defaultValue == nullptr) {
+                            hasAllDefaults = false;
+                            break;
+                        }
+                    }
+                    if (!hasAllDefaults) {
+                        continue;
+                    }
+                    bool ok = true;
+                    for (size_t k = 0; k < il->elements.size(); ++k) {
+                        const ImplicitConversionSequence eIcs = buildICS(il->elements[k], il->elements[k]->richType, sig.paramTypes[k], false, false, false);
+                        if (!eIcs.isValid()) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if (ok) {
+                        ics.rank = ConversionRank::UserDefined;
+                        ics.primaryKind = ConversionKind::UserDefinedCtor;
+                        ics.userConvDecl = sig.decl;
+                        ics.isUserConvCtor = true;
+                        return ics;
+                    }
+                }
+            }
+        }
+        if (!paramType.isReference && il->elements.size() == 1 && paramType.base != BaseTypeKind::Struct) {
+            ImplicitConversionSequence scalarIcs = buildICS(il->elements[0], il->elements[0]->richType, paramType, false, false, false);
+            scalarIcs.isListInit = true;
+            scalarIcs.initListSize = 1;
+            return scalarIcs;
+        }
+        if (!paramType.isReference && il->elements.empty() && paramType.base != BaseTypeKind::Struct) {
+            ics.rank = ConversionRank::ExactMatch;
+            ics.primaryKind = ConversionKind::Identity;
+            return ics;
+        }
+        ics.rank = ConversionRank::Invalid;
+        return ics;
+    }
+
+    // Array parameter or reference to array: T[N] -> T (&)[N].
+    if (argType.isArray() && paramType.isArray()
+        && argType.base == paramType.base && argType.structName == paramType.structName
+        && argType.pointerDepth == paramType.pointerDepth
+        && (paramType.arrayLength == 0 || argType.arrayLength == paramType.arrayLength)) {
+        if ((argType.isConst || argType.isPointeeConst) && !paramType.isConst && !paramType.isPointeeConst) {
+            return ics;
+        }
+        ics.rank = ConversionRank::ExactMatch;
+        ics.primaryKind = ConversionKind::Identity;
+        ics.bindsLvalueToLvalueRef = paramIsLValueRef && !paramType.isPointeeConst && !paramType.isConst;
+        return ics;
+    }
+
+    // [ISO/IEC 14882:2024 §7.3.2] Array-to-pointer decay.
+    if (argType.isArray() && paramType.isPointer() && !paramType.isArray()) {
+        Type decayed = argType;
+        decayed.arrayLength = 0;
+        ++decayed.pointerDepth;
+        if ((decayed.base == paramType.base && decayed.structName == paramType.structName
+                && decayed.pointerDepth == paramType.pointerDepth)
+            || (paramType.base == BaseTypeKind::Void && paramType.pointerDepth == 1)) {
+            if (decayed.isPointeeConst && !paramType.isPointeeConst) {
+                return ics;
+            }
+            const bool addsC = (!decayed.isPointeeConst && paramType.isPointeeConst);
+            if (paramType.base == BaseTypeKind::Void && decayed.base != BaseTypeKind::Void) {
+                ics.rank = ConversionRank::StandardConversion;
+                ics.primaryKind = ConversionKind::PointerConversion;
+                ics.addsConst = addsC;
+            } else {
+                ics.rank = ConversionRank::ExactMatch;
+                ics.primaryKind = addsC ? ConversionKind::Qualification : ConversionKind::ArrayToPointer;
+                ics.addsConst = addsC;
+            }
+            return ics;
+        }
+        return ics;
+    }
+
+    // [ISO/IEC 14882:2024 §7.3.12] Nullptr and pointer conversions.
+    if (argType.pointerDepth > 0 || paramType.pointerDepth > 0) {
+        if (argType.base == BaseTypeKind::NullPtr && paramType.pointerDepth > 0) {
+            ics.rank = ConversionRank::StandardConversion;
+            ics.primaryKind = ConversionKind::PointerConversion;
+            ics.isNullPtrConv = true;
+            return ics;
+        }
+        if (argType.pointerDepth > 0 && paramType.base == BaseTypeKind::Bool && !paramType.isPointer()
+            && !paramType.isReference) {
+            // [ISO/IEC 14882:2024 §7.3.15] Pointer-to-bool standard conversion ranks lower than pointer-to-void*.
+            ics.rank = ConversionRank::StandardConversion;
+            ics.primaryKind = ConversionKind::BooleanConversion;
+            ics.isPointerToBool = true;
+            return ics;
+        }
+        if (argType.pointerDepth == 0 || paramType.pointerDepth == 0) {
+            if (allowUserDefined) {
+                goto try_udc;
+            }
+            return ics;
+        }
+        if (argType.pointerDepth == paramType.pointerDepth) {
+            if (argType.base == paramType.base && argType.structName == paramType.structName) {
+                if (argType.pointerDepth >= 2 && tu_ != nullptr && tu_->typeSystem != nullptr
+                    && argType.canonicalType.isValid() && paramType.canonicalType.isValid()
+                    && tu_->typeSystem->isPointer(argType.canonicalType)
+                    && tu_->typeSystem->isPointer(paramType.canonicalType)) {
+                    const QualType srcQt = argType.canonicalType.unqualified();
+                    const QualType dstQt = paramType.canonicalType.unqualified();
+                    // [ISO/IEC 14882:2024 §7.3.6] Multi-level qualification conversion check via TypeSystem.
+                    if (!tu_->typeSystem->multiLevelQualificationConvertible(srcQt, dstQt)) {
+                        return ics;
+                    }
+                    ics.rank = ConversionRank::ExactMatch;
+                    ics.addsConst = (srcQt != dstQt) || (!argType.isPointeeConst && paramType.isPointeeConst);
+                    ics.primaryKind = ics.addsConst ? ConversionKind::Qualification : ConversionKind::Identity;
+                    return ics;
+                }
+                if (argType.isPointeeConst && !paramType.isPointeeConst) {
+                    return ics;
+                }
+                if (argType.isPointeeVolatile && !paramType.isPointeeVolatile) {
+                    return ics;
+                }
+                ics.rank = ConversionRank::ExactMatch;
+                ics.addsConst = (!argType.isPointeeConst && paramType.isPointeeConst);
+                ics.addsVolatile = (!argType.isPointeeVolatile && paramType.isPointeeVolatile);
+                ics.primaryKind = (ics.addsConst || ics.addsVolatile) ? ConversionKind::Qualification : ConversionKind::Identity;
+                return ics;
+            }
+            if (paramType.base == BaseTypeKind::Void && paramType.pointerDepth == 1) {
+                if (argType.isPointeeConst && !paramType.isPointeeConst) {
+                    return ics;
+                }
+                ics.rank = ConversionRank::StandardConversion;
+                ics.primaryKind = ConversionKind::PointerConversion;
+                ics.addsConst = (!argType.isPointeeConst && paramType.isPointeeConst);
+                return ics;
+            }
+            if (argType.base == BaseTypeKind::Struct && paramType.base == BaseTypeKind::Struct) {
+                const int depth = inheritanceDepth(argType.structName, paramType.structName);
+                if (depth >= 0) {
+                    if (argType.isPointeeConst && !paramType.isPointeeConst) {
+                        return ics;
+                    }
+                    ics.rank = ConversionRank::StandardConversion;
+                    ics.primaryKind = ConversionKind::DerivedToBase;
+                    ics.isDerivedToBase = true;
+                    ics.inheritanceDepth = depth;
+                    ics.addsConst = (!argType.isPointeeConst && paramType.isPointeeConst);
+                    return ics;
+                }
+            }
+        }
+        return ics;
+    }
+
+    // Reference binding qualification rules before matching same/convertible object types.
+    if (paramIsLValueRef && !paramType.isPointeeConst && !paramType.isConst) {
+        if (argIsRValue || argType.isConst || argType.isPointeeConst) {
+            return ics;
+        }
+    }
+    if (paramIsRValueRef && !argIsRValue && !isTemplateInst) {
+        // Non-template rvalue reference cannot bind an lvalue.
+        return ics;
+    }
+
+    // Struct types: identity, derived-to-base, or user-defined conversions.
+    if (argType.base == BaseTypeKind::Struct || paramType.base == BaseTypeKind::Struct) {
+        if (argType.base == BaseTypeKind::Struct && paramType.base == BaseTypeKind::Struct) {
+            if (argType.structName == paramType.structName) {
+                ics.rank = ConversionRank::ExactMatch;
+                ics.primaryKind = ConversionKind::Identity;
+                if (paramType.isReference) {
+                    if (argIsRValue) {
+                        ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                        ics.addsConst = paramType.isPointeeConst;
+                    } else {
+                        ics.bindsLvalueToLvalueRef = paramIsLValueRef && !paramType.isPointeeConst;
+                        ics.addsConst = (!argType.isConst && !argType.isPointeeConst && paramType.isPointeeConst);
+                    }
+                }
+                return ics;
+            }
+            const int depth = inheritanceDepth(argType.structName, paramType.structName);
+            if (depth > 0) {
+                ics.rank = ConversionRank::StandardConversion;
+                ics.primaryKind = ConversionKind::DerivedToBase;
+                ics.isDerivedToBase = true;
+                ics.inheritanceDepth = depth;
+                return ics;
+            }
+        }
+        if (allowUserDefined) {
+            goto try_udc;
+        }
+        return ics;
+    }
+
+    // Void never converts implicitly.
+    if (argType.base == BaseTypeKind::Void || paramType.base == BaseTypeKind::Void) {
+        if (argType.base == paramType.base) {
+            ics.rank = ConversionRank::ExactMatch;
+            ics.primaryKind = ConversionKind::Identity;
+        }
+        return ics;
+    }
+
+    // Same scalar base type.
+    if (argType.base == paramType.base) {
+        ics.rank = ConversionRank::ExactMatch;
+        ics.primaryKind = ConversionKind::Identity;
+        if (paramType.isReference) {
+            if (argIsRValue) {
+                ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                ics.addsConst = paramType.isPointeeConst;
+            } else {
+                ics.bindsLvalueToLvalueRef = paramIsLValueRef && !paramType.isPointeeConst;
+                ics.addsConst = (!argType.isConst && !argType.isPointeeConst && paramType.isPointeeConst);
+            }
+        }
+        return ics;
+    }
+
+    // Enums convert implicitly to integral types only if unscoped (or legacy phase Enum behavior).
+    if (argType.base == BaseTypeKind::Enum && paramType.isArithmetic()) {
+        const auto eit = enums_.find(argType.structName);
+        if (eit != enums_.end() && eit->second != nullptr && eit->second->isScoped) {
+            return ics;
+        }
+        ics.rank = (paramType.base == BaseTypeKind::Int32) ? ConversionRank::Promotion : ConversionRank::StandardConversion;
+        ics.primaryKind = (ics.rank == ConversionRank::Promotion)
+            ? ConversionKind::IntegralPromotion
+            : ConversionKind::IntegralConversion;
+        return ics;
+    }
+
+    // [ISO/IEC 14882:2024 §7.3.7] Integral promotions.
+    if ((argType.base == BaseTypeKind::Bool || argType.base == BaseTypeKind::Int8 || argType.base == BaseTypeKind::UInt8
+            || argType.base == BaseTypeKind::Int16 || argType.base == BaseTypeKind::UInt16
+            || argType.base == BaseTypeKind::Char8 || argType.base == BaseTypeKind::Char16)
+        && paramType.base == BaseTypeKind::Int32) {
+        ics.rank = ConversionRank::Promotion;
+        ics.primaryKind = ConversionKind::IntegralPromotion;
+        return ics;
+    }
+
+    // [ISO/IEC 14882:2024 §7.3.8] Floating-point promotion.
+    if (argType.base == BaseTypeKind::Float32 && paramType.base == BaseTypeKind::Float64) {
+        ics.rank = ConversionRank::Promotion;
+        ics.primaryKind = ConversionKind::FloatingPromotion;
+        return ics;
+    }
+
+    // [ISO/IEC 14882:2024 §7.3.9–§7.3.15] Standard arithmetic and boolean conversions.
+    if (argType.isArithmetic() && paramType.isArithmetic()) {
+        ics.rank = ConversionRank::StandardConversion;
+        if (paramType.base == BaseTypeKind::Bool) {
+            ics.primaryKind = ConversionKind::BooleanConversion;
+        } else if (argType.isFloatingPoint() && paramType.isFloatingPoint()) {
+            ics.primaryKind = ConversionKind::FloatingConversion;
+        } else if (argType.isFloatingPoint() != paramType.isFloatingPoint()) {
+            ics.primaryKind = ConversionKind::FloatIntConversion;
+        } else {
+            ics.primaryKind = ConversionKind::IntegralConversion;
+        }
+        return ics;
+    }
+
+    if (!allowUserDefined) {
+        return ics;
+    }
+
+try_udc:
+    // [ISO/IEC 14882:2024 §12.2.4.1.2] Single user-defined conversion step (converting ctor or conversion op).
+    if (paramType.base == BaseTypeKind::Struct && !paramType.isPointer()
+        && (!paramType.isReference || paramType.isPointeeConst || paramIsRValueRef)) {
+        const std::string ctorKey = paramType.structName + "::__ctor";
+        const auto ovIt = overloads_.find(ctorKey);
+        if (ovIt != overloads_.end()) {
+            FunctionDecl* bestCtor = nullptr;
+            ImplicitConversionSequence bestInner;
+            int matches = 0;
+            for (const FunctionSignature& sig : ovIt->second) {
+                if (sig.decl == nullptr || sig.paramTypes.empty()) {
+                    continue;
+                }
+                if (!allowExplicit && isExplicitConstructorOrOp(sig.decl)) {
+                    continue;
+                }
+                bool tailHasDefaults = true;
+                for (size_t k = 1; k < sig.paramTypes.size(); ++k) {
+                    if (k >= sig.decl->params.size() || sig.decl->params[k].defaultValue == nullptr) {
+                        tailHasDefaults = false;
+                        break;
+                    }
+                }
+                if (!tailHasDefaults) {
+                    continue;
+                }
+                const ImplicitConversionSequence inner = buildICS(argExpr, argType, sig.paramTypes[0], false, false, false);
+                if (!inner.isValid()) {
+                    continue;
+                }
+                if (bestCtor == nullptr || compareICS(inner, bestInner) < 0) {
+                    bestCtor = sig.decl;
+                    bestInner = inner;
+                    matches = 1;
+                } else if (compareICS(inner, bestInner) == 0) {
+                    ++matches;
+                }
+            }
+            if (bestCtor != nullptr && matches == 1) {
+                ics.rank = ConversionRank::UserDefined;
+                ics.primaryKind = ConversionKind::UserDefinedCtor;
+                ics.secondKind = bestInner.primaryKind;
+                ics.userConvDecl = bestCtor;
+                ics.isUserConvCtor = true;
+                return ics;
+            }
+        }
+    }
+
+    if (argType.base == BaseTypeKind::Struct && !argType.isPointer()) {
+        const auto sit = structs_.find(argType.structName);
+        if (sit != structs_.end() && sit->second != nullptr) {
+            FunctionDecl* bestOp = nullptr;
+            ImplicitConversionSequence bestSecond;
+            int matches = 0;
+            const bool argConst = argType.isConst || argType.isPointeeConst;
+            for (FunctionDecl* method : sit->second->methods) {
+                if (method == nullptr || method->name.rfind("operator ", 0) != 0 || !method->params.empty()) {
+                    continue;
+                }
+                if (argConst && !method->isConstMethod) {
+                    continue;
+                }
+                if (!allowExplicit && isExplicitConstructorOrOp(method)) {
+                    continue;
+                }
+                const ImplicitConversionSequence second = buildICS(nullptr, method->returnRichType, paramType, false, false, false);
+                if (!second.isValid()) {
+                    continue;
+                }
+                if (bestOp == nullptr || compareICS(second, bestSecond) < 0) {
+                    bestOp = method;
+                    bestSecond = second;
+                    matches = 1;
+                } else if (compareICS(second, bestSecond) == 0) {
+                    ++matches;
+                }
+            }
+            if (bestOp != nullptr && matches == 1) {
+                ics.rank = ConversionRank::UserDefined;
+                ics.primaryKind = ConversionKind::UserDefinedConvOp;
+                ics.secondKind = bestSecond.primaryKind;
+                ics.userConvDecl = bestOp;
+                ics.isUserConvCtor = false;
+                return ics;
+            }
+        }
+    }
+
+    return ics;
+}
+
+const OverloadCandidate* Sema::resolveOverloadCandidates(
+    std::vector<OverloadCandidate>& candidates,
+    bool isConstObject,
+    SourceLocation loc,
+    bool& outAmbiguous) const
+{
+    outAmbiguous = false;
+    std::vector<size_t> viableIndices;
+    for (size_t i = 0; i < candidates.size(); ++i) {
+        OverloadCandidate& cand = candidates[i];
+        if (!cand.viable) {
+            continue;
+        }
+        if (cand.isMemberMethod && isConstObject && !cand.isConstMethod) {
+            continue;
+        }
+        bool allValid = true;
+        for (const ImplicitConversionSequence& ics : cand.icsList) {
+            if (!ics.isValid()) {
+                allValid = false;
+                break;
+            }
+        }
+        if (allValid) {
+            viableIndices.push_back(i);
+        }
+    }
+
+    if (viableIndices.empty()) {
+        return nullptr;
+    }
+
+    // [ISO/IEC 14882:2024 §12.2.4.1] Pairwise best viable function selection.
+    auto isStrictlyBetter = [&](const OverloadCandidate& a, const OverloadCandidate& b) -> bool {
+        const size_t n = std::min(a.icsList.size(), b.icsList.size());
+        bool anyBetter = false;
+        for (size_t i = 0; i < n; ++i) {
+            const int cmp = compareICS(a.icsList[i], b.icsList[i]);
+            if (cmp > 0) {
+                return false;
+            }
+            if (cmp < 0) {
+                anyBetter = true;
+            }
+        }
+        if (anyBetter) {
+            return true;
+        }
+        // Tie-breaker 1: non-template beats template specialization.
+        if (a.isTemplateInstantiation != b.isTemplateInstantiation) {
+            return !a.isTemplateInstantiation;
+        }
+        // Tie-breaker 2: non-rewritten candidate beats C++20/23 rewritten candidate.
+        if (a.isRewritten != b.isRewritten) {
+            return !a.isRewritten;
+        }
+        // Tie-breaker 3: non-reversed candidate beats reversed candidate.
+        if (a.isReversed != b.isReversed) {
+            return !a.isReversed;
+        }
+        // Tie-breaker 4: non-const method beats const method on non-const receiver.
+        if (!isConstObject && a.isMemberMethod && b.isMemberMethod && a.isConstMethod != b.isConstMethod) {
+            return !a.isConstMethod;
+        }
+        return false;
+    };
+
+    size_t bestViablePos = 0;
+    for (size_t i = 1; i < viableIndices.size(); ++i) {
+        if (isStrictlyBetter(candidates[viableIndices[i]], candidates[viableIndices[bestViablePos]])) {
+            bestViablePos = i;
+        }
+    }
+
+    const OverloadCandidate& best = candidates[viableIndices[bestViablePos]];
+    for (size_t i = 0; i < viableIndices.size(); ++i) {
+        if (i == bestViablePos) {
+            continue;
+        }
+        if (!isStrictlyBetter(best, candidates[viableIndices[i]])) {
+            diagnostics_.emitError(DiagnosticId::AmbiguousOverload, loc, best.resolvedKey);
+            outAmbiguous = true;
+            return nullptr;
+        }
+    }
+
+    if (best.decl != nullptr && best.decl->isDeleted) {
+        // [ISO/IEC 14882:2024 §9.5.3] Deleted best viable overload is ill-formed.
+        diagnostics_.emitError(DiagnosticId::DeletedFunctionCall, loc, best.resolvedKey);
+        outAmbiguous = true;
+        return nullptr;
+    }
+
+    return &best;
+}
+
+Expr* Sema::cloneDefaultArgExpr(const Expr* expr)
+{
+    if (expr == nullptr) {
+        return nullptr;
+    }
+    if (const auto* il = dynamic_cast<const IntLiteralExpr*>(expr)) {
+        auto copy = std::make_unique<IntLiteralExpr>(*il);
+        Expr* raw = copy.get();
+        tu_->synthesizedNodes.push_back(std::move(copy));
+        return raw;
+    }
+    if (const auto* fl = dynamic_cast<const FloatLiteralExpr*>(expr)) {
+        auto copy = std::make_unique<FloatLiteralExpr>(*fl);
+        Expr* raw = copy.get();
+        tu_->synthesizedNodes.push_back(std::move(copy));
+        return raw;
+    }
+    if (const auto* bl = dynamic_cast<const BoolLiteralExpr*>(expr)) {
+        auto copy = std::make_unique<BoolLiteralExpr>(*bl);
+        Expr* raw = copy.get();
+        tu_->synthesizedNodes.push_back(std::move(copy));
+        return raw;
+    }
+    if (const auto* nl = dynamic_cast<const NullLiteralExpr*>(expr)) {
+        auto copy = std::make_unique<NullLiteralExpr>(*nl);
+        Expr* raw = copy.get();
+        tu_->synthesizedNodes.push_back(std::move(copy));
+        return raw;
+    }
+    if (const auto* sl = dynamic_cast<const StringLiteralExpr*>(expr)) {
+        auto copy = std::make_unique<StringLiteralExpr>(*sl);
+        Expr* raw = copy.get();
+        tu_->synthesizedNodes.push_back(std::move(copy));
+        return raw;
+    }
+    if (const auto* dr = dynamic_cast<const DeclRefExpr*>(expr)) {
+        auto copy = std::make_unique<DeclRefExpr>(*dr);
+        Expr* raw = copy.get();
+        tu_->synthesizedNodes.push_back(std::move(copy));
+        return raw;
+    }
+    if (const auto* qr = dynamic_cast<const QualifiedRefExpr*>(expr)) {
+        auto copy = std::make_unique<QualifiedRefExpr>(*qr);
+        Expr* raw = copy.get();
+        tu_->synthesizedNodes.push_back(std::move(copy));
+        return raw;
+    }
+    if (const auto* ue = dynamic_cast<const UnaryExpr*>(expr)) {
+        auto copy = std::make_unique<UnaryExpr>(*ue);
+        copy->operand = cloneDefaultArgExpr(ue->operand);
+        Expr* raw = copy.get();
+        tu_->synthesizedNodes.push_back(std::move(copy));
+        return raw;
+    }
+    if (const auto* be = dynamic_cast<const BinaryExpr*>(expr)) {
+        auto copy = std::make_unique<BinaryExpr>(*be);
+        copy->lhs = cloneDefaultArgExpr(be->lhs);
+        copy->rhs = cloneDefaultArgExpr(be->rhs);
+        Expr* raw = copy.get();
+        tu_->synthesizedNodes.push_back(std::move(copy));
+        return raw;
+    }
+    if (const auto* ce = dynamic_cast<const CastExpr*>(expr)) {
+        auto copy = std::make_unique<CastExpr>(*ce);
+        copy->expr = cloneDefaultArgExpr(ce->expr);
+        Expr* raw = copy.get();
+        tu_->synthesizedNodes.push_back(std::move(copy));
+        return raw;
+    }
+    if (const auto* c = dynamic_cast<const CallExpr*>(expr)) {
+        auto copy = std::make_unique<CallExpr>(*c);
+        copy->calleeExpr = cloneDefaultArgExpr(c->calleeExpr);
+        copy->args.clear();
+        for (const Expr* a : c->args) {
+            copy->args.push_back(cloneDefaultArgExpr(a));
+        }
+        Expr* raw = copy.get();
+        tu_->synthesizedNodes.push_back(std::move(copy));
+        return raw;
+    }
+    return const_cast<Expr*>(expr);
+}
+
+bool Sema::applyDefaultArgsAndConversions(CallExpr* call, const OverloadCandidate& winner)
+{
+    if (call == nullptr || winner.decl == nullptr) {
+        return true;
+    }
+    const FunctionDecl* decl = winner.decl;
+    const size_t paramOffset = (!decl->params.empty() && decl->params[0].isExplicitObject) ? 1u : 0u;
+
+    // 1. Apply single-step user-defined conversion wrappers onto existing arguments.
+    const size_t origArgs = call->args.size();
+    for (size_t i = 0; i < origArgs && i < winner.icsList.size(); ++i) {
+        const ImplicitConversionSequence& ics = winner.icsList[i];
+        // [ISO/IEC 14882:2024 §7.6.1.3] Reject deleted copy constructors on evaluated ellipsis arguments.
+        if (ics.primaryKind == ConversionKind::EllipsisConv && !inUnevaluatedContext_ && call->args[i] != nullptr) {
+            const Type& argT = call->args[i]->richType;
+            if (argT.base == BaseTypeKind::Struct && !argT.isPointer()) {
+                const std::string ctorKey = argT.structName + "::__ctor";
+                if (const auto ovIt = overloads_.find(ctorKey); ovIt != overloads_.end()) {
+                    for (const FunctionSignature& sig : ovIt->second) {
+                        if (sig.decl != nullptr && sig.decl->isDeleted && sig.paramTypes.size() == 1) {
+                            const Type& p0 = sig.paramTypes[0];
+                            if (p0.isReference && !p0.isRvalueRef && !p0.isPointer() && p0.structName == argT.structName) {
+                                diagnostics_.emitError(DiagnosticId::DeletedFunctionCall, call->args[i]->location, ctorKey);
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (ics.rank != ConversionRank::UserDefined || ics.userConvDecl == nullptr) {
+            continue;
+        }
+        if (ics.isUserConvCtor && (i + paramOffset) < decl->params.size()) {
+            Type targetT = decl->params[i + paramOffset].richType;
+            targetT.isReference = false;
+            targetT.isRvalueRef = false;
+            targetT.isConst = false;
+            targetT.isPointeeConst = false;
+
+            auto ctorCall = std::make_unique<CallExpr>();
+            ctorCall->location = call->args[i]->location;
+            ctorCall->callee = targetT.structName;
+            ctorCall->args.push_back(call->args[i]);
+            for (size_t k = 1; k < ics.userConvDecl->params.size(); ++k) {
+                Expr* defCopy = cloneDefaultArgExpr(ics.userConvDecl->params[k].defaultValue);
+                if (defCopy == nullptr || !analyzeExpr(defCopy)) {
+                    return false;
+                }
+                ctorCall->args.push_back(defCopy);
+            }
+            ctorCall->resolvedDecl = ics.userConvDecl;
+            ctorCall->resolvedCallee = targetT.structName + "::__ctor";
+            ctorCall->richType = targetT;
+            ctorCall->inferredType = TypeKind::Int64;
+            call->args[i] = ctorCall.get();
+            tu_->synthesizedNodes.push_back(std::move(ctorCall));
+        } else if (!ics.isUserConvCtor) {
+            auto memOwned = std::make_unique<MemberExpr>();
+            memOwned->location = call->args[i]->location;
+            memOwned->base = call->args[i];
+            memOwned->memberName = ics.userConvDecl->name;
+            memOwned->isArrow = false;
+            MemberExpr* memRaw = memOwned.get();
+            tu_->synthesizedNodes.push_back(std::move(memOwned));
+
+            auto convCall = std::make_unique<CallExpr>();
+            convCall->location = call->args[i]->location;
+            convCall->callee = ics.userConvDecl->name;
+            convCall->calleeExpr = memRaw;
+            convCall->resolvedDecl = ics.userConvDecl;
+            convCall->resolvedCallee = ics.userConvDecl->qualifiedName;
+            convCall->richType = ics.userConvDecl->returnRichType;
+            convCall->inferredType = ics.userConvDecl->returnRichType.toTypeKind();
+            call->args[i] = convCall.get();
+            tu_->synthesizedNodes.push_back(std::move(convCall));
+        }
+    }
+
+    // 2. Pad missing trailing default argument expressions.
+    for (size_t pIdx = origArgs + paramOffset; pIdx < decl->params.size(); ++pIdx) {
+        if (decl->params[pIdx].defaultValue == nullptr) {
+            break;
+        }
+        Expr* clonedDef = cloneDefaultArgExpr(decl->params[pIdx].defaultValue);
+        if (clonedDef == nullptr || !analyzeExpr(clonedDef)) {
+            return false;
+        }
+        call->args.push_back(clonedDef);
+    }
+    return true;
+}
+
+int Sema::resolveBinaryComparison(BinaryExpr* binary)
+{
+    if (binary == nullptr) {
+        return 0;
+    }
+    const Type& lhsT = binary->lhs->richType;
+    const Type& rhsT = binary->rhs->richType;
+    const bool lhsStructOrEnum = (lhsT.base == BaseTypeKind::Struct || lhsT.base == BaseTypeKind::Enum) && !lhsT.isPointer();
+    const bool rhsStructOrEnum = (rhsT.base == BaseTypeKind::Struct || rhsT.base == BaseTypeKind::Enum) && !rhsT.isPointer();
+    if (!lhsStructOrEnum && !rhsStructOrEnum) {
+        return 0;
+    }
+
+    const std::string directOpName = cmpOpName(binary->op);
+    if (directOpName.empty()) {
+        return 0;
+    }
+
+    std::vector<OverloadCandidate> candidates;
+    auto addDirectCandidatesForOp = [&](
+                                        const std::string& opName,
+                                        bool isRewritten,
+                                        bool isReversed,
+                                        BinaryOp synthOp) {
+        const Type& effL = isReversed ? rhsT : lhsT;
+        const Type& effR = isReversed ? lhsT : rhsT;
+        const Expr* effLExpr = isReversed ? binary->rhs : binary->lhs;
+        const Expr* effRExpr = isReversed ? binary->lhs : binary->rhs;
+
+        // 1. Member operator candidates on effective LHS struct.
+        if (effL.base == BaseTypeKind::Struct && !effL.isPointer()) {
+            const std::string memKey = effL.structName + "::" + opName;
+            const auto ovIt = overloads_.find(memKey);
+            if (ovIt != overloads_.end()) {
+                for (const FunctionSignature& sig : ovIt->second) {
+                    if (sig.decl == nullptr || sig.paramTypes.size() != 1) {
+                        continue;
+                    }
+                    OverloadCandidate c;
+                    c.decl = sig.decl;
+                    c.isMemberMethod = sig.isMemberMethod;
+                    c.isConstMethod = sig.isConstMethod;
+                    c.isTemplateInstantiation = sig.decl->isTemplateInstantiation;
+                    c.isRewritten = isRewritten;
+                    c.isReversed = isReversed;
+                    c.synthesizedCompareOp = synthOp;
+                    c.resolvedKey = memKey;
+                    const bool recConst = effL.isConst || effL.isPointeeConst;
+                    if (c.isMemberMethod && recConst && !c.isConstMethod) {
+                        c.viable = false;
+                    }
+                    c.icsList.push_back(buildICS(effRExpr, effR, sig.paramTypes[0], true, false, c.isTemplateInstantiation));
+                    candidates.push_back(std::move(c));
+                }
+            }
+        }
+
+        // 2. Non-member operator candidates via unqualified lookup + ADL.
+        std::vector<FunctionDecl*> freeDecls;
+        scopeGraph_.collectUnqualifiedFunctions(opName, activeNamespaces_, blockUsings_, freeDecls);
+        scopeGraph_.collectADLFunctions(opName, { effL, effR }, structs_, tu_ != nullptr ? tu_->typeSystem : nullptr, freeDecls);
+        for (FunctionDecl* fn : freeDecls) {
+            if (fn == nullptr || fn->params.size() != 2) {
+                continue;
+            }
+            OverloadCandidate c;
+            c.decl = fn;
+            c.isMemberMethod = false;
+            c.isTemplateInstantiation = fn->isTemplateInstantiation;
+            c.isRewritten = isRewritten;
+            c.isReversed = isReversed;
+            c.synthesizedCompareOp = synthOp;
+            c.resolvedKey = fn->qualifiedName.empty() ? opName : fn->qualifiedName;
+            c.icsList.push_back(buildICS(effLExpr, effL, fn->params[0].richType, true, false, c.isTemplateInstantiation));
+            c.icsList.push_back(buildICS(effRExpr, effR, fn->params[1].richType, true, false, c.isTemplateInstantiation));
+            candidates.push_back(std::move(c));
+        }
+    };
+
+    // Direct candidate for requested operator.
+    addDirectCandidatesForOp(directOpName, false, false, binary->op);
+
+    // [ISO/IEC 14882:2024 §12.2.2.3] Equality rewriting & reversed candidates.
+    if (binary->op == BinaryOp::Eq) {
+        addDirectCandidatesForOp("operator==", true, true, BinaryOp::Eq);
+    } else if (binary->op == BinaryOp::Ne) {
+        addDirectCandidatesForOp("operator==", true, false, BinaryOp::Ne);
+        addDirectCandidatesForOp("operator==", true, true, BinaryOp::Ne);
+    } else if (binary->op == BinaryOp::Lt || binary->op == BinaryOp::Le
+        || binary->op == BinaryOp::Gt || binary->op == BinaryOp::Ge) {
+        // Relational synthesis from operator<=> (forward and reversed).
+        addDirectCandidatesForOp("operator<=>", true, false, binary->op);
+        addDirectCandidatesForOp("operator<=>", true, true, flipRelationalOp(binary->op));
+    } else if (binary->op == BinaryOp::Spaceship) {
+        addDirectCandidatesForOp("operator<=>", true, true, BinaryOp::Spaceship);
+    }
+
+    if (candidates.empty()) {
+        return 0;
+    }
+
+    bool ambiguous = false;
+    const OverloadCandidate* winner = resolveOverloadCandidates(candidates, false, binary->location, ambiguous);
+    if (ambiguous) {
+        return -1;
+    }
+    if (winner == nullptr) {
+        return 0;
+    }
+
+    binary->resolvedDecl = winner->decl;
+    binary->isRewrittenReversed = winner->isReversed;
+    binary->isRewrittenNegated = (binary->op == BinaryOp::Ne && winner->decl != nullptr && winner->decl->name == "operator==");
+    binary->usesSynthesizedCompare = (binary->op != BinaryOp::Spaceship
+        && winner->decl != nullptr && winner->decl->name == "operator<=>");
+    binary->synthesizedCompareOp = winner->synthesizedCompareOp;
+    binary->synthesizedRelDecl = nullptr;
+
+    if (binary->usesSynthesizedCompare && winner->decl != nullptr) {
+        const Type& ordRet = winner->decl->returnRichType;
+        if (ordRet.base == BaseTypeKind::Struct && !ordRet.isPointer()) {
+            const std::string relOpName = cmpOpName(binary->synthesizedCompareOp);
+            const std::string relKey = ordRet.structName + "::" + relOpName;
+            const auto ovIt = overloads_.find(relKey);
+            if (ovIt != overloads_.end()) {
+                for (const FunctionSignature& sig : ovIt->second) {
+                    if (sig.decl != nullptr && sig.paramTypes.size() == 1) {
+                        binary->synthesizedRelDecl = sig.decl;
+                        break;
+                    }
+                }
+            }
+        }
+        binary->richType = Type::fromTypeKind(TypeKind::Bool);
+        binary->inferredType = TypeKind::Bool;
+    } else if (binary->isRewrittenNegated) {
+        binary->richType = Type::fromTypeKind(TypeKind::Bool);
+        binary->inferredType = TypeKind::Bool;
+    } else {
+        binary->richType = winner->decl->returnRichType;
+        binary->inferredType = binary->richType.toTypeKind();
+    }
+    return 1;
+}
+
+bool Sema::synthesizeDefaultedComparison(FunctionDecl* fn, const std::string& ownerStruct)
+{
+    if (fn == nullptr || ownerStruct.empty()) {
+        return false;
+    }
+    const auto sit = structs_.find(ownerStruct);
+    if (sit == structs_.end() || sit->second == nullptr || fn->params.empty()) {
+        return false;
+    }
+    const StructDecl* sd = sit->second;
+    const std::string& rhsName = fn->params[0].name;
+
+    auto makeFieldAccess = [&](bool onRhs, const std::string& fname, const Type& ftype) -> Expr* {
+        auto* baseExpr = [&]() -> Expr* {
+            if (onRhs) {
+                auto ref = std::make_unique<DeclRefExpr>();
+                ref->location = fn->location;
+                ref->name = rhsName;
+                Expr* raw = ref.get();
+                tu_->synthesizedNodes.push_back(std::move(ref));
+                return raw;
+            }
+            auto th = std::make_unique<ThisExpr>();
+            th->location = fn->location;
+            Expr* raw = th.get();
+            tu_->synthesizedNodes.push_back(std::move(th));
+            return raw;
+        }();
+        auto mem = std::make_unique<MemberExpr>();
+        mem->location = fn->location;
+        mem->base = baseExpr;
+        mem->memberName = fname;
+        mem->isArrow = !onRhs;
+        mem->richType = ftype;
+        mem->inferredType = ftype.toTypeKind();
+        mem->isLValue = true;
+        Expr* raw = mem.get();
+        tu_->synthesizedNodes.push_back(std::move(mem));
+        return raw;
+    };
+
+    if (fn->name == "operator==") {
+        Expr* combined = nullptr;
+        for (const StructField& field : sd->fields) {
+            auto eq = std::make_unique<BinaryExpr>();
+            eq->location = fn->location;
+            eq->op = BinaryOp::Eq;
+            eq->lhs = makeFieldAccess(false, field.name, field.type);
+            eq->rhs = makeFieldAccess(true, field.name, field.type);
+            Expr* eqRaw = eq.get();
+            tu_->synthesizedNodes.push_back(std::move(eq));
+            if (combined == nullptr) {
+                combined = eqRaw;
+            } else {
+                auto land = std::make_unique<BinaryExpr>();
+                land->location = fn->location;
+                land->op = BinaryOp::LogicalAnd;
+                land->lhs = combined;
+                land->rhs = eqRaw;
+                combined = land.get();
+                tu_->synthesizedNodes.push_back(std::move(land));
+            }
+        }
+        if (combined == nullptr) {
+            auto b = std::make_unique<BoolLiteralExpr>();
+            b->location = fn->location;
+            b->value = true;
+            combined = b.get();
+            tu_->synthesizedNodes.push_back(std::move(b));
+        }
+        auto ret = std::make_unique<ReturnStmt>();
+        ret->location = fn->location;
+        ret->value = combined;
+        fn->body->statements.clear();
+        fn->body->statements.push_back(ret.get());
+        tu_->synthesizedNodes.push_back(std::move(ret));
+        return true;
+    }
+
+    if (fn->name == "operator<=>") {
+        // Resolve auto return type of defaulted <=> cleanly to signed int (-1, 0, +1).
+        if (fn->returnRichType.base == BaseTypeKind::Auto) {
+            fn->returnRichType = Type::fromTypeKind(TypeKind::Int32);
+            fn->returnType = TypeKind::Int32;
+        }
+        fn->body->statements.clear();
+        for (const StructField& field : sd->fields) {
+            auto emitBranch = [&](BinaryOp cmpOp, int64_t code) {
+                auto cmp = std::make_unique<BinaryExpr>();
+                cmp->location = fn->location;
+                cmp->op = cmpOp;
+                cmp->lhs = makeFieldAccess(false, field.name, field.type);
+                cmp->rhs = makeFieldAccess(true, field.name, field.type);
+
+                auto lit = std::make_unique<IntLiteralExpr>();
+                lit->location = fn->location;
+                lit->value = code;
+
+                auto ret = std::make_unique<ReturnStmt>();
+                ret->location = fn->location;
+                ret->value = lit.get();
+
+                auto block = std::make_unique<CompoundStmt>();
+                block->location = fn->location;
+                block->statements.push_back(ret.get());
+
+                auto ifs = std::make_unique<IfStmt>();
+                ifs->location = fn->location;
+                ifs->condition = cmp.get();
+                ifs->thenBranch = block.get();
+
+                fn->body->statements.push_back(ifs.get());
+                tu_->synthesizedNodes.push_back(std::move(cmp));
+                tu_->synthesizedNodes.push_back(std::move(lit));
+                tu_->synthesizedNodes.push_back(std::move(ret));
+                tu_->synthesizedNodes.push_back(std::move(block));
+                tu_->synthesizedNodes.push_back(std::move(ifs));
+            };
+            emitBranch(BinaryOp::Lt, -1);
+            emitBranch(BinaryOp::Gt, 1);
+        }
+        auto zero = std::make_unique<IntLiteralExpr>();
+        zero->location = fn->location;
+        zero->value = 0;
+        auto finalRet = std::make_unique<ReturnStmt>();
+        finalRet->location = fn->location;
+        finalRet->value = zero.get();
+        fn->body->statements.push_back(finalRet.get());
+        tu_->synthesizedNodes.push_back(std::move(zero));
+        tu_->synthesizedNodes.push_back(std::move(finalRet));
+        return true;
+    }
+
+    return true;
+}
+
+int Sema::rankConversion(const Type& arg, const Type& param) const
+{
+    Sema* mutableThis = const_cast<Sema*>(this);
+    const ImplicitConversionSequence ics = mutableThis->buildICS(nullptr, arg, param, false, false, false);
+    if (!ics.isValid()) {
+        return -1;
+    }
+    return static_cast<int>(ics.rank);
+}
+
+const Sema::FunctionSignature* Sema::resolveOverload(
+    const std::string& key,
+    const std::vector<Type>& argTypes,
+    bool isConstObject,
+    SourceLocation loc,
+    bool& outAmbiguous) const
+{
+    outAmbiguous = false;
+    const auto ovIt = overloads_.find(key);
+    if (ovIt == overloads_.end()) {
+        return nullptr;
+    }
+
+    Sema* mutableThis = const_cast<Sema*>(this);
+    std::vector<OverloadCandidate> candidates;
+    std::vector<const FunctionSignature*> sigPtrs;
+    for (const FunctionSignature& sig : ovIt->second) {
+        const bool isExplicitObj = sig.decl != nullptr && !sig.decl->params.empty() && sig.decl->params[0].isExplicitObject;
+        const size_t offset = isExplicitObj ? 1u : 0u;
+        const bool isVariadic = sig.decl != nullptr && sig.decl->isVariadic;
+        const size_t totalParams = sig.paramTypes.size() - offset;
+        if (argTypes.size() > totalParams && !isVariadic) {
+            continue;
+        }
+        bool defaultsOk = true;
+        for (size_t k = argTypes.size() + offset; k < sig.paramTypes.size(); ++k) {
+            if (sig.decl == nullptr || k >= sig.decl->params.size() || sig.decl->params[k].defaultValue == nullptr) {
+                defaultsOk = false;
+                break;
+            }
+        }
+        if (!defaultsOk) {
+            continue;
+        }
+
+        OverloadCandidate c;
+        c.decl = sig.decl;
+        c.isMemberMethod = sig.isMemberMethod;
+        c.isConstMethod = sig.isConstMethod;
+        c.isTemplateInstantiation = sig.decl != nullptr && sig.decl->isTemplateInstantiation;
+        c.resolvedKey = key;
+        const size_t checkArgs = std::min(argTypes.size(), totalParams);
+        for (size_t i = 0; i < checkArgs; ++i) {
+            c.icsList.push_back(mutableThis->buildICS(nullptr, argTypes[i], sig.paramTypes[i + offset], false, false, c.isTemplateInstantiation));
+        }
+        if (isVariadic && argTypes.size() > totalParams) {
+            for (size_t i = totalParams; i < argTypes.size(); ++i) {
+                ImplicitConversionSequence ell;
+                ell.rank = ConversionRank::Ellipsis;
+                ell.primaryKind = ConversionKind::EllipsisConv;
+                c.icsList.push_back(ell);
+            }
+        }
+        candidates.push_back(std::move(c));
+        sigPtrs.push_back(&sig);
+    }
+
+    const OverloadCandidate* winner = resolveOverloadCandidates(candidates, isConstObject, loc, outAmbiguous);
+    if (winner == nullptr) {
+        return nullptr;
+    }
+    const size_t idx = static_cast<size_t>(winner - candidates.data());
+    return sigPtrs[idx];
+}
+
+} // namespace compiler

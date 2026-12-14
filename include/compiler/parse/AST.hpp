@@ -225,6 +225,11 @@ struct BinaryExpr : Expr {
     Expr* lhs { nullptr }; ///< Left-hand side expression.
     Expr* rhs { nullptr }; ///< Right-hand side expression.
     FunctionDecl* resolvedDecl { nullptr }; ///< Resolved overloaded operator function, if any.
+    bool isRewrittenReversed { false }; ///< True when C++20/23 candidate reverses comparison operands.
+    bool isRewrittenNegated { false }; ///< True when inequality negates an operator== candidate.
+    bool usesSynthesizedCompare { false }; ///< True when relational operator synthesizes from operator<=>.
+    BinaryOp synthesizedCompareOp { BinaryOp::Eq }; ///< Comparison operator applied against zero after operator<=>.
+    FunctionDecl* synthesizedRelDecl { nullptr }; ///< Optional ordering-type relational operator resolved against zero.
 };
 
 /**
@@ -503,6 +508,7 @@ struct AssumeStmt : Stmt {
 struct UsingDecl : Stmt {
     bool isDirective { false }; ///< True for using namespace directive.
     bool isEnum { false }; ///< True for using enum declaration.
+    bool isNamespaceAlias { false }; ///< True for namespace alias definition.
     std::vector<std::string> scopes; ///< Qualified scope path components.
     std::string name; ///< Target symbol or final namespace identifier.
     std::vector<std::string> enclosingNamespaces; ///< Active namespace stack where declared.
@@ -755,6 +761,8 @@ struct FunctionDecl : ASTNode {
     RefQualifier refQualifier { RefQualifier::None }; ///< Member function ref-qualifier (& or &&).
     bool isVolatileMethod { false }; ///< True when trailing volatile qualifier is present.
     bool isFriend { false }; ///< True when declared as a friend inside a class.
+    bool isVariadic { false }; ///< True when parameter list ends with C variadic ellipsis.
+    bool isTemplateInstantiation { false }; ///< True when instantiated from a function template.
     int32_t vtableSlot { -1 }; ///< Assigned primary vtable slot index, or -1 if non-virtual.
     Expr* requiresClause { nullptr }; ///< Optional trailing requires constraint expression.
     bool isExported { false }; ///< True when declaration is exported from a C++23 module.
@@ -788,6 +796,8 @@ struct StructDecl : ASTNode {
     std::string baseStructName; ///< Optional qualified single-inheritance base class name.
     std::vector<BaseClassSpec> bases; ///< Ordered base-class inheritance list.
     std::vector<std::string> friendDecls; ///< Declared friend type or function names.
+    std::vector<FunctionDecl*> friendFunctions; ///< Friend function declarations and definitions inside this class.
+    std::vector<UsingDecl*> memberUsings; ///< Member using declarations that import base class members.
     std::vector<Type> templateSpecArgs; ///< Optional specialization pattern arguments.
     bool isPacked { false }; ///< True when packed attribute is active.
     bool isUnion { false }; ///< True when declared with union tag keyword.

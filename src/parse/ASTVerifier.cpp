@@ -440,6 +440,18 @@ bool ASTVerifier::verify(const TranslationUnit* tu, DiagnosticsEngine& diag)
                 return false;
             }
         }
+        for (const FunctionDecl* friendFn : sd->friendFunctions) {
+            if (friendFn == nullptr || friendFn->name.empty()) {
+                diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Invalid Struct Friend Function");
+                return false;
+            }
+            if (!verifyCanonicalType(friendFn->returnRichType, tu->typeSystem, friendFn->location, diag)) {
+                return false;
+            }
+            if (!friendFn->isDeclarationOnly && (friendFn->body == nullptr || !verifyStmt(friendFn->body, diag))) {
+                return false;
+            }
+        }
     }
 
     for (const FunctionDecl* fn : tu->functions) {

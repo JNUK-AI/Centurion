@@ -20,7 +20,7 @@ namespace {
             prefix.push_back('P');
         }
         if (type.isReference) {
-            prefix.push_back('R');
+            prefix.push_back(type.isRvalueRef ? 'O' : 'R');
         }
         if (type.isPointeeConst || (type.pointerDepth == 0 && !type.isReference && type.isConst)) {
             prefix.push_back('K');
@@ -112,6 +112,9 @@ namespace {
         }
         if (part == "operator==") {
             return "eq";
+        }
+        if (part == "operator<=>") {
+            return "ss";
         }
         if (part == "operator=") {
             return "aS";

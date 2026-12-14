@@ -6,6 +6,8 @@
 
 #include "compiler/diag/Diagnostics.hpp"
 #include "compiler/parse/AST.hpp"
+#include "compiler/sema/Overload.hpp"
+#include "compiler/sema/ScopeGraph.hpp"
 #include "compiler/target/TargetInfo.hpp"
 
 #include <string>
@@ -148,6 +150,101 @@ private:
     bool isDerivedFrom(const std::string& derivedStruct, const std::string& baseStruct) const;
 
     /**
+     * @brief Compute inheritance hop distance between derivedStruct and baseStruct.
+     * @param derivedStruct Qualified name of derived class or struct.
+     * @param baseStruct Qualified name of candidate base class or struct.
+     * @return Zero if identical, positive hop distance if derived, or -1 if unrelated.
+     */
+    int inheritanceDepth(const std::string& derivedStruct, const std::string& baseStruct) const;
+
+    /**
+     * @brief Build the unified namespace, alias, inline, using, and friend scope graph.
+     */
+    void buildScopeGraph();
+
+    /**
+     * @brief Collect free function call candidates through qualified, unqualified, using, and ADL rules.
+     * @param call Target call expression AST node.
+     * @param lookupName Initial callee identifier or qualified name.
+     * @param argTypes Evaluated argument types at call site.
+     * @param outDecls Output vector receiving unique FunctionDecl candidates.
+     */
+    void collectCallCandidates(
+        const CallExpr* call,
+        const std::string& lookupName,
+        const std::vector<Type>& argTypes,
+        std::vector<FunctionDecl*>& outDecls) const;
+
+    /**
+     * @brief Check if a constructor or conversion operator is effectively explicit.
+     * @param decl Candidate FunctionDecl pointer.
+     * @return True when explicit without condition or when explicit condition evaluates true.
+     */
+    bool isExplicitConstructorOrOp(const FunctionDecl* decl);
+
+    /**
+     * @brief Construct an ImplicitConversionSequence from an argument expression to a target parameter type.
+     * @param argExpr Optional argument AST expression, or nullptr for synthetic values.
+     * @param argType Evaluated argument type descriptor.
+     * @param paramType Target parameter type descriptor.
+     * @param allowUserDefined True to permit converting constructors and conversion operators.
+     * @param allowExplicit True in direct-initialization contexts where explicit conversions apply.
+     * @param isTemplateInst True when the candidate came from function template deduction.
+     * @return Computed ImplicitConversionSequence with rank and conversion steps.
+     */
+    ImplicitConversionSequence buildICS(
+        const Expr* argExpr,
+        const Type& argType,
+        const Type& paramType,
+        bool allowUserDefined,
+        bool allowExplicit,
+        bool isTemplateInst);
+
+    /**
+     * @brief Select the best viable overload candidate per ISO §12.2.4 rules.
+     * @param candidates Mutable vector of built OverloadCandidate records.
+     * @param isConstObject True when receiver object is const-qualified.
+     * @param loc Source location for ambiguity and deleted diagnostics.
+     * @param outAmbiguous Output flag set true when candidates tie or best is deleted.
+     * @return Pointer to winning OverloadCandidate inside candidates, or nullptr.
+     */
+    const OverloadCandidate* resolveOverloadCandidates(
+        std::vector<OverloadCandidate>& candidates,
+        bool isConstObject,
+        SourceLocation loc,
+        bool& outAmbiguous) const;
+
+    /**
+     * @brief Pad missing trailing default arguments and wrap arguments with user-defined conversions.
+     * @param call Call expression receiving default arguments and UDC wrappers.
+     * @param winner Winning OverloadCandidate with matched conversion sequences.
+     * @return True when padded defaults and synthesized conversion calls analyze cleanly.
+     */
+    bool applyDefaultArgsAndConversions(CallExpr* call, const OverloadCandidate& winner);
+
+    /**
+     * @brief Resolve overloaded, rewritten, or synthesized binary comparison operators (§12.2.2.3).
+     * @param binary Comparison or spaceship BinaryExpr AST node.
+     * @return Positive if overloaded/synthesized match succeeded, zero for built-in, negative on error.
+     */
+    int resolveBinaryComparison(BinaryExpr* binary);
+
+    /**
+     * @brief Synthesize memberwise AST body for defaulted operator== or operator<=>.
+     * @param fn Defaulted comparison method declaration.
+     * @param ownerStruct Qualified name of the enclosing struct or class.
+     * @return True when synthesis succeeds.
+     */
+    bool synthesizeDefaultedComparison(FunctionDecl* fn, const std::string& ownerStruct);
+
+    /**
+     * @brief Clone an AST expression inside the active TranslationUnit arena.
+     * @param expr Source expression pointer.
+     * @return Deep-cloned expression pointer, or nullptr when expr is nullptr.
+     */
+    Expr* cloneDefaultArgExpr(const Expr* expr);
+
+    /**
      * @brief Compute byte size and alignment of any resolved Type under LP64.
      * @param type Resolved Type descriptor.
      * @return Pair of {sizeBytes, alignBytes}.
@@ -256,12 +353,15 @@ private:
     std::unordered_map<std::string, ConceptDecl*> concepts_; ///< Concept definitions by qualified name.
     std::vector<TemplateDecl*> templates_; ///< Registered template declarations.
     std::vector<std::unordered_map<std::string, Type>> scopes_; ///< Lexical variable scopes.
+    std::vector<std::vector<const UsingDecl*>> blockUsings_; ///< Block-local using declarations per lexical block.
+    ScopeGraph scopeGraph_; ///< Hierarchical namespace, inline, alias, using, and friend graph.
     std::vector<std::string> activeNamespaces_; ///< Enclosing namespaces of current function.
     std::string activeStruct_; ///< Enclosing struct qualified name inside a member method.
     int loopDepth_ { 0 }; ///< Current loop nesting depth for break/continue validation.
     int switchDepth_ { 0 }; ///< Current switch nesting depth for break validation.
     std::unordered_set<std::string> functionLabels_; ///< Declared goto labels in active function.
     bool inConstEvalContext_ { false }; ///< True inside consteval or if-consteval blocks.
+    bool inUnevaluatedContext_ { false }; ///< True inside unevaluated operands such as sizeof.
     std::unordered_map<const StructDecl*, bool> laidOutStructs_; ///< Struct layout completion cache.
     uint64_t lambdaCounter_ { 0 }; ///< Monotonic counter for unique closure struct names.
     std::unordered_set<const FunctionDecl*> analyzedFunctions_; ///< Guard preventing duplicate function analysis.

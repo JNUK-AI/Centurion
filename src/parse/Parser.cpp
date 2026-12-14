@@ -459,7 +459,8 @@ bool Parser::parseNamespaceDecl(TranslationUnit* tu, bool isInline)
         }
         auto* ud = context_.create<UsingDecl>();
         ud->location = tokens_[cursor_ - 1].location;
-        ud->isDirective = true;
+        ud->isDirective = false;
+        ud->isNamespaceAlias = true;
         ud->scopes = std::move(scopes);
         if (!targetName.empty()) {
             ud->scopes.push_back(targetName);
@@ -1146,6 +1147,9 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion)
                 aliasHolder->isStatic = true;
                 sd->staticConstants.push_back(aliasHolder);
             }
+            if (memberUsing != nullptr) {
+                sd->memberUsings.push_back(memberUsing);
+            }
             continue;
         }
 
@@ -1422,7 +1426,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion)
             if (match(TokenKind::LParen)) {
                 DeclaratorChunk fnChunk;
                 fnChunk.kind = DeclaratorChunkKind::Function;
-                if (!parseParamList(fnChunk.params, !isStatic, true)) {
+                if (!parseParamList(fnChunk.params, !isStatic, true, &fnChunk.isVariadic)) {
                     return nullptr;
                 }
                 while (check(TokenKind::KwConst) || check(TokenKind::KwVolatile) || check(TokenKind::KwNoexcept)
@@ -1468,7 +1472,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion)
             auto* method = context_.create<FunctionDecl>();
             method->location = memberLoc;
             method->name = memberName;
-            method->qualifiedName = isFriend ? memberName : (sd->qualifiedName + "::" + memberName);
+            method->qualifiedName = isFriend ? qualifyName(memberName) : (sd->qualifiedName + "::" + memberName);
             method->returnRichType = retType;
             method->returnType = retType.toTypeKind();
             method->hasTrailingReturn = fnChunk.hasTrailingReturn;
@@ -1480,6 +1484,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion)
             method->isExplicit = isExplicit;
             method->explicitCond = explicitCond;
             method->isFriend = isFriend;
+            method->isVariadic = fnChunk.isVariadic;
             method->isMemberMethod = !isStatic && !isFriend;
             method->isConstMethod = fnChunk.quals.isConst;
             method->isVolatileMethod = fnChunk.quals.isVolatile;
@@ -1513,6 +1518,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion)
             }
             if (isFriend) {
                 sd->friendDecls.push_back(method->name);
+                sd->friendFunctions.push_back(method);
                 continue;
             }
             if (!method->params.empty() && method->params[0].isExplicitObject
@@ -1878,6 +1884,7 @@ bool Parser::parseFunctionOrGlobal(
         fn->isConstexpr = isConstexpr;
         fn->isConsteval = isConsteval;
         fn->isNoexcept = fnChunk.isNoexcept;
+        fn->isVariadic = fnChunk.isVariadic;
         fn->isExported = parsingExport_;
         fn->scopeNamespaces = namespaceStack_;
         fn->params = std::move(fnChunk.params);
@@ -1984,11 +1991,17 @@ bool Parser::parseFunctionOrGlobal(
     return true;
 }
 
-bool Parser::parseParamList(std::vector<ParamDecl>& outParams, bool allowExplicitObject, bool allowUnnamed)
+bool Parser::parseParamList(std::vector<ParamDecl>& outParams, bool allowExplicitObject, bool allowUnnamed, bool* outIsVariadic)
 {
+    if (outIsVariadic != nullptr) {
+        *outIsVariadic = false;
+    }
     if (!check(TokenKind::RParen)) {
         while (true) {
             if (match(TokenKind::Ellipsis)) {
+                if (outIsVariadic != nullptr) {
+                    *outIsVariadic = true;
+                }
                 break;
             }
             ParamDecl param;
@@ -2669,7 +2682,7 @@ bool Parser::parseDeclarator(
             advance(); // '('
             DeclaratorChunk fn;
             fn.kind = DeclaratorChunkKind::Function;
-            const bool okParams = parseParamList(fn.params, true, true);
+            const bool okParams = parseParamList(fn.params, true, true, &fn.isVariadic);
             silentProbe_ = oldProbe;
             if (!okParams) {
                 if (allowName) {

@@ -674,6 +674,96 @@ PHASE4_CASES = [
         True,
         True,
     ),
+    (
+        "m31_scope_adl_inline_using",
+        "namespace Lib {\n"
+        "inline namespace V1 {\n"
+        "enum class Color : int { Red = 2, Green = 5 };\n"
+        "struct Tag {\n"
+        "  int v;\n"
+        "  friend int secret(const Tag& t) { return t.v * 3; }\n"
+        "  friend int operator+(const Tag& a, const Tag& b) { return a.v + b.v; }\n"
+        "};\n"
+        "int bump(int x) { return x + 4; }\n"
+        "}\n"
+        "int probe(const Tag& t) { return t.v + 7; }\n"
+        "}\n"
+        "namespace L = Lib::V1;\n"
+        "namespace M = L;\n"
+        "int main() {\n"
+        "  using M::bump;\n"
+        "  using enum M::Color;\n"
+        "  L::Tag a { 3 };\n"
+        "  L::Tag b { static_cast<int>(Green) };\n"
+        "  return secret(a) + probe(b) + (a + b) + bump(static_cast<int>(Red));\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "m31_overload_defaults_udc",
+        "struct Base { int a; };\n"
+        "struct Mid : Base { int b; };\n"
+        "struct Leaf : Mid { int c; };\n"
+        "int pickDepth(Mid*) { return 1; }\n"
+        "int pickDepth(Base*) { return 2; }\n"
+        "int pickDepth(void*) { return 3; }\n"
+        "struct Meter {\n"
+        "  int v;\n"
+        "  operator int() const { return v + 6; }\n"
+        "};\n"
+        "struct Box {\n"
+        "  int v;\n"
+        "  explicit(false) Box(int x) : v(x * 2) {}\n"
+        "};\n"
+        "int useBox(Box b, int bonus = 5) { return b.v + bonus; }\n"
+        "int rankPromo(int) { return 10; }\n"
+        "int rankPromo(double) { return 20; }\n"
+        "int bindRef(Leaf&) { return 1; }\n"
+        "int bindRef(const Leaf&) { return 2; }\n"
+        "int bindRef(Leaf&&) { return 4; }\n"
+        "int main() {\n"
+        "  Leaf d; d.a = 1; d.b = 2; d.c = 3;\n"
+        "  const Leaf& cd = d;\n"
+        "  short s = 4;\n"
+        "  Meter m { 3 };\n"
+        "  return pickDepth(&d) + rankPromo(s) + useBox(4) + m + bindRef(d) + bindRef(cd) + bindRef(Leaf());\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "m31_rewritten_spaceship_cmp",
+        "struct Key {\n"
+        "  int k;\n"
+        "  bool operator==(int rhs) const { return k == rhs; }\n"
+        "};\n"
+        "struct Ord {\n"
+        "  int v;\n"
+        "  int operator<=>(int rhs) const { return v - rhs; }\n"
+        "};\n"
+        "struct Pair {\n"
+        "  int x;\n"
+        "  int y;\n"
+        "  bool operator==(const Pair&) const = default;\n"
+        "};\n"
+        "int main() {\n"
+        "  Key k { 10 };\n"
+        "  Ord o { 20 };\n"
+        "  Pair p1 { 3, 4 };\n"
+        "  Pair p2 { 3, 4 };\n"
+        "  Pair p3 { 3, 9 };\n"
+        "  int score = 0;\n"
+        "  if (k != 5) score += 1;\n"
+        "  if (10 == k) score += 2;\n"
+        "  if (o > 10) score += 4;\n"
+        "  if (15 < o) score += 8;\n"
+        "  if (p1 == p2 && p1 != p3) score += 16;\n"
+        "  return score;\n"
+        "}\n",
+        False,
+        False,
+    ),
 ]
 
 

@@ -1,0 +1,172 @@
+@startuml stage3-lookup-overload
+title Stage 3 Milestone 3.1 - Scope Graph, ADL, Conversions & Overload Resolution UML 2.5 Contracts
+
+skinparam monochrome false
+skinparam shadowing false
+
+package "compiler::parse" {
+    class UsingDecl {
+        +isDirective : bool
+        +isEnum : bool
+        +isNamespaceAlias : bool
+        +scopes : std::vector<std::string>
+        +name : std::string
+        +enclosingNamespaces : std::vector<std::string>
+    }
+
+    class FunctionDecl {
+        +isVariadic : bool
+        +isTemplateInstantiation : bool
+        +isExplicit : bool
+        +explicitCond : Expr*
+        +isDeleted : bool
+        +isDefaulted : bool
+    }
+
+    class StructDecl {
+        +bases : std::vector<BaseClassSpec>
+        +friendDecls : std::vector<std::string>
+        +friendFunctions : std::vector<FunctionDecl*>
+        +memberUsings : std::vector<UsingDecl*>
+    }
+
+    class BinaryExpr {
+        +isRewrittenReversed : bool
+        +isRewrittenNegated : bool
+        +usesSynthesizedCompare : bool
+        +synthesizedCompareOp : BinaryOp
+        +synthesizedRelDecl : FunctionDecl*
+    }
+}
+
+package "compiler::sema" {
+    enum ScopeKind {
+        Global
+        Namespace
+        InlineNamespace
+        Class
+        Block
+    }
+
+    class ScopeNode {
+        +qualifiedName : std::string
+        +kind : ScopeKind
+        +parent : ScopeNode*
+        +children : std::unordered_map<std::string, ScopeNode*>
+        +inlineChildren : std::vector<ScopeNode*>
+        +namespaceAliases : std::unordered_map<std::string, std::string>
+        +usingDirectives : std::vector<std::string>
+        +usingDecls : std::unordered_map<std::string, std::string>
+        +usingEnums : std::vector<std::string>
+        +functions : std::unordered_map<std::string, std::vector<FunctionDecl*>>
+        +structs : std::unordered_map<std::string, StructDecl*>
+        +enums : std::unordered_map<std::string, EnumDecl*>
+        +aliases : std::unordered_map<std::string, Type>
+        +globals : std::unordered_map<std::string, Type>
+        +constants : std::unordered_map<std::string, int64_t>
+    }
+
+    class ScopeGraph {
+        -root_ : std::unique_ptr<ScopeNode>
+        -nodesByName_ : std::unordered_map<std::string, ScopeNode*>
+        -hiddenFriends_ : std::unordered_map<std::string, std::vector<FunctionDecl*>>
+        +clear() : void
+        +build(tu : const TranslationUnit*, structs, enums, aliases, globals, constants) : void
+        +canonicalizeNamespace(nsPath, activeNamespaces) : std::string
+        +collectUnqualifiedFunctions(name, activeNamespaces, blockUsings, outDecls) : void
+        +collectQualifiedFunctions(scopePath, name, activeNamespaces, outDecls) : void
+        +collectAssociatedNamespacesAndClasses(argTypes, structs, typeSystem, outNamespaces, outClasses) : void
+        +collectADLFunctions(name, argTypes, structs, typeSystem, outDecls) : void
+        +resolveTypeName(rawName, activeNamespaces, blockUsings, outResolved) : bool
+        +resolveValueOrConstantName(rawName, activeNamespaces, blockUsings, outResolved) : bool
+    }
+
+    enum ConversionRank {
+        ExactMatch
+        Promotion
+        StandardConversion
+        UserDefined
+        Ellipsis
+        Invalid
+    }
+
+    enum ConversionKind {
+        Identity
+        LValueToRValue
+        ArrayToPointer
+        FunctionToPointer
+        Qualification
+        IntegralPromotion
+        FloatingPromotion
+        IntegralConversion
+        FloatingConversion
+        FloatIntConversion
+        PointerConversion
+        PointerToMemberConversion
+        BooleanConversion
+        DerivedToBase
+        UserDefinedCtor
+        UserDefinedConvOp
+        InitializerList
+        EllipsisConv
+        None
+    }
+
+    class ImplicitConversionSequence {
+        +rank : ConversionRank
+        +primaryKind : ConversionKind
+        +secondKind : ConversionKind
+        +addsConst : bool
+        +addsVolatile : bool
+        +bindsLvalueToLvalueRef : bool
+        +bindsRvalueToRvalueRef : bool
+        +isDerivedToBase : bool
+        +inheritanceDepth : int
+        +isListInit : bool
+        +isInitListParam : bool
+        +initListSize : size_t
+        +userConvDecl : FunctionDecl*
+        +isUserConvCtor : bool
+        +isExplicitConv : bool
+        +isNullPtrConv : bool
+        +isPointerToBool : bool
+    }
+
+    class OverloadCandidate {
+        +decl : FunctionDecl*
+        +icsList : std::vector<ImplicitConversionSequence>
+        +viable : bool
+        +isMemberMethod : bool
+        +isConstMethod : bool
+        +isTemplateInstantiation : bool
+        +isRewritten : bool
+        +isReversed : bool
+        +synthesizedCompareOp : BinaryOp
+    }
+
+    class Sema {
+        -scopeGraph_ : ScopeGraph
+        -blockUsings_ : std::vector<std::vector<const UsingDecl*>>
+        -inUnevaluatedContext_ : bool
+        +buildScopeGraph() : void
+        +collectCallCandidates(...) : void
+        +buildICS(...) : ImplicitConversionSequence
+        +resolveOverloadCandidates(...) : const OverloadCandidate*
+        +applyDefaultArgsAndConversions(...) : bool
+        +resolveBinaryComparison(binary : BinaryExpr*) : int
+        +synthesizeDefaultedComparison(fn : FunctionDecl*, ownerStruct : const std::string&) : bool
+    }
+
+    ScopeGraph *-- ScopeNode
+    ScopeNode --> ScopeKind
+    OverloadCandidate *-- ImplicitConversionSequence
+    ImplicitConversionSequence --> ConversionRank
+    ImplicitConversionSequence --> ConversionKind
+    Sema *-- ScopeGraph
+    Sema ..> OverloadCandidate : ranks and selects
+    Sema ..> UsingDecl : resolves aliases and usings
+    Sema ..> StructDecl : queries friendFunctions and bases
+    Sema ..> BinaryExpr : rewrites and synthesizes comparisons
+}
+
+@enduml

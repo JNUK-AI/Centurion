@@ -1,0 +1,503 @@
+/**
+ * @file test_sema_lookup_overload.cpp
+ * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.1 lookup, ADL, conversions, and overloads.
+ */
+
+#include "TestHarness.hpp"
+#include "compiler/driver/CompilerDriver.hpp"
+#include "compiler/x64/ELF64Writer.hpp"
+
+#include <cstdlib>
+#include <filesystem>
+#include <string>
+#include <sys/wait.h>
+#include <unistd.h>
+
+namespace {
+
+/**
+ * @brief Compile a C++23 source string into a hosted x86-64 ELF64 binary.
+ * @param src Source code text.
+ * @return CompileResult from CompilerDriver.
+ */
+compiler::CompileResult compileHosted(const std::string& src)
+{
+    compiler::CompileOptions opts;
+    opts.mode = compiler::TargetMode::HostedUserspace;
+    opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+    opts.optLevel = compiler::OptLevel::O1;
+    opts.includeDirs.push_back(std::filesystem::path(COMPILER_TEST_STDLIB_DIR).string());
+    return compiler::CompilerDriver::compileSource(src, opts);
+}
+
+/**
+ * @brief Execute a compiled ELF64 binary and return its exit status code.
+ * @param elfBytes Executable ELF64 byte vector.
+ * @param tag Unique temporary binary suffix.
+ * @return Process exit code, or -1 on execution failure.
+ */
+int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
+{
+    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
+        / ("posixcc_m31_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+        return -1;
+    }
+    const int status = ::system(tmpExe.string().c_str());
+    std::error_code ec;
+    std::filesystem::remove(tmpExe, ec);
+    if (status != -1 && WIFEXITED(status)) {
+        return WEXITSTATUS(status);
+    }
+    return -1;
+}
+
+/**
+ * @brief Check whether DiagnosticsEngine recorded a specific DiagnosticId.
+ * @param res Compilation result containing diagnostics.
+ * @param id Expected diagnostic identifier.
+ * @return True if found.
+ */
+bool hasDiagnostic(const compiler::CompileResult& res, compiler::DiagnosticId id)
+{
+    for (const auto& d : res.diagnostics) {
+        if (d.id == id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+int main()
+{
+    // 1. Scope Graph: inline namespaces, chained namespace aliases, using-decls, using-directives, using enum.
+    {
+        const std::string src = R"(
+namespace Lib {
+inline namespace V1 {
+enum class Color : int { Red = 3, Green = 7, Blue = 11 };
+struct Tag {
+    int v;
+};
+int helper(int x) { return x + 4; }
+}
+int probe(Tag t) { return t.v + 10; }
+}
+
+namespace L = Lib::V1;
+namespace M = L;
+
+int testBlockUsing() {
+    using L::helper;
+    using enum L::Color;
+    return helper(static_cast<int>(Green));
+}
+
+int testDirective() {
+    )"
+                                "using "
+                                "namespace M;\n"
+                                R"(
+    Tag t { 5 };
+    return probe(t) + helper(2);
+}
+
+int main() {
+    return testBlockUsing() + testDirective();
+}
+)";
+        const auto res = compileHosted(src);
+        COMPILER_EXPECT_TRUE(res.success);
+        // testBlockUsing() = helper(7) = 11; testDirective() = probe({5}) + helper(2) = 15 + 6 = 21; sum = 32.
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "scope_graph"), 32);
+    }
+
+    // 2. ADL (ISO §6.5.4): struct/enum/base/template-arg/inline-ns/hidden friend + qualified suppression.
+    {
+        const std::string adlOk = R"(
+namespace Geometry {
+inline namespace Core {
+struct BaseTag {
+    int a;
+};
+int fromBase(const BaseTag& b) { return b.a + 1; }
+}
+
+struct Box : Core::BaseTag {
+    int b;
+    Box(int va, int vb) : b(vb) { a = va; }
+    friend int hiddenMix(const Box& x) { return x.a * 10 + x.b; }
+    friend int operator+(const Box& lhs, const Box& rhs) { return lhs.a + rhs.a + lhs.b + rhs.b; }
+};
+
+enum class Mode { Fast = 5 };
+int evalMode(Mode m) { return static_cast<int>(m) + 3; }
+
+template <typename T>
+struct Wrap {
+    T item;
+};
+}
+
+namespace Aux {
+struct Seed {
+    int v;
+};
+template <typename T>
+int readSeed(const Geometry::Wrap<T>& w) { return w.item.v + 20; }
+}
+
+int testAll() {
+    Geometry::Box b1(1, 2);
+    Geometry::Box b2(3, 4);
+    Geometry::Wrap<Aux::Seed> w;
+    w.item.v = 7;
+    return hiddenMix(b1) + fromBase(b1) + (b1 + b2) + evalMode(Geometry::Mode::Fast) + readSeed(w);
+}
+
+int main() {
+    return testAll();
+}
+)";
+        const auto resOk = compileHosted(adlOk);
+        COMPILER_EXPECT_TRUE(resOk.success);
+        // 12 + 2 + 10 + 8 + 27 = 59.
+        COMPILER_EXPECT_EQ(runElf(resOk.elfBytes, "adl_ok"), 59);
+
+        // Hidden friend must NOT be found via qualified lookup N::hiddenMix(b).
+        const std::string adlQualReject = R"(
+namespace N {
+struct Item {
+    int x;
+    friend int hiddenOnly(const Item& i) { return i.x; }
+};
+}
+int main() {
+    N::Item it { 4 };
+    return N::hiddenOnly(it);
+}
+)";
+        const auto resQualReject = compileHosted(adlQualReject);
+        COMPILER_EXPECT_FALSE(resQualReject.success);
+    }
+
+    // 3. ICS Ranking: Exact > Promotion > Standard (inheritance depth & cv) > User-Defined > Ellipsis.
+    {
+        const std::string icsSrc = R"(
+struct GrandBase { int g; };
+struct Base : GrandBase { int b; };
+struct Derived : Base { int d; };
+
+int pickInt(int) { return 10; }
+int pickInt(double) { return 20; }
+
+int pickPtr(Base*) { return 1; }
+int pickPtr(GrandBase*) { return 2; }
+int pickPtr(void*) { return 3; }
+int pickPtr(bool) { return 4; }
+
+int pickVarArgs(int, double) { return 5; }
+int pickVarArgs(int, ...) { return 6; }
+
+int pickCvPtr(const int* const*) { return 7; }
+int pickCvPtr(const void*) { return 8; }
+
+int main() {
+    short s = 3;
+    Derived d;
+    d.g = 1;
+    int raw = 9;
+    int* pRaw = &raw;
+    int** ppRaw = &pRaw;
+    return pickInt(s) + pickPtr(&d) + pickVarArgs(1, d) + pickCvPtr(ppRaw);
+}
+)";
+        const auto resIcs = compileHosted(icsSrc);
+        COMPILER_EXPECT_TRUE(resIcs.success);
+        // pickInt(short -> int promo)=10 + pickPtr(Derived* -> Base* depth 1)=1 + pickVarArgs(ellipsis)=6 + pickCvPtr(int** -> const int* const*)=7 => 24.
+        COMPILER_EXPECT_EQ(runElf(resIcs.elfBytes, "ics_rank"), 24);
+    }
+
+    // 4. Multi-level cv safety (§7.3.6) and reference binding rvalue/lvalue/const discrimination.
+    {
+        const std::string badMultiCv = R"(
+int f(const int**) { return 1; }
+int main() {
+    int x = 1;
+    int* px = &x;
+    int** ppx = &px;
+    return f(ppx);
+}
+)";
+        const auto resBadCv = compileHosted(badMultiCv);
+        COMPILER_EXPECT_FALSE(resBadCv.success);
+
+        const std::string badLvalRefToRval = R"(
+int f(int& r) { return r; }
+int main() {
+    return f(42);
+}
+)";
+        const auto resBadRef = compileHosted(badLvalRefToRval);
+        COMPILER_EXPECT_FALSE(resBadRef.success);
+
+        const std::string refRankSrc = R"(
+struct Obj { int v; };
+int bindRef(Obj&) { return 1; }
+int bindRef(const Obj&) { return 2; }
+int bindRef(Obj&&) { return 4; }
+
+int main() {
+    Obj a { 1 };
+    const Obj b { 2 };
+    return bindRef(a) + bindRef(b) + bindRef(Obj { 3 });
+}
+)";
+        const auto resRefRank = compileHosted(refRankSrc);
+        COMPILER_EXPECT_TRUE(resRefRank.success);
+        // 1 + 2 + 4 = 7.
+        COMPILER_EXPECT_EQ(runElf(resRefRank.elfBytes, "ref_rank"), 7);
+    }
+
+    // 5. User-defined conversions, explicit(cond), default arguments, initializer_list, ambiguity & deleted.
+    {
+        const std::string udcSrc = R"(
+#include <initializer_list>
+
+struct ImplicitBox {
+    int x;
+    explicit(false) ImplicitBox(int v) : x(v * 2) {}
+};
+
+struct ExplicitBox {
+    int x;
+    explicit(true) ExplicitBox(int v) : x(v) {}
+};
+
+struct Meter {
+    int m;
+    operator int() const { return m + 5; }
+};
+
+int takeImplicit(ImplicitBox b, int bonus = 7) { return b.x + bonus; }
+int takeExplicit(ExplicitBox b) { return b.x; }
+int takeMeterVal(int x) { return x * 3; }
+
+int sumOver(int a, int b = 10, int c = 20) { return a + b + c; }
+
+int pickList(int, int) { return 1; }
+int pickList(const std::initializer_list<int>& il) {
+    int s = 0;
+    for (const int* p = il.begin(); p != il.end(); ++p) {
+        s += *p;
+    }
+    return s;
+}
+
+int pickListVal(int, int) { return 1; }
+int pickListVal(std::initializer_list<int>) { return 2; }
+
+int main() {
+    Meter m { 4 };
+    int a = takeImplicit(5); // ImplicitBox(5)=10 + bonus(7) = 17
+    int b = takeExplicit(ExplicitBox(3)); // direct construction = 3
+    int c = takeMeterVal(m); // (4+5)*3 = 27
+    int d = sumOver(1, 2); // 1 + 2 + 20 = 23
+    int e = pickList({ 4, 5, 6 }); // 15
+    int f = pickListVal({ 1, 2 }); // selects initializer_list<int> by value over (int, int)
+    (void)f;
+    return a + b + c + d + e;
+}
+)";
+        const auto resUdc = compileHosted(udcSrc);
+        COMPILER_EXPECT_TRUE(resUdc.success);
+        // 17 + 3 + 27 + 23 + 15 = 85.
+        COMPILER_EXPECT_EQ(runElf(resUdc.elfBytes, "udc_initlist"), 85);
+
+        const std::string badExplicit = R"(
+struct Strict {
+    int x;
+    explicit Strict(int v) : x(v) {}
+};
+int g(Strict s) { return s.x; }
+int main() { return g(5); }
+)";
+        const auto resBadExp = compileHosted(badExplicit);
+        COMPILER_EXPECT_FALSE(resBadExp.success);
+
+        const std::string ambigSrc = R"(
+int f(int, double) { return 1; }
+int f(double, int) { return 2; }
+int main() { return f(1, 2); }
+)";
+        const auto resAmbig = compileHosted(ambigSrc);
+        COMPILER_EXPECT_FALSE(resAmbig.success);
+        COMPILER_EXPECT_TRUE(hasDiagnostic(resAmbig, compiler::DiagnosticId::AmbiguousOverload));
+
+        const std::string delSrc = R"(
+void f(int) = delete;
+void f(double) {}
+int main() { f(1); return 0; }
+)";
+        const auto resDel = compileHosted(delSrc);
+        COMPILER_EXPECT_FALSE(resDel.success);
+        COMPILER_EXPECT_TRUE(hasDiagnostic(resDel, compiler::DiagnosticId::DeletedFunctionCall));
+    }
+
+    // 6. C++20/23 Rewritten & Synthesized Comparisons (§12.2.2.3) + defaulted operator== / operator<=>.
+    {
+        const std::string cmpSrc = R"(
+#include <compare>
+
+struct Key {
+    int k;
+    bool operator==(int rhs) const { return k == rhs; }
+};
+
+struct Ord {
+    int v;
+    int operator<=>(int rhs) const { return v - rhs; }
+};
+
+struct StrongOrd {
+    int v;
+    std::strong_ordering operator<=>(const StrongOrd& rhs) const {
+        if (v < rhs.v) return std::strong_ordering(-1);
+        if (v > rhs.v) return std::strong_ordering(1);
+        return std::strong_ordering(0);
+    }
+};
+
+struct Point {
+    int x;
+    int y;
+    bool operator==(const Point&) const = default;
+    auto operator<=>(const Point&) const = default;
+};
+
+int main() {
+    int score = 0;
+    Key a { 10 };
+    if (a != 5) score += 1;
+    if (10 == a) score += 2;
+    if (9 != a) score += 4;
+
+    Ord o { 20 };
+    if (o > 10) score += 8;
+    if (15 < o) score += 16;
+    if (20 <= o) score += 32;
+
+    StrongOrd s1 { 3 };
+    StrongOrd s2 { 7 };
+    if (s1 < s2 && s2 > s1) score += 64;
+
+    Point p1 { 1, 2 };
+    Point p2 { 1, 2 };
+    Point p3 { 1, 5 };
+    if (p1 == p2 && p1 != p3 && p1 < p3) score += 100;
+    return score;
+}
+)";
+        const auto resCmp = compileHosted(cmpSrc);
+        COMPILER_EXPECT_TRUE(resCmp.success);
+        // 1 + 2 + 4 + 8 + 16 + 32 + 64 + 100 = 227.
+        COMPILER_EXPECT_EQ(runElf(resCmp.elfBytes, "rewritten_cmp"), 227);
+    }
+
+    // Derived class member hiding, deleted copy ctor on ellipsis, and non-type template arg deduction.
+    {
+        const std::string hiddenSrc = R"(
+struct A {
+    virtual void f(int a = 7) { (void)a; }
+};
+struct B : public A {
+    void f(int a) { (void)a; }
+};
+int main() {
+    B b;
+    B* pb = &b;
+    pb->f();
+    return 0;
+}
+)";
+        const auto resHide = compileHosted(hiddenSrc);
+        COMPILER_EXPECT_TRUE(!resHide.success);
+
+        const std::string ellDelSrc = R"(
+struct A {
+    A() = default;
+    A(const A&) = delete;
+};
+void foo(...) {}
+int main() {
+    A a;
+    foo(a);
+    return 0;
+}
+)";
+        const auto resDelEll = compileHosted(ellDelSrc);
+        COMPILER_EXPECT_TRUE(!resDelEll.success);
+
+        const std::string ellUnevalSrc = R"(
+struct A {
+    A() = default;
+    A(const A&) = delete;
+};
+char meta(bool) { return 0; }
+int meta(...) { return 1; }
+int main() {
+    A a;
+    return sizeof(meta(a)) == sizeof(int) ? 0 : 1;
+}
+)";
+        const auto resSizeofEll = compileHosted(ellUnevalSrc);
+        COMPILER_EXPECT_TRUE(resSizeofEll.success);
+        COMPILER_EXPECT_EQ(runElf(resSizeofEll.elfBytes, "ell_uneval"), 0);
+
+        const std::string nttpSrc = R"(
+template<int i>
+struct Box {
+    int v;
+};
+template<short s>
+int pick(Box<s> x) {
+    return x.v;
+}
+int main() {
+    Box<1> a { 42 };
+    return pick(a);
+}
+)";
+        const auto resNttp = compileHosted(nttpSrc);
+        COMPILER_EXPECT_TRUE(!resNttp.success);
+
+        const std::string memberUsingSrc = R"(
+struct Base {
+    int f(int*) { return 10; }
+    int g(int*) const { return 30; }
+};
+struct Derived : Base {
+    using Base::f;
+    int f(const int*) { return 20; }
+    using Base::g;
+    int g(int*) { return 40; }
+};
+int main() {
+    int v = 1;
+    int* p = &v;
+    const int* cp = &v;
+    Derived d;
+    const Derived& cd = d;
+    return d.f(p) + d.f(cp) + d.g(p) + cd.g(p);
+}
+)";
+        const auto resMemUsing = compileHosted(memberUsingSrc);
+        COMPILER_EXPECT_TRUE(resMemUsing.success);
+        // 10 + 20 + 40 + 30 = 100.
+        COMPILER_EXPECT_EQ(runElf(resMemUsing.elfBytes, "member_using"), 100);
+    }
+
+    return 0;
+}

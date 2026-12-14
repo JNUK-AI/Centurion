@@ -170,9 +170,10 @@ private:
      * @param outParams Output vector of parsed parameter descriptors.
      * @param allowExplicitObject True to accept C++23 leading this parameter.
      * @param allowUnnamed True to accept unnamed parameters and single void parameter lists.
+     * @param outIsVariadic Optional output flag set when trailing ellipsis appears.
      * @return True if the parameter list and closing ')' succeed.
      */
-    bool parseParamList(std::vector<ParamDecl>& outParams, bool allowExplicitObject, bool allowUnnamed = true);
+    bool parseParamList(std::vector<ParamDecl>& outParams, bool allowExplicitObject, bool allowUnnamed = true, bool* outIsVariadic = nullptr);
 
     /**
      * @brief Parse a concept requires clause or standalone requires expression.
