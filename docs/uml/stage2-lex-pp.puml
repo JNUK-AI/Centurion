@@ -1,0 +1,84 @@
+@startuml stage2-lex-pp
+title Stage 2 Milestone 2.1 - Complete ISO C++23 Lexer & Preprocessor (Phases 1-4) UML 2.5 Contracts
+
+skinparam monochrome false
+skinparam shadowing false
+
+package "compiler::diag" {
+    enum DiagnosticId {
+        PreprocessorWarning
+    }
+}
+
+package "compiler::lex" {
+    enum LiteralEncoding {
+        Ordinary
+        Utf8
+        Utf16
+        Utf32
+        Wide
+    }
+
+    enum TokenKindStage2 {
+        KwUnion
+        KwProtected
+        KwFriend
+        KwMutable
+        KwExplicit
+        KwConstinit
+        KwThreadLocal
+        KwAlignas
+        KwChar8
+        KwChar16
+        KwChar32
+        KwWchar
+        Spaceship
+        DotStar
+        ArrowStar
+    }
+
+    class Token {
+        +kind : TokenKind
+        +lexeme : std::string
+        +location : SourceLocation
+        +intValue : int64_t
+        +isHex : bool
+        +isUnsigned : bool
+        +isLong : bool
+        +floatValue : double
+        +isFloat32 : bool
+        +encoding : LiteralEncoding
+        +isSizeSuffix : bool
+        +isLongDouble : bool
+        +udlSuffix : std::string
+    }
+
+    class Lexer {
+        +Lexer(sourceManager, diagnostics, fileId)
+        +tokenize() : std::vector<Token>
+        +nextToken() : Token
+        -spliceRawStringAware(raw) : void
+        -scanIdentifierOrUcn(start) : Token
+        -scanNumericLiteral(start, ch) : Token
+        -scanStringOrCharLiteral(start, enc, isChar, isRaw) : Token
+        -decodeEscapeSequence(loc) : std::string
+    }
+
+    class Preprocessor {
+        -counter_ : uint64_t
+        -logicalFile_ : std::string
+        -lineDelta_ : int64_t
+        +preprocess(inputPath, source) : std::string
+        -processBuffer(filePath, text, outText, depth) : void
+        -evaluateCondition(expr, currentFile) : bool
+        -evalCppAttribute(attrName) : int64_t
+        -expandMacrosImpl(text, active, depth) : std::string
+    }
+
+    Token --> LiteralEncoding
+    Lexer --> Token : produces
+    Lexer --> DiagnosticId : emits UnexpectedCharacter
+    Preprocessor --> DiagnosticId : emits PreprocessorWarning
+}
+
+@enduml

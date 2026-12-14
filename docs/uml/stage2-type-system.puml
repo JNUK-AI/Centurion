@@ -1,0 +1,168 @@
+@startuml stage2-type-system
+title Stage 2 Milestone 2.2 - Canonical Recursive Type System (TypeSystem / QualType) UML 2.5 Contracts
+
+skinparam monochrome false
+skinparam shadowing false
+
+package "compiler::parse" {
+    enum BuiltinTypeKind {
+        Void
+        Bool
+        Char
+        SignedChar
+        UnsignedChar
+        Char8
+        Char16
+        Char32
+        Wchar
+        Short
+        UShort
+        Int
+        UInt
+        Long
+        ULong
+        LongLong
+        ULongLong
+        Float32
+        Float64
+        LongDouble
+        NullPtr
+    }
+
+    enum RefQualifier {
+        None
+        LValue
+        RValue
+    }
+
+    enum TypeNodeKind {
+        Builtin
+        Pointer
+        LValueRef
+        RValueRef
+        Array
+        Function
+        MemberPointer
+        Record
+        Enum
+        TemplateParam
+        TemplateSpec
+        Dependent
+        PackExpansion
+        Auto
+        Decltype
+    }
+
+    enum BaseTypeKindStage2 {
+        Char8
+        Char16
+        Char32
+        Wchar
+        LongDouble
+        Function
+        MemberPointer
+    }
+
+    class CVQualifiers {
+        +isConst : bool
+        +isVolatile : bool
+        +empty() : bool
+        +merge(other) : CVQualifiers
+    }
+
+    class QualType {
+        +id : TypeId
+        +quals : CVQualifiers
+        +isValid() : bool
+        +withConst() : QualType
+        +withVolatile() : QualType
+        +unqualified() : QualType
+    }
+
+    class TypeNode {
+        +kind : TypeNodeKind
+        +builtin : BuiltinTypeKind
+        +pointee : QualType
+        +elementType : QualType
+        +arrayLength : uint64_t
+        +arrayLengthParam : std::string
+        +returnType : QualType
+        +paramTypes : std::vector<QualType>
+        +isVariadic : bool
+        +isNoexcept : bool
+        +methodQuals : CVQualifiers
+        +refQual : RefQualifier
+        +classType : QualType
+        +memberType : QualType
+        +name : std::string
+        +templateArgs : std::vector<QualType>
+        +hasTemplateArgs : bool
+        +memberName : std::string
+        +isAutoDecltype : bool
+        +decltypeExprText : std::string
+    }
+
+    class TypeSystem {
+        -nodes_ : std::vector<TypeNode>
+        -internTable_ : std::unordered_map<std::string, TypeId>
+        +getBuiltin(kind, quals) : QualType
+        +getPointerTo(pointee, quals) : QualType
+        +getLValueRefTo(target) : QualType
+        +getRValueRefTo(target) : QualType
+        +getArrayOf(elem, length, lengthParam) : QualType
+        +getFunctionType(...) : QualType
+        +getMemberPointerTo(classType, memberType, quals) : QualType
+        +getRecordType(qualifiedName, quals) : QualType
+        +getEnumType(qualifiedName, quals) : QualType
+        +getTemplateParamType(name, quals) : QualType
+        +getTemplateSpecType(name, args, memberName, quals) : QualType
+        +getDependentType(qualifiedName, args, memberName, quals) : QualType
+        +getPackExpansionType(pattern) : QualType
+        +getAutoType(isDecltypeAuto, quals) : QualType
+        +getDecltypeType(exprText, resolved, quals) : QualType
+        +typeCount() : size_t
+        +nodeOf(id) : const TypeNode&
+        +kindOf(qt) : TypeNodeKind
+        +decay(qt) : QualType
+        +multiLevelQualificationConvertible(src, dst) : bool
+        +scalarSizeAndAlign(qt) : std::pair<uint64_t, uint64_t>
+        +formatType(qt) : std::string
+        +internLegacyType(legacy) : QualType
+        +toLegacyType(qt) : Type
+    }
+
+    class Type {
+        +canonicalType : QualType
+    }
+
+    class ASTContext {
+        -types_ : TypeSystem
+        +types() : TypeSystem&
+    }
+
+    class TranslationUnit {
+        +typeSystem : TypeSystem*
+    }
+
+    TypeSystem *-- TypeNode
+    TypeNode --> QualType
+    TypeNode --> TypeNodeKind
+    TypeNode --> BuiltinTypeKind
+    TypeNode --> RefQualifier
+    QualType --> CVQualifiers
+    Type --> QualType : canonicalType
+    ASTContext *-- TypeSystem
+    TranslationUnit --> TypeSystem
+}
+
+package "compiler::hir" {
+    class ABIInfo {
+        +computeItaniumLayout(type : QualType, types : const TypeSystem&) : TypeLayout
+        +mangleCanonicalType(type : QualType, types : const TypeSystem&) : std::string
+    }
+
+    ABIInfo --> TypeSystem
+    ABIInfo --> QualType
+}
+
+@enduml

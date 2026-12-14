@@ -27,6 +27,21 @@ package "tools.conformance" {
         +parse_clang_test(path : Path) : TestSpec
         +parse_gcc_test(path : Path) : TestSpec
         +parse_libcxx_test(path : Path) : TestSpec
+        +extract_clang_expected_errors(text : str, bucket : str) : tuple
+        +extract_gcc_expected_errors(text : str, bucket : str) : tuple
+        +parse_split_files(text : str) : tuple
+    }
+
+    class TestSpec {
+        +test_id : str
+        +suite : str
+        +bucket : str
+        +kind : str
+        +mode : str
+        +expected_error_lines : tuple<int>
+        +allows_syntax_error : bool
+        +allows_any_line : bool
+        +split_files : tuple
     }
 
     class ConformanceRunner {
@@ -35,9 +50,11 @@ package "tools.conformance" {
         +stdlib_dir : Path
         +jobs : int
         +timeout_s : float
-        +discover_tests(suites) : list<TestSpec>
+        +discover_tests(suites, available_headers) : list<TestSpec>
+        +map_libcxx_header_bucket(rel : str, available_headers : set) : str?
         +run_all(specs) : list<TestResult>
-        +classify_process_result(spec, compile_rc, run_rc) : Outcome
+        +execute_single_test(spec, ...) : TestResult
+        +classify_process_result(spec, compile_rc, run_rc, timed_out, output_exists, stderr_text) : Outcome
     }
 
     class BaselineRatchet {
@@ -51,6 +68,7 @@ package "tools.conformance" {
     class ScorecardEmitter {
         +out_json : Path
         +out_md : Path
+        +build_report(results, ...) : dict
         +emit_json(report) : void
         +emit_markdown(report) : void
     }
@@ -58,8 +76,9 @@ package "tools.conformance" {
     FetchConformanceSuites --> SparseFetchCache : populates
     ConformanceRunner --> SparseFetchCache : reads black-box inputs
     ConformanceRunner --> DirectiveParser : classifies
+    DirectiveParser --> TestSpec : produces
     ConformanceRunner --> BaselineRatchet : compares
-    ConformanceRunner --> ScorecardEmitter : writes
+    ConformanceRunner --> ScorecardEmitter : writes positive/negative & by_kind
 }
 
 package "tools.dashboard" {

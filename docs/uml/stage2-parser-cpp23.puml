@@ -1,0 +1,158 @@
+@startuml stage2-parser-cpp23
+title Stage 2 Milestone 2.3 - Complete C++23 Declarator, Statement & Expression Grammar UML 2.5 Contracts
+
+skinparam monochrome false
+skinparam shadowing false
+
+package "compiler::parse" {
+    enum AccessSpecifier {
+        Public
+        Protected
+        Private
+    }
+
+    enum DeclaratorChunkKind {
+        Pointer
+        LValueRef
+        RValueRef
+        MemberPointer
+        Array
+        Function
+    }
+
+    class DeclaratorChunk {
+        +kind : DeclaratorChunkKind
+        +quals : CVQualifiers
+        +memberClass : std::string
+        +arrayLength : uint64_t
+        +arrayLengthParam : std::string
+        +params : std::vector<ParamDecl>
+        +isVariadic : bool
+        +isNoexcept : bool
+        +refQual : RefQualifier
+        +hasTrailingReturn : bool
+        +trailingReturn : Type
+    }
+
+    class BaseClassSpec {
+        +baseName : std::string
+        +access : AccessSpecifier
+        +isVirtual : bool
+    }
+
+    class AutoDecayExpr {
+        +operand : Expr*
+        +isBraced : bool
+    }
+
+    class FoldExpr {
+        +op : BinaryOp
+        +isLeftFold : bool
+        +init : Expr*
+        +pattern : Expr*
+    }
+
+    class StructuredBindingStmt {
+        +declType : Type
+        +names : std::vector<std::string>
+        +initializer : Expr*
+        +isStatic : bool
+        +isThreadLocal : bool
+    }
+
+    class AssumeStmt {
+        +condition : Expr*
+    }
+
+    class UsingDecl {
+        +isDirective : bool
+        +isEnum : bool
+        +scopes : std::vector<std::string>
+        +name : std::string
+        +enclosingNamespaces : std::vector<std::string>
+    }
+
+    class SubscriptExpr {
+        +base : Expr*
+        +index : Expr*
+        +indices : std::vector<Expr*>
+    }
+
+    class LambdaExpr {
+        +templateParams : std::vector<TemplateParam>
+        +templateRequiresClause : Expr*
+        +trailingRequiresClause : Expr*
+        +isStatic : bool
+        +isConstexpr : bool
+        +isConsteval : bool
+        +isNoexcept : bool
+        +hasExplicitParams : bool
+    }
+
+    class StructField {
+        +isMutable : bool
+        +noUniqueAddress : bool
+        +bitfieldWidth : Expr*
+        +alignAsBytes : uint64_t
+        +access : AccessSpecifier
+    }
+
+    class StructDecl {
+        +isUnion : bool
+        +isClass : bool
+        +alignAsBytes : uint64_t
+        +bases : std::vector<BaseClassSpec>
+        +friendDecls : std::vector<std::string>
+    }
+
+    class Parser {
+        -insideAnonNamespace_ : bool
+        -anonRecordCounter_ : uint32_t
+        +parseTranslationUnit() : TranslationUnit*
+        -parseNamespaceDecl(tu, isInline) : bool
+        -parseUsingDeclOrAlias(tu, allowAlias, outStmt) : bool
+        -parseTypeId(outType) : bool
+        -parseDeclarator(outName, outChunks, ...) : bool
+        -applyDeclaratorChunks(baseType, chunks) : void
+        -parseAlignas(outAlign) : bool
+        -parseStructuredBindingStmt(...) : Stmt*
+        -parseCommaExpression() : Expr*
+        -parseThreeWay() : Expr*
+        -parsePmExpr() : Expr*
+    }
+
+    class ASTVerifier {
+        +verify(tu : const TranslationUnit*, diag : DiagnosticsEngine&) : bool
+    }
+
+    Parser ..> TypeSystem : canonicalizes declarators
+    Parser --> DeclaratorChunk
+    DeclaratorChunk --> DeclaratorChunkKind
+    Parser ..> AutoDecayExpr
+    Parser ..> FoldExpr
+    Parser ..> StructuredBindingStmt
+    Parser ..> AssumeStmt
+    Parser ..> UsingDecl
+    StructDecl *-- BaseClassSpec
+    BaseClassSpec --> AccessSpecifier
+    StructField --> AccessSpecifier
+    ASTVerifier ..> TranslationUnit
+}
+
+package "compiler::sema" {
+    class Sema
+}
+
+package "compiler::hir" {
+    class HIRLowering
+}
+
+package "compiler::x64" {
+    class X64Machine
+}
+
+Sema --> TranslationUnit
+HIRLowering --> TranslationUnit
+X64Machine ..> Sema : ABI/op compatibility
+
+@enduml
