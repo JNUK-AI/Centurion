@@ -60,6 +60,51 @@ constexpr int abs(int value) noexcept
 }
 
 /**
+ * @brief Return absolute value of a signed long integer.
+ * @param value Input long integer.
+ * @return Non-negative magnitude of value.
+ */
+constexpr long labs(long value) noexcept
+{
+    return value < 0L ? -value : value;
+}
+
+/**
+ * @brief Return absolute value of a signed long long integer.
+ * @param value Input long long integer.
+ * @return Non-negative magnitude of value.
+ */
+constexpr long long llabs(long long value) noexcept
+{
+    return value < 0LL ? -value : value;
+}
+
+#if defined(__clang__) || defined(__GNUC__)
+/**
+ * @brief Return absolute value of a signed long integer.
+ * @param value Input long integer.
+ * @return Non-negative magnitude of value.
+ */
+constexpr long abs(long value) noexcept
+{
+    return value < 0L ? -value : value;
+}
+
+/**
+ * @brief Return absolute value of a signed long long integer.
+ * @param value Input long long integer.
+ * @return Non-negative magnitude of value.
+ */
+constexpr long long abs(long long value) noexcept
+{
+    return value < 0LL ? -value : value;
+}
+#endif
+
+#define EXIT_SUCCESS 0
+#define EXIT_FAILURE 1
+
+/**
  * @brief Coalesce adjacent free blocks in the sovereign .bss heap list.
  */
 inline void __posixcc_heap_coalesce() noexcept

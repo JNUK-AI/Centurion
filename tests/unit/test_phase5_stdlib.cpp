@@ -379,5 +379,58 @@ int main()
         COMPILER_EXPECT_TRUE(!res.success);
     }
 
+    // 9. Annex D C-compat headers, climits/cfloat/cerrno/initializer_list/stdexcept, and utility additions.
+    COMPILER_EXPECT_EQ(
+        compileAndRun(R"cpp(
+        #include <stdlib.h>
+        #include <stddef.h>
+        #include <stdint.h>
+        #include <string.h>
+        #include <math.h>
+        #include <stdio.h>
+        #include <assert.h>
+        #include <limits.h>
+        #include <climits>
+        #include <cfloat>
+        #include <cerrno>
+        #include <initializer_list>
+        #include <stdexcept>
+        #include <type_traits>
+        #include <utility>
+        #include <version>
+
+        enum class Color : int { Red = 5 };
+
+        int main() {
+            static_assert(std::is_same_v<std::add_rvalue_reference_t<int>, int&&>);
+            static_assert(std::is_same_v<std::add_rvalue_reference_t<void>, void>);
+            static_assert(sizeof(decltype(std::declval<long>())) == 8);
+            assert(CHAR_BIT == 8 && INT_MAX == 2147483647);
+            assert(FLT_RADIX == 2 && DBL_MANT_DIG == 53);
+            errno = EINVAL;
+            assert(errno == EINVAL && EINVAL > 0);
+            std::initializer_list<int> il;
+            assert(il.size() == 0 && il.begin() == il.end());
+            std::runtime_error re("err");
+            std::out_of_range oor("oob");
+            std::logic_error le("log");
+            std::invalid_argument ia("inv");
+            assert(re.what()[0] == 'e' && oor.what()[0] == 'o');
+            assert(le.what()[0] == 'l' && ia.what()[0] == 'i');
+            int x = 11;
+            const int& cx = std::as_const(x);
+            assert(cx == 11);
+            std::pair<int, int> p = std::make_pair(11, std::to_underlying(Color::Red));
+            int* mem = static_cast<int*>(malloc(sizeof(int)));
+            *mem = p.first + p.second;
+            int out = *mem;
+            free(mem);
+            return out;
+        }
+    )cpp",
+            "annex_d_foundation",
+            16),
+        0);
+
     return 0;
 }

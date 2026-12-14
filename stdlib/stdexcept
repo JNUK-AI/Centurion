@@ -1,0 +1,317 @@
+/**
+ * @file stdexcept
+ * @brief Standard logic and runtime exception classes derived from std::exception.
+ */
+#pragma once
+
+#include <exception>
+#include <string>
+
+// [ISO/IEC 14882:2024 §19.2] Standard exception classes.
+
+namespace std {
+
+/**
+ * @brief Base class for exceptions reporting violations of logical preconditions.
+ */
+class logic_error : public exception {
+public:
+    /**
+     * @brief Construct a logic_error from a std::string diagnostic message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit logic_error(const string& what_arg)
+        : msg_(what_arg.c_str())
+    {
+    }
+
+    /**
+     * @brief Construct a logic_error from a null-terminated diagnostic string.
+     * @param what_arg Explanatory message string.
+     */
+    explicit logic_error(const char* what_arg)
+        : msg_(what_arg != nullptr ? what_arg : "std::logic_error")
+    {
+    }
+
+    /**
+     * @brief Destroy a logic_error object.
+     */
+    ~logic_error() noexcept override
+    {
+    }
+
+    /**
+     * @brief Return the explanatory diagnostic message.
+     * @return Null-terminated error string.
+     */
+    const char* what() const noexcept override
+    {
+        return msg_;
+    }
+
+private:
+    const char* msg_; ///< Stored explanatory string pointer.
+};
+
+/**
+ * @brief Exception reporting mathematical domain precondition violations.
+ */
+class domain_error : public logic_error {
+public:
+    /**
+     * @brief Construct a domain_error from a C string message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit domain_error(const char* what_arg)
+        : logic_error(what_arg)
+    {
+    }
+
+    /**
+     * @brief Construct a domain_error from a std::string message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit domain_error(const string& what_arg)
+        : logic_error(what_arg.c_str())
+    {
+    }
+
+    /**
+     * @brief Destroy a domain_error object.
+     */
+    ~domain_error() noexcept override
+    {
+    }
+};
+
+/**
+ * @brief Exception reporting invalid function or constructor arguments.
+ */
+class invalid_argument : public logic_error {
+public:
+    /**
+     * @brief Construct an invalid_argument exception from a C string message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit invalid_argument(const char* what_arg)
+        : logic_error(what_arg)
+    {
+    }
+
+    /**
+     * @brief Construct an invalid_argument exception from a std::string message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit invalid_argument(const string& what_arg)
+        : logic_error(what_arg.c_str())
+    {
+    }
+
+    /**
+     * @brief Destroy an invalid_argument object.
+     */
+    ~invalid_argument() noexcept override
+    {
+    }
+};
+
+/**
+ * @brief Exception reporting attempts to exceed maximum container size limits.
+ */
+class length_error : public logic_error {
+public:
+    /**
+     * @brief Construct a length_error from a C string message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit length_error(const char* what_arg)
+        : logic_error(what_arg)
+    {
+    }
+
+    /**
+     * @brief Construct a length_error from a std::string message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit length_error(const string& what_arg)
+        : logic_error(what_arg.c_str())
+    {
+    }
+
+    /**
+     * @brief Destroy a length_error object.
+     */
+    ~length_error() noexcept override
+    {
+    }
+};
+
+/**
+ * @brief Exception reporting out-of-bounds element access.
+ */
+class out_of_range : public logic_error {
+public:
+    /**
+     * @brief Construct an out_of_range exception from a C string message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit out_of_range(const char* what_arg)
+        : logic_error(what_arg)
+    {
+    }
+
+    /**
+     * @brief Construct an out_of_range exception from a std::string message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit out_of_range(const string& what_arg)
+        : logic_error(what_arg.c_str())
+    {
+    }
+
+    /**
+     * @brief Destroy an out_of_range object.
+     */
+    ~out_of_range() noexcept override
+    {
+    }
+};
+
+/**
+ * @brief Base class for exceptions reporting errors detectable only at runtime.
+ */
+class runtime_error : public exception {
+public:
+    /**
+     * @brief Construct a runtime_error from a std::string diagnostic message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit runtime_error(const string& what_arg)
+        : msg_(what_arg.c_str())
+    {
+    }
+
+    /**
+     * @brief Construct a runtime_error from a null-terminated diagnostic string.
+     * @param what_arg Explanatory message string.
+     */
+    explicit runtime_error(const char* what_arg)
+        : msg_(what_arg != nullptr ? what_arg : "std::runtime_error")
+    {
+    }
+
+    /**
+     * @brief Destroy a runtime_error object.
+     */
+    ~runtime_error() noexcept override
+    {
+    }
+
+    /**
+     * @brief Return the explanatory diagnostic message.
+     * @return Null-terminated error string.
+     */
+    const char* what() const noexcept override
+    {
+        return msg_;
+    }
+
+private:
+    const char* msg_; ///< Stored explanatory string pointer.
+};
+
+/**
+ * @brief Exception reporting runtime range errors in computations.
+ */
+class range_error : public runtime_error {
+public:
+    /**
+     * @brief Construct a range_error from a C string message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit range_error(const char* what_arg)
+        : runtime_error(what_arg)
+    {
+    }
+
+    /**
+     * @brief Construct a range_error from a std::string message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit range_error(const string& what_arg)
+        : runtime_error(what_arg.c_str())
+    {
+    }
+
+    /**
+     * @brief Destroy a range_error object.
+     */
+    ~range_error() noexcept override
+    {
+    }
+};
+
+/**
+ * @brief Exception reporting arithmetic overflow errors.
+ */
+class overflow_error : public runtime_error {
+public:
+    /**
+     * @brief Construct an overflow_error from a C string message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit overflow_error(const char* what_arg)
+        : runtime_error(what_arg)
+    {
+    }
+
+    /**
+     * @brief Construct an overflow_error from a std::string message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit overflow_error(const string& what_arg)
+        : runtime_error(what_arg.c_str())
+    {
+    }
+
+    /**
+     * @brief Destroy an overflow_error object.
+     */
+    ~overflow_error() noexcept override
+    {
+    }
+};
+
+/**
+ * @brief Exception reporting arithmetic underflow errors.
+ */
+class underflow_error : public runtime_error {
+public:
+    /**
+     * @brief Construct an underflow_error from a C string message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit underflow_error(const char* what_arg)
+        : runtime_error(what_arg)
+    {
+    }
+
+    /**
+     * @brief Construct an underflow_error from a std::string message.
+     * @param what_arg Explanatory message string.
+     */
+    explicit underflow_error(const string& what_arg)
+        : runtime_error(what_arg.c_str())
+    {
+    }
+
+    /**
+     * @brief Destroy an underflow_error object.
+     */
+    ~underflow_error() noexcept override
+    {
+    }
+};
+
+} // namespace std

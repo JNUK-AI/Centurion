@@ -21,6 +21,7 @@
 #define __cpp_lib_make_unique 201304L
 #define __cpp_lib_shared_ptr_arrays 201611L
 #define __cpp_lib_exchange_function 201304L
+#define __cpp_lib_as_const 201510L
 #define __cpp_lib_to_underlying 202102L
 #define __cpp_lib_unreachable 202202L
 #define __cpp_lib_gcd_lcm 201606L

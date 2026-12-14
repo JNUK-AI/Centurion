@@ -9,6 +9,10 @@
 
 // [ISO/IEC 14882:2024 §29.13] C library file and output utilities.
 
+#ifndef EOF
+#define EOF (-1)
+#endif
+
 namespace std {
 
 /**

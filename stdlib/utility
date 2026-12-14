@@ -35,6 +35,116 @@ constexpr T&& forward(remove_reference_t<T>& val) noexcept
 }
 
 /**
+ * @brief Forward an rvalue reference cleanly to a target parameter type.
+ * @tparam T Target forwarded type.
+ * @param val Input rvalue reference.
+ * @return Forwarded value reference.
+ */
+template <typename T>
+constexpr T&& forward(remove_reference_t<T>&& val) noexcept
+{
+    return static_cast<T&&>(val);
+}
+
+/**
+ * @brief Obtain a pseudo-value of type T in unevaluated contexts.
+ * @tparam T Target type.
+ * @return Rvalue reference to T (or void for void).
+ */
+template <typename T>
+add_rvalue_reference_t<T> declval() noexcept;
+
+/**
+ * @brief Form a const lvalue reference to t.
+ * @tparam T Referenced object type.
+ * @param val Input object reference.
+ * @return Const lvalue reference to val.
+ */
+template <typename T>
+constexpr add_const_t<T>& as_const(T& val) noexcept
+{
+    return val;
+}
+
+/**
+ * @brief Reject rvalue arguments passed to std::as_const.
+ * @tparam T Disallowed rvalue type.
+ */
+#if defined(__clang__) || defined(__GNUC__)
+template <typename T>
+void as_const(const T&&) = delete;
+#endif
+
+/**
+ * @brief Convert an enumeration value to its underlying integer representation.
+ * @tparam Enum Enumeration type.
+ * @param value Enumeration value.
+ * @return Underlying integer value.
+ */
+#if defined(__clang__) || defined(__GNUC__)
+template <typename Enum>
+constexpr __underlying_type(Enum) to_underlying(Enum value) noexcept
+{
+    return static_cast<__underlying_type(Enum)>(value);
+}
+#else
+template <typename Enum>
+constexpr int to_underlying(Enum value) noexcept
+{
+    return static_cast<int>(value);
+}
+#endif
+
+/**
+ * @brief Invoke undefined behavior to mark unreachable execution paths.
+ */
+[[noreturn]] inline void unreachable() noexcept
+{
+#if defined(__clang__) || defined(__GNUC__)
+    __builtin_unreachable();
+#else
+    for (;;) {
+    }
+#endif
+}
+
+/**
+ * @brief Disambiguation tag type for in-place construction.
+ */
+struct in_place_t {
+    explicit in_place_t() = default;
+};
+
+/// Global tag instance for in-place construction.
+inline constexpr in_place_t in_place = in_place_t();
+
+/**
+ * @brief Disambiguation tag template for typed in-place construction.
+ * @tparam T Target constructed type.
+ */
+template <typename T>
+struct in_place_type_t {
+    explicit in_place_type_t() = default;
+};
+
+/// Global tag template for typed in-place construction.
+template <typename T>
+inline constexpr in_place_type_t<T> in_place_type = in_place_type_t<T>();
+
+/**
+ * @brief Disambiguation tag template for indexed in-place construction.
+ * @tparam I Target alternative index.
+ */
+template <unsigned long I>
+struct in_place_index_t {
+    explicit in_place_index_t() = default;
+};
+
+/// Global tag template for indexed in-place construction.
+template <unsigned long I>
+inline constexpr in_place_index_t<I> in_place_index = in_place_index_t<I>();
+
+/**
  * @brief Exchange the stored values of two variables.
  * @tparam T Value type supporting copy or move assignment.
  * @param a First variable reference.
@@ -92,5 +202,19 @@ struct pair {
     {
     }
 };
+
+/**
+ * @brief Construct a std::pair deducing element types from arguments.
+ * @tparam T1 First element type.
+ * @tparam T2 Second element type.
+ * @param a First element value.
+ * @param b Second element value.
+ * @return Constructed pair holding a and b.
+ */
+template <typename T1, typename T2>
+constexpr pair<T1, T2> make_pair(T1 a, T2 b)
+{
+    return pair<T1, T2>(std::move(a), std::move(b));
+}
 
 } // namespace std

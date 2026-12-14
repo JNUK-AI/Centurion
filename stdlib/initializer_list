@@ -1,0 +1,104 @@
+/**
+ * @file initializer_list
+ * @brief Support for C++23 braced-init-list std::initializer_list sequences.
+ */
+#pragma once
+
+#include <cstddef>
+
+// [ISO/IEC 14882:2024 §17.10] Initializer list support header.
+
+namespace std {
+
+/**
+ * @brief Lightweight read-only view over a braced-init-list backing array.
+ * @tparam E Element value type.
+ */
+template <class E>
+class initializer_list {
+public:
+    /// Element value type.
+    using value_type = E;
+    /// Const reference to element.
+    using reference = const E&;
+    /// Const reference to element.
+    using const_reference = const E&;
+    /// Unsigned element count type.
+    using size_type = size_t;
+    /// Random-access const iterator type.
+    using iterator = const E*;
+    /// Random-access const iterator type.
+    using const_iterator = const E*;
+
+    /**
+     * @brief Construct an empty initializer_list with zero elements.
+     */
+    constexpr initializer_list() noexcept
+        : begin_(nullptr)
+        , size_(0UL)
+    {
+    }
+
+    /**
+     * @brief Return the number of elements in the list.
+     * @return Element count.
+     */
+    constexpr size_t size() const noexcept
+    {
+        return size_;
+    }
+
+    /**
+     * @brief Return a pointer to the first element.
+     * @return Const pointer to initial element.
+     */
+    constexpr const E* begin() const noexcept
+    {
+        return begin_;
+    }
+
+    /**
+     * @brief Return a pointer one past the last element.
+     * @return Const pointer past final element.
+     */
+    constexpr const E* end() const noexcept
+    {
+        return begin_ + size_;
+    }
+
+private:
+    constexpr initializer_list(const E* b, size_t s) noexcept
+        : begin_(b)
+        , size_(s)
+    {
+    }
+
+    const E* begin_; ///< Pointer to compiler-generated backing array.
+    size_t size_; ///< Element count in backing array.
+};
+
+/**
+ * @brief Return pointer to first element of an initializer_list.
+ * @tparam E Element type.
+ * @param il Source initializer_list.
+ * @return Const pointer to first element.
+ */
+template <class E>
+constexpr const E* begin(initializer_list<E> il) noexcept
+{
+    return il.begin();
+}
+
+/**
+ * @brief Return pointer past last element of an initializer_list.
+ * @tparam E Element type.
+ * @param il Source initializer_list.
+ * @return Const pointer past last element.
+ */
+template <class E>
+constexpr const E* end(initializer_list<E> il) noexcept
+{
+    return il.end();
+}
+
+} // namespace std
