@@ -1,0 +1,77 @@
+@startuml phase5-stdlib-core
+title Phase 5 - Sovereign C++23 Standard Library Expansion and Enablers UML 2.5 Contracts
+
+skinparam monochrome false
+skinparam shadowing false
+
+package "compiler::parse" {
+    class TemplateParamPhase5 {
+        +hasDefault : bool
+        +defaultType : Type
+    }
+}
+
+package "compiler::hir" {
+    class ABIInfoPhase5 {
+        +mangleOperatorAssign() : "aS"
+        +mangleOperatorNot() : "nt"
+        +mangleOperatorBool() : "cvb"
+    }
+}
+
+package "compiler::sema" {
+    class SemaPhase5 {
+        -convertToBoolIfStruct(expr : Expr*&) : bool
+        -resolveUnaryDerefOverload(un : UnaryExpr*) : bool
+        -resolveAssignOverload(bin : BinaryExpr*) : bool
+        -resolveInitCtorOverload(vd : VarDeclStmt*) : bool
+        -fillDefaultTemplateArgs(td : TemplateDecl*, args : std::vector<Type>&) : bool
+    }
+}
+
+package "std (Phase 5 Sovereign Library)" {
+    class "cstdlib (freelist)" as CStdLib {
+        +malloc(bytes) : void*
+        +calloc(n, sz) : void*
+        +realloc(ptr, sz) : void*
+        +free(ptr) : void
+    }
+    class "memory" as Memory {
+        +unique_ptr<T>
+        +shared_ptr<T>
+        +default_delete<T>
+        +allocator<T>
+        +make_unique<T>()
+        +make_shared<T>()
+    }
+    class "vector & string" as Containers {
+        +vector<T>
+        +string
+    }
+    class "optional & expected" as SumTypes {
+        +optional<T>
+        +expected<T, E>
+        +unexpected<E>
+    }
+    class "algorithm, numeric, functional, cmath" as Algos {
+        +sort / find_if / binary_search
+        +accumulate / iota / gcd / lcm
+        +plus / less / reference_wrapper
+        +sqrt / pow / sin / cos / floor
+    }
+    class "new, cstring, limits, cassert, exception, compare, iterator" as Foundation {
+        +nothrow_t / launder
+        +memcpy / memmove / strlen / strcmp
+        +numeric_limits<T> / assert
+        +exception / strong_ordering / advance
+    }
+
+    Memory --> CStdLib
+    Containers --> CStdLib
+    Containers --> Memory
+    Algos --> Containers
+    Memory --> Foundation
+    SumTypes --> Foundation
+}
+
+@enduml
