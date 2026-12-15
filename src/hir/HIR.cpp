@@ -1312,6 +1312,12 @@ namespace {
                 node->type = TypeKind::Int64;
                 node->richType.base = BaseTypeKind::UInt64;
                 node->symbolName = (git != globalSymbols_.end()) ? git->second : ref->name;
+                for (const HIRGlobal& g : module_.globals) {
+                    if (g.symbolName == node->symbolName && (g.section == SectionKind::TData || g.section == SectionKind::TBss)) {
+                        node->isThreadLocal = true;
+                        break;
+                    }
+                }
                 return node;
             }
             if (const auto* qref = dynamic_cast<const QualifiedRefExpr*>(expr)) {
@@ -1320,6 +1326,12 @@ namespace {
                 node->type = TypeKind::Int64;
                 node->richType.base = BaseTypeKind::UInt64;
                 node->symbolName = (git != globalSymbols_.end()) ? git->second : qref->resolvedQualifiedName;
+                for (const HIRGlobal& g : module_.globals) {
+                    if (g.symbolName == node->symbolName && (g.section == SectionKind::TData || g.section == SectionKind::TBss)) {
+                        node->isThreadLocal = true;
+                        break;
+                    }
+                }
                 return node;
             }
             if (const auto* unary = dynamic_cast<const UnaryExpr*>(expr)) {
@@ -3844,6 +3856,73 @@ namespace {
                     icall->calleeAddr = lowerExpr(call->args[0]);
                     icall->args.push_back(lowerExpr(call->args[1]));
                     return icall;
+                }
+                if (targetName == "__atomic_load_n" || targetName == "__atomic_store_n"
+                    || targetName == "__atomic_exchange_n" || targetName == "__atomic_fetch_add"
+                    || targetName == "__atomic_fetch_sub" || targetName == "__atomic_compare_exchange_n"
+                    || targetName == "__atomic_thread_fence") {
+                    auto at = std::make_unique<HIRAtomicExpr>();
+                    at->type = call->inferredType;
+                    at->richType = call->richType;
+                    auto extractMemOrder = [](const Expr* e) -> int64_t {
+                        if (const auto* il = dynamic_cast<const IntLiteralExpr*>(e)) {
+                            return il->value;
+                        }
+                        return (e != nullptr && e->hasConstValue) ? e->constValue : 5;
+                    };
+                    auto pointeeWidth = [](const Expr* ptrArg) -> uint64_t {
+                        if (ptrArg == nullptr) {
+                            return 8u;
+                        }
+                        Type pt = ptrArg->richType;
+                        if (pt.pointerDepth > 0) {
+                            --pt.pointerDepth;
+                        }
+                        const uint64_t sz = pt.scalarSizeBytes();
+                        return (sz == 1u || sz == 2u || sz == 4u || sz == 8u) ? sz : 8u;
+                    };
+                    if (targetName == "__atomic_load_n") {
+                        at->op = HIRAtomicOp::Load;
+                        at->ptr = lowerExpr(call->args[0]);
+                        at->memoryOrder = extractMemOrder(call->args[1]);
+                        at->sizeBytes = pointeeWidth(call->args[0]);
+                    } else if (targetName == "__atomic_store_n") {
+                        at->op = HIRAtomicOp::Store;
+                        at->ptr = lowerExpr(call->args[0]);
+                        at->value = lowerExpr(call->args[1]);
+                        at->memoryOrder = extractMemOrder(call->args[2]);
+                        at->sizeBytes = pointeeWidth(call->args[0]);
+                    } else if (targetName == "__atomic_exchange_n") {
+                        at->op = HIRAtomicOp::Exchange;
+                        at->ptr = lowerExpr(call->args[0]);
+                        at->value = lowerExpr(call->args[1]);
+                        at->memoryOrder = extractMemOrder(call->args[2]);
+                        at->sizeBytes = pointeeWidth(call->args[0]);
+                    } else if (targetName == "__atomic_fetch_add") {
+                        at->op = HIRAtomicOp::FetchAdd;
+                        at->ptr = lowerExpr(call->args[0]);
+                        at->value = lowerExpr(call->args[1]);
+                        at->memoryOrder = extractMemOrder(call->args[2]);
+                        at->sizeBytes = pointeeWidth(call->args[0]);
+                    } else if (targetName == "__atomic_fetch_sub") {
+                        at->op = HIRAtomicOp::FetchSub;
+                        at->ptr = lowerExpr(call->args[0]);
+                        at->value = lowerExpr(call->args[1]);
+                        at->memoryOrder = extractMemOrder(call->args[2]);
+                        at->sizeBytes = pointeeWidth(call->args[0]);
+                    } else if (targetName == "__atomic_compare_exchange_n") {
+                        at->op = HIRAtomicOp::CompareExchange;
+                        at->ptr = lowerExpr(call->args[0]);
+                        at->expectedPtr = lowerExpr(call->args[1]);
+                        at->value = lowerExpr(call->args[2]);
+                        at->memoryOrder = extractMemOrder(call->args[4]);
+                        at->sizeBytes = pointeeWidth(call->args[0]);
+                    } else {
+                        at->op = HIRAtomicOp::Fence;
+                        at->memoryOrder = extractMemOrder(call->args[0]);
+                        at->sizeBytes = 8u;
+                    }
+                    return at;
                 }
                 if (targetName == "std::type_info::name") {
                     if (const auto* mem = dynamic_cast<const MemberExpr*>(call->calleeExpr)) {
@@ -7918,13 +7997,18 @@ HIRModule HIRLowerer::lower(const TranslationUnit& tu, const ABIInfo& abi)
         hg.symbolName = sym;
         hg.sizeBytes = totalSz;
         hg.alignBytes = align;
-        if (!hasInit || isDynamic) {
-            hg.section = SectionKind::Bss;
+        const auto* tlsZeroInt = dynamic_cast<const IntLiteralExpr*>(gv->initializer);
+        const bool isZeroTlsInit = gv->isThreadLocal && gv->initializer != nullptr
+            && !isDynamic
+            && ((gv->initializer->hasConstValue && gv->initializer->constValue == 0)
+                || (tlsZeroInt != nullptr && tlsZeroInt->value == 0));
+        if (!hasInit || isDynamic || isZeroTlsInit) {
+            hg.section = gv->isThreadLocal ? SectionKind::TBss : SectionKind::Bss;
             if (isDynamic) {
                 dynamicGlobals.push_back(gv);
             }
         } else {
-            hg.section = isConstData ? SectionKind::Rodata : SectionKind::Data;
+            hg.section = gv->isThreadLocal ? SectionKind::TData : (isConstData ? SectionKind::Rodata : SectionKind::Data);
             auto encodeScalar = [&](const Expr* e, uint64_t w) {
                 uint64_t val = 0;
                 if (const auto* il = dynamic_cast<const IntLiteralExpr*>(e)) {

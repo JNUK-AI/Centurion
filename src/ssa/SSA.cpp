@@ -392,6 +392,7 @@ namespace {
                 };
                 inst.sizeBytes = 8;
                 inst.isUnsigned = true;
+                inst.isThreadLocal = globalAddr->isThreadLocal;
                 emit(std::move(inst));
                 return id;
             }
@@ -631,6 +632,77 @@ namespace {
                 if (!unwindStack_.empty()) {
                     inst.unwindBlock = unwindStack_.back().lpadBlock;
                 }
+                emit(std::move(inst));
+                return id;
+            }
+            if (const auto* at = dynamic_cast<const HIRAtomicExpr*>(expr)) {
+                if (at->op == HIRAtomicOp::Fence) {
+                    SSAInstruction inst {
+                        0, SSAOpcode::AtomicFence, TypeKind::Void, 0, { }, { }, { }, "", 0, 0, false
+                    };
+                    inst.atomicMemOrder = at->memoryOrder;
+                    emit(std::move(inst));
+                    return 0;
+                }
+                const uint32_t ptrId = lowerExpr(at->ptr.get());
+                if (at->op == HIRAtomicOp::Load) {
+                    const uint32_t id = nextId();
+                    SSAInstruction inst {
+                        id, SSAOpcode::AtomicLoad, at->type, 0, { }, { }, { ptrId }, "", 0, 0, true
+                    };
+                    inst.sizeBytes = at->sizeBytes;
+                    inst.atomicMemOrder = at->memoryOrder;
+                    emit(std::move(inst));
+                    return id;
+                }
+                const uint32_t valId = lowerExpr(at->value.get());
+                if (at->op == HIRAtomicOp::Store) {
+                    SSAInstruction inst {
+                        0, SSAOpcode::AtomicStore, TypeKind::Void, 0, { }, { }, { ptrId, valId }, "", 0, 0, false
+                    };
+                    inst.sizeBytes = at->sizeBytes;
+                    inst.atomicMemOrder = at->memoryOrder;
+                    emit(std::move(inst));
+                    return 0;
+                }
+                if (at->op == HIRAtomicOp::Exchange) {
+                    const uint32_t id = nextId();
+                    SSAInstruction inst {
+                        id, SSAOpcode::AtomicExchange, at->type, 0, { }, { }, { ptrId, valId }, "", 0, 0, true
+                    };
+                    inst.sizeBytes = at->sizeBytes;
+                    inst.atomicMemOrder = at->memoryOrder;
+                    emit(std::move(inst));
+                    return id;
+                }
+                if (at->op == HIRAtomicOp::FetchAdd || at->op == HIRAtomicOp::FetchSub) {
+                    uint32_t effValId = valId;
+                    if (at->op == HIRAtomicOp::FetchSub) {
+                        const uint32_t negId = nextId();
+                        SSAInstruction neg {
+                            negId, SSAOpcode::Unary, at->type, 0, UnaryOp::Negate, { }, { valId }, "", 0, 0, true
+                        };
+                        neg.sizeBytes = at->sizeBytes;
+                        emit(std::move(neg));
+                        effValId = negId;
+                    }
+                    const uint32_t id = nextId();
+                    SSAInstruction inst {
+                        id, SSAOpcode::AtomicFetchAdd, at->type, 0, { }, { }, { ptrId, effValId }, "", 0, 0, true
+                    };
+                    inst.sizeBytes = at->sizeBytes;
+                    inst.atomicMemOrder = at->memoryOrder;
+                    emit(std::move(inst));
+                    return id;
+                }
+                // HIRAtomicOp::CompareExchange
+                const uint32_t expPtrId = lowerExpr(at->expectedPtr.get());
+                const uint32_t id = nextId();
+                SSAInstruction inst {
+                    id, SSAOpcode::AtomicCompareExchange, TypeKind::Bool, 0, { }, { }, { ptrId, expPtrId, valId }, "", 0, 0, true
+                };
+                inst.sizeBytes = at->sizeBytes;
+                inst.atomicMemOrder = at->memoryOrder;
                 emit(std::move(inst));
                 return id;
             }

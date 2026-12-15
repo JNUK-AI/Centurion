@@ -1,0 +1,133 @@
+@startuml stage4-x64-backend-toolchain
+title Stage 4 Milestone 4.4: x86-64 Codegen, Atomics, TLS, Register Allocator & Toolchain
+
+package "Frontend & IR (sema / hir / ssa)" {
+    enum HIRAtomicOp {
+        Load
+        Store
+        Exchange
+        FetchAdd
+        FetchSub
+        CompareExchange
+        Fence
+    }
+    enum SectionKind {
+        Rodata
+        Data
+        Bss
+        InitArray
+        TData
+        TBss
+    }
+    enum SSAOpcode {
+        AtomicLoad
+        AtomicStore
+        AtomicExchange
+        AtomicFetchAdd
+        AtomicCompareExchange
+        AtomicFence
+    }
+    class HIRAtomicExpr {
+        +HIRAtomicOp op
+        +HIRExpr* ptr
+        +HIRExpr* value
+        +HIRExpr* expectedPtr
+        +int memoryOrder
+    }
+    class HIRGlobalAddrExpr {
+        +string symbolName
+        +bool isThreadLocal
+    }
+    HIRAtomicExpr --> HIRAtomicOp
+}
+
+package "x86-64 Machine IR & Register Allocator (x64)" {
+    enum X64Section {
+        Text
+        Rodata
+        Data
+        Bss
+        InitArray
+        TData
+        TBss
+    }
+    enum RelocationKind {
+        None
+        PLT32
+        PC32
+        Abs32S
+        Abs32
+        Abs64
+        GotPcRel
+        Tpoff32
+    }
+    enum X64Mnemonic {
+        LockCmpxchg
+        LockXadd
+        Xchg
+        Mfence
+        Lfence
+        Sfence
+        MovFsBase
+        AddTpoff32
+        Fld80
+        Fstp80
+        Fild64
+        Fistp64
+        Faddp
+        Fsubp
+        Fmulp
+        Fdivp
+        Fchs
+        Fucomip
+    }
+    class LiveInterval {
+        +uint32_t vreg
+        +uint32_t startIdx
+        +uint32_t endIdx
+        +bool crossesCall
+        +X64Register physReg
+        +bool allocated
+    }
+    class LinearScanAllocator {
+        +allocate(SSAFunction) : map<uint32_t, X64Register>
+        +usedCalleeSaved() : vector<X64Register>
+    }
+    class X64Machine {
+        +lower(SSAModule) : X64Module
+    }
+    LinearScanAllocator *-- LiveInterval
+    X64Machine --> LinearScanAllocator
+    X64Machine --> X64Mnemonic
+    X64Machine --> RelocationKind
+}
+
+package "Encoder, ELF64 & Toolchain (x64 / driver)" {
+    enum ELFOutputKind {
+        RelocatableObject
+        StaticExecutable
+        SharedLibrary
+    }
+    class EncodedModule {
+        +vector<uint8_t> tdataBytes
+        +uint64_t tbssSizeBytes
+        +bool emitDebugInfo
+        +string sourceFileName
+    }
+    class CompileOptions {
+        +bool isPic
+        +bool emitDebugInfo
+        +vector<string> extraObjectPaths
+    }
+    class ELF64Writer {
+        +writeObject(EncodedModule) : vector<uint8_t>
+        +writeExecutable(EncodedModule, entrySymbol) : vector<uint8_t>
+    }
+    class ELFValidator {
+        +validate(elfBytes, expectedKind, diag) : bool
+    }
+    ELF64Writer --> EncodedModule
+    ELFValidator --> ELFOutputKind
+    CompileOptions --> ELFOutputKind
+}
+@enduml

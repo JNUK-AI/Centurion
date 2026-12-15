@@ -212,6 +212,20 @@ bool SSAVerifier::verify(const SSAModule& module, DiagnosticsEngine& diag)
                     diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "VaStart lacks va_list address");
                     return false;
                 }
+                if (inst.opcode == SSAOpcode::AtomicLoad && inst.operands.empty()) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "AtomicLoad lacks pointer operand");
+                    return false;
+                }
+                if ((inst.opcode == SSAOpcode::AtomicStore || inst.opcode == SSAOpcode::AtomicExchange
+                        || inst.opcode == SSAOpcode::AtomicFetchAdd)
+                    && inst.operands.size() < 2u) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Atomic operation lacks pointer or value operand");
+                    return false;
+                }
+                if (inst.opcode == SSAOpcode::AtomicCompareExchange && inst.operands.size() < 3u) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "AtomicCompareExchange lacks required operands");
+                    return false;
+                }
                 if (inst.opcode == SSAOpcode::Param && !inst.hasResult && inst.operands.empty()) {
                     diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Aggregate Param lacks slot operand");
                     return false;

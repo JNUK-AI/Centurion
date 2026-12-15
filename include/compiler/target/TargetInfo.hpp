@@ -68,6 +68,7 @@ struct TargetInfo {
     bool disableRedZone; ///< True when -mno-red-zone is active.
     bool noExceptions; ///< True when C++ exceptions are disabled.
     bool noRtti; ///< True when RTTI generation is disabled.
+    bool isPic { false }; ///< True when position-independent code generation is active.
     DataLayout layout; ///< LP64 type and stack layout constraints.
 
     /**

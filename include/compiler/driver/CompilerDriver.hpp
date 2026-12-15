@@ -75,7 +75,7 @@ struct ModuleInterface {
  */
 struct CompileOptions {
     TargetMode mode { TargetMode::HostedUserspace }; ///< Kernel freestanding or hosted mode.
-    ELFOutputKind outputKind { ELFOutputKind::StaticExecutable }; ///< ET_REL or ET_EXEC output.
+    ELFOutputKind outputKind { ELFOutputKind::StaticExecutable }; ///< ET_REL, ET_EXEC, or ET_DYN output.
     std::string inputPath { "input.cpp" }; ///< Logical or filesystem input path.
     std::string outputPath { "a.out" }; ///< Output binary path.
     std::vector<std::string> includeDirs; ///< User -I header search directories.
@@ -92,7 +92,9 @@ struct CompileOptions {
     std::string stdlibDir; ///< Optional path to C++23 stdlib header directory.
     std::string runtimeObjPath; ///< Optional path to prebuilt posixcc_cxxabi.o runtime object.
     std::string linkerPath; ///< Optional path to ld.lld linker binary.
-    std::vector<std::string> extraObjectPaths; ///< Extra ELF64 object paths linked into executable output.
+    std::vector<std::string> extraObjectPaths; ///< Extra ELF64 object or archive paths linked into output.
+    bool isPic { false }; ///< True when -fPIC or -fpic is active.
+    bool emitDebugInfo { false }; ///< True when -g DWARF debug emission is active.
     bool noStdLibInc { false }; ///< True when -nostdlibinc disables implicit system C/C++ includes.
     std::vector<std::string> moduleSearchDirs; ///< Search directories for .pcm module interfaces.
     std::unordered_map<std::string, std::string> inMemoryModules; ///< In-memory .pcm map for unit tests.

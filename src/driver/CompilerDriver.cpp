@@ -646,6 +646,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
     if (options.noRtti) {
         target.noRtti = true;
     }
+    target.isPic = options.isPic || (options.outputKind == ELFOutputKind::SharedLibrary);
 
     const std::filesystem::path posixRoot = resolvePosixOSRoot(options);
 
@@ -655,6 +656,12 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
     // Stage 0: Translation phase 4 preprocessing.
     Preprocessor preprocessor(diagnostics, target.isFreestanding);
     preprocessor.defineMacro("__POSIXCC__", "1");
+    preprocessor.defineMacro("__ATOMIC_RELAXED", "0");
+    preprocessor.defineMacro("__ATOMIC_CONSUME", "1");
+    preprocessor.defineMacro("__ATOMIC_ACQUIRE", "2");
+    preprocessor.defineMacro("__ATOMIC_RELEASE", "3");
+    preprocessor.defineMacro("__ATOMIC_ACQ_REL", "4");
+    preprocessor.defineMacro("__ATOMIC_SEQ_CST", "5");
     for (const std::string& dir : options.includeDirs) {
         preprocessor.addIncludeDir(dir);
     }
@@ -926,17 +933,67 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
         result.diagnostics = diagnostics.diagnostics();
         return result;
     }
+    encoded.emitDebugInfo = options.emitDebugInfo;
+    encoded.sourceFileName = options.inputPath;
 
     // Stage 8: ELF64 emission + hosted linking + mandatory ELFValidator.
     encoded.emitEhInitStub = !target.isFreestanding;
     std::vector<uint8_t> elfBytes;
     if (options.outputKind == ELFOutputKind::RelocatableObject) {
         elfBytes = ELF64Writer::writeObject(encoded);
+    } else if (options.outputKind == ELFOutputKind::SharedLibrary) {
+        const std::vector<uint8_t> objBytes = ELF64Writer::writeObject(encoded);
+        if (!objBytes.empty()) {
+            std::error_code ec;
+            const auto tmpBase = std::filesystem::temp_directory_path()
+                / ("posixcc_so_" + std::to_string(::getpid()));
+            const auto tmpObj = tmpBase.string() + ".o";
+            const auto tmpOut = tmpBase.string() + ".so";
+            if (ELF64Writer::writeToFile(tmpObj, objBytes, false)) {
+                std::vector<std::string> linkArgs;
+                if (target.triple == "x86_64-unknown-posixos") {
+                    linkArgs.push_back(options.linkerPath.empty() ? "ld.lld" : options.linkerPath);
+                    linkArgs.push_back("-shared");
+                    linkArgs.push_back("-z");
+                    linkArgs.push_back("max-page-size=0x1000");
+                    linkArgs.push_back("-o");
+                    linkArgs.push_back(tmpOut);
+                    linkArgs.push_back(tmpObj);
+                    for (const std::string& extra : options.extraObjectPaths) {
+                        linkArgs.push_back(extra);
+                    }
+                } else {
+                    linkArgs.push_back("/usr/bin/cc");
+                    linkArgs.push_back("-shared");
+                    linkArgs.push_back("-Wl,--build-id=none");
+                    linkArgs.push_back(tmpObj);
+                    for (const std::string& extra : options.extraObjectPaths) {
+                        linkArgs.push_back(extra);
+                    }
+                    linkArgs.push_back("-o");
+                    linkArgs.push_back(tmpOut);
+                }
+                if (runLinkerCommand(linkArgs)) {
+                    std::ifstream linkedIn(tmpOut, std::ios::binary | std::ios::ate);
+                    if (linkedIn) {
+                        const std::streamsize sz = linkedIn.tellg();
+                        if (sz > 0) {
+                            linkedIn.seekg(0, std::ios::beg);
+                            elfBytes.resize(static_cast<size_t>(sz));
+                            linkedIn.read(reinterpret_cast<char*>(elfBytes.data()), sz);
+                        }
+                    }
+                }
+                std::filesystem::remove(tmpObj, ec);
+                std::filesystem::remove(tmpOut, ec);
+            }
+        }
     } else {
         const bool needExtLink = hasUnresolvedExternals(encoded)
             || !options.extraObjectPaths.empty()
             || (target.triple == "x86_64-unknown-linux-gnu"
-                && (!encoded.comdatSections.empty() || !encoded.initArrayRelocations.empty()));
+                && (!encoded.comdatSections.empty() || !encoded.initArrayRelocations.empty()
+                    || !encoded.tdataBytes.empty() || encoded.tbssSizeBytes > 0u || target.isPic));
         std::error_code ec;
         const std::filesystem::path libcBuildDir = posixRoot.empty() ? std::filesystem::path() : (posixRoot / "build" / "libc");
         const bool hasPosixLibc = (target.triple == "x86_64-unknown-posixos")
@@ -1067,7 +1124,8 @@ CompileResult CompilerDriver::compileFile(const CompileOptions& options)
         return result;
     }
 
-    const bool executable = (options.outputKind == ELFOutputKind::StaticExecutable);
+    const bool executable = (options.outputKind == ELFOutputKind::StaticExecutable
+        || options.outputKind == ELFOutputKind::SharedLibrary);
     if (!ELF64Writer::writeToFile(options.outputPath, result.elfBytes, executable)) {
         DiagnosticsEngine diag;
         diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Cannot write output ELF64 file");

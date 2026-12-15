@@ -299,6 +299,17 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
             encoded.bssSizeBytes = (encoded.bssSizeBytes + align - 1u) & ~(align - 1u);
             meta.sectionOffset = encoded.bssSizeBytes;
             encoded.bssSizeBytes += size;
+        } else if (g.section == X64Section::TData) {
+            padBufferTo(encoded.tdataBytes, align);
+            meta.sectionOffset = encoded.tdataBytes.size();
+            encoded.tdataBytes.insert(encoded.tdataBytes.end(), g.bytes.begin(), g.bytes.end());
+            while (encoded.tdataBytes.size() < meta.sectionOffset + size) {
+                encoded.tdataBytes.push_back(0u);
+            }
+        } else if (g.section == X64Section::TBss) {
+            encoded.tbssSizeBytes = (encoded.tbssSizeBytes + align - 1u) & ~(align - 1u);
+            meta.sectionOffset = encoded.tbssSizeBytes;
+            encoded.tbssSizeBytes += size;
         }
         encoded.globals.push_back(std::move(meta));
     }
@@ -391,9 +402,9 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                 emitMemModRM(out, regCode(inst.dst.reg), inst.src.reg, inst.src.imm);
                 break;
             case X64Mnemonic::LeaRip:
-                // [Intel SDM Vol. 2A §2.1.5] RIP-relative disp32 encoding: Mod=00, R/M=101.
+                // [Intel SDM Vol. 2A §2.1.5] RIP-relative disp32 encoding: Mod=00, R/M=101 (0x8B for GOTPCREL).
                 emitRex(out, true, isExt(inst.dst.reg), false, false);
-                out.push_back(0x8Du);
+                out.push_back(inst.relocKind == RelocationKind::GotPcRel ? 0x8Bu : 0x8Du);
                 out.push_back(makeModRM(0, regCode(inst.dst.reg), 5u));
                 fixupList.push_back(PendingFixup { out.size(), inst.src.symbol, false, inst.relocKind });
                 appendLE<int32_t>(out, 0);
@@ -640,13 +651,114 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                 out.push_back(0xAEu);
                 out.push_back(0xF0u);
                 break;
-            case X64Mnemonic::LockCmpxchg:
-                // [Intel SDM Vol. 2A] LOCK CMPXCHG [mem], reg: F0 [REX.W] 0F B1 ModR/M.
-                out.push_back(0xF0u);
-                emitRex(out, is64, isExt(inst.src.reg), false, isExt(inst.dst.reg));
+            case X64Mnemonic::Lfence:
                 out.push_back(0x0Fu);
-                out.push_back(0xB1u);
+                out.push_back(0xAEu);
+                out.push_back(0xE8u);
+                break;
+            case X64Mnemonic::Sfence:
+                out.push_back(0x0Fu);
+                out.push_back(0xAEu);
+                out.push_back(0xF8u);
+                break;
+            case X64Mnemonic::LockCmpxchg:
+                // [Intel SDM Vol. 2A] LOCK CMPXCHG [mem], reg: F0 [REX] 0F B0/B1 ModR/M.
+                out.push_back(0xF0u);
+                if (is16) {
+                    out.push_back(0x66u);
+                }
+                emitRex(out, is64, isExt(inst.src.reg), false, isExt(inst.dst.reg), is8 && needsByteRex(inst.src.reg));
+                out.push_back(0x0Fu);
+                out.push_back(is8 ? 0xB0u : 0xB1u);
                 emitMemModRM(out, regCode(inst.src.reg), inst.dst.reg, inst.dst.imm);
+                break;
+            case X64Mnemonic::LockXadd:
+                // [Intel SDM Vol. 2A] LOCK XADD [mem], reg: F0 [REX] 0F C0/C1 ModR/M.
+                out.push_back(0xF0u);
+                if (is16) {
+                    out.push_back(0x66u);
+                }
+                emitRex(out, is64, isExt(inst.src.reg), false, isExt(inst.dst.reg), is8 && needsByteRex(inst.src.reg));
+                out.push_back(0x0Fu);
+                out.push_back(is8 ? 0xC0u : 0xC1u);
+                emitMemModRM(out, regCode(inst.src.reg), inst.dst.reg, inst.dst.imm);
+                break;
+            case X64Mnemonic::Xchg:
+                // [Intel SDM Vol. 2B] XCHG [mem], reg: [REX] 86/87 ModR/M.
+                if (is16) {
+                    out.push_back(0x66u);
+                }
+                emitRex(out, is64, isExt(inst.src.reg), false, isExt(inst.dst.reg), is8 && needsByteRex(inst.src.reg));
+                out.push_back(is8 ? 0x86u : 0x87u);
+                emitMemModRM(out, regCode(inst.src.reg), inst.dst.reg, inst.dst.imm);
+                break;
+            case X64Mnemonic::MovFsBase:
+                // [SysV AMD64 TLS] Load FS:0 thread pointer: 64 REX.W 8B ModRM(00, dst, 100) SIB(0x25) disp32(0).
+                out.push_back(0x64u);
+                emitRex(out, true, isExt(inst.dst.reg), false, false);
+                out.push_back(0x8Bu);
+                out.push_back(makeModRM(0u, regCode(inst.dst.reg), 4u));
+                out.push_back(0x25u);
+                appendLE<int32_t>(out, 0);
+                break;
+            case X64Mnemonic::AddTpoff32:
+                // [SysV AMD64 TLS] Local-exec TPOFF32: REX.W 8D ModRM(10, dst, dst) [disp32].
+                emitRex(out, true, isExt(inst.dst.reg), false, isExt(inst.dst.reg));
+                out.push_back(0x8Du);
+                out.push_back(makeModRM(2u, regCode(inst.dst.reg), regCode(inst.dst.reg)));
+                if (regCode(inst.dst.reg) == 4u) {
+                    out.push_back(0x24u);
+                }
+                fixupList.push_back(PendingFixup { out.size(), inst.src.symbol, false, RelocationKind::Tpoff32 });
+                appendLE<int32_t>(out, 0);
+                break;
+            case X64Mnemonic::Fld80:
+                // [Intel SDM Vol. 2A] FLD m80fp: DB /5.
+                emitRex(out, false, false, false, isExt(inst.dst.reg));
+                out.push_back(0xDBu);
+                emitMemModRM(out, 5u, inst.dst.reg, inst.dst.imm);
+                break;
+            case X64Mnemonic::Fstp80:
+                // [Intel SDM Vol. 2A] FSTP m80fp: DB /7.
+                emitRex(out, false, false, false, isExt(inst.dst.reg));
+                out.push_back(0xDBu);
+                emitMemModRM(out, 7u, inst.dst.reg, inst.dst.imm);
+                break;
+            case X64Mnemonic::Fild64:
+                // [Intel SDM Vol. 2A] FILD m64int: DF /5.
+                emitRex(out, false, false, false, isExt(inst.dst.reg));
+                out.push_back(0xDFu);
+                emitMemModRM(out, 5u, inst.dst.reg, inst.dst.imm);
+                break;
+            case X64Mnemonic::Fistp64:
+                // [Intel SDM Vol. 2A] FISTP m64int: DF /7.
+                emitRex(out, false, false, false, isExt(inst.dst.reg));
+                out.push_back(0xDFu);
+                emitMemModRM(out, 7u, inst.dst.reg, inst.dst.imm);
+                break;
+            case X64Mnemonic::Faddp:
+                out.push_back(0xDEu);
+                out.push_back(0xC1u);
+                break;
+            case X64Mnemonic::Fsubp:
+                out.push_back(0xDEu);
+                out.push_back(0xE9u);
+                break;
+            case X64Mnemonic::Fmulp:
+                out.push_back(0xDEu);
+                out.push_back(0xC9u);
+                break;
+            case X64Mnemonic::Fdivp:
+                out.push_back(0xDEu);
+                out.push_back(0xF9u);
+                break;
+            case X64Mnemonic::Fchs:
+                out.push_back(0xD9u);
+                out.push_back(0xE0u);
+                break;
+            case X64Mnemonic::Fucomip:
+                out.push_back(0xDFu);
+                out.push_back(0xE9u);
                 break;
             case X64Mnemonic::Cpuid:
                 out.push_back(0x0Fu);
@@ -847,11 +959,12 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                     const int64_t rel = static_cast<int64_t>(it->second) - static_cast<int64_t>(fixup.rel32Offset + 4);
                     patchLE32(cs.bytes, fixup.rel32Offset, static_cast<int32_t>(rel));
                 } else {
+                    const int64_t relAddend = (fixup.relocKind == RelocationKind::Tpoff32) ? 0 : -4;
                     cs.textRelocations.push_back(X64Relocation {
                         fixup.rel32Offset,
                         fixup.target,
                         fixup.relocKind,
-                        -4 });
+                        relAddend });
                 }
             }
             encoded.comdatSections.push_back(std::move(cs));
@@ -916,15 +1029,18 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
             patchLE32(encoded.textBytes, fixup.rel32Offset, static_cast<int32_t>(rel));
         } else {
             const auto symIt = encoded.symbolOffsets.find(fixup.target);
-            if (symIt != encoded.symbolOffsets.end()) {
+            if (symIt != encoded.symbolOffsets.end()
+                && fixup.relocKind != RelocationKind::GotPcRel
+                && fixup.relocKind != RelocationKind::Tpoff32) {
                 const int64_t rel = static_cast<int64_t>(symIt->second) - static_cast<int64_t>(fixup.rel32Offset + 4);
                 patchLE32(encoded.textBytes, fixup.rel32Offset, static_cast<int32_t>(rel));
             } else {
+                const int64_t relAddend = (fixup.relocKind == RelocationKind::Tpoff32) ? 0 : -4;
                 encoded.relocations.push_back(X64Relocation {
                     fixup.rel32Offset,
                     fixup.target,
                     fixup.relocKind,
-                    -4 });
+                    relAddend });
             }
         }
     }

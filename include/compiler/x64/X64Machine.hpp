@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace compiler {
@@ -65,7 +66,9 @@ enum class X64Section {
     Rodata, ///< Read-only constants and strings (.rodata).
     Data, ///< Initialized mutable global storage (.data).
     Bss, ///< Zero-initialized mutable global storage (.bss).
-    InitArray ///< Dynamic constructor pointer array (.init_array).
+    InitArray, ///< Dynamic constructor pointer array (.init_array).
+    TData, ///< Initialized thread-local storage (.tdata).
+    TBss ///< Zero-initialized thread-local storage (.tbss).
 };
 
 /**
@@ -249,7 +252,23 @@ enum class X64Mnemonic {
     Nop, ///< Single-byte no-operation.
     Pause, ///< Spin-loop pause hint.
     Mfence, ///< Full memory fence barrier.
+    Lfence, ///< Load memory fence barrier.
+    Sfence, ///< Store memory fence barrier.
     LockCmpxchg, ///< Atomic compare-and-exchange (LOCK CMPXCHG [mem], reg).
+    LockXadd, ///< Atomic fetch-and-add (LOCK XADD [mem], reg).
+    Xchg, ///< Atomic exchange (XCHG [mem], reg).
+    MovFsBase, ///< Load thread pointer from FS:0 (mov dst, fs:0).
+    AddTpoff32, ///< Add TLS local-exec TPOFF32 symbol offset.
+    Fld80, ///< x87 load 80-bit extended-precision float from memory.
+    Fstp80, ///< x87 store 80-bit extended-precision float to memory and pop.
+    Fild64, ///< x87 load 64-bit signed integer and push onto FPU stack.
+    Fistp64, ///< x87 store 64-bit signed integer to memory and pop.
+    Faddp, ///< x87 add ST(1) and ST(0), store in ST(1), and pop.
+    Fsubp, ///< x87 subtract ST(0) from ST(1), store in ST(1), and pop.
+    Fmulp, ///< x87 multiply ST(1) by ST(0), store in ST(1), and pop.
+    Fdivp, ///< x87 divide ST(1) by ST(0), store in ST(1), and pop.
+    Fchs, ///< x87 negate ST(0) sign bit.
+    Fucomip, ///< x87 unordered compare ST(0) and ST(1), set RFLAGS, and pop.
     Cpuid, ///< CPU identification leaf query.
     Rdtsc, ///< Read 64-bit time-stamp counter into EDX:EAX.
     Syscall, ///< Fast system call instruction (0F 05).
@@ -288,7 +307,8 @@ enum class RelocationKind {
     Abs32S, ///< 32-bit signed absolute kernel relocation (R_X86_64_32S).
     Abs32, ///< 32-bit unsigned relocation (disallowed in kernel code model).
     Abs64, ///< 64-bit absolute relocation (R_X86_64_64).
-    GotPcRel ///< 32-bit PC-relative GOT slot relocation (R_X86_64_GOTPCREL).
+    GotPcRel, ///< 32-bit PC-relative GOT slot relocation (R_X86_64_GOTPCREL).
+    Tpoff32 ///< 32-bit local-exec TLS offset relocation (R_X86_64_TPOFF32).
 };
 
 /**
@@ -345,6 +365,41 @@ struct X64Module {
     std::vector<X64Function> functions; ///< Lowered functions in module order.
     CodeModel relocationModel { CodeModel::Small }; ///< Target code model.
     std::vector<X64Global> globals; ///< Global variables and read-only literals.
+};
+
+/**
+ * @brief Live range interval for one SSA virtual register.
+ */
+struct LiveInterval {
+    uint32_t vreg { 0 }; ///< SSA value identifier.
+    uint32_t startIdx { 0 }; ///< First instruction index of definition.
+    uint32_t endIdx { 0 }; ///< Last instruction index of use.
+    bool crossesCall { false }; ///< True if interval spans a call instruction.
+    X64Register physReg { X64Register::RBX }; ///< Assigned callee-saved physical register.
+    bool allocated { false }; ///< True when register assignment succeeded.
+};
+
+/**
+ * @brief Linear-scan register allocator over callee-saved x86-64 registers.
+ */
+class LinearScanAllocator {
+public:
+    /**
+     * @brief Assign callee-saved GPRs to eligible SSA values in one function.
+     * @param fn Input SSA function body.
+     * @return Map from SSA value id to assigned X64Register.
+     */
+    std::unordered_map<uint32_t, X64Register> allocate(const SSAFunction& fn);
+
+    /**
+     * @brief Return ordered callee-saved registers used in the last allocation.
+     * @return Distinct callee-saved X64Register list.
+     */
+    const std::vector<X64Register>& usedCalleeSaved() const;
+
+private:
+    std::vector<LiveInterval> intervals_; ///< Computed live intervals for diagnostics and spilling.
+    std::vector<X64Register> usedCalleeSaved_; ///< Distinct callee-saved registers to preserve.
 };
 
 /**

@@ -23,7 +23,9 @@ enum class SectionKind {
     Rodata, ///< Read-only constants and string literals (.rodata).
     Data, ///< Initialized mutable global data (.data).
     Bss, ///< Zero-initialized mutable global data (.bss).
-    InitArray ///< Dynamic constructor pointer array (.init_array).
+    InitArray, ///< Dynamic constructor pointer array (.init_array).
+    TData, ///< Initialized thread-local data (.tdata).
+    TBss ///< Zero-initialized thread-local data (.tbss).
 };
 
 /**
@@ -103,6 +105,32 @@ struct HIRAddrOfLocalExpr : HIRExpr {
  */
 struct HIRGlobalAddrExpr : HIRExpr {
     std::string symbolName; ///< Target global ELF symbol name.
+    bool isThreadLocal { false }; ///< True when symbol resides in .tdata/.tbss.
+};
+
+/**
+ * @brief Atomic operation kind lowered to x86-64 lock-prefixed instructions and fences.
+ */
+enum class HIRAtomicOp : uint8_t {
+    Load, ///< Atomic load with acquire/seq_cst fence semantics.
+    Store, ///< Atomic store with release/seq_cst fence semantics.
+    Exchange, ///< Atomic exchange (XCHG [ptr], val).
+    FetchAdd, ///< Atomic fetch-and-add (LOCK XADD [ptr], val).
+    FetchSub, ///< Atomic fetch-and-sub (LOCK XADD [ptr], -val).
+    CompareExchange, ///< Atomic compare-and-exchange (LOCK CMPXCHG [ptr], desired).
+    Fence ///< Hardware memory fence (LFENCE, SFENCE, MFENCE).
+};
+
+/**
+ * @brief Atomic memory operation or fence expression.
+ */
+struct HIRAtomicExpr : HIRExpr {
+    HIRAtomicOp op { HIRAtomicOp::Load }; ///< Atomic operation kind.
+    std::unique_ptr<HIRExpr> ptr; ///< Target memory address expression.
+    std::unique_ptr<HIRExpr> value; ///< Value or desired operand expression.
+    std::unique_ptr<HIRExpr> expectedPtr; ///< Expected pointer expression for CompareExchange.
+    int64_t memoryOrder { 5 }; ///< C++11/23 memory order constant (__ATOMIC_*).
+    uint64_t sizeBytes { 8 }; ///< Operand width in bytes (1, 2, 4, or 8).
 };
 
 /**

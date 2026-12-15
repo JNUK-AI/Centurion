@@ -1,73 +1,73 @@
 {
   "project": "Sovereign C++23 x86-64 Compiler (posixcc)",
   "target_triple": "x86_64-unknown-posixos",
-  "git_sha": "019c589",
-  "generated_utc": "2026-12-15 09:29:01 UTC",
+  "git_sha": "9e99fb7",
+  "generated_utc": "2026-12-15 10:53:10 UTC",
   "summary": {
     "doxygen": {
-      "total": 2272,
-      "documented": 2272,
+      "total": 2337,
+      "documented": 2337,
       "pct": 100.0,
-      "uml_svg_count": 501,
+      "uml_svg_count": 507,
       "by_kind": {
         "file": {
           "total": 53,
           "documented": 53
         },
         "class": {
-          "total": 23,
-          "documented": 23
+          "total": 24,
+          "documented": 24
         },
         "variable": {
-          "total": 1080,
-          "documented": 1080
+          "total": 1104,
+          "documented": 1104
         },
         "function": {
-          "total": 338,
-          "documented": 338
+          "total": 340,
+          "documented": 340
         },
         "enum": {
-          "total": 41,
-          "documented": 41
+          "total": 42,
+          "documented": 42
         },
         "enumvalue": {
-          "total": 560,
-          "documented": 560
+          "total": 595,
+          "documented": 595
         },
         "typedef": {
           "total": 2,
           "documented": 2
         },
         "struct": {
-          "total": 175,
-          "documented": 175
+          "total": 177,
+          "documented": 177
         }
       },
       "ste100": {
-        "xml_files": 297,
-        "descriptions": 3193,
+        "xml_files": 300,
+        "descriptions": 3261,
         "diagnostics": 33,
         "violations": 0
       }
     },
     "coverage": {
       "gcno_count": 27,
-      "lines_total": 32657,
-      "lines_covered": 26208,
-      "lines_pct": 80.25,
-      "functions_total": 855,
-      "functions_covered": 824,
-      "functions_pct": 96.37,
-      "branches_total": 28918,
-      "branches_covered": 18959,
-      "branches_pct": 65.56,
+      "lines_total": 33377,
+      "lines_covered": 26893,
+      "lines_pct": 80.57,
+      "functions_total": 865,
+      "functions_covered": 834,
+      "functions_pct": 96.42,
+      "branches_total": 29488,
+      "branches_covered": 19413,
+      "branches_pct": 65.83,
       "branches_eh_excluded": 0
     },
     "ctest": {
-      "total": 32,
-      "passed": 32,
+      "total": 33,
+      "passed": 33,
       "failed": 0,
-      "duration_s": 25.224,
+      "duration_s": 27.497,
       "tests": [
         {
           "name": "unit.target_and_diag",
@@ -77,157 +77,162 @@
         {
           "name": "unit.lexer_parser",
           "status": "PASS",
-          "time_s": 0.0064
+          "time_s": 0.0099
         },
         {
           "name": "unit.type_system",
           "status": "PASS",
-          "time_s": 0.0041
+          "time_s": 0.0039
         },
         {
           "name": "unit.parser_cpp23",
           "status": "PASS",
-          "time_s": 0.0311
+          "time_s": 0.0367
         },
         {
           "name": "unit.preprocessor",
           "status": "PASS",
-          "time_s": 0.0032
+          "time_s": 0.0052
         },
         {
           "name": "unit.sema_hir",
           "status": "PASS",
-          "time_s": 0.0179
+          "time_s": 0.0167
         },
         {
           "name": "unit.sema_lookup_overload",
           "status": "PASS",
-          "time_s": 0.152
+          "time_s": 0.1493
         },
         {
           "name": "unit.sema_class_model",
           "status": "PASS",
-          "time_s": 0.1299
+          "time_s": 0.1425
         },
         {
           "name": "unit.sema_templates_concepts",
           "status": "PASS",
-          "time_s": 0.1458
+          "time_s": 0.1639
         },
         {
           "name": "unit.sema_consteval",
           "status": "PASS",
-          "time_s": 0.3222
+          "time_s": 0.3235
         },
         {
           "name": "unit.ssa_verifier",
           "status": "PASS",
-          "time_s": 0.0116
+          "time_s": 0.0126
         },
         {
           "name": "unit.x64_mir_elf",
           "status": "PASS",
-          "time_s": 0.0125
+          "time_s": 0.0136
         },
         {
           "name": "unit.driver",
           "status": "PASS",
-          "time_s": 0.014
+          "time_s": 0.015
         },
         {
           "name": "unit.phase1_frontend",
           "status": "PASS",
-          "time_s": 0.0417
+          "time_s": 0.0473
         },
         {
           "name": "unit.phase1_backend",
           "status": "PASS",
-          "time_s": 0.0166
+          "time_s": 0.023
         },
         {
           "name": "unit.phase2_cpp23_frontend",
           "status": "PASS",
-          "time_s": 0.0475
+          "time_s": 0.0522
         },
         {
           "name": "unit.phase2_itanium_abi",
           "status": "PASS",
-          "time_s": 0.0911
+          "time_s": 0.1056
         },
         {
           "name": "unit.phase3_ssa_optimizer",
           "status": "PASS",
-          "time_s": 0.0198
+          "time_s": 0.0216
         },
         {
           "name": "unit.phase3_modules_coroutines",
           "status": "PASS",
-          "time_s": 0.0757
+          "time_s": 0.0865
         },
         {
           "name": "unit.phase3_selfhost_hosted",
           "status": "PASS",
-          "time_s": 0.2473
+          "time_s": 0.2623
         },
         {
           "name": "unit.phase4_fp_sse2",
           "status": "PASS",
-          "time_s": 0.0474
+          "time_s": 0.0468
         },
         {
           "name": "unit.phase4_core_cpp23",
           "status": "PASS",
-          "time_s": 0.1494
+          "time_s": 0.1549
         },
         {
           "name": "unit.phase5_stdlib",
           "status": "PASS",
-          "time_s": 1.0807
+          "time_s": 1.1118
         },
         {
           "name": "unit.coverage_boost",
           "status": "PASS",
-          "time_s": 0.1211
+          "time_s": 0.1263
         },
         {
           "name": "clauses.iso14882_2024",
           "status": "PASS",
-          "time_s": 0.1562
+          "time_s": 0.1604
         },
         {
           "name": "unit.posixos_libc_link",
           "status": "PASS",
-          "time_s": 0.2887
+          "time_s": 0.3105
         },
         {
           "name": "unit.stage4_abi",
           "status": "PASS",
-          "time_s": 0.1306
+          "time_s": 0.1508
         },
         {
           "name": "unit.stage4_exceptions",
           "status": "PASS",
-          "time_s": 0.3939
+          "time_s": 0.3872
         },
         {
           "name": "unit.stage4_coroutines_modules",
           "status": "PASS",
-          "time_s": 0.3938
+          "time_s": 0.4045
+        },
+        {
+          "name": "unit.stage4_x64_backend",
+          "status": "PASS",
+          "time_s": 0.1876
         },
         {
           "name": "differential.clang_gcc_oracle",
           "status": "PASS",
-          "time_s": 20.2545
+          "time_s": 22.1157
         },
         {
           "name": "freestanding.posixos_kernel_smoke",
           "status": "PASS",
-          "time_s": 0.219
+          "time_s": 0.2379
         },
         {
           "name": "conformance.runner_unit",
           "status": "PASS",
-          "time_s": 0.5958
+          "time_s": 0.609
         }
       ]
     }
@@ -236,10 +241,10 @@
     {
       "module": "target",
       "files": 2,
-      "doxy_total": 37,
-      "doxy_documented": 37,
-      "lines_total": 48,
-      "lines_covered": 48,
+      "doxy_total": 38,
+      "doxy_documented": 38,
+      "lines_total": 51,
+      "lines_covered": 51,
       "functions_total": 5,
       "functions_covered": 5,
       "branches_total": 2,
@@ -302,80 +307,80 @@
       "files": 10,
       "doxy_total": 315,
       "doxy_documented": 315,
-      "lines_total": 11398,
-      "lines_covered": 8372,
-      "functions_total": 242,
-      "functions_covered": 223,
-      "branches_total": 12621,
-      "branches_covered": 7514,
+      "lines_total": 11437,
+      "lines_covered": 8405,
+      "functions_total": 243,
+      "functions_covered": 224,
+      "branches_total": 12669,
+      "branches_covered": 7549,
       "doxy_pct": 100.0,
-      "lines_pct": 73.45,
-      "functions_pct": 92.15,
-      "branches_pct": 59.54
+      "lines_pct": 73.49,
+      "functions_pct": 92.18,
+      "branches_pct": 59.59
     },
     {
       "module": "hir",
       "files": 6,
-      "doxy_total": 246,
-      "doxy_documented": 246,
-      "lines_total": 7885,
-      "lines_covered": 6740,
-      "functions_total": 158,
-      "functions_covered": 156,
-      "branches_total": 4294,
-      "branches_covered": 2985,
+      "doxy_total": 264,
+      "doxy_documented": 264,
+      "lines_total": 7967,
+      "lines_covered": 6815,
+      "functions_total": 160,
+      "functions_covered": 158,
+      "branches_total": 4406,
+      "branches_covered": 3069,
       "doxy_pct": 100.0,
-      "lines_pct": 85.48,
-      "functions_pct": 98.73,
-      "branches_pct": 69.52
+      "lines_pct": 85.54,
+      "functions_pct": 98.75,
+      "branches_pct": 69.66
     },
     {
       "module": "ssa",
       "files": 6,
-      "doxy_total": 122,
-      "doxy_documented": 122,
-      "lines_total": 1803,
-      "lines_covered": 1628,
+      "doxy_total": 130,
+      "doxy_documented": 130,
+      "lines_total": 1886,
+      "lines_covered": 1705,
       "functions_total": 46,
       "functions_covered": 46,
-      "branches_total": 1461,
-      "branches_covered": 1157,
+      "branches_total": 1503,
+      "branches_covered": 1192,
       "doxy_pct": 100.0,
-      "lines_pct": 90.29,
+      "lines_pct": 90.4,
       "functions_pct": 100.0,
-      "branches_pct": 79.19
+      "branches_pct": 79.31
     },
     {
       "module": "x64",
       "files": 8,
-      "doxy_total": 292,
-      "doxy_documented": 292,
-      "lines_total": 2555,
-      "lines_covered": 2367,
-      "functions_total": 72,
-      "functions_covered": 71,
-      "branches_total": 1474,
-      "branches_covered": 1241,
+      "doxy_total": 328,
+      "doxy_documented": 328,
+      "lines_total": 3006,
+      "lines_covered": 2816,
+      "functions_total": 79,
+      "functions_covered": 78,
+      "branches_total": 1792,
+      "branches_covered": 1514,
       "doxy_pct": 100.0,
-      "lines_pct": 92.64,
-      "functions_pct": 98.61,
-      "branches_pct": 84.19
+      "lines_pct": 93.68,
+      "functions_pct": 98.73,
+      "branches_pct": 84.49
     },
     {
       "module": "driver",
       "files": 3,
-      "doxy_total": 62,
-      "doxy_documented": 62,
-      "lines_total": 817,
-      "lines_covered": 679,
+      "doxy_total": 64,
+      "doxy_documented": 64,
+      "lines_total": 879,
+      "lines_covered": 727,
       "functions_total": 29,
       "functions_covered": 29,
-      "branches_total": 837,
-      "branches_covered": 565,
+      "branches_total": 887,
+      "branches_covered": 592,
       "doxy_pct": 100.0,
-      "lines_pct": 83.11,
+      "lines_pct": 82.71,
       "functions_pct": 100.0,
-      "branches_pct": 67.5
+      "branches_pct": 66.74
     }
   ],
   "files": [
@@ -421,8 +426,8 @@
       "file": "include/compiler/driver/CompilerDriver.hpp",
       "module": "driver",
       "doxygen_link": "../../build/docs/doxygen/html/CompilerDriver_8hpp.html",
-      "doxy_total": 59,
-      "doxy_documented": 59,
+      "doxy_total": 61,
+      "doxy_documented": 61,
       "doxy_pct": 100.0,
       "has_gcov": true,
       "lines_total": 0,
@@ -459,8 +464,8 @@
       "file": "include/compiler/hir/HIR.hpp",
       "module": "hir",
       "doxygen_link": "../../build/docs/doxygen/html/HIR_8hpp.html",
-      "doxy_total": 185,
-      "doxy_documented": 185,
+      "doxy_total": 203,
+      "doxy_documented": 203,
       "doxy_pct": 100.0,
       "has_gcov": true,
       "lines_total": 2,
@@ -725,8 +730,8 @@
       "file": "include/compiler/ssa/SSA.hpp",
       "module": "ssa",
       "doxygen_link": "../../build/docs/doxygen/html/SSA_8hpp.html",
-      "doxy_total": 100,
-      "doxy_documented": 100,
+      "doxy_total": 108,
+      "doxy_documented": 108,
       "doxy_pct": 100.0,
       "has_gcov": true,
       "lines_total": 0,
@@ -782,8 +787,8 @@
       "file": "include/compiler/target/TargetInfo.hpp",
       "module": "target",
       "doxygen_link": "../../build/docs/doxygen/html/TargetInfo_8hpp.html",
-      "doxy_total": 36,
-      "doxy_documented": 36,
+      "doxy_total": 37,
+      "doxy_documented": 37,
       "doxy_pct": 100.0,
       "has_gcov": true,
       "lines_total": 0,
@@ -801,8 +806,8 @@
       "file": "include/compiler/x64/ELF64Writer.hpp",
       "module": "x64",
       "doxygen_link": "../../build/docs/doxygen/html/ELF64Writer_8hpp.html",
-      "doxy_total": 10,
-      "doxy_documented": 10,
+      "doxy_total": 11,
+      "doxy_documented": 11,
       "doxy_pct": 100.0,
       "has_gcov": false,
       "lines_total": 0,
@@ -839,8 +844,8 @@
       "file": "include/compiler/x64/X64Encoder.hpp",
       "module": "x64",
       "doxygen_link": "../../build/docs/doxygen/html/X64Encoder_8hpp.html",
-      "doxy_total": 57,
-      "doxy_documented": 57,
+      "doxy_total": 61,
+      "doxy_documented": 61,
       "doxy_pct": 100.0,
       "has_gcov": true,
       "lines_total": 0,
@@ -858,8 +863,8 @@
       "file": "include/compiler/x64/X64Machine.hpp",
       "module": "x64",
       "doxygen_link": "../../build/docs/doxygen/html/X64Machine_8hpp.html",
-      "doxy_total": 218,
-      "doxy_documented": 218,
+      "doxy_total": 249,
+      "doxy_documented": 249,
       "doxy_pct": 100.0,
       "has_gcov": true,
       "lines_total": 0,
@@ -919,16 +924,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 729,
-      "lines_covered": 612,
-      "lines_pct": 83.95,
+      "lines_total": 782,
+      "lines_covered": 656,
+      "lines_pct": 83.89,
       "functions_total": 28,
       "functions_covered": 28,
       "functions_pct": 100.0,
-      "branches_total": 685,
-      "branches_covered": 468,
-      "branches_pct": 68.32,
-      "uncovered_ranges": "67, 75, 195-201, 203-206, 209-210, 244-245, 247-251, 256, 262, 268, 278, 289, 308, 333, 336, 340, 348, 360, 368-370, 372, 384-386, 388, 395-397, 399, 424-425, 439, 450, 453-454, 458, 483-484, 547, 554, 566, 575, 582, 590, 594, 601, 605, 613, 620, 680, 706-707, 714, 735, 741-742, 813, 818-819, 821-822, 824, 842-847, 852-857, 861-863, 877, 894-895, 901-902, 907-908, 919-920, 926-927, 979, 997, 1058-1068"
+      "branches_total": 721,
+      "branches_covered": 488,
+      "branches_pct": 67.68,
+      "uncovered_ranges": "67, 75, 195-201, 203-206, 209-210, 244-245, 247-251, 256, 262, 268, 278, 289, 308, 333, 336, 340, 348, 360, 368-370, 372, 384-386, 388, 395-397, 399, 424-425, 439, 450, 453-454, 458, 483-484, 547, 554, 566, 575, 582, 590, 594, 601, 605, 613, 620, 687, 713-714, 721, 742, 748-749, 820, 825-826, 828-829, 831, 849-854, 859-864, 868-870, 884, 901-902, 908-909, 914-915, 926-927, 933-934, 955-963, 971, 1036, 1115-1125"
     },
     {
       "file": "src/driver/main.cpp",
@@ -938,16 +943,16 @@
       "doxy_documented": 2,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 88,
-      "lines_covered": 67,
-      "lines_pct": 76.14,
+      "lines_total": 97,
+      "lines_covered": 71,
+      "lines_pct": 73.2,
       "functions_total": 1,
       "functions_covered": 1,
       "functions_pct": 100.0,
-      "branches_total": 152,
-      "branches_covered": 97,
-      "branches_pct": 63.82,
-      "uncovered_ranges": "36, 44, 48, 52, 54, 56, 58, 60, 62, 64, 68, 70, 72, 78, 82, 84-87, 89, 95"
+      "branches_total": 166,
+      "branches_covered": 104,
+      "branches_pct": 62.65,
+      "uncovered_ranges": "32-33, 35, 37, 43, 51, 55, 59, 61, 63, 65, 67, 69, 71, 73, 77, 79, 81, 87, 91, 93-96, 98, 104"
     },
     {
       "file": "src/hir/ABIInfo.cpp",
@@ -976,16 +981,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 6852,
-      "lines_covered": 5918,
-      "lines_pct": 86.37,
-      "functions_total": 109,
-      "functions_covered": 108,
-      "functions_pct": 99.08,
-      "branches_total": 3199,
-      "branches_covered": 2176,
-      "branches_pct": 68.02,
-      "uncovered_ranges": "63, 75, 101, 109-110, 125, 131-132, 206, 209, 224-241, 245-247, 251-271, 340, 343, 410-414, 486, 494, 498-500, 502, 649, 676, 726, 748-750, 756-758, 763-767, 860-865, 972-977, 1068-1070, 1100, 1154-1175, 1177-1188, 1256, 1327-1333, 1377-1378, 1432, 1452, 1565, 1626-1627, 1649, 1749, 1751, 1917, 1960, 1975, 2013, 2016-2024, 2079-2081, 2083, 2127, 2139-2141, 2143, 2163, 2168-2174, 2257-2258, 2265-2266, 2313, 2318-2319, 2325, 2329-2333, 2359-2360, 2362-2366, 2368-2371, 2373-2376, 2378-2381, 2383-2391, 2465-2466, 2470, 2509, 2511-2517, 2580, 2617-2620, 2743, 2944-2952, 2954-2976, 2978-2983, 3303-3322, 3377-3378, 3390, 3397-3421, 3746-3760, 3792-3793, 3795-3800, 3849-3854, 3856-3861, 3863-3870, 3879-3883, 3886-3887, 3894-3902, 3955-3966, 3968, 3970, 3981, 3985-3988, 3991-4008, 4047, 4069-4070, 4122-4131, 4139-4142, 4144-4158, 4170-4187, 4259, 4342-4347, 4350-4358, 4360-4362, 4365, 4444, 4485-4500, 4633-4635, 4681-4692, 4694-4699, 4701-4704, 4706-4717, 4719-4724, 4782-4783, 4785-4790, 4810, 4812-4813, 4833, 4850-4864, 4866-4874, 4898, 4900-4902, 4914, 4923, 4926, 4932, 4951, 4969, 5012-5016, 5033-5037, 5094-5101, 5109-5111, 5116-5120, 5202-5221, 5239-5245, 5247-5252, 5254-5257, 5259-5264, 5266-5269, 5271-5278, 5334-5342, 5344-5374, 5431, 5499, 5520, 5776, 5932, 5957, 5959-5961, 5965, 5967-5968, 6003-6004, 6006-6008, 6039, 6127, 6144, 6158, 6193, 6221-6222, 6349, 6426, 6428-6434, 6455, 6464-6465, 6490, 6520-6527, 6537-6538, 6543-6550, 6578-6583, 6589, 6594, 6607-6608, 6628-6632, 6688, 6693-6696, 6701, 6734, 6752, 6771, 6778-6779, 6833-6847, 6876, 6880, 6951, 6954, 7056-7065, 7118-7127, 7152-7157, 7168-7176, 7275-7292, 7306-7310, 7318-7323, 7466-7467, 7515-7516, 7519-7521, 7612, 7668-7669, 7676, 7864, 7909-7912, 7933-7934, 7936, 7941-7944, 7946, 7950, 7955-7958, 7960-7961, 7966-7967, 7969-7970, 8033, 8142-8146, 8171-8176, 8200, 8303-8306, 8308-8309, 8318-8319"
+      "lines_total": 6926,
+      "lines_covered": 5988,
+      "lines_pct": 86.46,
+      "functions_total": 111,
+      "functions_covered": 110,
+      "functions_pct": 99.1,
+      "branches_total": 3289,
+      "branches_covered": 2245,
+      "branches_pct": 68.26,
+      "uncovered_ranges": "63, 75, 101, 109-110, 125, 131-132, 206, 209, 224-241, 245-247, 251-271, 340, 343, 410-414, 486, 494, 498-500, 502, 649, 676, 726, 748-750, 756-758, 763-767, 860-865, 972-977, 1068-1070, 1100, 1154-1175, 1177-1188, 1256, 1331-1332, 1339-1345, 1389-1390, 1444, 1464, 1577, 1638-1639, 1661, 1761, 1763, 1929, 1972, 1987, 2025, 2028-2036, 2091-2093, 2095, 2139, 2151-2153, 2155, 2175, 2180-2186, 2269-2270, 2277-2278, 2325, 2330-2331, 2337, 2341-2345, 2371-2372, 2374-2378, 2380-2383, 2385-2388, 2390-2393, 2395-2403, 2477-2478, 2482, 2521, 2523-2529, 2592, 2629-2632, 2755, 2956-2964, 2966-2988, 2990-2995, 3315-3334, 3389-3390, 3402, 3409-3433, 3758-3772, 3804-3805, 3807-3812, 3871, 3875, 3928-3933, 3935-3940, 3942-3949, 3958-3962, 3965-3966, 3973-3981, 4034-4045, 4047, 4049, 4060, 4064-4067, 4070-4087, 4126, 4148-4149, 4201-4210, 4218-4221, 4223-4237, 4249-4266, 4338, 4421-4426, 4429-4437, 4439-4441, 4444, 4523, 4564-4579, 4712-4714, 4760-4771, 4773-4778, 4780-4783, 4785-4796, 4798-4803, 4861-4862, 4864-4869, 4889, 4891-4892, 4912, 4929-4943, 4945-4953, 4977, 4979-4981, 4993, 5002, 5005, 5011, 5030, 5048, 5091-5095, 5112-5116, 5173-5180, 5188-5190, 5195-5199, 5281-5300, 5318-5324, 5326-5331, 5333-5336, 5338-5343, 5345-5348, 5350-5357, 5413-5421, 5423-5453, 5510, 5578, 5599, 5855, 6011, 6036, 6038-6040, 6044, 6046-6047, 6082-6083, 6085-6087, 6118, 6206, 6223, 6237, 6272, 6300-6301, 6428, 6505, 6507-6513, 6534, 6543-6544, 6569, 6599-6606, 6616-6617, 6622-6629, 6657-6662, 6668, 6673, 6686-6687, 6707-6711, 6767, 6772-6775, 6780, 6813, 6831, 6850, 6857-6858, 6912-6926, 6955, 6959, 7030, 7033, 7135-7144, 7197-7206, 7231-7236, 7247-7255, 7354-7371, 7385-7389, 7397-7402, 7545-7546, 7594-7595, 7598-7600, 7691, 7747-7748, 7755, 7943, 7988-7991, 8017-8018, 8020, 8025-8028, 8030, 8034, 8039-8042, 8044-8045, 8050-8051, 8053-8054, 8117, 8226-8230, 8255-8260, 8284, 8387-8390, 8392-8393, 8402-8403"
     },
     {
       "file": "src/hir/HIRVerifier.cpp",
@@ -995,16 +1000,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 205,
-      "lines_covered": 153,
-      "lines_pct": 74.63,
+      "lines_total": 213,
+      "lines_covered": 158,
+      "lines_pct": 74.18,
       "functions_total": 3,
       "functions_covered": 3,
       "functions_pct": 100.0,
-      "branches_total": 338,
-      "branches_covered": 237,
-      "branches_pct": 70.12,
-      "uncovered_ranges": "21-22, 31-32, 45-46, 86, 90, 96, 100, 104, 112-114, 116, 119, 124-125, 130-131, 154, 157-158, 182, 186, 191, 198, 202, 209, 212, 215, 219, 229, 233, 240, 245, 253-254, 260-261, 267-268, 272, 277, 285, 290-291, 295, 301, 309, 314-315"
+      "branches_total": 360,
+      "branches_covered": 252,
+      "branches_pct": 70.0,
+      "uncovered_ranges": "21-22, 31-32, 45-46, 86, 90, 96, 100, 104, 112-114, 116, 119, 123, 126, 129, 136-137, 142-143, 166, 169-170, 194, 198, 203, 210, 214, 221, 224, 227, 231, 241, 245, 252, 257, 265-266, 272-273, 279-280, 284, 289, 297, 302-303, 307, 313, 321, 326-327"
     },
     {
       "file": "src/lex/Lexer.cpp",
@@ -1128,16 +1133,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 3370,
-      "lines_covered": 2605,
-      "lines_pct": 77.3,
-      "functions_total": 33,
-      "functions_covered": 33,
+      "lines_total": 3409,
+      "lines_covered": 2638,
+      "lines_pct": 77.38,
+      "functions_total": 34,
+      "functions_covered": 34,
       "functions_pct": 100.0,
-      "branches_total": 3726,
-      "branches_covered": 2441,
-      "branches_pct": 65.51,
-      "uncovered_ranges": "44, 53, 97, 133, 140, 190, 195, 228-229, 236, 254, 260, 264, 281-282, 285-316, 319-320, 323-340, 343-344, 375, 385-387, 389-390, 400-404, 406-409, 411-414, 416-437, 440-444, 446-451, 453-454, 472, 481-482, 485-486, 493-497, 499-501, 503-505, 507-511, 514, 516, 518-520, 522-525, 527-529, 531, 533-536, 538, 540-543, 545, 547-549, 551-554, 557-559, 561-562, 636, 670-673, 675-677, 679, 682-683, 692, 723-724, 780, 799, 807, 839-840, 858-859, 864, 913-915, 968-970, 972-976, 1011, 1019, 1042, 1157-1159, 1187-1190, 1192-1193, 1274-1275, 1287-1289, 1293-1296, 1306-1309, 1328-1330, 1333-1336, 1359-1362, 1366-1370, 1372, 1374-1375, 1382, 1396, 1410-1411, 1422-1423, 1441-1444, 1456, 1470-1471, 1481-1482, 1492, 1495-1502, 1504-1506, 1508-1511, 1513, 1517, 1546, 1557-1558, 1573, 1577, 1580-1581, 1600, 1603-1604, 1608, 1612-1613, 1619-1622, 1626-1634, 1636-1646, 1650-1651, 1660, 1683-1684, 1687, 1695-1696, 1699, 1714-1722, 1728, 1747-1748, 1752, 1776-1777, 1797, 1801-1802, 1824, 1839-1840, 1847, 1854-1856, 1858, 1870, 1877-1878, 1880, 1885-1886, 1888, 1901-1902, 1916-1917, 1923-1925, 1929-1930, 1942-1943, 1950-1951, 1962, 1966-1967, 1977-1978, 1982-1983, 1985, 1989-1991, 1993, 2002-2005, 2007, 2013-2016, 2018-2019, 2025, 2034-2037, 2039, 2071-2072, 2076-2077, 2079, 2103-2112, 2114-2116, 2118, 2122-2124, 2126, 2138-2145, 2147, 2149-2150, 2153-2156, 2158, 2176, 2184-2185, 2195-2201, 2203-2206, 2225-2226, 2232-2233, 2248, 2261-2262, 2273-2274, 2278-2279, 2284-2285, 2291, 2297, 2337, 2348-2350, 2352, 2363, 2394, 2406-2408, 2439-2440, 2478-2484, 2486-2489, 2491-2493, 2495, 2598, 2604, 2632, 2637-2638, 2676-2677, 2700-2702, 2717, 2720-2723, 2726, 2753-2754, 2766, 2769-2771, 2773-2775, 2777, 2779-2780, 2789-2790, 2805, 2819-2821, 2825-2826, 2832-2834, 2838-2839, 2854-2855, 2869, 2873, 2877-2878, 2910, 2933, 2942, 2950-2951, 2956-2957, 2961-2962, 2989, 2997, 3007, 3022, 3025-3026, 3050, 3061-3062, 3067, 3075-3076, 3087-3088, 3097-3098, 3117-3118, 3122, 3133-3134, 3145-3146, 3151, 3164, 3170-3171, 3183, 3186-3187, 3200, 3204-3205, 3214-3215, 3220, 3269, 3282, 3296, 3299-3303, 3305-3310, 3312, 3321, 3329, 3340-3346, 3348-3353, 3355-3357, 3378, 3395-3396, 3428, 3440, 3449, 3455, 3458, 3462, 3576-3577, 3579-3583, 3585-3587, 3589-3594, 3599, 3606, 3609-3610, 3625, 3634, 3637-3638, 3650, 3684, 3718, 3724-3728, 3730-3732, 3736-3737, 3742-3744, 3746-3754, 3811-3815, 3832, 3840-3844, 3854-3856, 3858, 3898, 3907, 3919, 3922, 4022-4024, 4026, 4030, 4041-4042, 4049, 4067-4068, 4070-4071, 4074, 4078, 4101-4103, 4137, 4171-4172, 4177-4185, 4188-4190, 4192, 4194, 4205-4206, 4219, 4252-4253, 4263-4264, 4281-4284, 4286-4289, 4291, 4310, 4316, 4319, 4374, 4412-4413, 4468, 4519"
+      "branches_total": 3774,
+      "branches_covered": 2476,
+      "branches_pct": 65.61,
+      "uncovered_ranges": "44, 53, 97, 133, 140, 190, 195, 228-229, 236, 254, 260, 264, 281-282, 285-316, 319-320, 323-340, 343-344, 375, 385-387, 389-390, 400-404, 406-409, 411-414, 416-437, 440-444, 446-451, 453-454, 472, 481-482, 485-486, 493-497, 499-501, 503-505, 507-511, 514, 516, 518-520, 522-525, 527-529, 531, 533-536, 538, 540-543, 545, 547-549, 551-554, 557-559, 561-562, 636, 670-673, 675-677, 679, 682-683, 692, 723-724, 780, 799, 807, 839-840, 858-859, 864, 913-915, 968-970, 972-976, 1011, 1019, 1042, 1157-1159, 1187-1190, 1192-1193, 1274-1275, 1287-1289, 1293-1296, 1306-1309, 1328-1330, 1333-1336, 1359-1362, 1366-1370, 1372, 1374-1375, 1382, 1396, 1410-1411, 1422-1423, 1441-1444, 1456, 1470-1471, 1481-1482, 1492, 1495-1502, 1504-1506, 1508-1511, 1513, 1517, 1546, 1557-1558, 1573, 1577, 1580-1581, 1600, 1603-1604, 1608, 1612-1613, 1619-1622, 1626-1634, 1636-1646, 1650-1651, 1660, 1683-1684, 1687, 1695-1696, 1699, 1714-1722, 1728, 1747-1748, 1752, 1776-1777, 1797, 1801-1802, 1824, 1839-1840, 1847, 1854-1856, 1858, 1870, 1877-1878, 1880, 1885-1886, 1888, 1901-1902, 1916-1917, 1923-1925, 1929-1930, 1942-1943, 1950-1951, 1962, 1966-1967, 1977-1978, 1982-1983, 1985, 1989-1991, 1993, 2002-2005, 2007, 2013-2016, 2018-2019, 2025, 2034-2037, 2039, 2071-2072, 2076-2077, 2079, 2103-2112, 2114-2116, 2118, 2122-2124, 2126, 2138-2145, 2147, 2149-2150, 2153-2156, 2158, 2176, 2184-2185, 2195-2201, 2203-2206, 2225-2226, 2232-2233, 2248, 2261-2262, 2273-2274, 2278-2279, 2284-2285, 2291, 2297, 2337, 2348-2350, 2352, 2363, 2394, 2406-2408, 2439-2440, 2478-2484, 2486-2489, 2491-2493, 2495, 2598, 2604, 2632, 2637-2638, 2676-2677, 2700-2702, 2717, 2720-2723, 2726, 2753-2754, 2766, 2769-2771, 2773-2775, 2777, 2779-2780, 2789-2790, 2805, 2819-2821, 2825-2826, 2832-2834, 2838-2839, 2854-2855, 2869, 2873, 2877-2878, 2910, 2933, 2942, 2950-2951, 2956-2957, 2961-2962, 2989, 2997, 3007, 3022, 3025-3026, 3050, 3061-3062, 3067, 3075-3076, 3087-3088, 3097-3098, 3117-3118, 3122, 3133-3134, 3145-3146, 3151, 3164, 3170-3171, 3183, 3186-3187, 3200, 3204-3205, 3214-3215, 3220, 3269, 3282, 3296, 3299-3303, 3305-3310, 3312, 3321, 3329, 3340-3346, 3348-3353, 3355-3357, 3378, 3395-3396, 3428, 3440, 3449, 3455, 3458, 3462, 3589-3590, 3599-3600, 3609-3610, 3626-3627, 3629-3633, 3635-3637, 3639-3644, 3649, 3656, 3659-3660, 3675, 3684, 3687-3688, 3700, 3734, 3768, 3774-3778, 3780-3782, 3786-3787, 3792-3794, 3796-3804, 3861-3865, 3882, 3890-3894, 3904-3906, 3908, 3948, 3957, 3969, 3972, 4072-4074, 4076, 4080, 4091-4092, 4099, 4117-4118, 4120-4121, 4124, 4128, 4151-4153, 4187, 4221-4222, 4227-4235, 4238-4240, 4242, 4244, 4255-4256, 4269, 4302-4303, 4313-4314, 4331-4334, 4336-4339, 4341, 4360, 4366, 4369, 4424, 4462-4463, 4518, 4569"
     },
     {
       "file": "src/sema/SemaClass.cpp",
@@ -1242,16 +1247,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 951,
-      "lines_covered": 868,
-      "lines_pct": 91.27,
+      "lines_total": 1022,
+      "lines_covered": 939,
+      "lines_pct": 91.88,
       "functions_total": 26,
       "functions_covered": 26,
       "functions_pct": 100.0,
-      "branches_total": 586,
-      "branches_covered": 435,
-      "branches_pct": 74.23,
-      "uncovered_ranges": "67, 205-213, 227, 368, 371, 374, 560, 563, 566, 615, 646-655, 657-658, 660-661, 667, 698, 701, 704, 850-866, 868-877, 1040, 1079, 1172, 1180, 1186, 1190-1191, 1195-1197, 1201-1203, 1207-1209, 1213-1216"
+      "branches_total": 604,
+      "branches_covered": 452,
+      "branches_pct": 74.83,
+      "uncovered_ranges": "67, 205-213, 227, 368, 371, 374, 561, 564, 567, 616, 718-727, 729-730, 732-733, 739, 770, 773, 776, 922-938, 940-949, 1112, 1151, 1244, 1252, 1258, 1262-1263, 1267-1269, 1273-1275, 1279-1281, 1285-1288"
     },
     {
       "file": "src/ssa/SSAOptimizer.cpp",
@@ -1261,16 +1266,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 692,
-      "lines_covered": 628,
-      "lines_pct": 90.75,
+      "lines_total": 693,
+      "lines_covered": 629,
+      "lines_pct": 90.76,
       "functions_total": 16,
       "functions_covered": 16,
       "functions_pct": 100.0,
-      "branches_total": 675,
-      "branches_covered": 558,
-      "branches_pct": 82.67,
-      "uncovered_ranges": "33, 35-36, 189, 205, 370-372, 395, 397, 483-485, 489-491, 495-500, 520-525, 529-531, 533, 535-538, 558-560, 596, 603, 638-640, 679-684, 793, 816-825, 876, 886, 950"
+      "branches_total": 677,
+      "branches_covered": 560,
+      "branches_pct": 82.72,
+      "uncovered_ranges": "33, 35-36, 190, 206, 371-373, 396, 398, 484-486, 490-492, 496-501, 521-526, 530-532, 534, 536-539, 559-561, 597, 604, 639-641, 680-685, 794, 817-826, 877, 887, 951"
     },
     {
       "file": "src/ssa/SSAVerifier.cpp",
@@ -1280,16 +1285,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 160,
-      "lines_covered": 132,
-      "lines_pct": 82.5,
+      "lines_total": 171,
+      "lines_covered": 137,
+      "lines_pct": 80.12,
       "functions_total": 4,
       "functions_covered": 4,
       "functions_pct": 100.0,
-      "branches_total": 200,
-      "branches_covered": 164,
-      "branches_pct": 82.0,
-      "uncovered_ranges": "38, 50, 97, 109, 126-127, 155-156, 183-184, 187-188, 191-192, 195-196, 199-200, 204-205, 208-209, 212-213, 216-217, 220-221"
+      "branches_total": 222,
+      "branches_covered": 180,
+      "branches_pct": 81.08,
+      "uncovered_ranges": "38, 50, 97, 109, 126-127, 155-156, 183-184, 187-188, 191-192, 195-196, 199-200, 204-205, 208-209, 212-213, 216-217, 222-223, 226-227, 230-231, 234-235"
     },
     {
       "file": "src/target/TargetInfo.cpp",
@@ -1299,8 +1304,8 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 48,
-      "lines_covered": 48,
+      "lines_total": 51,
+      "lines_covered": 51,
       "lines_pct": 100.0,
       "functions_total": 5,
       "functions_covered": 5,
@@ -1318,16 +1323,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 789,
-      "lines_covered": 746,
-      "lines_pct": 94.55,
-      "functions_total": 27,
-      "functions_covered": 26,
-      "functions_pct": 96.3,
-      "branches_total": 468,
-      "branches_covered": 392,
-      "branches_pct": 83.76,
-      "uncovered_ranges": "201, 203-204, 206, 216-217, 224-225, 227, 242-245, 248-249, 284, 613, 659, 1138, 1140, 1144-1145, 1147, 1149, 1168, 1171-1172, 1174, 1176, 1185, 1220-1221, 1281-1283, 1298, 1310, 1323-1324, 1361-1362, 1366-1367"
+      "lines_total": 898,
+      "lines_covered": 852,
+      "lines_pct": 94.88,
+      "functions_total": 28,
+      "functions_covered": 27,
+      "functions_pct": 96.43,
+      "branches_total": 512,
+      "branches_covered": 428,
+      "branches_pct": 83.59,
+      "uncovered_ranges": "206, 208-209, 211, 221-222, 229-231, 233, 235, 250-253, 258-259, 294, 641, 688, 1204, 1287, 1289, 1293-1294, 1296, 1298, 1317, 1320-1321, 1323, 1325, 1334, 1369-1370, 1430-1432, 1447, 1459, 1472-1473, 1515-1516, 1520-1521"
     },
     {
       "file": "src/x64/MIRVerifier.cpp",
@@ -1337,16 +1342,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 37,
-      "lines_covered": 37,
-      "lines_pct": 100.0,
+      "lines_total": 40,
+      "lines_covered": 38,
+      "lines_pct": 95.0,
       "functions_total": 2,
       "functions_covered": 2,
       "functions_pct": 100.0,
-      "branches_total": 40,
-      "branches_covered": 39,
-      "branches_pct": 97.5,
-      "uncovered_ranges": "None"
+      "branches_total": 44,
+      "branches_covered": 42,
+      "branches_pct": 95.45,
+      "uncovered_ranges": "79-80"
     },
     {
       "file": "src/x64/X64Encoder.cpp",
@@ -1356,16 +1361,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 692,
-      "lines_covered": 630,
-      "lines_pct": 91.04,
+      "lines_total": 795,
+      "lines_covered": 740,
+      "lines_pct": 93.08,
       "functions_total": 17,
       "functions_covered": 17,
       "functions_pct": 100.0,
-      "branches_total": 318,
-      "branches_covered": 263,
-      "branches_pct": 82.7,
-      "uncovered_ranges": "120, 204, 216, 252, 265, 283, 286-289, 296, 401-407, 553-557, 638-643, 645-650, 659-662, 668-671, 683, 696-700, 778-784, 812, 818, 844-845, 876, 882"
+      "branches_total": 378,
+      "branches_covered": 307,
+      "branches_pct": 81.22,
+      "uncovered_ranges": "120, 204, 216, 252, 265, 283, 286-289, 296, 307, 412-418, 564-568, 668, 679, 689, 710, 771-774, 780-783, 795, 808-812, 890-896, 924, 930, 956-957, 989, 995"
     },
     {
       "file": "src/x64/X64Machine.cpp",
@@ -1375,22 +1380,22 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 1037,
-      "lines_covered": 954,
-      "lines_pct": 92.0,
-      "functions_total": 26,
-      "functions_covered": 26,
+      "lines_total": 1273,
+      "lines_covered": 1186,
+      "lines_pct": 93.17,
+      "functions_total": 32,
+      "functions_covered": 32,
       "functions_pct": 100.0,
-      "branches_total": 648,
-      "branches_covered": 547,
-      "branches_pct": 84.41,
-      "uncovered_ranges": "95-96, 106, 149-150, 176, 195, 294-298, 954-955, 1003-1007, 1009-1021, 1036-1038, 1170-1171, 1382, 1387, 1589, 1591-1610, 1622, 1711, 1714, 1717, 1720, 1723, 1768, 1771, 1784, 1786-1787, 1789-1790, 1792-1795, 1797-1798, 1800, 2003, 2020-2021"
+      "branches_total": 858,
+      "branches_covered": 737,
+      "branches_pct": 85.9,
+      "uncovered_ranges": "96-97, 111, 154-155, 181, 200, 299-303, 487, 531, 1213-1214, 1262-1266, 1268-1280, 1295-1297, 1417-1418, 1629, 1634, 1823, 1825-1844, 1856, 1956, 1966, 2012, 2015, 2018, 2021, 2024, 2069, 2072, 2085, 2087-2088, 2090-2091, 2093-2096, 2098-2099, 2101, 2304, 2321-2322"
     }
   ],
   "conformance": {
-    "generated_utc": "2026-12-15 08:56:05 UTC",
+    "generated_utc": "2026-12-15 09:47:46 UTC",
     "posixcc": "/home/jon/Documents/Code/JNUKAi/standard/build/posixcc",
-    "git_sha": "d5e5125",
+    "git_sha": "019c589",
     "manifest": {
       "llvm": {
         "url": "https://github.com/llvm/llvm-project.git",
@@ -1445,30 +1450,30 @@
     },
     "totals": {
       "evaluated": 5685,
-      "passed": 642,
-      "xfail": 5043,
+      "passed": 644,
+      "xfail": 5041,
       "regressions": 0,
-      "progressions": 8,
+      "progressions": 10,
       "crashes": 0,
       "timeouts": 0,
       "skipped": 91,
-      "pass_pct": 11.29,
+      "pass_pct": 11.33,
       "positive_evaluated": 4642,
-      "positive_passed": 284,
-      "positive_pass_pct": 6.12,
+      "positive_passed": 285,
+      "positive_pass_pct": 6.14,
       "negative_evaluated": 1043,
-      "negative_passed": 358,
-      "negative_pass_pct": 34.32,
+      "negative_passed": 359,
+      "negative_pass_pct": 34.42,
       "by_kind": {
         "positive_compile": {
           "evaluated": 699,
-          "passed": 144,
-          "xfail": 555,
+          "passed": 145,
+          "xfail": 554,
           "regressions": 0,
-          "progressions": 4,
+          "progressions": 5,
           "crashes": 0,
           "timeouts": 0,
-          "pass_pct": 20.6
+          "pass_pct": 20.74
         },
         "positive_run": {
           "evaluated": 3943,
@@ -1482,43 +1487,43 @@
         },
         "negative": {
           "evaluated": 1043,
-          "passed": 358,
-          "xfail": 685,
+          "passed": 359,
+          "xfail": 684,
           "regressions": 0,
-          "progressions": 1,
+          "progressions": 2,
           "crashes": 0,
           "timeouts": 0,
-          "pass_pct": 34.32
+          "pass_pct": 34.42
         }
       }
     },
     "suites": {
       "clang-cxx": {
         "evaluated": 872,
-        "passed": 200,
-        "xfail": 672,
+        "passed": 202,
+        "xfail": 670,
         "regressions": 0,
-        "progressions": 4,
+        "progressions": 6,
         "crashes": 0,
         "timeouts": 0,
         "skipped": 22,
-        "pass_pct": 22.94,
+        "pass_pct": 23.17,
         "positive_evaluated": 242,
-        "positive_passed": 89,
-        "positive_pass_pct": 36.78,
+        "positive_passed": 90,
+        "positive_pass_pct": 37.19,
         "negative_evaluated": 630,
-        "negative_passed": 111,
-        "negative_pass_pct": 17.62,
+        "negative_passed": 112,
+        "negative_pass_pct": 17.78,
         "by_kind": {
           "positive_compile": {
             "evaluated": 242,
-            "passed": 89,
-            "xfail": 153,
+            "passed": 90,
+            "xfail": 152,
             "regressions": 0,
-            "progressions": 3,
+            "progressions": 4,
             "crashes": 0,
             "timeouts": 0,
-            "pass_pct": 36.78
+            "pass_pct": 37.19
           },
           "positive_run": {
             "evaluated": 0,
@@ -1532,13 +1537,13 @@
           },
           "negative": {
             "evaluated": 630,
-            "passed": 111,
-            "xfail": 519,
+            "passed": 112,
+            "xfail": 518,
             "regressions": 0,
-            "progressions": 1,
+            "progressions": 2,
             "crashes": 0,
             "timeouts": 0,
-            "pass_pct": 17.62
+            "pass_pct": 17.78
           }
         },
         "buckets": {
@@ -2181,30 +2186,30 @@
           },
           "module": {
             "evaluated": 19,
-            "passed": 1,
-            "xfail": 18,
+            "passed": 3,
+            "xfail": 16,
             "regressions": 0,
-            "progressions": 0,
+            "progressions": 2,
             "crashes": 0,
             "timeouts": 0,
             "skipped": 11,
-            "pass_pct": 5.26,
+            "pass_pct": 15.79,
             "positive_evaluated": 9,
-            "positive_passed": 0,
-            "positive_pass_pct": 0.0,
+            "positive_passed": 1,
+            "positive_pass_pct": 11.11,
             "negative_evaluated": 10,
-            "negative_passed": 1,
-            "negative_pass_pct": 10.0,
+            "negative_passed": 2,
+            "negative_pass_pct": 20.0,
             "by_kind": {
               "positive_compile": {
                 "evaluated": 9,
-                "passed": 0,
-                "xfail": 9,
+                "passed": 1,
+                "xfail": 8,
                 "regressions": 0,
-                "progressions": 0,
+                "progressions": 1,
                 "crashes": 0,
                 "timeouts": 0,
-                "pass_pct": 0.0
+                "pass_pct": 11.11
               },
               "positive_run": {
                 "evaluated": 0,
@@ -2218,13 +2223,13 @@
               },
               "negative": {
                 "evaluated": 10,
-                "passed": 1,
-                "xfail": 9,
+                "passed": 2,
+                "xfail": 8,
                 "regressions": 0,
-                "progressions": 0,
+                "progressions": 1,
                 "crashes": 0,
                 "timeouts": 0,
-                "pass_pct": 10.0
+                "pass_pct": 20.0
               }
             }
           },
@@ -5476,6 +5481,8 @@
       "clang-cxx::basic/basic.scope/basic.scope.local/p2.cpp",
       "clang-cxx::drs/cwg273.cpp",
       "clang-cxx::drs/cwg593.cpp",
+      "clang-cxx::module/module.interface/p1.cpp",
+      "clang-cxx::module/module.unit/p7/t4.cpp",
       "clang-cxx::temp/temp.fct.spec/temp.deduct/temp.deduct.call/p2.cpp",
       "gcc-cpp23::cpp23/charlit-encoding1.C",
       "libcxx-stdlib[host-header-audit]::language.support/support.exception/propagation/exception_ptr.pass.cpp",

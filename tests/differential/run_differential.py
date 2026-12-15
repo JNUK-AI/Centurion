@@ -1172,6 +1172,33 @@ PHASE4_CASES = [
         True,
         False,
     ),
+    (
+        "m44_atomics_ops",
+        "int main() {\n"
+        "  long long v = 10;\n"
+        "  __atomic_store_n(&v, 20, __ATOMIC_RELEASE);\n"
+        "  long long p = __atomic_exchange_n(&v, 25, __ATOMIC_ACQ_REL);\n"
+        "  long long a = __atomic_fetch_add(&v, 17, __ATOMIC_SEQ_CST);\n"
+        "  long long exp = 42;\n"
+        "  bool ok = __atomic_compare_exchange_n(&v, &exp, 42, false, __ATOMIC_SEQ_CST, __ATOMIC_RELAXED);\n"
+        "  __atomic_thread_fence(__ATOMIC_SEQ_CST);\n"
+        "  if (p != 20 || a != 25 || !ok) return 1;\n"
+        "  return static_cast<int>(__atomic_load_n(&v, __ATOMIC_ACQUIRE));\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "m44_tls_thread_local",
+        "thread_local int g_tls_init = 17;\n"
+        "thread_local int g_tls_bss = 0;\n"
+        "int main() {\n"
+        "  g_tls_bss = 25;\n"
+        "  return g_tls_init + g_tls_bss;\n"
+        "}\n",
+        False,
+        False,
+    ),
 ]
 
 

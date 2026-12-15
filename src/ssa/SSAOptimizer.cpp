@@ -94,7 +94,8 @@ namespace {
            << '|' << static_cast<int>(inst.binaryOp) << '|' << inst.callee
            << '|' << inst.sizeBytes << '|' << (inst.isUnsigned ? 1 : 0)
            << '|' << static_cast<int>(inst.srcSizeBytes) << '|' << (inst.srcUnsigned ? 1 : 0)
-           << '|' << (inst.isFloat ? 1 : 0) << '|' << (inst.srcIsFloat ? 1 : 0);
+           << '|' << (inst.isFloat ? 1 : 0) << '|' << (inst.srcIsFloat ? 1 : 0)
+           << '|' << (inst.isThreadLocal ? 1 : 0);
         for (uint32_t op : inst.operands) {
             os << '|' << op;
         }

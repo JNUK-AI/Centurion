@@ -3571,6 +3571,56 @@ bool Sema::analyzeExpr(Expr* expr)
             return true;
         }
 
+        auto pointeeOf = [](Type ptrType) -> Type {
+            if (ptrType.pointerDepth > 0) {
+                --ptrType.pointerDepth;
+            }
+            ptrType.isReference = false;
+            ptrType.isRvalueRef = false;
+            ptrType.isPointeeConst = false;
+            return ptrType;
+        };
+
+        if ((call->callee == "__atomic_load_n" && call->args.size() == 2)
+            || (call->callee == "__atomic_exchange_n" && call->args.size() == 3)
+            || (call->callee == "__atomic_fetch_add" && call->args.size() == 3)
+            || (call->callee == "__atomic_fetch_sub" && call->args.size() == 3)) {
+            if (!call->args[0]->richType.isPointer()) {
+                diagnostics_.emitError(DiagnosticId::TypeMismatch, call->location, call->callee);
+                return false;
+            }
+            call->resolvedCallee = call->callee;
+            call->richType = pointeeOf(call->args[0]->richType);
+            call->inferredType = call->richType.toTypeKind();
+            return true;
+        }
+        if (call->callee == "__atomic_store_n" && call->args.size() == 3) {
+            if (!call->args[0]->richType.isPointer()) {
+                diagnostics_.emitError(DiagnosticId::TypeMismatch, call->location, call->callee);
+                return false;
+            }
+            call->resolvedCallee = call->callee;
+            call->richType = Type::fromTypeKind(TypeKind::Void);
+            call->inferredType = TypeKind::Void;
+            return true;
+        }
+        if (call->callee == "__atomic_compare_exchange_n" && call->args.size() == 6) {
+            if (!call->args[0]->richType.isPointer() || !call->args[1]->richType.isPointer()) {
+                diagnostics_.emitError(DiagnosticId::TypeMismatch, call->location, call->callee);
+                return false;
+            }
+            call->resolvedCallee = call->callee;
+            call->richType = Type::fromTypeKind(TypeKind::Bool);
+            call->inferredType = TypeKind::Bool;
+            return true;
+        }
+        if (call->callee == "__atomic_thread_fence" && call->args.size() == 1) {
+            call->resolvedCallee = call->callee;
+            call->richType = Type::fromTypeKind(TypeKind::Void);
+            call->inferredType = TypeKind::Void;
+            return true;
+        }
+
         // Lambda literal or functor object call: obj(args) via operator().
         if (auto* lamCallee = dynamic_cast<LambdaExpr*>(call->calleeExpr)) {
             if (!synthesizeLambdaClosure(lamCallee)) {

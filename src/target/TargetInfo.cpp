@@ -36,6 +36,7 @@ TargetInfo TargetInfo::forPosixOSKernel()
     info.disableRedZone = true;
     info.noExceptions = true;
     info.noRtti = true;
+    info.isPic = false;
     info.layout = DataLayout::lp64(true);
     return info;
 }
@@ -51,6 +52,7 @@ TargetInfo TargetInfo::forPosixOSUserspace()
     info.disableRedZone = true;
     info.noExceptions = false;
     info.noRtti = false;
+    info.isPic = false;
     info.layout = DataLayout::lp64(true);
     return info;
 }
@@ -65,6 +67,7 @@ TargetInfo TargetInfo::forLinuxHost()
     info.disableRedZone = false;
     info.noExceptions = false;
     info.noRtti = false;
+    info.isPic = false;
     info.layout = DataLayout::lp64(false);
     return info;
 }

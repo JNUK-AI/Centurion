@@ -1,7 +1,7 @@
 # Open-Source C++23 Conformance Scorecard (Layer 1 + Layer 2)
 
-- **Generated (UTC):** 2026-12-15 09:47:46 UTC
-- **Git SHA:** `019c589`
+- **Generated (UTC):** 2026-12-15 10:54:34 UTC
+- **Git SHA:** `9e99fb7`
 - **Compiler:** `/home/jon/Documents/Code/JNUKAi/standard/build/posixcc`
 - **Overall Evaluated:** 644 / 5685 (11.33%) | Positive Pass: 285 / 4642 (6.14%) | Negative Pass: 359 / 1043 (34.42%) | XFAIL: 5041 | Regressions: 0 | Crashes: 0 | Skipped: 91
 

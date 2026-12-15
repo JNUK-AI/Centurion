@@ -16,6 +16,7 @@ namespace {
 
     constexpr uint16_t kElfTypeRel = 1;
     constexpr uint16_t kElfTypeExec = 2;
+    constexpr uint16_t kElfTypeDyn = 3;
     constexpr uint16_t kElfMachineX86_64 = 62;
 
     constexpr uint32_t kShtNull = 0;
@@ -31,6 +32,7 @@ namespace {
     constexpr uint64_t kShfAlloc = 0x2;
     constexpr uint64_t kShfExecInstr = 0x4;
     constexpr uint64_t kShfGroup = 0x200;
+    constexpr uint64_t kShfTls = 0x400;
 
     constexpr uint32_t kPtLoad = 1;
     constexpr uint32_t kPfX = 1;
@@ -42,12 +44,15 @@ namespace {
     constexpr uint8_t kStbWeak = 2;
     constexpr uint8_t kSttObject = 1;
     constexpr uint8_t kSttFunc = 2;
+    constexpr uint8_t kSttSection = 3;
+    constexpr uint8_t kSttTls = 6;
 
     constexpr uint32_t kRX86_64_64 = 1;
     constexpr uint32_t kRX86_64_PC32 = 2;
     constexpr uint32_t kRX86_64_PLT32 = 4;
     constexpr uint32_t kRX86_64_GOTPCREL = 9;
     constexpr uint32_t kRX86_64_32S = 11;
+    constexpr uint32_t kRX86_64_TPOFF32 = 23;
 
     /**
      * @brief Append a little-endian value to an ELF output byte buffer.
@@ -223,6 +228,9 @@ namespace {
             return 4u;
         case X64Section::InitArray:
             return 6u;
+        case X64Section::TData:
+        case X64Section::TBss:
+            return 2u;
         }
         return 2u;
     }
@@ -245,6 +253,8 @@ namespace {
             return kRX86_64_64;
         case RelocationKind::GotPcRel:
             return kRX86_64_GOTPCREL;
+        case RelocationKind::Tpoff32:
+            return kRX86_64_TPOFF32;
         default:
             return kRX86_64_PLT32;
         }
@@ -453,6 +463,8 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
     sections[1].size = textBytes.size();
     sections[1].data = std::move(textBytes);
 
+    const bool hasTData = !encoded.tdataBytes.empty();
+    const bool hasTBss = encoded.tbssSizeBytes > 0u;
     const bool hasInitArray = !initArrayBytes.empty() || !initArrayRelocs.empty();
     struct ComdatPlan {
         size_t groupSecIdx { 0 };
@@ -466,6 +478,8 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
     };
     std::vector<ComdatPlan> comdatPlans(encoded.comdatSections.size());
     uint16_t nextSecIdx = 6u;
+    const uint16_t tdataSecIdx = hasTData ? nextSecIdx++ : 0u;
+    const uint16_t tbssSecIdx = hasTBss ? nextSecIdx++ : 0u;
     const uint16_t gccExceptSecIdx = hasAnyRegularLsda ? nextSecIdx++ : 0u;
     if (hasInitArray) {
         nextSecIdx += 2u;
@@ -523,6 +537,9 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
 
     // [ELF64 Specification §1.6] Place all STB_LOCAL symbols before first STB_GLOBAL/STB_WEAK index in sh_info.
     std::unordered_map<std::string, uint32_t> symIndices;
+    const uint32_t textSecSymIdx = static_cast<uint32_t>(symbols.size());
+    symIndices[".L__posixcc_text_sec"] = textSecSymIdx;
+    symbols.push_back(SymEntry { 0u, static_cast<uint8_t>((kStbLocal << 4) | kSttSection), 1u, 0u, 0u });
     if (emitEhStub) {
         symIndices[".L__posixcc_eh_frame_start"] = static_cast<uint32_t>(symbols.size());
         symbols.push_back(SymEntry { 0u, static_cast<uint8_t>((kStbLocal << 4) | 3u), 5u, 0u, 0u });
@@ -545,6 +562,15 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
             symbols.push_back(SymEntry { 0u, static_cast<uint8_t>((kStbLocal << 4) | 3u), static_cast<uint16_t>(comdatPlans[ci].lsdaSecIdx), 0u, 0u });
         }
     }
+    auto secIdxForGlobal = [&](X64Section sec) -> uint16_t {
+        if (sec == X64Section::TData) {
+            return tdataSecIdx;
+        }
+        if (sec == X64Section::TBss) {
+            return tbssSecIdx;
+        }
+        return objectSectionIndex(sec);
+    };
     for (const EncodedGlobal& g : encoded.globals) {
         if (g.symbolName.rfind(".L", 0) != 0 || symIndices.contains(g.symbolName)) {
             continue;
@@ -552,10 +578,11 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
         const uint32_t nameOff = addStr(strtab, g.symbolName);
         const uint32_t symIdx = static_cast<uint32_t>(symbols.size());
         symIndices[g.symbolName] = symIdx;
+        const uint8_t gType = (g.section == X64Section::TData || g.section == X64Section::TBss) ? kSttTls : kSttObject;
         symbols.push_back(SymEntry {
             nameOff,
-            static_cast<uint8_t>((kStbLocal << 4) | kSttObject),
-            objectSectionIndex(g.section),
+            static_cast<uint8_t>((kStbLocal << 4) | gType),
+            secIdxForGlobal(g.section),
             g.sectionOffset,
             g.byteSize });
     }
@@ -584,10 +611,11 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
         const uint32_t nameOff = addStr(strtab, g.symbolName);
         const uint32_t symIdx = static_cast<uint32_t>(symbols.size());
         symIndices[g.symbolName] = symIdx;
+        const uint8_t gType = (g.section == X64Section::TData || g.section == X64Section::TBss) ? kSttTls : kSttObject;
         symbols.push_back(SymEntry {
             nameOff,
-            static_cast<uint8_t>((kStbGlobal << 4) | kSttObject),
-            objectSectionIndex(g.section),
+            static_cast<uint8_t>((kStbGlobal << 4) | gType),
+            secIdxForGlobal(g.section),
             g.sectionOffset,
             g.byteSize });
     }
@@ -653,7 +681,8 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
 
     for (const X64Relocation& rel : textRelocs) {
         const uint8_t bind = (rel.symbolName == "__posixcc_register_eh_frame") ? kStbWeak : kStbGlobal;
-        ensureUndefSym(rel.symbolName, kSttFunc, bind);
+        const uint8_t stype = (rel.kind == RelocationKind::Tpoff32) ? kSttTls : kSttFunc;
+        ensureUndefSym(rel.symbolName, stype, bind);
     }
     for (const X64DataRelocEntry& rel : encoded.rodataRelocations) {
         ensureUndefSym(rel.symbolName, kSttObject);
@@ -673,7 +702,8 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
     }
     for (const EncodedComdatSection& cs : encoded.comdatSections) {
         for (const X64Relocation& rel : cs.textRelocations) {
-            ensureUndefSym(rel.symbolName, kSttFunc);
+            const uint8_t stype = (rel.kind == RelocationKind::Tpoff32) ? kSttTls : kSttFunc;
+            ensureUndefSym(rel.symbolName, stype);
         }
         for (const X64DataRelocEntry& rel : cs.dataRelocations) {
             ensureUndefSym(rel.symbolName, kSttObject);
@@ -813,7 +843,7 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
             appendLE<int64_t>(relaEhFrame, 0);
         }
 
-        auto emitFde = [&](uint64_t pcSymIdx, uint64_t byteSize, bool hasLsda, uint64_t lsdaSymIdx, uint64_t lsdaOffset) {
+        auto emitFde = [&](uint64_t pcSymIdx, uint64_t byteSize, bool hasLsda, uint64_t lsdaSymIdx, uint64_t lsdaOffset, int64_t pcAddend = 0) {
             const uint64_t fdeStart = ehFrame.size();
             appendLE<uint32_t>(ehFrame, 28u);
             const uint64_t cieBase = hasLsda ? cie1Start : cie0Start;
@@ -823,7 +853,7 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
             const uint64_t pcRInfo = (pcSymIdx << 32) | static_cast<uint64_t>(kRX86_64_PC32);
             appendLE<uint64_t>(relaEhFrame, fdeStart + 8u);
             appendLE<uint64_t>(relaEhFrame, pcRInfo);
-            appendLE<int64_t>(relaEhFrame, 0);
+            appendLE<int64_t>(relaEhFrame, pcAddend);
             if (hasLsda) {
                 ehFrame.push_back(4u);
                 const uint64_t lsdaFieldOff = ehFrame.size();
@@ -852,7 +882,7 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
             const bool hasLsda = !fn.lsda.callSites.empty();
             const uint64_t lsdaSym = hasLsda ? symIndices.at(".L__posixcc_gcc_except_table") : 0u;
             const uint64_t lsdaOff = hasLsda ? fnLsdaOffsets.at(fn.symbolName) : 0u;
-            emitFde(symIndices.at(fn.symbolName), fn.byteSize, hasLsda, lsdaSym, lsdaOff);
+            emitFde(textSecSymIdx, fn.byteSize, hasLsda, lsdaSym, lsdaOff, static_cast<int64_t>(fn.textOffset));
         }
         for (size_t ci = 0; ci < encoded.comdatSections.size(); ++ci) {
             const EncodedComdatSection& cs = encoded.comdatSections[ci];
@@ -867,6 +897,37 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
         appendLE<uint32_t>(ehFrame, 0u);
     }
     sections[5] = SectionEntry { addStr(shstrtab, ".eh_frame"), kShtProgbits, kShfAlloc, 0, ehFrame.size(), 0, 0, 8, 0, ehFrame, false, false };
+
+    if (hasTData) {
+        sections.push_back(SectionEntry {
+            addStr(shstrtab, ".tdata"),
+            kShtProgbits,
+            kShfAlloc | kShfWrite | kShfTls,
+            0,
+            encoded.tdataBytes.size(),
+            0,
+            0,
+            8,
+            0,
+            encoded.tdataBytes,
+            false,
+            false });
+    }
+    if (hasTBss) {
+        sections.push_back(SectionEntry {
+            addStr(shstrtab, ".tbss"),
+            kShtNobits,
+            kShfAlloc | kShfWrite | kShfTls,
+            0,
+            encoded.tbssSizeBytes,
+            0,
+            0,
+            8,
+            0,
+            { },
+            true,
+            false });
+    }
 
     if (hasAnyRegularLsda) {
         sections.push_back(SectionEntry {
@@ -1075,6 +1136,94 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
     sections.push_back(SectionEntry { addStr(shstrtab, ".rela.eh_frame"), kShtRela, 0, 0, relaEhFrame.size(), 0, 5, 8, 24, std::move(relaEhFrame), false, true });
     if (hasAnyRegularLsda && !relaGccExceptTable.empty()) {
         sections.push_back(SectionEntry { addStr(shstrtab, ".rela.gcc_except_table"), kShtRela, 0, 0, relaGccExceptTable.size(), 0, gccExceptSecIdx, 8, 24, std::move(relaGccExceptTable), false, true });
+    }
+
+    // [DWARF v4] Emit .debug_info, .debug_abbrev, .debug_str, and .rela.debug_info when -g is active.
+    if (encoded.emitDebugInfo) {
+        std::vector<uint8_t> debugStr;
+        const uint32_t producerOff = addStr(debugStr, "posixcc C++23");
+        const std::string srcPath = encoded.sourceFileName.empty() ? "input.cpp" : encoded.sourceFileName;
+        const uint32_t fileOff = addStr(debugStr, srcPath);
+
+        std::vector<uint8_t> debugAbbrev;
+        // Abbrev 1: DW_TAG_compile_unit (0x11), DW_CHILDREN_yes (1)
+        appendULEB128(debugAbbrev, 1u);
+        appendULEB128(debugAbbrev, 0x11u);
+        debugAbbrev.push_back(1u);
+        appendULEB128(debugAbbrev, 0x25u); // DW_AT_producer
+        appendULEB128(debugAbbrev, 0x0Eu); // DW_FORM_strp
+        appendULEB128(debugAbbrev, 0x13u); // DW_AT_language
+        appendULEB128(debugAbbrev, 0x05u); // DW_FORM_data2
+        appendULEB128(debugAbbrev, 0x03u); // DW_AT_name
+        appendULEB128(debugAbbrev, 0x0Eu); // DW_FORM_strp
+        appendULEB128(debugAbbrev, 0x11u); // DW_AT_low_pc
+        appendULEB128(debugAbbrev, 0x01u); // DW_FORM_addr
+        appendULEB128(debugAbbrev, 0x12u); // DW_AT_high_pc
+        appendULEB128(debugAbbrev, 0x06u); // DW_FORM_data4
+        debugAbbrev.push_back(0u);
+        debugAbbrev.push_back(0u);
+
+        // Abbrev 2: DW_TAG_subprogram (0x2E), DW_CHILDREN_no (0)
+        appendULEB128(debugAbbrev, 2u);
+        appendULEB128(debugAbbrev, 0x2Eu);
+        debugAbbrev.push_back(0u);
+        appendULEB128(debugAbbrev, 0x03u); // DW_AT_name
+        appendULEB128(debugAbbrev, 0x0Eu); // DW_FORM_strp
+        appendULEB128(debugAbbrev, 0x11u); // DW_AT_low_pc
+        appendULEB128(debugAbbrev, 0x01u); // DW_FORM_addr
+        appendULEB128(debugAbbrev, 0x12u); // DW_AT_high_pc
+        appendULEB128(debugAbbrev, 0x06u); // DW_FORM_data4
+        debugAbbrev.push_back(0u);
+        debugAbbrev.push_back(0u);
+        debugAbbrev.push_back(0u); // End of abbrev table
+
+        std::vector<uint8_t> debugInfo;
+        std::vector<uint8_t> relaDebugInfo;
+        appendLE<uint32_t>(debugInfo, 0u); // unit_length placeholder
+        appendLE<uint16_t>(debugInfo, 4u); // DWARF version 4
+        appendLE<uint32_t>(debugInfo, 0u); // debug_abbrev_offset
+        debugInfo.push_back(8u); // address_size = 8
+
+        // CU DIE
+        appendULEB128(debugInfo, 1u);
+        appendLE<uint32_t>(debugInfo, producerOff);
+        appendLE<uint16_t>(debugInfo, 0x0004u); // DW_LANG_C_plus_plus
+        appendLE<uint32_t>(debugInfo, fileOff);
+        const uint64_t cuLowPcOff = debugInfo.size();
+        appendLE<uint64_t>(debugInfo, 0u);
+        appendLE<uint32_t>(debugInfo, static_cast<uint32_t>(sections[1].size));
+        {
+            const uint64_t rInfo = (static_cast<uint64_t>(textSecSymIdx) << 32) | static_cast<uint64_t>(kRX86_64_64);
+            appendLE<uint64_t>(relaDebugInfo, cuLowPcOff);
+            appendLE<uint64_t>(relaDebugInfo, rInfo);
+            appendLE<int64_t>(relaDebugInfo, 0);
+        }
+
+        for (const EncodedFunction& fn : encoded.functions) {
+            if (!fn.hasBody || fn.byteSize == 0) {
+                continue;
+            }
+            const uint32_t fnNameOff = addStr(debugStr, fn.symbolName);
+            appendULEB128(debugInfo, 2u);
+            appendLE<uint32_t>(debugInfo, fnNameOff);
+            const uint64_t fnLowPcOff = debugInfo.size();
+            appendLE<uint64_t>(debugInfo, 0u);
+            appendLE<uint32_t>(debugInfo, static_cast<uint32_t>(fn.byteSize));
+            const uint64_t rInfo = (static_cast<uint64_t>(textSecSymIdx) << 32) | static_cast<uint64_t>(kRX86_64_64);
+            appendLE<uint64_t>(relaDebugInfo, fnLowPcOff);
+            appendLE<uint64_t>(relaDebugInfo, rInfo);
+            appendLE<int64_t>(relaDebugInfo, static_cast<int64_t>(fn.textOffset));
+        }
+        debugInfo.push_back(0u); // End of CU children
+        patchLE32(debugInfo, 0u, static_cast<int32_t>(debugInfo.size() - 4u));
+
+        const uint32_t debugInfoSecIdx = static_cast<uint32_t>(sections.size());
+        sections.push_back(SectionEntry { addStr(shstrtab, ".debug_info"), kShtProgbits, 0, 0, debugInfo.size(), 0, 0, 1, 0, std::move(debugInfo), false, false });
+        sections.push_back(SectionEntry { addStr(shstrtab, ".debug_abbrev"), kShtProgbits, 0, 0, debugAbbrev.size(), 0, 0, 1, 0, std::move(debugAbbrev), false, false });
+        sections.push_back(SectionEntry { addStr(shstrtab, ".debug_str"), kShtProgbits, 0, 0, debugStr.size(), 0, 0, 1, 0, std::move(debugStr), false, false });
+        if (!relaDebugInfo.empty()) {
+            sections.push_back(SectionEntry { addStr(shstrtab, ".rela.debug_info"), kShtRela, 0, 0, relaDebugInfo.size(), 0, debugInfoSecIdx, 8, 24, std::move(relaDebugInfo), false, true });
+        }
     }
 
     const uint32_t symtabSecIdx = static_cast<uint32_t>(sections.size());
@@ -1335,7 +1484,12 @@ bool ELFValidator::validate(const std::vector<uint8_t>& elfBytes, ELFOutputKind 
         return false;
     }
 
-    const uint16_t wantType = (expectedKind == ELFOutputKind::RelocatableObject) ? kElfTypeRel : kElfTypeExec;
+    uint16_t wantType = kElfTypeExec;
+    if (expectedKind == ELFOutputKind::RelocatableObject) {
+        wantType = kElfTypeRel;
+    } else if (expectedKind == ELFOutputKind::SharedLibrary) {
+        wantType = kElfTypeDyn;
+    }
     if (eType != wantType) {
         diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Unexpected ELF e_type");
         return false;
@@ -1373,7 +1527,8 @@ bool ELFValidator::validate(const std::vector<uint8_t>& elfBytes, ELFOutputKind 
         const uint64_t ePhoff = readLE<uint64_t>(elfBytes, 32);
         const uint16_t ePhentsize = readLE<uint16_t>(elfBytes, 54);
         const uint16_t ePhnum = readLE<uint16_t>(elfBytes, 56);
-        if (eEntry == 0 || ePhnum == 0 || ePhentsize != 56 || (ePhoff + static_cast<uint64_t>(ePhnum) * 56u) > elfBytes.size()) {
+        const bool needEntry = (expectedKind == ELFOutputKind::StaticExecutable);
+        if ((needEntry && eEntry == 0) || ePhnum == 0 || ePhentsize != 56 || (ePhoff + static_cast<uint64_t>(ePhnum) * 56u) > elfBytes.size()) {
             diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Invalid ELF64 program header table");
             return false;
         }

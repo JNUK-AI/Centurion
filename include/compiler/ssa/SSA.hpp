@@ -36,6 +36,12 @@ enum class SSAOpcode {
     EhSelector, ///< Read unwind selector index produced by personality routine.
     Resume, ///< Resume unwinding to caller frame with _Unwind_Resume.
     VaStart, ///< Initialize SysV AMD64 va_list descriptor.
+    AtomicLoad, ///< Atomic memory load.
+    AtomicStore, ///< Atomic memory store.
+    AtomicExchange, ///< Atomic exchange (XCHG).
+    AtomicFetchAdd, ///< Atomic fetch-and-add (LOCK XADD).
+    AtomicCompareExchange, ///< Atomic compare-and-exchange (LOCK CMPXCHG).
+    AtomicFence, ///< Hardware memory barrier (LFENCE/SFENCE/MFENCE).
     InlineAsm, ///< Privileged or volatile inline assembly instruction.
     Branch, ///< Unconditional jump to targetBlockA.
     CondBranch, ///< Conditional branch to targetBlockA or targetBlockB.
@@ -95,6 +101,8 @@ struct SSAInstruction {
     bool callHasSret { false }; ///< True when arg 0 is a hidden sret output pointer.
     bool callIsVariadic { false }; ///< True when calling a variadic function.
     bool hasAggRetDest { false }; ///< True when last operand is 1-16B aggregate return destination address.
+    bool isThreadLocal { false }; ///< True when GlobalAddr targets a TLS (.tdata/.tbss) symbol.
+    int64_t atomicMemOrder { 5 }; ///< Memory ordering constant for atomic instructions.
     uint32_t unwindBlock { 0xFFFFFFFFu }; ///< Optional landing-pad block index for Call/CallIndirect.
     SSAAsmPayload asmData { }; ///< Inline assembly payload when opcode is InlineAsm.
 };

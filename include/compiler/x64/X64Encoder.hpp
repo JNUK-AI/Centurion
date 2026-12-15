@@ -104,8 +104,12 @@ struct EncodedModule {
     std::vector<X64DataRelocEntry> rodataRelocations; ///< 64-bit relocations inside .rodata.
     std::vector<uint8_t> initArrayBytes; ///< Raw .init_array pointer table bytes.
     std::vector<X64DataRelocEntry> initArrayRelocations; ///< 64-bit relocations inside .init_array.
+    std::vector<uint8_t> tdataBytes; ///< Raw initialized thread-local bytes (.tdata).
+    uint64_t tbssSizeBytes { 0 }; ///< Total zero-initialized .tbss byte size.
     std::vector<EncodedComdatSection> comdatSections; ///< Emitted ELF SHT_GROUP COMDAT sections.
     bool emitEhInitStub { false }; ///< True to emit .init_array .eh_frame registration stub.
+    bool emitDebugInfo { false }; ///< True to emit DWARF .debug_info/.debug_abbrev/.debug_str sections.
+    std::string sourceFileName; ///< Source file path recorded in DWARF DW_AT_name.
 };
 
 /**

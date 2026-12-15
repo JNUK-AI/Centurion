@@ -28,6 +28,13 @@ int main(int argc, char** argv)
             options.outputKind = compiler::ELFOutputKind::RelocatableObject;
         } else if (arg == "--emit-exe") {
             options.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        } else if (arg == "-shared" || arg == "--emit-so") {
+            options.outputKind = compiler::ELFOutputKind::SharedLibrary;
+            options.isPic = true;
+        } else if (arg == "-fPIC" || arg == "-fpic") {
+            options.isPic = true;
+        } else if (arg == "-g") {
+            options.emitDebugInfo = true;
         } else if (arg == "-mno-red-zone") {
             options.disableRedZone = true;
         } else if (arg == "-mcmodel=kernel") {
@@ -62,8 +69,10 @@ int main(int argc, char** argv)
             options.stdlibDir = arg.substr(13);
         } else if (arg.starts_with("--linker=")) {
             options.linkerPath = arg.substr(9);
-        } else if (arg == "-fno-pie" || arg == "-fno-pic" || arg == "-fno-stack-protector") {
-            // Standard non-PIE/non-PIC/no-SSP codegen model on posixos userspace.
+        } else if (arg == "-fno-pie" || arg == "-fno-pic") {
+            options.isPic = false;
+        } else if (arg == "-fno-stack-protector") {
+            // Standard no-SSP codegen model on posixos userspace.
         } else if (arg == "-nostdlibinc" || arg == "-nostdinc++") {
             options.noStdLibInc = true;
         } else if (arg.starts_with("-fmodule-path=")) {

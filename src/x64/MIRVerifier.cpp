@@ -75,6 +75,10 @@ bool MIRVerifier::verify(const X64Module& mir, const TargetInfo& target, Diagnos
                 diag.emitError(DiagnosticId::InvalidKernelRelocation, SourceLocation { }, fn.symbolName);
                 return false;
             }
+            if (inst.mnemonic == X64Mnemonic::AddTpoff32 && inst.relocKind != RelocationKind::Tpoff32) {
+                diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, fn.symbolName);
+                return false;
+            }
             if (!verifyMemoryOperand(inst.dst, fn.frameSizeBytes, target.disableRedZone, diag)) {
                 return false;
             }

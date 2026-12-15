@@ -257,6 +257,14 @@ target_compile_definitions(test_stage4_coroutines_modules PRIVATE
 add_dependencies(test_stage4_coroutines_modules posixcc_runtime)
 add_test(NAME unit.stage4_coroutines_modules COMMAND test_stage4_coroutines_modules)
 
+add_executable(test_stage4_x64_backend tests/unit/test_stage4_x64_backend.cpp)
+target_link_libraries(test_stage4_x64_backend PRIVATE compiler_driver)
+target_compile_definitions(test_stage4_x64_backend PRIVATE
+    COMPILER_RUNTIME_OBJ_PATH="${CMAKE_CURRENT_BINARY_DIR}/posixcc_cxxabi.o"
+)
+add_dependencies(test_stage4_x64_backend posixcc_runtime)
+add_test(NAME unit.stage4_x64_backend COMMAND test_stage4_x64_backend)
+
 add_test(
     NAME differential.clang_gcc_oracle
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/differential/run_differential.py $<TARGET_FILE:posixcc>

@@ -118,6 +118,18 @@ namespace {
         if (const auto* th = dynamic_cast<const HIRThrowExpr*>(expr)) {
             return th->value == nullptr || verifyHIRExpr(th->value.get(), localCount, diag);
         }
+        if (const auto* at = dynamic_cast<const HIRAtomicExpr*>(expr)) {
+            if (at->ptr != nullptr && !verifyHIRExpr(at->ptr.get(), localCount, diag)) {
+                return false;
+            }
+            if (at->value != nullptr && !verifyHIRExpr(at->value.get(), localCount, diag)) {
+                return false;
+            }
+            if (at->expectedPtr != nullptr && !verifyHIRExpr(at->expectedPtr.get(), localCount, diag)) {
+                return false;
+            }
+            return true;
+        }
         if (const auto* seq = dynamic_cast<const HIRSeqExpr*>(expr)) {
             for (const auto& s : seq->stmts) {
                 if (s == nullptr) {
