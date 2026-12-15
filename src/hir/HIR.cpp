@@ -170,8 +170,6 @@ namespace {
         return bestMatch;
     }
 
-    void ensureCoroPoolGlobals(HIRModule& module);
-
     /**
      * @brief Compute Itanium _ZTI and _ZTS ELF symbol names and NTBS string for any Type.
      * @param type AST Type descriptor.
@@ -5972,32 +5970,84 @@ namespace {
     }
 
     /**
-     * @brief Ensure shared .bss coroutine frame pool globals exist once per HIRModule.
-     * @param module Target HIRModule.
+     * @brief Check whether any statement in a subtree contains a ThrowExpr.
+     * @param stmt Root AST statement.
+     * @return True if any ThrowExpr exists in the subtree.
      */
-    void ensureCoroPoolGlobals(HIRModule& module)
+    bool stmtHasThrowExpr(const Stmt* stmt)
     {
-        bool hasPool = false;
-        bool hasOff = false;
-        for (const HIRGlobal& g : module.globals) {
-            if (g.symbolName == "__posixcc_coro_pool") {
-                hasPool = true;
-            } else if (g.symbolName == "__posixcc_coro_off") {
-                hasOff = true;
+        if (stmt == nullptr) {
+            return false;
+        }
+        if (const auto* blk = dynamic_cast<const CompoundStmt*>(stmt)) {
+            for (const Stmt* s : blk->statements) {
+                if (stmtHasThrowExpr(s)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (const auto* es = dynamic_cast<const ExprStmt*>(stmt)) {
+            return dynamic_cast<const ThrowExpr*>(es->expr) != nullptr;
+        }
+        if (const auto* ifs = dynamic_cast<const IfStmt*>(stmt)) {
+            return stmtHasThrowExpr(ifs->thenBranch) || stmtHasThrowExpr(ifs->elseBranch);
+        }
+        if (const auto* ws = dynamic_cast<const WhileStmt*>(stmt)) {
+            return stmtHasThrowExpr(ws->body);
+        }
+        if (const auto* fs = dynamic_cast<const ForStmt*>(stmt)) {
+            return stmtHasThrowExpr(fs->init) || stmtHasThrowExpr(fs->body);
+        }
+        if (const auto* ts = dynamic_cast<const TryStmt*>(stmt)) {
+            if (stmtHasThrowExpr(ts->tryBody)) {
+                return true;
+            }
+            for (const CatchClause& cc : ts->catches) {
+                if (stmtHasThrowExpr(cc.body)) {
+                    return true;
+                }
             }
         }
-        if (!hasPool) {
-            module.globals.push_back(HIRGlobal {
-                "__posixcc_coro_pool", SectionKind::Bss, 65536u, 16u, { }, { }, "", false });
-        }
-        if (!hasOff) {
-            module.globals.push_back(HIRGlobal {
-                "__posixcc_coro_off", SectionKind::Bss, 8u, 8u, { }, { }, "", false });
-        }
+        return false;
     }
 
     /**
-     * @brief Lower a coroutine FunctionDecl into destroy, resume, and entry HIR functions.
+     * @brief Check whether any function in a translation unit throws an exception.
+     * @param tu TranslationUnit to inspect.
+     * @return True if any function body contains a ThrowExpr.
+     */
+    bool tuHasThrowExpr(const TranslationUnit& tu)
+    {
+        for (const FunctionDecl* f : tu.functions) {
+            if (f != nullptr && stmtHasThrowExpr(f->body)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @brief Find a named member method on a StructDecl.
+     * @param sd Struct declaration pointer.
+     * @param methodName Unqualified method name.
+     * @return Matching FunctionDecl pointer, or nullptr.
+     */
+    const FunctionDecl* findCoroStructMethod(const StructDecl* sd, const std::string& methodName)
+    {
+        if (sd == nullptr) {
+            return nullptr;
+        }
+        for (const FunctionDecl* m : sd->methods) {
+            if (m != nullptr && m->name == methodName) {
+                return m;
+            }
+        }
+        return nullptr;
+    }
+
+    /**
+     * @brief Lower a coroutine FunctionDecl into resume, destroy, and heap-allocating entry HIR functions.
      * @param fn Coroutine FunctionDecl.
      * @param tu Enclosing TranslationUnit.
      * @param module Output HIRModule.
@@ -6013,12 +6063,11 @@ namespace {
         const ABIInfo& abi,
         std::unordered_set<std::string>& emittedRtti)
     {
-        ensureCoroPoolGlobals(module);
         const std::string entrySym = abi.mangleItaniumSymbol(*fn);
         const std::string resumeSym = entrySym + ".__coro_resume";
         const std::string destroySym = entrySym + ".__coro_destroy";
 
-        // Compute coroutine frame layout: [0]=resume_fn, [8]=destroy_fn, [16]=promise, [16+p]=state, params+locals.
+        // [ISO/IEC 14882:2024 §9.5.4] Frame layout: [0]=resume_fn, [8]=destroy_fn, [16]=promise, [16+P]=state, params+locals+awaiters.
         const StructDecl* promiseSd = findStructDecl(tu, fn->promiseStructName);
         const uint64_t promiseSize = (promiseSd != nullptr) ? promiseSd->sizeBytes : 8u;
         const uint64_t promisePadded = ((promiseSize + 7u) / 8u) * 8u;
@@ -6031,10 +6080,10 @@ namespace {
         for (const ParamDecl& p : fn->params) {
             frameOffsets[p.name] = cursor;
             paramOffsets.push_back(cursor);
-            cursor += 8u;
+            const uint64_t pSz = std::max<uint64_t>(8u, ((p.richType.scalarSizeBytes() + 7u) / 8u) * 8u);
+            cursor += pSz;
         }
 
-        // Collect all local variables declared in the coroutine body.
         HIRFunction dummyFn;
         LoweringState sizeHelper(tu, module, module.mangledSymbols, globalSymbols, dummyFn, abi, emittedRtti);
         std::vector<std::pair<std::string, uint64_t>> bodyLocals;
@@ -6042,33 +6091,231 @@ namespace {
         for (const auto& [name, sz] : bodyLocals) {
             if (!frameOffsets.contains(name)) {
                 frameOffsets[name] = cursor;
-                cursor += sz;
+                cursor += std::max<uint64_t>(8u, ((sz + 7u) / 8u) * 8u);
             }
         }
-        const uint64_t frameSize = ((cursor + 15u) / 16u) * 16u;
 
-        // 1. Emit destroy helper: store 0 into [frame + 0].
-        {
-            HIRFunction destroyFn;
-            destroyFn.sourceName = destroySym;
-            destroyFn.symbolName = destroySym;
-            destroyFn.returnType = TypeKind::Void;
-            destroyFn.returnRichType = Type::fromTypeKind(TypeKind::Void);
-            destroyFn.hasBody = true;
+        auto allocFrameSlot = [&](uint64_t sz) -> uint64_t {
+            const uint64_t off = cursor;
+            cursor += std::max<uint64_t>(8u, ((sz + 7u) / 8u) * 8u);
+            return off;
+        };
+
+        auto toAggABI = [](const SysVParamABI& p) -> SysVAggregateABI {
+            SysVAggregateABI out;
+            out.isAggregate = p.isAggregate;
+            out.isMemory = p.isMemory;
+            out.isNonTrivialForCalls = p.isNonTrivialForCalls;
+            out.sizeBytes = p.sizeBytes;
+            out.alignBytes = p.alignBytes;
+            out.eightbyteCount = p.eightbyteCount;
+            out.eightbytes[0] = p.eightbytes[0];
+            out.eightbytes[1] = p.eightbytes[1];
+            return out;
+        };
+
+        auto resolveMethodSym = [&](const std::string& structName, const std::string& methodName) -> std::string {
+            const std::string qName = structName + "::" + methodName;
+            const auto symIt = module.mangledSymbols.find(qName);
+            if (symIt != module.mangledSymbols.end()) {
+                return symIt->second;
+            }
+            const StructDecl* sd = findStructDecl(tu, structName);
+            if (const FunctionDecl* m = findCoroStructMethod(sd, methodName)) {
+                return abi.mangleItaniumSymbol(*m);
+            }
+            return "";
+        };
+
+        auto emitMethodCallStmts = [&](
+                                       uint32_t frameSlot,
+                                       uint64_t objOff,
+                                       const std::string& structName,
+                                       const std::string& methodName,
+                                       std::vector<std::unique_ptr<HIRExpr>> extraArgs,
+                                       std::vector<SysVParamABI> extraArgABIs,
+                                       uint64_t aggDestOff,
+                                       uint32_t scalarDestLocal,
+                                       std::vector<std::unique_ptr<HIRStmt>>& out) -> const FunctionDecl* {
+            const StructDecl* sd = findStructDecl(tu, structName);
+            const FunctionDecl* mDecl = findCoroStructMethod(sd, methodName);
+            const std::string sym = resolveMethodSym(structName, methodName);
+            if (sym.empty()) {
+                return nullptr;
+            }
+            auto call = std::make_unique<HIRCallExpr>();
+            const Type retRich = (mDecl != nullptr) ? mDecl->returnRichType : Type::fromTypeKind(TypeKind::Void);
+            call->type = retRich.toTypeKind();
+            call->richType = retRich;
+            call->calleeSymbol = sym;
+            call->args.push_back(makeFramePtrAt(frameSlot, objOff));
+            call->callArgABIs.push_back(SysVParamABI { });
+            for (size_t i = 0; i < extraArgs.size(); ++i) {
+                call->args.push_back(std::move(extraArgs[i]));
+                if (i < extraArgABIs.size()) {
+                    call->callArgABIs.push_back(extraArgABIs[i]);
+                } else {
+                    call->callArgABIs.push_back(SysVParamABI { });
+                }
+            }
+            const SysVParamABI retABI = abi.classifySysVType(retRich, &tu);
+            call->callReturnABI = toAggABI(retABI);
+            if (retABI.isAggregate && aggDestOff != UINT64_MAX) {
+                call->aggRetDest = makeFramePtrAt(frameSlot, aggDestOff);
+                auto es = std::make_unique<HIRExprStmt>();
+                es->expr = std::move(call);
+                out.push_back(std::move(es));
+            } else if (!retABI.isAggregate && scalarDestLocal != UINT32_MAX && call->type != TypeKind::Void) {
+                auto assign = std::make_unique<HIRAssignExpr>();
+                assign->type = call->type;
+                assign->richType = call->richType;
+                assign->localIndex = scalarDestLocal;
+                assign->value = std::move(call);
+                auto es = std::make_unique<HIRExprStmt>();
+                es->expr = std::move(assign);
+                out.push_back(std::move(es));
+            } else {
+                auto es = std::make_unique<HIRExprStmt>();
+                es->expr = std::move(call);
+                out.push_back(std::move(es));
+            }
+            return mDecl;
+        };
+
+        auto emitHandleArg = [&](
+                                 LoweringState& ls,
+                                 uint32_t frameSlot,
+                                 const FunctionDecl* suspDecl,
+                                 std::vector<std::unique_ptr<HIRExpr>>& args,
+                                 std::vector<SysVParamABI>& argABIs,
+                                 std::vector<std::unique_ptr<HIRStmt>>& out) {
+            if (suspDecl == nullptr || suspDecl->params.empty()) {
+                return;
+            }
+            const Type& hType = suspDecl->params[0].richType;
+            const SysVParamABI hAbi = abi.classifySysVType(hType, &tu);
+            if (hAbi.isAggregate) {
+                const uint32_t hSlot = ls.declareLocal("__coro_h_arg", hType);
+                auto hAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                hAddr->type = TypeKind::Int64;
+                hAddr->richType.base = BaseTypeKind::UInt64;
+                hAddr->localIndex = hSlot;
+                auto frameRef = makeFramePtrAt(frameSlot, 0u);
+                auto st = std::make_unique<HIRStoreMemExpr>();
+                st->type = TypeKind::Int64;
+                st->richType.base = BaseTypeKind::UInt64;
+                st->address = std::move(hAddr);
+                st->value = std::move(frameRef);
+                st->sizeBytes = 8u;
+                auto es = std::make_unique<HIRExprStmt>();
+                es->expr = std::move(st);
+                out.push_back(std::move(es));
+
+                auto hRef = std::make_unique<HIRAddrOfLocalExpr>();
+                hRef->type = TypeKind::Int64;
+                hRef->richType.base = BaseTypeKind::UInt64;
+                hRef->localIndex = hSlot;
+                args.push_back(std::move(hRef));
+                argABIs.push_back(hAbi);
+            } else {
+                args.push_back(makeFramePtrAt(frameSlot, 0u));
+                argABIs.push_back(hAbi);
+            }
+        };
+
+        auto emitSymTransferResume = [&](
+                                         LoweringState& ls,
+                                         uint32_t frameSlot,
+                                         uint64_t nextHandleOff,
+                                         std::vector<std::unique_ptr<HIRStmt>>& out) {
             Type voidPtr { };
             voidPtr.base = BaseTypeKind::Void;
             voidPtr.pointerDepth = 1;
-            destroyFn.paramTypes.push_back(TypeKind::Int64);
-            destroyFn.paramRichTypes.push_back(voidPtr);
-            destroyFn.localTypes.push_back(TypeKind::Int64);
-            destroyFn.localRichTypes.push_back(voidPtr);
-            destroyFn.localSizes.push_back(8u);
-            destroyFn.body.push_back(makeFrameStore(0u, 0u, makeI64Const(0), 8u));
-            destroyFn.body.push_back(std::make_unique<HIRReturnStmt>());
-            module.functions.push_back(std::move(destroyFn));
-        }
+            const uint32_t nextFrameLocal = ls.declareLocal("__coro_sym_frame", voidPtr);
+            const uint32_t nextFnLocal = ls.declareLocal("__coro_sym_fn", voidPtr);
 
-        // 2. Emit resume state machine helper: fn.__coro_resume(void* __coro_frame).
+            auto loadFrame = std::make_unique<HIRLoadMemExpr>();
+            loadFrame->type = TypeKind::Int64;
+            loadFrame->richType = voidPtr;
+            loadFrame->address = makeFramePtrAt(frameSlot, nextHandleOff);
+            loadFrame->sizeBytes = 8u;
+            auto assignF = std::make_unique<HIRAssignExpr>();
+            assignF->type = TypeKind::Int64;
+            assignF->richType = voidPtr;
+            assignF->localIndex = nextFrameLocal;
+            assignF->value = std::move(loadFrame);
+            auto esF = std::make_unique<HIRExprStmt>();
+            esF->expr = std::move(assignF);
+            out.push_back(std::move(esF));
+
+            auto fRef1 = std::make_unique<HIRLocalRef>();
+            fRef1->type = TypeKind::Int64;
+            fRef1->richType = voidPtr;
+            fRef1->localIndex = nextFrameLocal;
+            auto nzFrame = std::make_unique<HIRBinaryExpr>();
+            nzFrame->type = TypeKind::Bool;
+            nzFrame->richType = Type::fromTypeKind(TypeKind::Bool);
+            nzFrame->op = BinaryOp::Ne;
+            nzFrame->lhs = std::move(fRef1);
+            nzFrame->rhs = makeI64Const(0);
+
+            auto ifNonNull = std::make_unique<HIRIfStmt>();
+            ifNonNull->condition = std::move(nzFrame);
+
+            auto fRef2 = std::make_unique<HIRLocalRef>();
+            fRef2->type = TypeKind::Int64;
+            fRef2->richType = voidPtr;
+            fRef2->localIndex = nextFrameLocal;
+            auto loadFn = std::make_unique<HIRLoadMemExpr>();
+            loadFn->type = TypeKind::Int64;
+            loadFn->richType = voidPtr;
+            loadFn->address = std::move(fRef2);
+            loadFn->sizeBytes = 8u;
+            auto assignFn = std::make_unique<HIRAssignExpr>();
+            assignFn->type = TypeKind::Int64;
+            assignFn->richType = voidPtr;
+            assignFn->localIndex = nextFnLocal;
+            assignFn->value = std::move(loadFn);
+            auto esFn = std::make_unique<HIRExprStmt>();
+            esFn->expr = std::move(assignFn);
+            ifNonNull->thenStmts.push_back(std::move(esFn));
+
+            auto fnRef1 = std::make_unique<HIRLocalRef>();
+            fnRef1->type = TypeKind::Int64;
+            fnRef1->richType = voidPtr;
+            fnRef1->localIndex = nextFnLocal;
+            auto nzFn = std::make_unique<HIRBinaryExpr>();
+            nzFn->type = TypeKind::Bool;
+            nzFn->richType = Type::fromTypeKind(TypeKind::Bool);
+            nzFn->op = BinaryOp::Ne;
+            nzFn->lhs = std::move(fnRef1);
+            nzFn->rhs = makeI64Const(0);
+
+            auto ifFnValid = std::make_unique<HIRIfStmt>();
+            ifFnValid->condition = std::move(nzFn);
+            auto icall = std::make_unique<HIRCallIndirectExpr>();
+            icall->type = TypeKind::Void;
+            icall->richType = Type::fromTypeKind(TypeKind::Void);
+            auto fnRef2 = std::make_unique<HIRLocalRef>();
+            fnRef2->type = TypeKind::Int64;
+            fnRef2->richType = voidPtr;
+            fnRef2->localIndex = nextFnLocal;
+            icall->calleeAddr = std::move(fnRef2);
+            auto fRef3 = std::make_unique<HIRLocalRef>();
+            fRef3->type = TypeKind::Int64;
+            fRef3->richType = voidPtr;
+            fRef3->localIndex = nextFrameLocal;
+            icall->args.push_back(std::move(fRef3));
+            icall->callArgABIs.push_back(SysVParamABI { });
+            auto esCall = std::make_unique<HIRExprStmt>();
+            esCall->expr = std::move(icall);
+            ifFnValid->thenStmts.push_back(std::move(esCall));
+
+            ifNonNull->thenStmts.push_back(std::move(ifFnValid));
+            out.push_back(std::move(ifNonNull));
+        };
+
+        // 1. Emit resume state machine helper: fn.__coro_resume(void* __coro_frame).
         {
             HIRFunction resumeFn;
             resumeFn.sourceName = resumeSym;
@@ -6097,18 +6344,20 @@ namespace {
                 return id;
             };
             auto emitPromiseCall = [&](const std::string& methodName, const Expr* argExpr, std::vector<std::unique_ptr<HIRStmt>>& out) {
-                const std::string qName = fn->promiseStructName + "::" + methodName;
-                const auto symIt = module.mangledSymbols.find(qName);
-                if (symIt == module.mangledSymbols.end()) {
+                const std::string sym = resolveMethodSym(fn->promiseStructName, methodName);
+                if (sym.empty()) {
                     return;
                 }
                 auto call = std::make_unique<HIRCallExpr>();
                 call->type = TypeKind::Void;
                 call->richType = Type::fromTypeKind(TypeKind::Void);
-                call->calleeSymbol = symIt->second;
+                call->calleeSymbol = sym;
                 call->args.push_back(makeFramePtrAt(frameSlot, promiseOff));
+                call->callArgABIs.push_back(SysVParamABI { });
                 if (argExpr != nullptr) {
-                    call->args.push_back(rs.lowerExpr(argExpr));
+                    auto loweredArg = rs.lowerExpr(argExpr);
+                    call->callArgABIs.push_back(abi.classifySysVType(loweredArg->richType, &tu));
+                    call->args.push_back(std::move(loweredArg));
                 }
                 auto es = std::make_unique<HIRExprStmt>();
                 es->expr = std::move(call);
@@ -6119,6 +6368,220 @@ namespace {
                 states[static_cast<size_t>(curId)].stmts.push_back(
                     makeFrameStore(frameSlot, stateOff, makeI64Const(targetId), 8u));
                 states[static_cast<size_t>(curId)].stmts.push_back(std::make_unique<HIRContinueStmt>());
+            };
+
+            const int64_t entryState = newState();
+            const int64_t finalSuspendState = newState();
+
+            // Emit full awaiter protocol at curId, advancing curId to resume state.
+            auto emitAwaitSequence = [&](
+                                         const std::string& awaiterStructName,
+                                         uint64_t awaiterOff,
+                                         const Type& resultRichType,
+                                         uint64_t resultSlotOff,
+                                         int64_t& curId) {
+                if (awaiterStructName == "std::suspend_never") {
+                    return;
+                }
+                const StructDecl* awaiterSd = findStructDecl(tu, awaiterStructName);
+                const FunctionDecl* readyDecl = findCoroStructMethod(awaiterSd, "await_ready");
+                const FunctionDecl* suspDecl = findCoroStructMethod(awaiterSd, "await_suspend");
+                const FunctionDecl* resumeDecl = findCoroStructMethod(awaiterSd, "await_resume");
+
+                const int64_t nextId = newState();
+                std::vector<std::unique_ptr<HIRStmt>>& curStmts = states[static_cast<size_t>(curId)].stmts;
+
+                uint32_t readyLocal = UINT32_MAX;
+                if (readyDecl != nullptr) {
+                    readyLocal = rs.declareLocal("__coro_ready", Type::fromTypeKind(TypeKind::Bool));
+                    emitMethodCallStmts(
+                        frameSlot, awaiterOff, awaiterStructName, "await_ready",
+                        { }, { }, UINT64_MAX, readyLocal, curStmts);
+                }
+
+                auto buildSuspendBranch = [&](std::vector<std::unique_ptr<HIRStmt>>& suspOut) {
+                    suspOut.push_back(makeFrameStore(frameSlot, stateOff, makeI64Const(nextId), 8u));
+                    if (suspDecl != nullptr) {
+                        std::vector<std::unique_ptr<HIRExpr>> args;
+                        std::vector<SysVParamABI> argABIs;
+                        emitHandleArg(rs, frameSlot, suspDecl, args, argABIs, suspOut);
+
+                        const Type suspRet = suspDecl->returnRichType;
+                        if (suspRet.base == BaseTypeKind::Bool && !suspRet.isPointer()) {
+                            const uint32_t boolLocal = rs.declareLocal("__coro_susp_bool", suspRet);
+                            emitMethodCallStmts(
+                                frameSlot, awaiterOff, awaiterStructName, "await_suspend",
+                                std::move(args), std::move(argABIs), UINT64_MAX, boolLocal, suspOut);
+                            auto bRef = std::make_unique<HIRLocalRef>();
+                            bRef->type = TypeKind::Bool;
+                            bRef->richType = suspRet;
+                            bRef->localIndex = boolLocal;
+                            auto ifRet = std::make_unique<HIRIfStmt>();
+                            ifRet->condition = std::move(bRef);
+                            ifRet->thenStmts.push_back(std::make_unique<HIRReturnStmt>());
+                            ifRet->elseStmts.push_back(std::make_unique<HIRContinueStmt>());
+                            suspOut.push_back(std::move(ifRet));
+                            return;
+                        }
+                        if (suspRet.base == BaseTypeKind::Struct && !suspRet.isPointer()
+                            && suspRet.structName.rfind("std::coroutine_handle", 0) == 0) {
+                            const uint64_t nextHOff = allocFrameSlot(8u);
+                            emitMethodCallStmts(
+                                frameSlot, awaiterOff, awaiterStructName, "await_suspend",
+                                std::move(args), std::move(argABIs), nextHOff, UINT32_MAX, suspOut);
+                            emitSymTransferResume(rs, frameSlot, nextHOff, suspOut);
+                            suspOut.push_back(std::make_unique<HIRReturnStmt>());
+                            return;
+                        }
+                        emitMethodCallStmts(
+                            frameSlot, awaiterOff, awaiterStructName, "await_suspend",
+                            std::move(args), std::move(argABIs), UINT64_MAX, UINT32_MAX, suspOut);
+                    }
+                    suspOut.push_back(std::make_unique<HIRReturnStmt>());
+                };
+
+                if (readyLocal != UINT32_MAX) {
+                    auto rRef = std::make_unique<HIRLocalRef>();
+                    rRef->type = TypeKind::Bool;
+                    rRef->richType = Type::fromTypeKind(TypeKind::Bool);
+                    rRef->localIndex = readyLocal;
+                    auto ifReady = std::make_unique<HIRIfStmt>();
+                    ifReady->condition = std::move(rRef);
+                    ifReady->thenStmts.push_back(makeFrameStore(frameSlot, stateOff, makeI64Const(nextId), 8u));
+                    ifReady->thenStmts.push_back(std::make_unique<HIRContinueStmt>());
+                    buildSuspendBranch(ifReady->elseStmts);
+                    curStmts.push_back(std::move(ifReady));
+                } else {
+                    buildSuspendBranch(curStmts);
+                }
+
+                // At nextId, invoke await_resume() and store result if requested.
+                if (resumeDecl != nullptr) {
+                    std::vector<std::unique_ptr<HIRStmt>>& nextStmts = states[static_cast<size_t>(nextId)].stmts;
+                    const SysVParamABI resAbi = abi.classifySysVType(resultRichType, &tu);
+                    if (resultSlotOff != UINT64_MAX && resultRichType.base != BaseTypeKind::Void) {
+                        if (resAbi.isAggregate) {
+                            emitMethodCallStmts(
+                                frameSlot, awaiterOff, awaiterStructName, "await_resume",
+                                { }, { }, resultSlotOff, UINT32_MAX, nextStmts);
+                        } else {
+                            const uint32_t resLocal = rs.declareLocal("__coro_await_res", resultRichType);
+                            emitMethodCallStmts(
+                                frameSlot, awaiterOff, awaiterStructName, "await_resume",
+                                { }, { }, UINT64_MAX, resLocal, nextStmts);
+                            auto resRef = std::make_unique<HIRLocalRef>();
+                            resRef->type = resultRichType.toTypeKind();
+                            resRef->richType = resultRichType;
+                            resRef->localIndex = resLocal;
+                            const uint8_t sz = static_cast<uint8_t>(std::max<uint64_t>(1u, resultRichType.scalarSizeBytes()));
+                            nextStmts.push_back(makeFrameStore(frameSlot, resultSlotOff, std::move(resRef), sz));
+                        }
+                    } else {
+                        emitMethodCallStmts(
+                            frameSlot, awaiterOff, awaiterStructName, "await_resume",
+                            { }, { }, UINT64_MAX, UINT32_MAX, nextStmts);
+                    }
+                }
+                curId = nextId;
+            };
+
+            auto lowerAwaitExpr = [&](const CoAwaitExpr* ca, uint64_t resultSlotOff, int64_t& curId) {
+                if (ca == nullptr || ca->operand == nullptr) {
+                    return;
+                }
+                std::string awaiterStruct = ca->operand->richType.structName;
+                const StructDecl* opSd = findStructDecl(tu, awaiterStruct);
+                const uint64_t opSz = (opSd != nullptr) ? std::max<uint64_t>(8u, opSd->sizeBytes) : 8u;
+                const uint64_t opOff = allocFrameSlot(opSz);
+
+                // Evaluate operand into frame slot opOff.
+                auto opLowered = rs.lowerExpr(ca->operand);
+                if (ca->operand->richType.base == BaseTypeKind::Struct && !ca->operand->richType.isPointer()) {
+                    Type voidPtrT { };
+                    voidPtrT.base = BaseTypeKind::Void;
+                    voidPtrT.pointerDepth = 1;
+                    const uint32_t srcPtrLocal = rs.declareLocal("__coro_op_ptr", voidPtrT);
+                    auto opAssign = std::make_unique<HIRAssignExpr>();
+                    opAssign->type = TypeKind::Int64;
+                    opAssign->richType = voidPtrT;
+                    opAssign->localIndex = srcPtrLocal;
+                    opAssign->value = std::move(opLowered);
+                    auto es = std::make_unique<HIRExprStmt>();
+                    es->expr = std::move(opAssign);
+                    states[static_cast<size_t>(curId)].stmts.push_back(std::move(es));
+
+                    for (uint64_t off = 0; off < opSz; off += 8u) {
+                        auto srcAddr = std::make_unique<HIRLocalRef>();
+                        srcAddr->type = TypeKind::Int64;
+                        srcAddr->richType = voidPtrT;
+                        srcAddr->localIndex = srcPtrLocal;
+                        std::unique_ptr<HIRExpr> loadAddr = std::move(srcAddr);
+                        if (off > 0u) {
+                            auto ptrOff = std::make_unique<HIRBinaryExpr>();
+                            ptrOff->type = TypeKind::Int64;
+                            ptrOff->richType = voidPtrT;
+                            ptrOff->op = BinaryOp::Add;
+                            ptrOff->lhs = std::move(loadAddr);
+                            ptrOff->rhs = makeI64Const(static_cast<int64_t>(off));
+                            loadAddr = std::move(ptrOff);
+                        }
+                        auto ld = std::make_unique<HIRLoadMemExpr>();
+                        ld->type = TypeKind::Int64;
+                        ld->richType.base = BaseTypeKind::UInt64;
+                        ld->address = std::move(loadAddr);
+                        ld->sizeBytes = 8u;
+                        states[static_cast<size_t>(curId)].stmts.push_back(
+                            makeFrameStore(frameSlot, opOff + off, std::move(ld), 8u));
+                    }
+                } else {
+                    states[static_cast<size_t>(curId)].stmts.push_back(
+                        makeFrameStore(frameSlot, opOff, std::move(opLowered), 8u));
+                }
+
+                uint64_t awaiterOff = opOff;
+                if (const FunctionDecl* coOp = findCoroStructMethod(opSd, "operator co_await")) {
+                    if (coOp->returnRichType.base == BaseTypeKind::Struct && !coOp->returnRichType.isPointer()) {
+                        awaiterStruct = coOp->returnRichType.structName;
+                        const StructDecl* awSd = findStructDecl(tu, awaiterStruct);
+                        const uint64_t awSz = (awSd != nullptr) ? std::max<uint64_t>(8u, awSd->sizeBytes) : 8u;
+                        awaiterOff = allocFrameSlot(awSz);
+                        emitMethodCallStmts(
+                            frameSlot, opOff, opSd->qualifiedName, "operator co_await",
+                            { }, { }, awaiterOff, UINT32_MAX, states[static_cast<size_t>(curId)].stmts);
+                    }
+                }
+
+                emitAwaitSequence(awaiterStruct, awaiterOff, ca->richType, resultSlotOff, curId);
+            };
+
+            auto lowerYieldExpr = [&](const CoYieldExpr* cy, uint64_t resultSlotOff, int64_t& curId) {
+                const FunctionDecl* yvDecl = findCoroStructMethod(promiseSd, "yield_value");
+                if (yvDecl != nullptr && yvDecl->returnRichType.base == BaseTypeKind::Struct
+                    && !yvDecl->returnRichType.isPointer()) {
+                    const std::string awStruct = yvDecl->returnRichType.structName;
+                    const StructDecl* awSd = findStructDecl(tu, awStruct);
+                    const uint64_t awSz = (awSd != nullptr) ? std::max<uint64_t>(8u, awSd->sizeBytes) : 8u;
+                    const uint64_t awOff = allocFrameSlot(awSz);
+                    std::vector<std::unique_ptr<HIRExpr>> args;
+                    std::vector<SysVParamABI> argABIs;
+                    if (cy->value != nullptr) {
+                        auto vExpr = rs.lowerExpr(cy->value);
+                        argABIs.push_back(abi.classifySysVType(vExpr->richType, &tu));
+                        args.push_back(std::move(vExpr));
+                    }
+                    emitMethodCallStmts(
+                        frameSlot, promiseOff, fn->promiseStructName, "yield_value",
+                        std::move(args), std::move(argABIs), awOff, UINT32_MAX,
+                        states[static_cast<size_t>(curId)].stmts);
+                    emitAwaitSequence(awStruct, awOff, cy->richType, resultSlotOff, curId);
+                } else {
+                    emitPromiseCall("yield_value", cy->value, states[static_cast<size_t>(curId)].stmts);
+                    const int64_t nextId = newState();
+                    states[static_cast<size_t>(curId)].stmts.push_back(
+                        makeFrameStore(frameSlot, stateOff, makeI64Const(nextId), 8u));
+                    states[static_cast<size_t>(curId)].stmts.push_back(std::make_unique<HIRReturnStmt>());
+                    curId = nextId;
+                }
             };
 
             auto buildSeq = [&](auto& self, const Stmt* s, int64_t& curId, int64_t brkId, int64_t contId, bool& term) -> void {
@@ -6136,8 +6599,16 @@ namespace {
                 }
                 if (const auto* vd = dynamic_cast<const VarDeclStmt*>(s)) {
                     const uint64_t slotOff = rs.coroFrameOffsets().at(vd->name);
+                    if (const auto* ca = dynamic_cast<const CoAwaitExpr*>(vd->initializer)) {
+                        lowerAwaitExpr(ca, slotOff, curId);
+                        return;
+                    }
+                    if (const auto* cy = dynamic_cast<const CoYieldExpr*>(vd->initializer)) {
+                        lowerYieldExpr(cy, slotOff, curId);
+                        return;
+                    }
                     if (vd->initializer != nullptr) {
-                        const uint8_t sz = static_cast<uint8_t>(vd->richType.scalarSizeBytes());
+                        const uint8_t sz = static_cast<uint8_t>(std::max<uint64_t>(1u, vd->richType.scalarSizeBytes()));
                         states[static_cast<size_t>(curId)].stmts.push_back(
                             makeFrameStore(frameSlot, slotOff, rs.lowerExpr(vd->initializer), sz));
                     }
@@ -6145,27 +6616,23 @@ namespace {
                 }
                 if (const auto* es = dynamic_cast<const ExprStmt*>(s)) {
                     if (const auto* cy = dynamic_cast<const CoYieldExpr*>(es->expr)) {
-                        emitPromiseCall("yield_value", cy->value, states[static_cast<size_t>(curId)].stmts);
-                        const int64_t nextId = newState();
-                        states[static_cast<size_t>(curId)].stmts.push_back(
-                            makeFrameStore(frameSlot, stateOff, makeI64Const(nextId), 8u));
-                        states[static_cast<size_t>(curId)].stmts.push_back(std::make_unique<HIRReturnStmt>());
-                        curId = nextId;
+                        lowerYieldExpr(cy, UINT64_MAX, curId);
                         return;
                     }
                     if (const auto* ca = dynamic_cast<const CoAwaitExpr*>(es->expr)) {
-                        auto exStmt = std::make_unique<HIRExprStmt>();
-                        exStmt->expr = rs.lowerExpr(ca->operand);
-                        states[static_cast<size_t>(curId)].stmts.push_back(std::move(exStmt));
-                        if (ca->operand != nullptr && ca->operand->richType.structName == "std::suspend_never") {
-                            return;
-                        }
-                        const int64_t nextId = newState();
-                        states[static_cast<size_t>(curId)].stmts.push_back(
-                            makeFrameStore(frameSlot, stateOff, makeI64Const(nextId), 8u));
-                        states[static_cast<size_t>(curId)].stmts.push_back(std::make_unique<HIRReturnStmt>());
-                        curId = nextId;
+                        lowerAwaitExpr(ca, UINT64_MAX, curId);
                         return;
+                    }
+                    if (const auto* bin = dynamic_cast<const BinaryExpr*>(es->expr)) {
+                        if (bin->op == BinaryOp::Assign) {
+                            if (const auto* lhsVar = dynamic_cast<const DeclRefExpr*>(bin->lhs)) {
+                                if (const auto* ca = dynamic_cast<const CoAwaitExpr*>(bin->rhs)) {
+                                    const uint64_t slotOff = rs.coroFrameOffsets().at(lhsVar->name);
+                                    lowerAwaitExpr(ca, slotOff, curId);
+                                    return;
+                                }
+                            }
+                        }
                     }
                     states[static_cast<size_t>(curId)].stmts.push_back(rs.lowerStmt(es));
                     return;
@@ -6176,9 +6643,7 @@ namespace {
                     } else {
                         emitPromiseCall("return_void", nullptr, states[static_cast<size_t>(curId)].stmts);
                     }
-                    states[static_cast<size_t>(curId)].stmts.push_back(makeFrameStore(frameSlot, 0u, makeI64Const(0), 8u));
-                    states[static_cast<size_t>(curId)].stmts.push_back(makeFrameStore(frameSlot, stateOff, makeI64Const(-1), 8u));
-                    states[static_cast<size_t>(curId)].stmts.push_back(std::make_unique<HIRReturnStmt>());
+                    emitJumpState(curId, finalSuspendState);
                     term = true;
                     return;
                 }
@@ -6301,19 +6766,119 @@ namespace {
                     }
                     emitJumpState(incrId, condId);
                     curId = afterId;
+                    return;
                 }
+                states[static_cast<size_t>(curId)].stmts.push_back(rs.lowerStmt(s));
             };
 
-            int64_t activeState = newState();
+            int64_t activeState = entryState;
             bool bodyTerm = false;
             buildSeq(buildSeq, fn->body, activeState, -1, -1, bodyTerm);
             if (!bodyTerm) {
                 emitPromiseCall("return_void", nullptr, states[static_cast<size_t>(activeState)].stmts);
-                states[static_cast<size_t>(activeState)].stmts.push_back(
-                    makeFrameStore(frameSlot, 0u, makeI64Const(0), 8u));
-                states[static_cast<size_t>(activeState)].stmts.push_back(
-                    makeFrameStore(frameSlot, stateOff, makeI64Const(-1), 8u));
-                states[static_cast<size_t>(activeState)].stmts.push_back(std::make_unique<HIRReturnStmt>());
+                emitJumpState(activeState, finalSuspendState);
+            }
+
+            // Build final_suspend state: mark done ([frame+0]=0), invoke promise.final_suspend().
+            {
+                std::vector<std::unique_ptr<HIRStmt>>& finStmts = states[static_cast<size_t>(finalSuspendState)].stmts;
+                finStmts.push_back(makeFrameStore(frameSlot, 0u, makeI64Const(0), 8u));
+                finStmts.push_back(makeFrameStore(frameSlot, stateOff, makeI64Const(-1), 8u));
+
+                const FunctionDecl* finDecl = findCoroStructMethod(promiseSd, "final_suspend");
+                if (finDecl != nullptr && finDecl->returnRichType.base == BaseTypeKind::Struct
+                    && !finDecl->returnRichType.isPointer()) {
+                    const std::string finAwName = finDecl->returnRichType.structName;
+                    const StructDecl* finAwSd = findStructDecl(tu, finAwName);
+                    const uint64_t finAwSz = (finAwSd != nullptr) ? std::max<uint64_t>(8u, finAwSd->sizeBytes) : 8u;
+                    const uint64_t finAwOff = allocFrameSlot(finAwSz);
+
+                    emitMethodCallStmts(
+                        frameSlot, promiseOff, fn->promiseStructName, "final_suspend",
+                        { }, { }, finAwOff, UINT32_MAX, finStmts);
+
+                    auto emitDestroyCall = [&](std::vector<std::unique_ptr<HIRStmt>>& dOut) {
+                        auto dCall = std::make_unique<HIRCallExpr>();
+                        dCall->type = TypeKind::Void;
+                        dCall->richType = Type::fromTypeKind(TypeKind::Void);
+                        dCall->calleeSymbol = destroySym;
+                        dCall->args.push_back(makeFramePtrAt(frameSlot, 0u));
+                        dCall->callArgABIs.push_back(SysVParamABI { });
+                        auto es = std::make_unique<HIRExprStmt>();
+                        es->expr = std::move(dCall);
+                        dOut.push_back(std::move(es));
+                        dOut.push_back(std::make_unique<HIRReturnStmt>());
+                    };
+
+                    if (finAwName == "std::suspend_never") {
+                        emitDestroyCall(finStmts);
+                    } else {
+                        const FunctionDecl* readyDecl = findCoroStructMethod(finAwSd, "await_ready");
+                        const FunctionDecl* suspDecl = findCoroStructMethod(finAwSd, "await_suspend");
+                        uint32_t finReadyLocal = UINT32_MAX;
+                        if (readyDecl != nullptr) {
+                            finReadyLocal = rs.declareLocal("__coro_fin_ready", Type::fromTypeKind(TypeKind::Bool));
+                            emitMethodCallStmts(
+                                frameSlot, finAwOff, finAwName, "await_ready",
+                                { }, { }, UINT64_MAX, finReadyLocal, finStmts);
+                        }
+
+                        auto buildFinSuspend = [&](std::vector<std::unique_ptr<HIRStmt>>& sOut) {
+                            if (suspDecl != nullptr) {
+                                std::vector<std::unique_ptr<HIRExpr>> args;
+                                std::vector<SysVParamABI> argABIs;
+                                emitHandleArg(rs, frameSlot, suspDecl, args, argABIs, sOut);
+                                const Type suspRet = suspDecl->returnRichType;
+                                if (suspRet.base == BaseTypeKind::Bool && !suspRet.isPointer()) {
+                                    const uint32_t bLocal = rs.declareLocal("__coro_fin_bool", suspRet);
+                                    emitMethodCallStmts(
+                                        frameSlot, finAwOff, finAwName, "await_suspend",
+                                        std::move(args), std::move(argABIs), UINT64_MAX, bLocal, sOut);
+                                    auto bRef = std::make_unique<HIRLocalRef>();
+                                    bRef->type = TypeKind::Bool;
+                                    bRef->richType = suspRet;
+                                    bRef->localIndex = bLocal;
+                                    auto ifRet = std::make_unique<HIRIfStmt>();
+                                    ifRet->condition = std::move(bRef);
+                                    ifRet->thenStmts.push_back(std::make_unique<HIRReturnStmt>());
+                                    emitDestroyCall(ifRet->elseStmts);
+                                    sOut.push_back(std::move(ifRet));
+                                    return;
+                                }
+                                if (suspRet.base == BaseTypeKind::Struct && !suspRet.isPointer()
+                                    && suspRet.structName.rfind("std::coroutine_handle", 0) == 0) {
+                                    const uint64_t nextHOff = allocFrameSlot(8u);
+                                    emitMethodCallStmts(
+                                        frameSlot, finAwOff, finAwName, "await_suspend",
+                                        std::move(args), std::move(argABIs), nextHOff, UINT32_MAX, sOut);
+                                    emitSymTransferResume(rs, frameSlot, nextHOff, sOut);
+                                    sOut.push_back(std::make_unique<HIRReturnStmt>());
+                                    return;
+                                }
+                                emitMethodCallStmts(
+                                    frameSlot, finAwOff, finAwName, "await_suspend",
+                                    std::move(args), std::move(argABIs), UINT64_MAX, UINT32_MAX, sOut);
+                            }
+                            sOut.push_back(std::make_unique<HIRReturnStmt>());
+                        };
+
+                        if (finReadyLocal != UINT32_MAX) {
+                            auto rRef = std::make_unique<HIRLocalRef>();
+                            rRef->type = TypeKind::Bool;
+                            rRef->richType = Type::fromTypeKind(TypeKind::Bool);
+                            rRef->localIndex = finReadyLocal;
+                            auto ifFinReady = std::make_unique<HIRIfStmt>();
+                            ifFinReady->condition = std::move(rRef);
+                            emitDestroyCall(ifFinReady->thenStmts);
+                            buildFinSuspend(ifFinReady->elseStmts);
+                            finStmts.push_back(std::move(ifFinReady));
+                        } else {
+                            buildFinSuspend(finStmts);
+                        }
+                    }
+                } else {
+                    finStmts.push_back(std::make_unique<HIRReturnStmt>());
+                }
             }
 
             // Build dispatch loop: while (true) { cur = frame[stateOff]; if (cur == 0) ... else return; }
@@ -6358,12 +6923,113 @@ namespace {
                 ifCase->elseStmts.push_back(std::move(dispatchChain));
                 dispatchChain = std::move(ifCase);
             }
-            loop->body.push_back(std::move(dispatchChain));
+
+            // [ISO/IEC 14882:2024 §9.5.4] Wrap body dispatch in try/catch(...) -> promise.unhandled_exception() when TU throws.
+            const std::string unhandSym = resolveMethodSym(fn->promiseStructName, "unhandled_exception");
+            if (!unhandSym.empty() && tuHasThrowExpr(tu)) {
+                auto tryNode = std::make_unique<HIRTryStmt>();
+                tryNode->tryBody.push_back(std::move(dispatchChain));
+
+                CompoundStmt emptyCatchBody;
+                CatchClause catchAll;
+                catchAll.isCatchAll = true;
+                catchAll.body = &emptyCatchBody;
+                HIRCatchHandler handler = rs.lowerCatchClause(catchAll, false);
+                // Insert promise.unhandled_exception() inside the __cxa_end_catch RAII wrapper.
+                auto uhCall = std::make_unique<HIRCallExpr>();
+                uhCall->type = TypeKind::Void;
+                uhCall->richType = Type::fromTypeKind(TypeKind::Void);
+                uhCall->calleeSymbol = unhandSym;
+                uhCall->args.push_back(makeFramePtrAt(frameSlot, promiseOff));
+                uhCall->callArgABIs.push_back(SysVParamABI { });
+                auto uhEs = std::make_unique<HIRExprStmt>();
+                uhEs->expr = std::move(uhCall);
+                if (!handler.body.empty()) {
+                    if (auto* cw = dynamic_cast<HIRTryStmt*>(handler.body[0].get())) {
+                        cw->tryBody.push_back(std::move(uhEs));
+                    } else {
+                        handler.body.insert(handler.body.begin(), std::move(uhEs));
+                    }
+                } else {
+                    handler.body.push_back(std::move(uhEs));
+                }
+                handler.body.push_back(makeFrameStore(frameSlot, stateOff, makeI64Const(finalSuspendState), 8u));
+                handler.body.push_back(std::make_unique<HIRContinueStmt>());
+                tryNode->handlers.push_back(std::move(handler));
+                loop->body.push_back(std::move(tryNode));
+            } else {
+                loop->body.push_back(std::move(dispatchChain));
+            }
             resumeFn.body.push_back(std::move(loop));
             module.functions.push_back(std::move(resumeFn));
         }
 
-        // 3. Emit coroutine entry ramp function allocating and initializing the frame.
+        const uint64_t frameSize = ((cursor + 15u) / 16u) * 16u;
+
+        // 2. Emit destroy helper: clear [frame+0], call promise.~promise_type(), and deallocate via _ZdlPv.
+        {
+            HIRFunction destroyFn;
+            destroyFn.sourceName = destroySym;
+            destroyFn.symbolName = destroySym;
+            destroyFn.returnType = TypeKind::Void;
+            destroyFn.returnRichType = Type::fromTypeKind(TypeKind::Void);
+            destroyFn.hasBody = true;
+            Type voidPtr { };
+            voidPtr.base = BaseTypeKind::Void;
+            voidPtr.pointerDepth = 1;
+            destroyFn.paramTypes.push_back(TypeKind::Int64);
+            destroyFn.paramRichTypes.push_back(voidPtr);
+            destroyFn.localTypes.push_back(TypeKind::Int64);
+            destroyFn.localRichTypes.push_back(voidPtr);
+            destroyFn.localSizes.push_back(8u);
+
+            auto fRef = std::make_unique<HIRLocalRef>();
+            fRef->type = TypeKind::Int64;
+            fRef->richType = voidPtr;
+            fRef->localIndex = 0u;
+            auto isNull = std::make_unique<HIRBinaryExpr>();
+            isNull->type = TypeKind::Bool;
+            isNull->richType = Type::fromTypeKind(TypeKind::Bool);
+            isNull->op = BinaryOp::Eq;
+            isNull->lhs = std::move(fRef);
+            isNull->rhs = makeI64Const(0);
+            auto nullGuard = std::make_unique<HIRIfStmt>();
+            nullGuard->condition = std::move(isNull);
+            nullGuard->thenStmts.push_back(std::make_unique<HIRReturnStmt>());
+            destroyFn.body.push_back(std::move(nullGuard));
+
+            destroyFn.body.push_back(makeFrameStore(0u, 0u, makeI64Const(0), 8u));
+
+            if (promiseSd != nullptr && promiseSd->hasDestructor && promiseSd->destructor != nullptr) {
+                auto dtorCall = std::make_unique<HIRCallExpr>();
+                dtorCall->type = TypeKind::Void;
+                dtorCall->richType = Type::fromTypeKind(TypeKind::Void);
+                dtorCall->calleeSymbol = abi.mangleDtorSymbol(*promiseSd->destructor, CtorDtorVariant::Complete);
+                dtorCall->args.push_back(makeFramePtrAt(0u, promiseOff));
+                dtorCall->callArgABIs.push_back(SysVParamABI { });
+                auto es = std::make_unique<HIRExprStmt>();
+                es->expr = std::move(dtorCall);
+                destroyFn.body.push_back(std::move(es));
+            }
+
+            auto freeCall = std::make_unique<HIRCallExpr>();
+            freeCall->type = TypeKind::Void;
+            freeCall->richType = Type::fromTypeKind(TypeKind::Void);
+            freeCall->calleeSymbol = "_ZdlPv";
+            auto fArg = std::make_unique<HIRLocalRef>();
+            fArg->type = TypeKind::Int64;
+            fArg->richType = voidPtr;
+            fArg->localIndex = 0u;
+            freeCall->args.push_back(std::move(fArg));
+            freeCall->callArgABIs.push_back(SysVParamABI { });
+            auto freeStmt = std::make_unique<HIRExprStmt>();
+            freeStmt->expr = std::move(freeCall);
+            destroyFn.body.push_back(std::move(freeStmt));
+            destroyFn.body.push_back(std::make_unique<HIRReturnStmt>());
+            module.functions.push_back(std::move(destroyFn));
+        }
+
+        // 3. Emit coroutine entry ramp function heap-allocating and initializing the frame.
         {
             HIRFunction hirFn;
             hirFn.sourceName = fn->name;
@@ -6411,75 +7077,21 @@ namespace {
             Type voidPtr { };
             voidPtr.base = BaseTypeKind::Void;
             voidPtr.pointerDepth = 1;
-            Type u64Type { };
-            u64Type.base = BaseTypeKind::UInt64;
-            const uint32_t offSlot = es.declareLocal("__coro_alloc_off", u64Type);
             const uint32_t frameSlot = es.declareLocal("__coro_entry_frame", voidPtr);
             const uint32_t retSlot = es.declareLocal("__coro_ret_obj", fn->returnRichType);
 
-            // Bump allocate from __posixcc_coro_pool using __posixcc_coro_off.
-            auto offGAddr = std::make_unique<HIRGlobalAddrExpr>();
-            offGAddr->type = TypeKind::Int64;
-            offGAddr->richType.base = BaseTypeKind::UInt64;
-            offGAddr->symbolName = "__posixcc_coro_off";
-            auto loadOff = std::make_unique<HIRLoadMemExpr>();
-            loadOff->type = TypeKind::Int64;
-            loadOff->richType.base = BaseTypeKind::UInt64;
-            loadOff->address = std::move(offGAddr);
-            loadOff->sizeBytes = 8u;
-            loadOff->isSigned = false;
-            auto assignOff = std::make_unique<HIRAssignExpr>();
-            assignOff->type = TypeKind::Int64;
-            assignOff->richType.base = BaseTypeKind::UInt64;
-            assignOff->localIndex = offSlot;
-            assignOff->value = std::move(loadOff);
-            auto assignOffStmt = std::make_unique<HIRExprStmt>();
-            assignOffStmt->expr = std::move(assignOff);
-            hirFn.body.push_back(std::move(assignOffStmt));
-
-            auto offGAddr2 = std::make_unique<HIRGlobalAddrExpr>();
-            offGAddr2->type = TypeKind::Int64;
-            offGAddr2->richType.base = BaseTypeKind::UInt64;
-            offGAddr2->symbolName = "__posixcc_coro_off";
-            auto curOffRef = std::make_unique<HIRLocalRef>();
-            curOffRef->type = TypeKind::Int64;
-            curOffRef->richType.base = BaseTypeKind::UInt64;
-            curOffRef->localIndex = offSlot;
-            auto nextOffExpr = std::make_unique<HIRBinaryExpr>();
-            nextOffExpr->type = TypeKind::Int64;
-            nextOffExpr->richType.base = BaseTypeKind::UInt64;
-            nextOffExpr->op = BinaryOp::Add;
-            nextOffExpr->lhs = std::move(curOffRef);
-            nextOffExpr->rhs = makeI64Const(static_cast<int64_t>(frameSize));
-            auto storeNextOff = std::make_unique<HIRStoreMemExpr>();
-            storeNextOff->type = TypeKind::Int64;
-            storeNextOff->richType.base = BaseTypeKind::UInt64;
-            storeNextOff->address = std::move(offGAddr2);
-            storeNextOff->value = std::move(nextOffExpr);
-            storeNextOff->sizeBytes = 8u;
-            auto storeOffStmt = std::make_unique<HIRExprStmt>();
-            storeOffStmt->expr = std::move(storeNextOff);
-            hirFn.body.push_back(std::move(storeOffStmt));
-
-            auto poolAddr = std::make_unique<HIRGlobalAddrExpr>();
-            poolAddr->type = TypeKind::Int64;
-            poolAddr->richType.base = BaseTypeKind::UInt64;
-            poolAddr->symbolName = "__posixcc_coro_pool";
-            auto curOffRef2 = std::make_unique<HIRLocalRef>();
-            curOffRef2->type = TypeKind::Int64;
-            curOffRef2->richType.base = BaseTypeKind::UInt64;
-            curOffRef2->localIndex = offSlot;
-            auto framePtrExpr = std::make_unique<HIRBinaryExpr>();
-            framePtrExpr->type = TypeKind::Int64;
-            framePtrExpr->richType = voidPtr;
-            framePtrExpr->op = BinaryOp::Add;
-            framePtrExpr->lhs = std::move(poolAddr);
-            framePtrExpr->rhs = std::move(curOffRef2);
+            // Heap-allocate coroutine frame via _Znwm(frameSize).
+            auto allocCall = std::make_unique<HIRCallExpr>();
+            allocCall->type = TypeKind::Int64;
+            allocCall->richType = voidPtr;
+            allocCall->calleeSymbol = "_Znwm";
+            allocCall->args.push_back(makeI64Const(static_cast<int64_t>(frameSize)));
+            allocCall->callArgABIs.push_back(SysVParamABI { });
             auto assignFrame = std::make_unique<HIRAssignExpr>();
             assignFrame->type = TypeKind::Int64;
             assignFrame->richType = voidPtr;
             assignFrame->localIndex = frameSlot;
-            assignFrame->value = std::move(framePtrExpr);
+            assignFrame->value = std::move(allocCall);
             auto assignFrameStmt = std::make_unique<HIRExprStmt>();
             assignFrameStmt->expr = std::move(assignFrame);
             hirFn.body.push_back(std::move(assignFrameStmt));
@@ -6508,6 +7120,7 @@ namespace {
                 call->richType = Type::fromTypeKind(TypeKind::Void);
                 call->calleeSymbol = ctorIt->second;
                 call->args.push_back(makeFramePtrAt(frameSlot, promiseOff));
+                call->callArgABIs.push_back(SysVParamABI { });
                 auto esStmt = std::make_unique<HIRExprStmt>();
                 esStmt->expr = std::move(call);
                 hirFn.body.push_back(std::move(esStmt));
@@ -6520,19 +7133,20 @@ namespace {
                 paramRef->type = hirFn.paramTypes[i + paramSlotBase];
                 paramRef->richType = hirFn.paramRichTypes[i + paramSlotBase];
                 paramRef->localIndex = static_cast<uint32_t>(i + paramSlotBase);
-                const uint8_t sz = static_cast<uint8_t>(hirFn.paramRichTypes[i + paramSlotBase].scalarSizeBytes());
+                const uint8_t sz = static_cast<uint8_t>(std::max<uint64_t>(1u, hirFn.paramRichTypes[i + paramSlotBase].scalarSizeBytes()));
                 hirFn.body.push_back(makeFrameStore(frameSlot, paramOffsets[i], std::move(paramRef), sz));
             }
 
             // Call promise.get_return_object().
-            if (const auto groIt = module.mangledSymbols.find(fn->promiseStructName + "::get_return_object");
-                groIt != module.mangledSymbols.end()) {
+            const std::string groSym = resolveMethodSym(fn->promiseStructName, "get_return_object");
+            if (!groSym.empty()) {
                 auto call = std::make_unique<HIRCallExpr>();
                 call->type = fn->returnType;
                 call->richType = fn->returnRichType;
                 call->callReturnABI = hirFn.returnABI;
-                call->calleeSymbol = groIt->second;
+                call->calleeSymbol = groSym;
                 call->args.push_back(makeFramePtrAt(frameSlot, promiseOff));
+                call->callArgABIs.push_back(SysVParamABI { });
                 if (hirFn.returnABI.isAggregate) {
                     if (hirFn.returnABI.isMemory) {
                         auto sretRef = std::make_unique<HIRLocalRef>();
@@ -6562,30 +7176,129 @@ namespace {
                 }
             }
 
-            // Evaluate initial_suspend; resume immediately if it returns std::suspend_never.
-            const std::string initSuspName = fn->promiseStructName + "::initial_suspend";
-            if (const auto isIt = module.mangledSymbols.find(initSuspName);
-                isIt != module.mangledSymbols.end()) {
-                const FunctionDecl* initDecl = findFunctionDecl(tu, initSuspName);
-                auto call = std::make_unique<HIRCallExpr>();
-                call->type = TypeKind::Int64;
-                call->richType = (initDecl != nullptr) ? initDecl->returnRichType : Type::fromTypeKind(TypeKind::Int64);
-                call->calleeSymbol = isIt->second;
-                call->args.push_back(makeFramePtrAt(frameSlot, promiseOff));
-                auto esStmt = std::make_unique<HIRExprStmt>();
-                esStmt->expr = std::move(call);
-                hirFn.body.push_back(std::move(esStmt));
+            // Evaluate initial_suspend(); resume immediately when await_ready() is true or await_suspend() returns false.
+            const FunctionDecl* initDecl = findCoroStructMethod(promiseSd, "initial_suspend");
+            if (initDecl != nullptr && initDecl->returnRichType.base == BaseTypeKind::Struct
+                && !initDecl->returnRichType.isPointer()) {
+                const std::string initAwName = initDecl->returnRichType.structName;
+                const StructDecl* initAwSd = findStructDecl(tu, initAwName);
+                const uint64_t initAwSz = (initAwSd != nullptr) ? std::max<uint64_t>(8u, initAwSd->sizeBytes) : 8u;
+                const uint32_t initAwLocal = es.declareLocal("__coro_init_aw", initDecl->returnRichType);
 
-                if (initDecl != nullptr && initDecl->returnRichType.structName == "std::suspend_never") {
+                const std::string initSym = resolveMethodSym(fn->promiseStructName, "initial_suspend");
+                if (!initSym.empty()) {
+                    auto isCall = std::make_unique<HIRCallExpr>();
+                    isCall->type = initDecl->returnRichType.toTypeKind();
+                    isCall->richType = initDecl->returnRichType;
+                    isCall->callReturnABI = toAggABI(abi.classifySysVType(initDecl->returnRichType, &tu));
+                    isCall->calleeSymbol = initSym;
+                    isCall->args.push_back(makeFramePtrAt(frameSlot, promiseOff));
+                    isCall->callArgABIs.push_back(SysVParamABI { });
+                    if (isCall->callReturnABI.isAggregate) {
+                        auto awAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                        awAddr->type = TypeKind::Int64;
+                        awAddr->richType.base = BaseTypeKind::UInt64;
+                        awAddr->localIndex = initAwLocal;
+                        isCall->aggRetDest = std::move(awAddr);
+                    }
+                    auto esStmt = std::make_unique<HIRExprStmt>();
+                    esStmt->expr = std::move(isCall);
+                    hirFn.body.push_back(std::move(esStmt));
+                }
+
+                auto emitRampResume = [&](std::vector<std::unique_ptr<HIRStmt>>& rOut) {
                     auto resCall = std::make_unique<HIRCallExpr>();
                     resCall->type = TypeKind::Void;
                     resCall->richType = Type::fromTypeKind(TypeKind::Void);
                     resCall->calleeSymbol = resumeSym;
                     resCall->args.push_back(makeFramePtrAt(frameSlot, 0u));
+                    resCall->callArgABIs.push_back(SysVParamABI { });
                     auto resStmt = std::make_unique<HIRExprStmt>();
                     resStmt->expr = std::move(resCall);
-                    hirFn.body.push_back(std::move(resStmt));
+                    rOut.push_back(std::move(resStmt));
+                };
+
+                if (initAwName == "std::suspend_never") {
+                    emitRampResume(hirFn.body);
+                } else {
+                    const FunctionDecl* readyDecl = findCoroStructMethod(initAwSd, "await_ready");
+                    const FunctionDecl* suspDecl = findCoroStructMethod(initAwSd, "await_suspend");
+                    const std::string readySym = resolveMethodSym(initAwName, "await_ready");
+                    const std::string suspSym = resolveMethodSym(initAwName, "await_suspend");
+                    if (readyDecl != nullptr && !readySym.empty()) {
+                        const uint32_t rLocal = es.declareLocal("__coro_init_ready", Type::fromTypeKind(TypeKind::Bool));
+                        auto rCall = std::make_unique<HIRCallExpr>();
+                        rCall->type = TypeKind::Bool;
+                        rCall->richType = Type::fromTypeKind(TypeKind::Bool);
+                        rCall->calleeSymbol = readySym;
+                        auto awAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                        awAddr->type = TypeKind::Int64;
+                        awAddr->richType.base = BaseTypeKind::UInt64;
+                        awAddr->localIndex = initAwLocal;
+                        rCall->args.push_back(std::move(awAddr));
+                        rCall->callArgABIs.push_back(SysVParamABI { });
+                        auto rAssign = std::make_unique<HIRAssignExpr>();
+                        rAssign->type = TypeKind::Bool;
+                        rAssign->richType = Type::fromTypeKind(TypeKind::Bool);
+                        rAssign->localIndex = rLocal;
+                        rAssign->value = std::move(rCall);
+                        auto rEs = std::make_unique<HIRExprStmt>();
+                        rEs->expr = std::move(rAssign);
+                        hirFn.body.push_back(std::move(rEs));
+
+                        auto rRef = std::make_unique<HIRLocalRef>();
+                        rRef->type = TypeKind::Bool;
+                        rRef->richType = Type::fromTypeKind(TypeKind::Bool);
+                        rRef->localIndex = rLocal;
+                        auto ifReady = std::make_unique<HIRIfStmt>();
+                        ifReady->condition = std::move(rRef);
+                        emitRampResume(ifReady->thenStmts);
+
+                        if (suspDecl != nullptr && !suspSym.empty()) {
+                            std::vector<std::unique_ptr<HIRExpr>> sArgs;
+                            std::vector<SysVParamABI> sABIs;
+                            auto awAddr2 = std::make_unique<HIRAddrOfLocalExpr>();
+                            awAddr2->type = TypeKind::Int64;
+                            awAddr2->richType.base = BaseTypeKind::UInt64;
+                            awAddr2->localIndex = initAwLocal;
+                            sArgs.push_back(std::move(awAddr2));
+                            sABIs.push_back(SysVParamABI { });
+                            emitHandleArg(es, frameSlot, suspDecl, sArgs, sABIs, ifReady->elseStmts);
+                            auto sCall = std::make_unique<HIRCallExpr>();
+                            sCall->type = suspDecl->returnRichType.toTypeKind();
+                            sCall->richType = suspDecl->returnRichType;
+                            sCall->callReturnABI = toAggABI(abi.classifySysVType(suspDecl->returnRichType, &tu));
+                            sCall->calleeSymbol = suspSym;
+                            sCall->args = std::move(sArgs);
+                            sCall->callArgABIs = std::move(sABIs);
+                            if (suspDecl->returnRichType.base == BaseTypeKind::Bool && !suspDecl->returnRichType.isPointer()) {
+                                const uint32_t bLocal = es.declareLocal("__coro_init_b", Type::fromTypeKind(TypeKind::Bool));
+                                auto bAssign = std::make_unique<HIRAssignExpr>();
+                                bAssign->type = TypeKind::Bool;
+                                bAssign->richType = Type::fromTypeKind(TypeKind::Bool);
+                                bAssign->localIndex = bLocal;
+                                bAssign->value = std::move(sCall);
+                                auto bEs = std::make_unique<HIRExprStmt>();
+                                bEs->expr = std::move(bAssign);
+                                ifReady->elseStmts.push_back(std::move(bEs));
+                                auto bRef = std::make_unique<HIRLocalRef>();
+                                bRef->type = TypeKind::Bool;
+                                bRef->richType = Type::fromTypeKind(TypeKind::Bool);
+                                bRef->localIndex = bLocal;
+                                auto ifNotSusp = std::make_unique<HIRIfStmt>();
+                                ifNotSusp->condition = std::move(bRef);
+                                emitRampResume(ifNotSusp->elseStmts);
+                                ifReady->elseStmts.push_back(std::move(ifNotSusp));
+                            } else {
+                                auto sEs = std::make_unique<HIRExprStmt>();
+                                sEs->expr = std::move(sCall);
+                                ifReady->elseStmts.push_back(std::move(sEs));
+                            }
+                        }
+                        hirFn.body.push_back(std::move(ifReady));
+                    }
                 }
+                (void)initAwSz;
             }
 
             auto retStmt = std::make_unique<HIRReturnStmt>();

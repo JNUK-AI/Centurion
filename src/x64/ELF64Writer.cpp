@@ -1129,11 +1129,67 @@ std::vector<uint8_t> ELF64Writer::writeExecutable(const EncodedModule& encoded, 
         return { };
     }
 
+    std::vector<uint8_t> textBytes = encoded.textBytes;
+    std::unordered_map<std::string, uint64_t> symOffsets = encoded.symbolOffsets;
+    bool needNew = false;
+    bool needDelete = false;
+    for (const X64Relocation& rel : encoded.relocations) {
+        if (rel.symbolName == "_Znwm" && !symOffsets.contains("_Znwm")) {
+            needNew = true;
+        } else if (rel.symbolName == "_ZdlPv" && !symOffsets.contains("_ZdlPv")) {
+            needDelete = true;
+        }
+    }
+    if (needNew) {
+        while ((textBytes.size() & 15u) != 0u) {
+            textBytes.push_back(0x90u);
+        }
+        symOffsets["_Znwm"] = textBytes.size();
+        // [System V AMD64 ABI] Minimal sovereign mmap-backed ::operator new(size_t) for StaticExecutable.
+        const uint8_t newStub[] = {
+            0x48u, 0x8Du, 0x77u, 0x10u, // lea rsi, [rdi + 16]
+            0x56u, // push rsi
+            0x31u, 0xFFu, // xor edi, edi
+            0xBAu, 0x03u, 0x00u, 0x00u, 0x00u, // mov edx, 3 (PROT_READ|PROT_WRITE)
+            0x41u, 0xBAu, 0x22u, 0x00u, 0x00u, 0x00u, // mov r10d, 0x22 (MAP_PRIVATE|MAP_ANON)
+            0x49u, 0xC7u, 0xC0u, 0xFFu, 0xFFu, 0xFFu, 0xFFu, // mov r8, -1
+            0x45u, 0x31u, 0xC9u, // xor r9d, r9d
+            0xB8u, 0x09u, 0x00u, 0x00u, 0x00u, // mov eax, 9 (SYS_mmap)
+            0x0Fu, 0x05u, // syscall
+            0x5Eu, // pop rsi
+            0x48u, 0x85u, 0xC0u, // test rax, rax
+            0x78u, 0x08u, // js +8
+            0x48u, 0x89u, 0x30u, // mov [rax], rsi
+            0x48u, 0x83u, 0xC0u, 0x10u, // add rax, 16
+            0xC3u, // ret
+            0x31u, 0xC0u, // xor eax, eax
+            0xC3u // ret
+        };
+        textBytes.insert(textBytes.end(), std::begin(newStub), std::end(newStub));
+    }
+    if (needDelete) {
+        while ((textBytes.size() & 15u) != 0u) {
+            textBytes.push_back(0x90u);
+        }
+        symOffsets["_ZdlPv"] = textBytes.size();
+        // [System V AMD64 ABI] Minimal sovereign munmap-backed ::operator delete(void*) for StaticExecutable.
+        const uint8_t delStub[] = {
+            0x48u, 0x85u, 0xFFu, // test rdi, rdi
+            0x74u, 0x0Eu, // jz +14
+            0x48u, 0x83u, 0xEFu, 0x10u, // sub rdi, 16
+            0x48u, 0x8Bu, 0x37u, // mov rsi, [rdi]
+            0xB8u, 0x0Bu, 0x00u, 0x00u, 0x00u, // mov eax, 11 (SYS_munmap)
+            0x0Fu, 0x05u, // syscall
+            0xC3u // ret
+        };
+        textBytes.insert(textBytes.end(), std::begin(delStub), std::end(delStub));
+    }
+
     constexpr uint64_t kBaseVaddr = 0x400000u;
     constexpr uint64_t kStartOffset = 0x80u;
     constexpr uint64_t kTextOffset = 0x90u;
 
-    const uint64_t afterText = kTextOffset + encoded.textBytes.size();
+    const uint64_t afterText = kTextOffset + textBytes.size();
     const uint64_t rodataOff = (afterText + 7u) & ~7u;
     const uint64_t afterRodata = rodataOff + encoded.rodataBytes.size();
     const uint64_t dataOff = (afterRodata + 7u) & ~7u;
@@ -1141,7 +1197,7 @@ std::vector<uint8_t> ELF64Writer::writeExecutable(const EncodedModule& encoded, 
     const uint64_t bssOff = (filesz + 7u) & ~7u;
     const uint64_t memsz = bssOff + encoded.bssSizeBytes;
 
-    std::unordered_map<std::string, uint64_t> localOffsets = encoded.symbolOffsets;
+    std::unordered_map<std::string, uint64_t> localOffsets = symOffsets;
     for (auto& kv : localOffsets) {
         kv.second += kTextOffset;
     }
@@ -1203,7 +1259,7 @@ std::vector<uint8_t> ELF64Writer::writeExecutable(const EncodedModule& encoded, 
         elf.push_back(0x90u);
     }
 
-    elf.insert(elf.end(), encoded.textBytes.begin(), encoded.textBytes.end());
+    elf.insert(elf.end(), textBytes.begin(), textBytes.end());
     while (elf.size() < rodataOff) {
         elf.push_back(0u);
     }

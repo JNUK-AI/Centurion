@@ -1,15 +1,15 @@
 # Open-Source C++23 Conformance Scorecard (Layer 1 + Layer 2)
 
-- **Generated (UTC):** 2026-12-15 08:56:05 UTC
-- **Git SHA:** `d5e5125`
+- **Generated (UTC):** 2026-12-15 09:47:46 UTC
+- **Git SHA:** `019c589`
 - **Compiler:** `/home/jon/Documents/Code/JNUKAi/standard/build/posixcc`
-- **Overall Evaluated:** 642 / 5685 (11.29%) | Positive Pass: 284 / 4642 (6.12%) | Negative Pass: 358 / 1043 (34.32%) | XFAIL: 5043 | Regressions: 0 | Crashes: 0 | Skipped: 91
+- **Overall Evaluated:** 644 / 5685 (11.33%) | Positive Pass: 285 / 4642 (6.14%) | Negative Pass: 359 / 1043 (34.42%) | XFAIL: 5041 | Regressions: 0 | Crashes: 0 | Skipped: 91
 
 ## Suite Summary
 
 | Suite | Evaluated | Passed | Pass % | Positive Pass | Negative Pass | XFAIL | Regressions | Crashes | Timeouts | Skipped |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `clang-cxx` | 872 | 200 | 22.94% | 89/242 (36.78%) | 111/630 (17.62%) | 672 | 0 | 0 | 0 | 22 |
+| `clang-cxx` | 872 | 202 | 23.17% | 90/242 (37.19%) | 112/630 (17.78%) | 670 | 0 | 0 | 0 | 22 |
 | `gcc-cpp23` | 223 | 64 | 28.70% | 41/142 (28.87%) | 23/81 (28.40%) | 159 | 0 | 0 | 0 | 17 |
 | `libcxx-stdlib[host-header-audit]` | 2295 | 264 | 11.50% | 122/2129 (5.73%) | 142/166 (85.54%) | 2031 | 0 | 0 | 0 | 26 |
 | `libcxx-stdlib[posixcc]` | 2295 | 114 | 4.97% | 32/2129 (1.50%) | 82/166 (49.40%) | 2181 | 0 | 0 | 0 | 26 |
@@ -31,7 +31,7 @@
 | `except` | 21 | 1 | 4.76% | 1/6 (16.67%) | 0/15 (0.00%) | 20 | 0 | 0 |
 | `expr` | 100 | 26 | 26.00% | 7/22 (31.82%) | 19/78 (24.36%) | 74 | 0 | 0 |
 | `lex` | 23 | 9 | 39.13% | 2/9 (22.22%) | 7/14 (50.00%) | 14 | 0 | 0 |
-| `module` | 19 | 1 | 5.26% | 0/9 (0.00%) | 1/10 (10.00%) | 18 | 0 | 11 |
+| `module` | 19 | 3 | 15.79% | 1/9 (11.11%) | 2/10 (20.00%) | 16 | 0 | 11 |
 | `over` | 57 | 13 | 22.81% | 9/15 (60.00%) | 4/42 (9.52%) | 44 | 0 | 0 |
 | `special` | 45 | 12 | 26.67% | 5/14 (35.71%) | 7/31 (22.58%) | 33 | 0 | 0 |
 | `stmt.stmt` | 9 | 3 | 33.33% | 0/1 (0.00%) | 3/8 (37.50%) | 6 | 0 | 1 |

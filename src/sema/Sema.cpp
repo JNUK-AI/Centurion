@@ -1363,6 +1363,14 @@ bool Sema::analyzeFunction(FunctionDecl* func)
             }
         }
         if (pit == structs_.end()) {
+            const std::string traitsAlias = "std::coroutine_traits<" + func->returnRichType.structName + ">::promise_type";
+            const auto tait = aliases_.find(traitsAlias);
+            if (tait != aliases_.end() && tait->second.base == BaseTypeKind::Struct) {
+                promiseName = tait->second.structName;
+                pit = structs_.find(promiseName);
+            }
+        }
+        if (pit == structs_.end()) {
             diagnostics_.emitError(DiagnosticId::InvalidCoroutine, func->location, func->returnRichType.structName);
             return false;
         }
@@ -2354,8 +2362,30 @@ bool Sema::analyzeExpr(Expr* expr)
         if (cy->value != nullptr && !analyzeExpr(cy->value)) {
             return false;
         }
-        cy->richType = Type::fromTypeKind(TypeKind::Void);
-        cy->inferredType = TypeKind::Void;
+        // [ISO/IEC 14882:2024 §7.6.17] co_yield e is equivalent to co_await p.yield_value(e).
+        Type resultType = Type::fromTypeKind(TypeKind::Void);
+        if (activeFuncDecl_ != nullptr && !activeFuncDecl_->promiseStructName.empty()) {
+            const auto pit = structs_.find(activeFuncDecl_->promiseStructName);
+            if (pit != structs_.end() && pit->second != nullptr) {
+                for (const FunctionDecl* m : pit->second->methods) {
+                    if (m != nullptr && m->name == "yield_value" && m->returnRichType.base == BaseTypeKind::Struct
+                        && !m->returnRichType.isPointer()) {
+                        const auto ait = structs_.find(m->returnRichType.structName);
+                        if (ait != structs_.end() && ait->second != nullptr) {
+                            for (const FunctionDecl* am : ait->second->methods) {
+                                if (am != nullptr && am->name == "await_resume") {
+                                    resultType = am->returnRichType;
+                                    break;
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        cy->richType = resultType;
+        cy->inferredType = resultType.toTypeKind();
         return true;
     }
 
@@ -2363,8 +2393,33 @@ bool Sema::analyzeExpr(Expr* expr)
         if (ca->operand != nullptr && !analyzeExpr(ca->operand)) {
             return false;
         }
-        ca->richType = Type::fromTypeKind(TypeKind::Void);
-        ca->inferredType = TypeKind::Void;
+        // [ISO/IEC 14882:2024 §7.6.2.4] Resolve awaiter via operator co_await if present, then await_resume().
+        Type resultType = Type::fromTypeKind(TypeKind::Void);
+        if (ca->operand != nullptr && ca->operand->richType.base == BaseTypeKind::Struct
+            && !ca->operand->richType.isPointer()) {
+            std::string awaiterName = ca->operand->richType.structName;
+            auto ait = structs_.find(awaiterName);
+            if (ait != structs_.end() && ait->second != nullptr) {
+                for (const FunctionDecl* m : ait->second->methods) {
+                    if (m != nullptr && m->name == "operator co_await" && m->returnRichType.base == BaseTypeKind::Struct
+                        && !m->returnRichType.isPointer()) {
+                        awaiterName = m->returnRichType.structName;
+                        ait = structs_.find(awaiterName);
+                        break;
+                    }
+                }
+            }
+            if (ait != structs_.end() && ait->second != nullptr) {
+                for (const FunctionDecl* m : ait->second->methods) {
+                    if (m != nullptr && m->name == "await_resume") {
+                        resultType = m->returnRichType;
+                        break;
+                    }
+                }
+            }
+        }
+        ca->richType = resultType;
+        ca->inferredType = resultType.toTypeKind();
         return true;
     }
 

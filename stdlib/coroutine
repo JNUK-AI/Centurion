@@ -1,6 +1,6 @@
 /**
  * @file coroutine
- * @brief Sovereign C++23 coroutine awaitables and coroutine handle library types.
+ * @brief Sovereign C++23 coroutine awaitables, traits, and coroutine handle library types.
  */
 #pragma once
 
@@ -16,72 +16,34 @@ extern "C" void __posixcc_coro_call(void* fn_ptr, void* frame_ptr);
 namespace std {
 
 /**
- * @brief Trivial awaitable type whose await_ready always returns true.
+ * @brief Trait mapping a coroutine return type and parameter types to a promise type.
+ * @tparam R Coroutine return type.
+ * @tparam Args Coroutine parameter types.
  */
-struct suspend_never {
-    /**
-     * @brief Report that execution continues without suspension.
-     * @return True always.
-     */
-    constexpr bool await_ready() const noexcept
-    {
-        return true;
-    }
-
-    /**
-     * @brief Resume execution without registering a coroutine handle.
-     */
-    constexpr void await_suspend() const noexcept
-    {
-    }
-
-    /**
-     * @brief Complete await evaluation with no return value.
-     */
-    constexpr void await_resume() const noexcept
-    {
-    }
+template <typename R, typename... Args>
+struct coroutine_traits {
+    using promise_type = typename R::promise_type; ///< Associated promise type.
 };
 
 /**
- * @brief Trivial awaitable type whose await_ready always returns false.
+ * @brief Non-owning handle referencing an allocated C++23 coroutine frame with typed promise access.
+ * @tparam Promise Promise object type embedded in the coroutine frame, or void.
  */
-struct suspend_always {
-    /**
-     * @brief Report that execution suspends at this await point.
-     * @return False always.
-     */
-    constexpr bool await_ready() const noexcept
-    {
-        return false;
-    }
-
-    /**
-     * @brief Suspend execution at this await point.
-     */
-    constexpr void await_suspend() const noexcept
-    {
-    }
-
-    /**
-     * @brief Resume execution after suspension completes.
-     */
-    constexpr void await_resume() const noexcept
-    {
-    }
-};
-
-/**
- * @brief Non-owning handle referencing an allocated C++23 coroutine frame.
- * @tparam Promise Promise object type embedded in the coroutine frame.
- */
-template <typename Promise>
+template <typename Promise = void>
 class coroutine_handle {
 public:
     /**
      * @brief Construct a null coroutine handle.
      */
-    constexpr coroutine_handle()
+    constexpr coroutine_handle() noexcept
+        : addr_(nullptr)
+    {
+    }
+
+    /**
+     * @brief Construct a null coroutine handle from nullptr.
+     */
+    constexpr coroutine_handle(std::nullptr_t) noexcept
         : addr_(nullptr)
     {
     }
@@ -90,9 +52,18 @@ public:
      * @brief Construct a coroutine handle from a raw coroutine frame address.
      * @param addr Coroutine frame pointer.
      */
-    constexpr coroutine_handle(void* addr)
+    constexpr coroutine_handle(void* addr) noexcept
         : addr_(addr)
     {
+    }
+
+    /**
+     * @brief Implicitly convert this typed handle to a type-erased coroutine_handle<void>.
+     * @return Type-erased coroutine handle referencing the same frame.
+     */
+    constexpr operator coroutine_handle<void>() const noexcept
+    {
+        return coroutine_handle<void>::from_address(addr_);
     }
 
     /**
@@ -100,7 +71,7 @@ public:
      * @param addr Raw frame pointer.
      * @return Handle pointing to addr.
      */
-    static coroutine_handle<Promise> from_address(void* addr) noexcept
+    static constexpr coroutine_handle<Promise> from_address(void* addr) noexcept
     {
         coroutine_handle<Promise> h;
         h.addr_ = addr;
@@ -130,6 +101,15 @@ public:
     }
 
     /**
+     * @brief Check whether this handle refers to a non-null coroutine frame.
+     * @return True if frame address is non-null.
+     */
+    constexpr explicit operator bool() const noexcept
+    {
+        return addr_ != nullptr;
+    }
+
+    /**
      * @brief Return mutable reference to the promise object in this frame.
      * @return Promise reference located after the 16-byte resume/destroy header.
      */
@@ -148,7 +128,11 @@ public:
         if (addr_ == nullptr) {
             return true;
         }
+#ifdef __POSIXCC__
         return *reinterpret_cast<void**>(addr_) == nullptr;
+#else
+        return __builtin_coro_done(addr_);
+#endif
     }
 
     /**
@@ -159,14 +143,22 @@ public:
         if (addr_ == nullptr) {
             return;
         }
+#ifdef __POSIXCC__
         void* fn = *reinterpret_cast<void**>(addr_);
         if (fn != nullptr) {
-#ifdef __POSIXCC__
             __posixcc_coro_call(fn, addr_);
-#else
-            reinterpret_cast<void (*)(void*)>(fn)(addr_);
-#endif
         }
+#else
+        __builtin_coro_resume(addr_);
+#endif
+    }
+
+    /**
+     * @brief Invoke resume() through function call syntax.
+     */
+    void operator()() const
+    {
+        this->resume();
     }
 
     /**
@@ -177,18 +169,321 @@ public:
         if (addr_ == nullptr) {
             return;
         }
+#ifdef __POSIXCC__
         void* fn = *(reinterpret_cast<void**>(addr_) + 1);
         if (fn != nullptr) {
-#ifdef __POSIXCC__
             __posixcc_coro_call(fn, addr_);
-#else
-            reinterpret_cast<void (*)(void*)>(fn)(addr_);
-#endif
         }
+#else
+        __builtin_coro_destroy(addr_);
+#endif
     }
 
 private:
     void* addr_; ///< Raw coroutine frame base pointer.
+};
+
+/**
+ * @brief Type-erased coroutine handle specialization referencing any coroutine frame.
+ */
+template <>
+class coroutine_handle<void> {
+public:
+    /**
+     * @brief Construct a null coroutine handle.
+     */
+    constexpr coroutine_handle() noexcept
+        : addr_(nullptr)
+    {
+    }
+
+    /**
+     * @brief Construct a null coroutine handle from nullptr.
+     */
+    constexpr coroutine_handle(std::nullptr_t) noexcept
+        : addr_(nullptr)
+    {
+    }
+
+    /**
+     * @brief Construct a coroutine handle from a raw coroutine frame address.
+     * @param addr Coroutine frame pointer.
+     */
+    constexpr coroutine_handle(void* addr) noexcept
+        : addr_(addr)
+    {
+    }
+
+    /**
+     * @brief Create a handle from a raw coroutine frame address.
+     * @param addr Raw frame pointer.
+     * @return Handle pointing to addr.
+     */
+    static constexpr coroutine_handle<void> from_address(void* addr) noexcept
+    {
+        coroutine_handle<void> h;
+        h.addr_ = addr;
+        return h;
+    }
+
+    /**
+     * @brief Return the underlying raw coroutine frame pointer.
+     * @return Frame address, or nullptr when empty.
+     */
+    constexpr void* address() const noexcept
+    {
+        return addr_;
+    }
+
+    /**
+     * @brief Check whether this handle refers to a non-null coroutine frame.
+     * @return True if frame address is non-null.
+     */
+    constexpr explicit operator bool() const noexcept
+    {
+        return addr_ != nullptr;
+    }
+
+    /**
+     * @brief Check if the coroutine has reached final suspension.
+     * @return True when coroutine execution is finished or handle is null.
+     */
+    bool done() const noexcept
+    {
+        if (addr_ == nullptr) {
+            return true;
+        }
+#ifdef __POSIXCC__
+        return *reinterpret_cast<void**>(addr_) == nullptr;
+#else
+        return __builtin_coro_done(addr_);
+#endif
+    }
+
+    /**
+     * @brief Resume execution of the suspended coroutine frame.
+     */
+    void resume() const
+    {
+        if (addr_ == nullptr) {
+            return;
+        }
+#ifdef __POSIXCC__
+        void* fn = *reinterpret_cast<void**>(addr_);
+        if (fn != nullptr) {
+            __posixcc_coro_call(fn, addr_);
+        }
+#else
+        __builtin_coro_resume(addr_);
+#endif
+    }
+
+    /**
+     * @brief Invoke resume() through function call syntax.
+     */
+    void operator()() const
+    {
+        this->resume();
+    }
+
+    /**
+     * @brief Destroy the coroutine frame state.
+     */
+    void destroy() const
+    {
+        if (addr_ == nullptr) {
+            return;
+        }
+#ifdef __POSIXCC__
+        void* fn = *(reinterpret_cast<void**>(addr_) + 1);
+        if (fn != nullptr) {
+            __posixcc_coro_call(fn, addr_);
+        }
+#else
+        __builtin_coro_destroy(addr_);
+#endif
+    }
+
+protected:
+    void* addr_; ///< Raw coroutine frame base pointer.
+};
+
+/**
+ * @brief Compare two type-erased handles for equality.
+ * @param lhs Left-hand handle.
+ * @param rhs Right-hand handle.
+ * @return True if both handles reference the same frame address.
+ */
+constexpr bool operator==(coroutine_handle<void> lhs, coroutine_handle<void> rhs) noexcept
+{
+    return lhs.address() == rhs.address();
+}
+
+/**
+ * @brief Compare two type-erased handles for inequality.
+ * @param lhs Left-hand handle.
+ * @param rhs Right-hand handle.
+ * @return True if handles reference different frame addresses.
+ */
+constexpr bool operator!=(coroutine_handle<void> lhs, coroutine_handle<void> rhs) noexcept
+{
+    return lhs.address() != rhs.address();
+}
+
+/**
+ * @brief Promise type associated with noop_coroutine_handle.
+ */
+struct noop_coroutine_promise {
+};
+
+namespace detail {
+
+/**
+ * @brief No-op callback used as resume and destroy entry points for noop_coroutine.
+ */
+inline void __posixcc_noop_coro_fn(void*) noexcept
+{
+}
+
+/**
+ * @brief Static two-pointer header representing the singleton noop coroutine frame.
+ */
+struct __posixcc_noop_frame_t {
+    void* resume_fn; ///< Resume stub pointer.
+    void* destroy_fn; ///< Destroy stub pointer.
+};
+
+/**
+ * @brief Return pointer to the static noop coroutine frame singleton.
+ * @return Non-null frame pointer whose resume and destroy functions are no-ops.
+ */
+inline void* __posixcc_noop_frame_addr() noexcept
+{
+    static __posixcc_noop_frame_t frame { nullptr, nullptr };
+    return &frame;
+}
+
+} // namespace detail
+
+/**
+ * @brief Handle specialization representing a coroutine that does nothing on resume or destroy.
+ */
+class noop_coroutine_handle : public coroutine_handle<void> {
+public:
+    /**
+     * @brief Construct a noop_coroutine_handle pointing to the static no-op frame.
+     */
+    noop_coroutine_handle() noexcept
+    {
+        addr_ = detail::__posixcc_noop_frame_addr();
+    }
+
+    /**
+     * @brief Report that a no-op coroutine is never done.
+     * @return False always.
+     */
+    constexpr bool done() const noexcept
+    {
+        return false;
+    }
+
+    /**
+     * @brief Perform no operation on resume.
+     */
+    constexpr void resume() const noexcept
+    {
+    }
+
+    /**
+     * @brief Perform no operation on destroy.
+     */
+    constexpr void destroy() const noexcept
+    {
+    }
+
+    /**
+     * @brief Check that the no-op handle is always valid.
+     * @return True always.
+     */
+    constexpr explicit operator bool() const noexcept
+    {
+        return true;
+    }
+
+    /**
+     * @brief Return reference to the singleton noop_coroutine_promise.
+     * @return Reference to static promise object.
+     */
+    noop_coroutine_promise& promise() const noexcept
+    {
+        static noop_coroutine_promise p;
+        return p;
+    }
+};
+
+/**
+ * @brief Return a handle to a coroutine that performs no operations on resume or destroy.
+ * @return Singleton noop_coroutine_handle.
+ */
+inline noop_coroutine_handle noop_coroutine() noexcept
+{
+    return noop_coroutine_handle();
+}
+
+/**
+ * @brief Trivial awaitable type whose await_ready always returns true.
+ */
+struct suspend_never {
+    /**
+     * @brief Report that execution continues without suspension.
+     * @return True always.
+     */
+    constexpr bool await_ready() const noexcept
+    {
+        return true;
+    }
+
+    /**
+     * @brief Resume execution without registering a coroutine handle.
+     */
+    constexpr void await_suspend(coroutine_handle<void>) const noexcept
+    {
+    }
+
+    /**
+     * @brief Complete await evaluation with no return value.
+     */
+    constexpr void await_resume() const noexcept
+    {
+    }
+};
+
+/**
+ * @brief Trivial awaitable type whose await_ready always returns false.
+ */
+struct suspend_always {
+    /**
+     * @brief Report that execution suspends at this await point.
+     * @return False always.
+     */
+    constexpr bool await_ready() const noexcept
+    {
+        return false;
+    }
+
+    /**
+     * @brief Suspend execution at this await point.
+     */
+    constexpr void await_suspend(coroutine_handle<void>) const noexcept
+    {
+    }
+
+    /**
+     * @brief Resume execution after suspension completes.
+     */
+    constexpr void await_resume() const noexcept
+    {
+    }
 };
 
 } // namespace std

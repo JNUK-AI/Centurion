@@ -17,24 +17,55 @@
 namespace compiler {
 
 /**
- * @brief Serialized Binary Module Interface (.pcm) for C++20/23 modules.
+ * @brief Kind of module symbol recorded inside a binary BMI1 symbol table.
+ */
+enum class ModuleSymbolKind : uint8_t {
+    Function = 0, ///< Top-level or exported function.
+    Struct = 1, ///< Struct, class, or union declaration.
+    Global = 2, ///< Global or namespace-scope variable.
+    Enum = 3, ///< Enum declaration.
+    TypeAlias = 4, ///< Type alias declaration.
+    Template = 5, ///< Template declaration.
+    Namespace = 6 ///< Namespace declaration.
+};
+
+/**
+ * @brief Single typed symbol entry stored inside a binary BMI1 module interface.
+ */
+struct ModuleSymbolRecord {
+    std::string name; ///< Source-level identifier name.
+    std::string mangledName; ///< Itanium or module-isolated mangled symbol name.
+    ModuleSymbolKind kind { ModuleSymbolKind::Function }; ///< Declaration kind.
+    bool isExported { false }; ///< True if exported from module interface.
+};
+
+/**
+ * @brief Serialized Binary Module Interface (BMI1) for C++20/23 modules.
  */
 struct ModuleInterface {
+    uint32_t formatVersion { 1u }; ///< Binary BMI1 format version.
     std::string moduleName; ///< Dotted module identifier name.
+    std::string partitionName; ///< Partition identifier when isPartition is true.
+    bool isInterface { true }; ///< True for export module interface unit.
+    bool isPartition { false }; ///< True for module partition unit.
+    bool isHeaderUnit { false }; ///< True for header unit BMI.
+    std::vector<std::string> exportedImports; ///< Transitive export-imported module names.
+    std::vector<std::string> directImports; ///< Direct imported module names.
+    std::vector<ModuleSymbolRecord> symbols; ///< Typed module symbol table.
     std::string exportedSource; ///< Preprocessed module interface body for importers.
     std::vector<std::string> privateSymbols; ///< Non-exported top-level symbols forbidden externally.
 
     /**
-     * @brief Serialize this ModuleInterface into a deterministic .pcm text payload.
-     * @return Serialized .pcm file content.
+     * @brief Serialize this ModuleInterface into a binary BMI1 payload.
+     * @return Serialized binary BMI1 bytes.
      */
     std::string serialize() const;
 
     /**
-     * @brief Parse a serialized .pcm text payload into a ModuleInterface struct.
-     * @param raw Input .pcm file bytes.
+     * @brief Parse a binary BMI1 payload into a ModuleInterface struct.
+     * @param raw Input binary BMI1 bytes.
      * @param out Populated ModuleInterface descriptor.
-     * @return True when raw matches valid PCM0 format.
+     * @return True when raw matches valid BMI1 format.
      */
     static bool deserialize(std::string_view raw, ModuleInterface& out);
 };

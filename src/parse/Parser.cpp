@@ -168,6 +168,61 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
         return name;
     };
 
+    auto parseHeaderUnitImport = [&](bool isExported, SourceLocation impLoc) -> bool {
+        std::string hdr;
+        if (check(TokenKind::StringLiteral)) {
+            hdr = advance().lexeme;
+            if (hdr.size() >= 2u && hdr.front() == '"' && hdr.back() == '"') {
+                hdr = hdr.substr(1u, hdr.size() - 2u);
+            }
+        } else if (match(TokenKind::Less)) {
+            while (!check(TokenKind::Greater) && !check(TokenKind::Semicolon) && !check(TokenKind::EndOfFile)) {
+                hdr.append(advance().lexeme);
+            }
+            if (!expect(TokenKind::Greater, ">")) {
+                return false;
+            }
+        }
+        if (hdr.empty() || !expect(TokenKind::Semicolon, ";")) {
+            return false;
+        }
+        auto* imp = context_.create<ImportDecl>();
+        imp->location = impLoc;
+        imp->moduleName = hdr;
+        imp->headerName = hdr;
+        imp->isExported = isExported;
+        imp->isHeaderUnit = true;
+        tu->imports.push_back(imp);
+        return true;
+    };
+
+    auto parsePartitionImport = [&](bool isExported, SourceLocation impLoc) -> bool {
+        advance(); // consume ':'
+        if (!check(TokenKind::Identifier)) {
+            reportError(DiagnosticId::ExpectedToken, current().location, "partition name");
+            return false;
+        }
+        const std::string partName = advance().lexeme;
+        if (!expect(TokenKind::Semicolon, ";")) {
+            return false;
+        }
+        std::string fullName = ":" + partName;
+        if (tu->moduleDecl != nullptr && !tu->moduleDecl->moduleName.empty()) {
+            const size_t colonPos = tu->moduleDecl->moduleName.find(':');
+            const std::string primary = (colonPos == std::string::npos)
+                ? tu->moduleDecl->moduleName
+                : tu->moduleDecl->moduleName.substr(0u, colonPos);
+            fullName = primary + ":" + partName;
+        }
+        auto* imp = context_.create<ImportDecl>();
+        imp->location = impLoc;
+        imp->moduleName = fullName;
+        imp->isExported = isExported;
+        imp->isPartition = true;
+        tu->imports.push_back(imp);
+        return true;
+    };
+
     if (match(TokenKind::KwExport)) {
         const SourceLocation expLoc = current().location;
         if (check(TokenKind::Identifier) && current().lexeme == "module"
@@ -181,23 +236,37 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
             md->location = expLoc;
             md->moduleName = mName;
             md->isInterface = true;
-            md->isPartition = (mName.find(':') != std::string::npos);
+            const size_t colonPos = mName.find(':');
+            md->isPartition = (colonPos != std::string::npos);
+            if (md->isPartition) {
+                md->partitionName = mName.substr(colonPos + 1u);
+            }
             tu->moduleDecl = md;
             return true;
         }
-        if (check(TokenKind::Identifier) && current().lexeme == "import"
-            && peekToken(1).kind == TokenKind::Identifier) {
-            advance();
-            const std::string mName = parseDottedModuleName();
-            if (mName.empty() || !expect(TokenKind::Semicolon, ";")) {
-                return false;
+        if (check(TokenKind::Identifier) && current().lexeme == "import") {
+            if (peekToken(1).kind == TokenKind::Colon) {
+                advance();
+                return parsePartitionImport(true, expLoc);
             }
-            auto* imp = context_.create<ImportDecl>();
-            imp->location = expLoc;
-            imp->moduleName = mName;
-            imp->isExported = true;
-            tu->imports.push_back(imp);
-            return true;
+            if (peekToken(1).kind == TokenKind::StringLiteral || peekToken(1).kind == TokenKind::Less) {
+                advance();
+                return parseHeaderUnitImport(true, expLoc);
+            }
+            if (peekToken(1).kind == TokenKind::Identifier) {
+                advance();
+                const std::string mName = parseDottedModuleName();
+                if (mName.empty() || !expect(TokenKind::Semicolon, ";")) {
+                    return false;
+                }
+                auto* imp = context_.create<ImportDecl>();
+                imp->location = expLoc;
+                imp->moduleName = mName;
+                imp->isExported = true;
+                imp->isPartition = (mName.find(':') != std::string::npos);
+                tu->imports.push_back(imp);
+                return true;
+            }
         }
         if (match(TokenKind::LBrace)) {
             const bool prevExport = parsingExport_;
@@ -218,6 +287,31 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
         return ok;
     }
 
+    // [ISO/IEC 14882:2024 §10.4] Global module fragment: 'module;'
+    if (check(TokenKind::Identifier) && current().lexeme == "module"
+        && peekToken(1).kind == TokenKind::Semicolon) {
+        advance();
+        advance();
+        return true;
+    }
+
+    // [ISO/IEC 14882:2024 §10.4] Private module fragment: 'module :private;'
+    if (check(TokenKind::Identifier) && current().lexeme == "module"
+        && peekToken(1).kind == TokenKind::Colon
+        && (peekToken(2).kind == TokenKind::KwPrivate
+            || (peekToken(2).kind == TokenKind::Identifier && peekToken(2).lexeme == "private"))
+        && peekToken(3).kind == TokenKind::Semicolon) {
+        advance();
+        advance();
+        advance();
+        advance();
+        if (tu->moduleDecl != nullptr) {
+            tu->moduleDecl->hasPrivateFragment = true;
+        }
+        parsingExport_ = false;
+        return true;
+    }
+
     if (check(TokenKind::Identifier) && current().lexeme == "module"
         && peekToken(1).kind == TokenKind::Identifier
         && (peekToken(2).kind == TokenKind::Semicolon || peekToken(2).kind == TokenKind::Dot
@@ -232,27 +326,41 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
         md->location = modLoc;
         md->moduleName = mName;
         md->isInterface = false;
-        md->isPartition = (mName.find(':') != std::string::npos);
+        const size_t colonPos = mName.find(':');
+        md->isPartition = (colonPos != std::string::npos);
+        if (md->isPartition) {
+            md->partitionName = mName.substr(colonPos + 1u);
+        }
         tu->moduleDecl = md;
         return true;
     }
 
-    if (check(TokenKind::Identifier) && current().lexeme == "import"
-        && peekToken(1).kind == TokenKind::Identifier
-        && (peekToken(2).kind == TokenKind::Semicolon || peekToken(2).kind == TokenKind::Dot
-            || peekToken(2).kind == TokenKind::Colon)) {
+    if (check(TokenKind::Identifier) && current().lexeme == "import") {
         const SourceLocation impLoc = current().location;
-        advance();
-        const std::string mName = parseDottedModuleName();
-        if (mName.empty() || !expect(TokenKind::Semicolon, ";")) {
-            return false;
+        if (peekToken(1).kind == TokenKind::Colon) {
+            advance();
+            return parsePartitionImport(parsingExport_, impLoc);
         }
-        auto* imp = context_.create<ImportDecl>();
-        imp->location = impLoc;
-        imp->moduleName = mName;
-        imp->isExported = parsingExport_;
-        tu->imports.push_back(imp);
-        return true;
+        if (peekToken(1).kind == TokenKind::StringLiteral || peekToken(1).kind == TokenKind::Less) {
+            advance();
+            return parseHeaderUnitImport(parsingExport_, impLoc);
+        }
+        if (peekToken(1).kind == TokenKind::Identifier
+            && (peekToken(2).kind == TokenKind::Semicolon || peekToken(2).kind == TokenKind::Dot
+                || peekToken(2).kind == TokenKind::Colon)) {
+            advance();
+            const std::string mName = parseDottedModuleName();
+            if (mName.empty() || !expect(TokenKind::Semicolon, ";")) {
+                return false;
+            }
+            auto* imp = context_.create<ImportDecl>();
+            imp->location = impLoc;
+            imp->moduleName = mName;
+            imp->isExported = parsingExport_;
+            imp->isPartition = (mName.find(':') != std::string::npos);
+            tu->imports.push_back(imp);
+            return true;
+        }
     }
 
     if (check(TokenKind::KwInline) && peekToken(1).kind == TokenKind::KwNamespace) {

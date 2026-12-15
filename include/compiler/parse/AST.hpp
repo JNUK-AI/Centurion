@@ -1024,17 +1024,23 @@ struct DeductionGuideDecl : ASTNode {
  * @brief C++20/23 module unit declaration (export module M; or module M;).
  */
 struct ModuleDecl : ASTNode {
-    std::string moduleName; ///< Dotted module identifier name.
+    std::string moduleName; ///< Dotted module identifier name (including :partition if partition).
+    std::string partitionName; ///< Partition identifier when isPartition is true.
     bool isInterface { false }; ///< True for export module interface unit.
     bool isPartition { false }; ///< True for module partition declaration.
+    bool hasGlobalFragment { false }; ///< True when unit begins with global module fragment.
+    bool hasPrivateFragment { false }; ///< True when unit contains private module fragment.
 };
 
 /**
  * @brief C++20/23 module import directive ([export] import M;).
  */
 struct ImportDecl : ASTNode {
-    std::string moduleName; ///< Imported dotted module identifier name.
+    std::string moduleName; ///< Imported dotted module identifier or header name.
     bool isExported { false }; ///< True for export import re-export.
+    bool isPartition { false }; ///< True for module partition import (:part).
+    bool isHeaderUnit { false }; ///< True for header unit import (`<header>` or "header").
+    std::string headerName; ///< Header path for header unit imports.
 };
 
 /**

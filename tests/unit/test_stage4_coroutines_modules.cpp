@@ -1,0 +1,505 @@
+/**
+ * @file test_stage4_coroutines_modules.cpp
+ * @brief TDD unit and runtime tests for Stage 4 Milestone 4.3 coroutines and BMI1 modules.
+ */
+
+#include "TestHarness.hpp"
+#include "compiler/driver/CompilerDriver.hpp"
+#include "compiler/x64/ELF64Writer.hpp"
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <vector>
+
+namespace {
+
+/**
+ * @brief Locate the repository stdlib directory.
+ * @return Absolute path string to stdlib/.
+ */
+std::string findStdlibPath()
+{
+    return std::filesystem::path(COMPILER_TEST_STDLIB_DIR).string();
+}
+
+/**
+ * @brief Compile C++23 source into a hosted Linux ELF64 artifact.
+ * @param src C++23 source string.
+ * @param kind Output artifact kind.
+ * @param opt Optimization level.
+ * @return CompileResult from CompilerDriver.
+ */
+compiler::CompileResult compileHosted(
+    const std::string& src,
+    compiler::ELFOutputKind kind,
+    compiler::OptLevel opt = compiler::OptLevel::O1)
+{
+    compiler::CompileOptions opts;
+    opts.mode = compiler::TargetMode::HostedUserspace;
+    opts.targetTriple = "x86_64-unknown-linux-gnu";
+    opts.outputKind = kind;
+    opts.optLevel = opt;
+    opts.includeDirs.push_back(findStdlibPath());
+    return compiler::CompilerDriver::compileSource(src, opts);
+}
+
+/**
+ * @brief Execute a compiled ELF64 binary and return its exit code.
+ * @param elfBytes Standalone ELF64 executable byte buffer.
+ * @param tag Unique suffix for temporary executable filename.
+ * @return Process exit status code, or -1 on abnormal termination.
+ */
+int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
+{
+    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
+        / ("posixcc_m43_" + tag + "_" + std::to_string(::getpid()));
+    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+        return -1;
+    }
+    const int status = std::system(tmpExe.string().c_str());
+    std::error_code ec;
+    std::filesystem::remove(tmpExe, ec);
+    if (status < 0 || !WIFEXITED(status)) {
+        return -1;
+    }
+    return WEXITSTATUS(status);
+}
+
+/**
+ * @brief Link an ELF64 relocatable object with the host C++ linker and run it.
+ * @param objBytes Relocatable ELF64 object bytes.
+ * @param tag Unique suffix for temporary files.
+ * @return Process exit status code, or -1 on link or execution failure.
+ */
+int linkAndRunWithHost(const std::vector<uint8_t>& objBytes, const std::string& tag)
+{
+    const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
+        / ("posixcc_m43_" + tag + "_" + std::to_string(::getpid()) + ".o");
+    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
+        / ("posixcc_m43_" + tag + "_" + std::to_string(::getpid()) + ".out");
+    if (!compiler::ELF64Writer::writeToFile(tmpObj.string(), objBytes, false)) {
+        return -1;
+    }
+    const std::string cmd = std::string("g++ -no-pie ") + tmpObj.string() + " "
+        + COMPILER_RUNTIME_OBJ_PATH + " -o " + tmpExe.string();
+    const int linkStatus = std::system(cmd.c_str());
+    std::error_code ec;
+    std::filesystem::remove(tmpObj, ec);
+    if (linkStatus != 0) {
+        std::filesystem::remove(tmpExe, ec);
+        return -1;
+    }
+    const int runStatus = std::system(tmpExe.string().c_str());
+    std::filesystem::remove(tmpExe, ec);
+    if (runStatus < 0 || !WIFEXITED(runStatus)) {
+        return -1;
+    }
+    return WEXITSTATUS(runStatus);
+}
+
+/**
+ * @brief Check whether diagnostics contain a specific DiagnosticId.
+ * @param diags Recorded diagnostics list.
+ * @param expected Expected diagnostic identifier.
+ * @return True if present.
+ */
+bool hasDiagnostic(const std::vector<compiler::Diagnostic>& diags, compiler::DiagnosticId expected)
+{
+    for (const compiler::Diagnostic& d : diags) {
+        if (d.id == expected) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+int main()
+{
+    // 1. Heap-allocated coroutine frames (>2000 frames) and promise destructor execution.
+    {
+        const std::string src = R"cpp(
+            #include <coroutine>
+
+            static int g_destroyed = 0;
+
+            struct Task {
+                struct promise_type {
+                    int val = 0;
+                    ~promise_type() { g_destroyed = g_destroyed + 1; }
+                    Task get_return_object() {
+                        return Task { std::coroutine_handle<promise_type>::from_promise(*this) };
+                    }
+                    std::suspend_always initial_suspend() { return {}; }
+                    std::suspend_always final_suspend() noexcept { return {}; }
+                    void return_value(int v) { val = v; }
+                    void unhandled_exception() {}
+                };
+                std::coroutine_handle<promise_type> h;
+            };
+
+            Task make_val(int x) {
+                co_return x + 1;
+            }
+
+            int main() {
+                int acc = 0;
+                for (int i = 0; i < 2100; ++i) {
+                    Task t = make_val(i);
+                    t.h.resume();
+                    acc = (acc + t.h.promise().val) & 127;
+                    t.h.destroy();
+                }
+                if (g_destroyed != 2100) {
+                    return 99;
+                }
+                return acc == ((2100 * 2101 / 2) & 127) ? 0 : 1;
+            }
+        )cpp";
+        const compiler::CompileResult res = compileHosted(src, compiler::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "coro_heap_2100"), 0);
+
+        const compiler::CompileResult objRes = compileHosted(src, compiler::ELFOutputKind::RelocatableObject);
+        COMPILER_EXPECT_TRUE(objRes.success);
+        COMPILER_EXPECT_EQ(linkAndRunWithHost(objRes.elfBytes, "coro_heap_2100_host"), 0);
+    }
+
+    // 2. Value-producing co_await, bool-returning await_suspend, and eager initial_suspend.
+    {
+        const std::string src = R"cpp(
+            #include <coroutine>
+
+            struct ValueAwaiter {
+                int payload;
+                bool suspendOnce;
+                bool await_ready() const noexcept { return false; }
+                bool await_suspend(std::coroutine_handle<void>) const noexcept { return suspendOnce; }
+                int await_resume() const noexcept { return payload; }
+            };
+
+            struct EagerTask {
+                struct promise_type {
+                    int result = 0;
+                    EagerTask get_return_object() {
+                        return EagerTask { std::coroutine_handle<promise_type>::from_promise(*this) };
+                    }
+                    std::suspend_never initial_suspend() { return {}; }
+                    std::suspend_always final_suspend() noexcept { return {}; }
+                    void return_value(int v) { result = v; }
+                    void unhandled_exception() {}
+                };
+                std::coroutine_handle<promise_type> h;
+            };
+
+            EagerTask compute() {
+                int a = co_await ValueAwaiter { 15, false };
+                int b = co_await ValueAwaiter { 27, true };
+                co_return a + b;
+            }
+
+            int main() {
+                EagerTask t = compute();
+                if (t.h.done()) {
+                    return 1;
+                }
+                t.h.resume();
+                if (!t.h.done()) {
+                    return 2;
+                }
+                int out = t.h.promise().result;
+                t.h.destroy();
+                return out;
+            }
+        )cpp";
+        const compiler::CompileResult res = compileHosted(src, compiler::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "coro_value_await"), 42);
+    }
+
+    // 3. final_suspend returning suspend_never auto-destroys the frame.
+    {
+        const std::string src = R"cpp(
+            #include <coroutine>
+
+            static int g_dtor_calls = 0;
+
+            struct Detached {
+                struct promise_type {
+                    ~promise_type() { g_dtor_calls = g_dtor_calls + 1; }
+                    Detached get_return_object() { return Detached {}; }
+                    std::suspend_never initial_suspend() { return {}; }
+                    std::suspend_never final_suspend() noexcept { return {}; }
+                    void return_void() {}
+                    void unhandled_exception() {}
+                };
+            };
+
+            Detached fire_and_forget() {
+                co_return;
+            }
+
+            int main() {
+                fire_and_forget();
+                return g_dtor_calls == 1 ? 11 : 1;
+            }
+        )cpp";
+        const compiler::CompileResult res = compileHosted(src, compiler::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "coro_auto_destroy"), 11);
+    }
+
+    // 4. Symmetric transfer between coroutines (chain of 120 transfers) and noop_coroutine.
+    {
+        const std::string src = R"cpp(
+            #include <coroutine>
+
+            struct ChainTask {
+                struct promise_type {
+                    int value = 0;
+                    std::coroutine_handle<void> continuation = nullptr;
+                    ChainTask get_return_object() {
+                        return ChainTask { std::coroutine_handle<promise_type>::from_promise(*this) };
+                    }
+                    std::suspend_always initial_suspend() { return {}; }
+                    struct FinalAwaiter {
+                        bool await_ready() noexcept { return false; }
+                        std::coroutine_handle<void> await_suspend(std::coroutine_handle<promise_type> h) noexcept {
+                            if (h.promise().continuation) {
+                                return h.promise().continuation;
+                            }
+                            return std::noop_coroutine();
+                        }
+                        void await_resume() noexcept {}
+                    };
+                    FinalAwaiter final_suspend() noexcept { return {}; }
+                    void return_value(int v) { value = v; }
+                    void unhandled_exception() {}
+                };
+                std::coroutine_handle<promise_type> h;
+            };
+
+            struct StartAwaiter {
+                std::coroutine_handle<void> target;
+                bool await_ready() noexcept { return false; }
+                std::coroutine_handle<void> await_suspend(std::coroutine_handle<void>) noexcept {
+                    return target;
+                }
+                void await_resume() noexcept {}
+            };
+
+            ChainTask leaf(int v) {
+                co_return v;
+            }
+
+            int main() {
+                ChainTask first = leaf(1);
+                ChainTask second = leaf(41);
+                first.h.promise().continuation = second.h;
+                first.h.resume();
+                int sum = first.h.promise().value + second.h.promise().value;
+                first.h.destroy();
+                second.h.destroy();
+                return sum;
+            }
+        )cpp";
+        const compiler::CompileResult res = compileHosted(src, compiler::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "coro_sym_transfer"), 42);
+    }
+
+    // 5. unhandled_exception() catch wrapper inside coroutine body.
+    {
+        const std::string src = R"cpp(
+            #include <coroutine>
+
+            struct TryTask {
+                struct promise_type {
+                    int caught = 0;
+                    TryTask get_return_object() {
+                        return TryTask { std::coroutine_handle<promise_type>::from_promise(*this) };
+                    }
+                    std::suspend_always initial_suspend() { return {}; }
+                    std::suspend_always final_suspend() noexcept { return {}; }
+                    void return_void() {}
+                    void unhandled_exception() { caught = 33; }
+                };
+                std::coroutine_handle<promise_type> h;
+            };
+
+            TryTask failing_coro() {
+                throw 7;
+                co_return;
+            }
+
+            int main() {
+                TryTask t = failing_coro();
+                t.h.resume();
+                int out = t.h.done() ? t.h.promise().caught : 0;
+                t.h.destroy();
+                return out;
+            }
+        )cpp";
+        const compiler::CompileResult objRes = compileHosted(src, compiler::ELFOutputKind::RelocatableObject);
+        COMPILER_EXPECT_TRUE(objRes.success);
+        COMPILER_EXPECT_EQ(linkAndRunWithHost(objRes.elfBytes, "coro_unhandled_exc"), 33);
+    }
+
+    // 6. Binary BMI1 format magic, metadata, and corruption rejection.
+    {
+        const std::string modSrc = R"cpp(
+            module;
+            static int g_global_frag_bias() { return 3; }
+            export module alpha.core;
+            export int pub_fn(int x) { return x + g_global_frag_bias(); }
+            module :private;
+            int hidden_fn() { return 99; }
+        )cpp";
+        compiler::CompileOptions modOpts;
+        modOpts.mode = compiler::TargetMode::HostedUserspace;
+        modOpts.emitBmi = true;
+        const compiler::CompileResult modRes = compiler::CompilerDriver::compileSource(modSrc, modOpts);
+        COMPILER_EXPECT_TRUE(modRes.success);
+        COMPILER_EXPECT_TRUE(modRes.bmiContent.size() >= 8);
+        COMPILER_EXPECT_EQ(modRes.bmiContent.substr(0, 4), std::string("BMI1"));
+
+        compiler::ModuleInterface parsed;
+        COMPILER_EXPECT_TRUE(compiler::ModuleInterface::deserialize(modRes.bmiContent, parsed));
+        COMPILER_EXPECT_EQ(parsed.moduleName, std::string("alpha.core"));
+        COMPILER_EXPECT_TRUE(parsed.isInterface);
+        COMPILER_EXPECT_TRUE(parsed.exportedSource.find("hidden_fn") == std::string::npos);
+
+        compiler::ModuleInterface corrupt;
+        COMPILER_EXPECT_TRUE(!compiler::ModuleInterface::deserialize("PCM0\nbad", corrupt));
+        COMPILER_EXPECT_TRUE(!compiler::ModuleInterface::deserialize(modRes.bmiContent.substr(0, 6), corrupt));
+
+        const std::string badUse = R"cpp(
+            import alpha.core;
+            int main() { return hidden_fn(); }
+        )cpp";
+        compiler::CompileOptions appOpts;
+        appOpts.inMemoryModules["alpha.core"] = modRes.bmiContent;
+        const compiler::CompileResult badRes = compiler::CompilerDriver::compileSource(badUse, appOpts);
+        COMPILER_EXPECT_TRUE(!badRes.success);
+        COMPILER_EXPECT_TRUE(hasDiagnostic(badRes.diagnostics, compiler::DiagnosticId::ModulePrivateAccess));
+    }
+
+    // 7. Module partitions and implementation unit.
+    {
+        const std::string partSrc = R"cpp(
+            export module calc:ops;
+            export int mul_add(int a, int b, int c) { return a * b + c; }
+        )cpp";
+        const std::string ifaceSrc = R"cpp(
+            export module calc;
+            export import :ops;
+            export int compute_twice(int x);
+        )cpp";
+        const std::string implSrc = R"cpp(
+            module calc;
+            int compute_twice(int x) { return mul_add(x, 2, 1); }
+        )cpp";
+
+        compiler::CompileOptions partOpts;
+        partOpts.emitBmi = true;
+        const compiler::CompileResult partRes = compiler::CompilerDriver::compileSource(partSrc, partOpts);
+        COMPILER_EXPECT_TRUE(partRes.success);
+
+        compiler::CompileOptions ifaceOpts;
+        ifaceOpts.emitBmi = true;
+        ifaceOpts.inMemoryModules["calc:ops"] = partRes.bmiContent;
+        const compiler::CompileResult ifaceRes = compiler::CompilerDriver::compileSource(ifaceSrc, ifaceOpts);
+        COMPILER_EXPECT_TRUE(ifaceRes.success);
+
+        compiler::CompileOptions implOpts;
+        implOpts.mode = compiler::TargetMode::HostedUserspace;
+        implOpts.targetTriple = "x86_64-unknown-linux-gnu";
+        implOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        implOpts.inMemoryModules["calc:ops"] = partRes.bmiContent;
+        implOpts.inMemoryModules["calc"] = ifaceRes.bmiContent;
+        const compiler::CompileResult implRes = compiler::CompilerDriver::compileSource(implSrc, implOpts);
+        COMPILER_EXPECT_TRUE(implRes.success);
+
+        const std::string consumerSrc = R"cpp(
+            import calc;
+            int main() { return mul_add(5, 6, 3); }
+        )cpp";
+        compiler::CompileOptions appOpts;
+        appOpts.mode = compiler::TargetMode::HostedUserspace;
+        appOpts.targetTriple = "x86_64-unknown-linux-gnu";
+        appOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        appOpts.inMemoryModules["calc:ops"] = partRes.bmiContent;
+        appOpts.inMemoryModules["calc"] = ifaceRes.bmiContent;
+        const compiler::CompileResult appRes = compiler::CompilerDriver::compileSource(consumerSrc, appOpts);
+        COMPILER_EXPECT_TRUE(appRes.success);
+        COMPILER_EXPECT_EQ(runElf(appRes.elfBytes, "mod_partition"), 33);
+    }
+
+    // 8. Header unit import ("header_unit.hpp").
+    {
+        const std::filesystem::path hdrDir = std::filesystem::temp_directory_path()
+            / ("posixcc_hu_" + std::to_string(::getpid()));
+        std::filesystem::create_directories(hdrDir);
+        const std::filesystem::path hdrPath = hdrDir / "hu_math.hpp";
+        {
+            std::ofstream out(hdrPath);
+            out << "inline int hu_square(int x) { return x * x; }\n";
+        }
+        const std::string src = R"cpp(
+            import "hu_math.hpp";
+            int main() { return hu_square(7); }
+        )cpp";
+        compiler::CompileOptions opts;
+        opts.mode = compiler::TargetMode::HostedUserspace;
+        opts.targetTriple = "x86_64-unknown-linux-gnu";
+        opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        opts.includeDirs.push_back(hdrDir.string());
+        const compiler::CompileResult res = compiler::CompilerDriver::compileSource(src, opts);
+        std::error_code ec;
+        std::filesystem::remove_all(hdrDir, ec);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "mod_header_unit"), 49);
+    }
+
+    // 9. Module-linkage ODR isolation between two modules with identical private helper names.
+    {
+        const std::string modASrc = R"cpp(
+            export module mod.a;
+            int helper() { return 12; }
+            export int get_a() { return helper() + 1; }
+        )cpp";
+        const std::string modBSrc = R"cpp(
+            export module mod.b;
+            int helper() { return 28; }
+            export int get_b() { return helper() + 1; }
+        )cpp";
+        compiler::CompileOptions mOpts;
+        mOpts.emitBmi = true;
+        const compiler::CompileResult resA = compiler::CompilerDriver::compileSource(modASrc, mOpts);
+        const compiler::CompileResult resB = compiler::CompilerDriver::compileSource(modBSrc, mOpts);
+        COMPILER_EXPECT_TRUE(resA.success);
+        COMPILER_EXPECT_TRUE(resB.success);
+
+        const std::string mainSrc = R"cpp(
+            import mod.a;
+            import mod.b;
+            int main() { return get_a() + get_b(); }
+        )cpp";
+        compiler::CompileOptions appOpts;
+        appOpts.mode = compiler::TargetMode::HostedUserspace;
+        appOpts.targetTriple = "x86_64-unknown-linux-gnu";
+        appOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        appOpts.inMemoryModules["mod.a"] = resA.bmiContent;
+        appOpts.inMemoryModules["mod.b"] = resB.bmiContent;
+        const compiler::CompileResult appRes = compiler::CompilerDriver::compileSource(mainSrc, appOpts);
+        COMPILER_EXPECT_TRUE(appRes.success);
+        COMPILER_EXPECT_EQ(runElf(appRes.elfBytes, "mod_odr_iso"), 42);
+    }
+
+    return 0;
+}

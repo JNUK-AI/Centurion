@@ -1,0 +1,150 @@
+@startuml stage4-coroutines-modules
+title Stage 4 Milestone 4.3: Stackless Coroutines & Binary Module BMIs (BMI1)
+
+package "Stdlib (<coroutine>)" {
+    class "coroutine_traits<R, Args...>" as CoroutineTraits {
+        +using promise_type = R::promise_type
+    }
+    class "coroutine_handle<void>" as CoroHandleVoid {
+        #void* frame_
+        +void* address() const noexcept
+        +{static} coroutine_handle<void> from_address(void* p) noexcept
+        +explicit operator bool() const noexcept
+        +bool done() const noexcept
+        +void resume() const
+        +void operator()() const
+        +void destroy() const
+    }
+    class "coroutine_handle<Promise>" as CoroHandlePromise {
+        -void* frame_
+        +operator coroutine_handle<void>() const noexcept
+        +Promise& promise() const noexcept
+        +{static} coroutine_handle<Promise> from_promise(Promise& p) noexcept
+        +void* address() const noexcept
+        +{static} coroutine_handle<Promise> from_address(void* p) noexcept
+        +explicit operator bool() const noexcept
+        +bool done() const noexcept
+        +void resume() const
+        +void operator()() const
+        +void destroy() const
+    }
+    class noop_coroutine_promise {
+    }
+    class noop_coroutine_handle {
+        +bool done() const noexcept
+        +void resume() const noexcept
+        +void destroy() const noexcept
+    }
+    class suspend_never {
+        +bool await_ready() const noexcept
+        +void await_suspend(coroutine_handle<void>) const noexcept
+        +void await_resume() const noexcept
+    }
+    class suspend_always {
+        +bool await_ready() const noexcept
+        +void await_suspend(coroutine_handle<void>) const noexcept
+        +void await_resume() const noexcept
+    }
+    CoroHandlePromise --> CoroHandleVoid : converts implicitly
+    noop_coroutine_handle --|> CoroHandleVoid
+}
+
+package "Frontend (parse / sema)" {
+    class ModuleDecl {
+        +string moduleName
+        +string partitionName
+        +bool isInterface
+        +bool isPartition
+        +bool hasGlobalFragment
+        +bool hasPrivateFragment
+    }
+    class ImportDecl {
+        +string moduleName
+        +bool isExported
+        +bool isPartition
+        +bool isHeaderUnit
+        +string headerName
+    }
+    class CoAwaitExpr {
+        +Expr* operand
+        +Type richType
+    }
+    class CoYieldExpr {
+        +Expr* value
+        +Type richType
+    }
+    class CoReturnStmt {
+        +Expr* value
+    }
+    class Sema {
+        +analyzeExpr(CoAwaitExpr*) : await_resume() type
+        +analyzeExpr(CoYieldExpr*) : yield_value() await_resume() type
+        +analyzeFunction(FunctionDecl*) : coroutine_traits / promise_type
+    }
+}
+
+package "HIR & Backend (hir / x64)" {
+    class CoroutineFrameLayout {
+        +offset 0 : void(*resume)(void*)
+        +offset 8 : void(*destroy)(void*)
+        +offset 16 : promise_type promise
+        +offset 16+P : uint64_t stateId
+        +offset ... : spilled params, locals, awaiters
+    }
+    class HIRBuilder {
+        +lowerCoroutineFunction(FunctionDecl*)
+        -emitFrameAlloc() : promise::operator new or _Znwm
+        -emitFrameDestroy() : ~promise() + promise::operator delete or _ZdlPv
+        -emitInitialSuspend()
+        -emitFinalSuspend()
+        -emitAwaitPoint(awaiter, targetSlot) : ready / suspend(void|bool|handle) / resume
+        -wrapTryCatchUnhandledException()
+    }
+    class ELF64Writer {
+        +emitStaticExecutable() : optional _Znwm/_ZdlPv mmap/munmap stubs
+    }
+    HIRBuilder --> CoroutineFrameLayout
+}
+
+package "Driver & Binary BMI (driver)" {
+    enum ModuleSymbolKind {
+        Function
+        Struct
+        Global
+        Enum
+        TypeAlias
+        Template
+        Namespace
+    }
+    class ModuleSymbolRecord {
+        +string name
+        +string mangledName
+        +ModuleSymbolKind kind
+        +bool isExported
+    }
+    class ModuleInterface {
+        +uint32_t formatVersion = 1
+        +string moduleName
+        +string partitionName
+        +bool isInterface
+        +bool isPartition
+        +bool isHeaderUnit
+        +vector<string> exportedImports
+        +vector<string> directImports
+        +vector<ModuleSymbolRecord> symbols
+        +vector<string> privateSymbols
+        +string exportedSource
+        +string serialize() const
+        +{static} bool deserialize(string bytes, ModuleInterface& out)
+    }
+    class CompilerDriver {
+        +compileSource(source, options) : CompileResult
+        -resolveModuleInterface(name, currentModule, options)
+        -resolveHeaderUnit(headerName, options)
+        -isolateModuleLinkage(tu, moduleName)
+    }
+    ModuleInterface *-- ModuleSymbolRecord
+    ModuleSymbolRecord --> ModuleSymbolKind
+    CompilerDriver --> ModuleInterface
+}
+@enduml

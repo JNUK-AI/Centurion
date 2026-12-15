@@ -1095,6 +1095,83 @@ PHASE4_CASES = [
         False,
         False,
     ),
+    (
+        "m43_coro_value_await_bool",
+        "#include <coroutine>\n"
+        "struct ValAwaiter {\n"
+        "  int v;\n"
+        "  bool susp;\n"
+        "  bool await_ready() const noexcept { return false; }\n"
+        "  bool await_suspend(std::coroutine_handle<void>) const noexcept { return susp; }\n"
+        "  int await_resume() const noexcept { return v; }\n"
+        "};\n"
+        "struct EagerTask {\n"
+        "  struct promise_type {\n"
+        "    int res = 0;\n"
+        "    EagerTask get_return_object() {\n"
+        "      return EagerTask { std::coroutine_handle<promise_type>::from_promise(*this) };\n"
+        "    }\n"
+        "    std::suspend_never initial_suspend() { return {}; }\n"
+        "    std::suspend_always final_suspend() noexcept { return {}; }\n"
+        "    void return_value(int x) { res = x; }\n"
+        "    void unhandled_exception() {}\n"
+        "  };\n"
+        "  std::coroutine_handle<promise_type> h;\n"
+        "};\n"
+        "EagerTask run_coro() {\n"
+        "  int a = co_await ValAwaiter { 14, false };\n"
+        "  int b = co_await ValAwaiter { 28, true };\n"
+        "  co_return a + b;\n"
+        "}\n"
+        "int main() {\n"
+        "  EagerTask t = run_coro();\n"
+        "  t.h.resume();\n"
+        "  int out = t.h.promise().res;\n"
+        "  t.h.destroy();\n"
+        "  return out;\n"
+        "}\n",
+        True,
+        False,
+    ),
+    (
+        "m43_coro_sym_transfer",
+        "#include <coroutine>\n"
+        "struct ChainTask {\n"
+        "  struct promise_type {\n"
+        "    int value = 0;\n"
+        "    std::coroutine_handle<void> cont = nullptr;\n"
+        "    ChainTask get_return_object() {\n"
+        "      return ChainTask { std::coroutine_handle<promise_type>::from_promise(*this) };\n"
+        "    }\n"
+        "    std::suspend_always initial_suspend() { return {}; }\n"
+        "    struct Final {\n"
+        "      bool await_ready() noexcept { return false; }\n"
+        "      std::coroutine_handle<void> await_suspend(std::coroutine_handle<promise_type> h) noexcept {\n"
+        "        if (h.promise().cont) { return h.promise().cont; }\n"
+        "        return std::noop_coroutine();\n"
+        "      }\n"
+        "      void await_resume() noexcept {}\n"
+        "    };\n"
+        "    Final final_suspend() noexcept { return {}; }\n"
+        "    void return_value(int v) { value = v; }\n"
+        "    void unhandled_exception() {}\n"
+        "  };\n"
+        "  std::coroutine_handle<promise_type> h;\n"
+        "};\n"
+        "ChainTask leaf(int v) { co_return v; }\n"
+        "int main() {\n"
+        "  ChainTask a = leaf(19);\n"
+        "  ChainTask b = leaf(23);\n"
+        "  a.h.promise().cont = b.h;\n"
+        "  a.h.resume();\n"
+        "  int s = a.h.promise().value + b.h.promise().value;\n"
+        "  a.h.destroy();\n"
+        "  b.h.destroy();\n"
+        "  return s;\n"
+        "}\n",
+        True,
+        False,
+    ),
 ]
 
 
