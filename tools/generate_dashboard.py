@@ -433,7 +433,7 @@ def build_combined_metrics(
 
     return {
         "project": "Sovereign C++23 x86-64 Compiler (posixcc)",
-        "target_triple": "x86_64-unknown-posixos",
+        "target_triple": "x86_64-unknown-victorios",
         "git_sha": git_sha,
         "generated_utc": generated_utc,
         "summary": {

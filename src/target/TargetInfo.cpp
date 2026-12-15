@@ -1,6 +1,6 @@
 /**
  * @file TargetInfo.cpp
- * @brief Target ABI, code model, and LP64 layout implementation for x86_64-unknown-posixos.
+ * @brief Target ABI, code model, and LP64 layout implementation for x86_64-unknown-victorios.
  */
 #include "compiler/target/TargetInfo.hpp"
 
@@ -24,12 +24,12 @@ DataLayout DataLayout::lp64(bool disableRedZone)
     return layout;
 }
 
-TargetInfo TargetInfo::forPosixOSKernel()
+TargetInfo TargetInfo::forVictoriosKernel()
 {
     // [SysV AMD64 ABI §3.2.2] Disable 128-byte red zone for kernel interrupt safety.
     // [SysV AMD64 ABI §3.5.1] Kernel code model places symbols in the upper 2 GiB range.
     TargetInfo info { };
-    info.triple = "x86_64-unknown-posixos";
+    info.triple = "x86_64-unknown-victorios";
     info.mode = TargetMode::FreestandingKernel;
     info.codeModel = CodeModel::Kernel;
     info.isFreestanding = true;
@@ -41,11 +41,11 @@ TargetInfo TargetInfo::forPosixOSKernel()
     return info;
 }
 
-TargetInfo TargetInfo::forPosixOSUserspace()
+TargetInfo TargetInfo::forVictoriosUserspace()
 {
     // [SysV AMD64 ABI §3.5.1] Small code model places userspace symbols in the lower 2 GiB range.
     TargetInfo info { };
-    info.triple = "x86_64-unknown-posixos";
+    info.triple = "x86_64-unknown-victorios";
     info.mode = TargetMode::HostedUserspace;
     info.codeModel = CodeModel::Small;
     info.isFreestanding = false;

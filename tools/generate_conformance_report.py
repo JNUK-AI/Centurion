@@ -161,7 +161,7 @@ def draw_footer(ctx: cairo.Context, page_num: int) -> None:
     ctx.stroke()
     draw_text(
         ctx,
-        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Open-Source C++23 Conformance Baseline  |  L1 + L2",
+        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Open-Source C++23 Conformance Baseline  |  L1 + L2",
         MARGIN,
         y,
         475,
@@ -231,7 +231,7 @@ def draw_page1(ctx: cairo.Context, conf: dict, metrics: dict) -> None:
     )
     draw_text(
         ctx,
-        f"Host: linux-amd64  →  Target: x86_64-unknown-posixos  |  {llvm_ref} & {gcc_ref}  |  Dec 2026",
+        f"Host: linux-amd64  →  Target: x86_64-unknown-victorios  |  {llvm_ref} & {gcc_ref}  |  Dec 2026",
         MARGIN,
         51,
         395,

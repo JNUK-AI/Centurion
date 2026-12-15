@@ -1,5 +1,5 @@
-@startuml posixos-libc-integration
-title x86_64-unknown-posixos libc & C++23 STL Layering Contract
+@startuml victorios-libc-integration
+title x86_64-unknown-victorios libc & C++23 STL Layering Contract
 
 skinparam classAttributeIconSize 0
 
@@ -18,8 +18,8 @@ package "compiler::target" {
         +bool noExceptions
         +bool noRtti
         +DataLayout layout
-        +{static} forPosixOSKernel() : TargetInfo
-        +{static} forPosixOSUserspace() : TargetInfo
+        +{static} forVictoriosKernel() : TargetInfo
+        +{static} forVictoriosUserspace() : TargetInfo
         +{static} forLinuxHost() : TargetInfo
         +isKernelMode() : bool
     }
@@ -42,7 +42,7 @@ package "compiler::driver" {
         +TargetMode mode
         +ELFOutputKind outputKind
         +std::string targetTriple
-        +std::string posixOSRoot
+        +std::string victoriosRoot
         +std::string stdlibDir
         +std::string runtimeObjPath
         +std::string linkerPath
@@ -84,8 +84,8 @@ package "runtime/ (Sovereign C++ ABI)" {
     }
 }
 
-package "../posixos/libc (Single C/POSIX Runtime)" {
-    class PosixOSLibc {
+package "../victorios/libc (Single C/POSIX Runtime)" {
+    class VictoriosLibc {
         +include/{stdio.h,stdlib.h,string.h,math.h,errno.h,assert.h,limits.h}
         +build/libc/{crti.o,crt0.o,libc.a,libm.a,crtn.o}
     }
@@ -95,12 +95,12 @@ CompilerDriver --> TargetInfo : selects target ABI
 CompilerDriver --> CompileOptions : reads paths & flags
 CompilerDriver --> HIRLowerer : lowers to ET_REL
 HIRLowerer --> ABIInfo : mangles _Znwm/_Znam/_ZdlPv/_ZdaPv
-CxxStdlibHeaders ..> PosixOSLibc : wraps via <*.h> + using ::sym
-CxxAbiRuntime ..> PosixOSLibc : delegates to malloc/free/abort
-CompilerDriver ..> PosixOSLibc : -isystem libc/include & ld.lld link
+CxxStdlibHeaders ..> VictoriosLibc : wraps via <*.h> + using ::sym
+CxxAbiRuntime ..> VictoriosLibc : delegates to malloc/free/abort
+CompilerDriver ..> VictoriosLibc : -isystem libc/include & ld.lld link
 
 note right of CompilerDriver
-  Hosted x86_64-unknown-posixos link order:
+  Hosted x86_64-unknown-victorios link order:
   ld.lld -z max-page-size=0x1000 -z separate-code -z norelro --gc-sections
     crti.o crt0.o <objs...> posixcc_cxxabi.o
     --start-group libc.a libm.a --end-group crtn.o

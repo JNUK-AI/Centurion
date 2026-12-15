@@ -1,4 +1,4 @@
-/* Multiboot1 + 32-to-64 higher-half paging trampoline for PosixOS Phase 1 QEMU test. */
+/* Multiboot1 + 32-to-64 higher-half paging trampoline for Victorios Phase 1 QEMU test. */
 
 .set MB_MAGIC,    0x1BADB002
 .set MB_FLAGS,    0x00000003

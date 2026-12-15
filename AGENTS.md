@@ -7,9 +7,9 @@ Follow every rule in [GOAL.md](GOAL.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## 1. Mission and Sovereignty Mandate (Option C)
 
-We build a sovereign, clean-room **C++23** compiler for **x86-64** (`x86_64-unknown-posixos`).
+We build a sovereign, clean-room **C++23** compiler for **x86-64** (`x86_64-unknown-victorios`).
 The host development environment is **`linux-amd64`**.
-This compiler targets both the freestanding kernel and hosted userspace of `../posixos`.
+This compiler targets both the freestanding kernel and hosted userspace of `../victorios`.
 
 ### Clean-Room Sovereignty Rules
 1. Do not link LLVM, Clang, GCC, EDG, or any third-party compiler library into deliverable binaries.
@@ -50,7 +50,7 @@ Stop execution and escalate to Neon High immediately when any condition below oc
 2. Two consecutive TDD attempts fail on C++23 semantic rules, template deduction, or `constexpr` evaluation.
 3. Output diverges from the `linux-amd64` Clang/GCC differential oracle on identical SysV/Itanium ELF64 code.
 4. Generated x86-64 machine code breaks `-mno-red-zone`, `-mcmodel=kernel`, stack alignment, or external `objdump` disassembly.
-5. A `posixos` kernel or `libc++` intrinsic requires undocumented ABI behavior.
+5. A `victorios` kernel or `libc++` intrinsic requires undocumented ABI behavior.
 
 ---
 

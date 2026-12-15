@@ -108,14 +108,14 @@ def generate_stage4_m43_report(root: pathlib.Path, metrics: dict, conf: dict) ->
         ],
         row_h=22.5,
     )
-    mr.draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Stage 4 Milestone 4.3  |  Coroutines & BMI1 Modules", 1)
+    mr.draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Stage 4 Milestone 4.3  |  Coroutines & BMI1 Modules", 1)
     surface.show_page()
 
     # Page 2
     mr.draw_page2_common(
         ctx,
         "STAGE 4 MILESTONE 4.3  •  COROUTINE RUNTIME, BMI1 FORMAT & VERIFICATION",
-        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Stage 4 Milestone 4.3  |  Coroutines & BMI1 Modules",
+        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Stage 4 Milestone 4.3  |  Coroutines & BMI1 Modules",
         "ARCHITECTURE CHANGES, BINARY BMI1 ENCODING & RUNTIME FIXES",
         [
             (
@@ -180,7 +180,7 @@ def generate_stage4_m43_report(root: pathlib.Path, metrics: dict, conf: dict) ->
         (
             f"<b>1. Milestone Exit Verdict — PASS:</b> Stage 4 Milestone 4.3 is complete. <tt>posixcc</tt> implements full heap-allocated stackless coroutines with symmetric transfer and exception handling, plus binary <tt>BMI1</tt> C++23 modules, passing <b>{ctest['passed']}/{ctest['total']}</b> CTest suites and <b>9/9</b> engineering gates.\n"
             "<b>2. Conformance &amp; Differential Proof:</b> Differential oracle checks pass against <tt>clang++</tt> and <tt>g++</tt> at <tt>-O0</tt> and <tt>-O2</tt>, and open-source conformance improved to <b>644/5,685</b> with <b>0</b> regressions and <b>0</b> crashes.\n"
-            "<b>3. Next Plan Step:</b> Stage 4 (Milestones 4.1, 4.2, and 4.3) is now complete and verified; ready to proceed to Stage 5 (Host &amp; PosixOS Standard Library Integration)."
+            "<b>3. Next Plan Step:</b> Stage 4 (Milestones 4.1, 4.2, and 4.3) is now complete and verified; ready to proceed to Stage 5 (Host &amp; Victorios Standard Library Integration)."
         ),
         "<b>PRIMARY STANDARDS &amp; REFERENCES:</b>  [1] ISO/IEC 14882:2024 (§7.6.2.4, §9.5.4, §10, §17.12)  •  [2] System V AMD64 ABI  •  [3] Itanium C++ ABI  •  [4] docs/uml/stage4-coroutines-modules.puml",
     )

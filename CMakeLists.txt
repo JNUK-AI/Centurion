@@ -106,7 +106,7 @@ add_custom_command(
     OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/posixcc_cxxabi.o"
     COMMAND $<TARGET_FILE:posixcc>
         --mode=hosted
-        --target=x86_64-unknown-posixos
+        --target=x86_64-unknown-victorios
         -mno-red-zone
         -nostdlibinc
         -O2
@@ -231,10 +231,10 @@ add_executable(test_iso_clauses tests/clauses/test_iso_clauses.cpp)
 target_link_libraries(test_iso_clauses PRIVATE compiler_driver)
 add_test(NAME clauses.iso14882_2024 COMMAND test_iso_clauses)
 
-add_executable(test_posixos_libc_link tests/unit/test_posixos_libc_link.cpp)
-target_link_libraries(test_posixos_libc_link PRIVATE compiler_driver)
-add_dependencies(test_posixos_libc_link posixcc_runtime)
-add_test(NAME unit.posixos_libc_link COMMAND test_posixos_libc_link)
+add_executable(test_victorios_libc_link tests/unit/test_victorios_libc_link.cpp)
+target_link_libraries(test_victorios_libc_link PRIVATE compiler_driver)
+add_dependencies(test_victorios_libc_link posixcc_runtime)
+add_test(NAME unit.victorios_libc_link COMMAND test_victorios_libc_link)
 
 add_executable(test_stage4_abi tests/unit/test_stage4_abi.cpp)
 target_link_libraries(test_stage4_abi PRIVATE compiler_driver)
@@ -271,7 +271,7 @@ add_test(
 )
 
 add_test(
-    NAME freestanding.posixos_kernel_smoke
+    NAME freestanding.victorios_kernel_smoke
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/test_freestanding_smoke.py $<TARGET_FILE:posixcc>
 )
 

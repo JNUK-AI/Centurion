@@ -108,14 +108,14 @@ def generate_stage4_m41_report(root: pathlib.Path, metrics: dict, conf: dict) ->
         ],
         row_h=22.5,
     )
-    mr.draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Stage 4 Milestone 4.1  |  SysV & Itanium C++ ABI", 1)
+    mr.draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Stage 4 Milestone 4.1  |  SysV & Itanium C++ ABI", 1)
     surface.show_page()
 
     # Page 2
     mr.draw_page2_common(
         ctx,
         "STAGE 4 MILESTONE 4.1  •  ABI LOWERING, ELF64 COMDAT & RUNTIME AUDIT",
-        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Stage 4 Milestone 4.1  |  SysV & Itanium C++ ABI",
+        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Stage 4 Milestone 4.1  |  SysV & Itanium C++ ABI",
         "ARCHITECTURE CHANGES, CODEGEN LOWERING & ELF64 / RUNTIME VERIFICATION",
         [
             (
@@ -163,7 +163,7 @@ def generate_stage4_m41_report(root: pathlib.Path, metrics: dict, conf: dict) ->
             ("unit.phase2_itanium_abi", "Vtable, RTTI, _ZTV/_ZTI & Hosted ELF64", "PASS ✓"),
             ("unit.sema_lookup_overload", "ADL, hidden friends & Hosted Linux ELF64", "PASS ✓"),
             ("unit.sema_templates", "SFINAE, partial order & Hosted ELF64", "PASS ✓"),
-            ("unit.posixos_libc_link", "posixos/libc & cxxabi.o ld.lld ELF64", "PASS ✓"),
+            ("unit.victorios_libc_link", "victorios/libc & cxxabi.o ld.lld ELF64", "PASS ✓"),
             ("freestanding.kernel", "Kernel -mcmodel=kernel & QEMU smoke", "PASS ✓"),
             ("conformance (5,685)", "clang/gcc/libcxx (638 pass, 0 reg/cr)", "PASS ✓"),
         ],

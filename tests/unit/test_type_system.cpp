@@ -178,7 +178,7 @@ int main()
         COMPILER_EXPECT_EQ(roundTrip.pointerDepth, 2u);
         COMPILER_EXPECT_TRUE(roundTrip.isPointeeConst);
 
-        const compiler::TargetInfo target = compiler::TargetInfo::forPosixOSUserspace();
+        const compiler::TargetInfo target = compiler::TargetInfo::forVictoriosUserspace();
         const compiler::ABIInfo abi(target);
 
         const compiler::QualType intT = ts.getBuiltin(compiler::BuiltinTypeKind::Int);

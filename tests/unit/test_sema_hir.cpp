@@ -31,7 +31,7 @@ bool compileToAST(const std::string& code, compiler::ASTContext& ctx, compiler::
 
 int main()
 {
-    const auto target = compiler::TargetInfo::forPosixOSUserspace();
+    const auto target = compiler::TargetInfo::forVictoriosUserspace();
 
     {
         compiler::ASTContext ctx;

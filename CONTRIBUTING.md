@@ -43,7 +43,7 @@ Use Conventional Commits 1.0.0 with mandatory scope and optional traceability tr
 
 ### Scopes (`<scope>`)
 Use one primary module scope from [ARCHITECTURE.md](ARCHITECTURE.md):
-`driver`, `diag`, `lex`, `parse`, `ast`, `sema`, `hir`, `ssa`, `x64`, `elf`, `stdlib`, `posixos`, `uml`, `docs`, `ci`, `repo`.
+`driver`, `diag`, `lex`, `parse`, `ast`, `sema`, `hir`, `ssa`, `x64`, `elf`, `stdlib`, `victorios`, `uml`, `docs`, `ci`, `repo`.
 
 ---
 

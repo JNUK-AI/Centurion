@@ -62,7 +62,7 @@ int main()
 
     // 1. Direct ABIInfo::computeItaniumLayout(const Type&) coverage across all scalar/pointer kinds.
     {
-        const compiler::TargetInfo target = compiler::TargetInfo::forPosixOSUserspace();
+        const compiler::TargetInfo target = compiler::TargetInfo::forVictoriosUserspace();
         const compiler::ABIInfo abi(target);
 
         compiler::Type tVoid;

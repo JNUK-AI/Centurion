@@ -1,5 +1,5 @@
 /**
- * @file posixos_kernel.cpp
+ * @file victorios_kernel.cpp
  * @brief Live higher-half freestanding C++23 kernel image booted under QEMU x86-64.
  */
 
@@ -9,7 +9,7 @@
 #include <span>
 #include <type_traits>
 
-namespace posixos {
+namespace victorios {
 
 /**
  * @brief Packed x86-64 GDTR memory operand format (2-byte limit + 8-byte base).
@@ -109,7 +109,7 @@ void serial_write(const char* text)
     }
 }
 
-} // namespace posixos
+} // namespace victorios
 
 /// Initialized global counter verifying .data section placement.
 std::uint32_t gBootStage = 0x10U;
@@ -122,13 +122,13 @@ std::uint32_t gPageTags[4];
  */
 extern "C" void kernel_main()
 {
-    posixos::serial_init();
+    victorios::serial_init();
 
     // Verify paging and protected mode bits in CR0 and non-zero CR3.
-    const std::uint64_t cr0 = posixos::read_cr0();
-    const std::uint64_t cr3 = posixos::read_cr3();
-    posixos::Gdtr gdtr;
-    posixos::read_gdtr(&gdtr);
+    const std::uint64_t cr0 = victorios::read_cr0();
+    const std::uint64_t cr3 = victorios::read_cr3();
+    victorios::Gdtr gdtr;
+    victorios::read_gdtr(&gdtr);
 
     // Exercise .data, .bss, std::span, std::popcount, and std::has_single_bit.
     gPageTags[0] = gBootStage;
@@ -145,14 +145,14 @@ extern "C" void kernel_main()
     const bool pagingOk = (cr0 & 0x80000001UL) == 0x80000001UL;
     const bool cr3Ok = cr3 != 0UL;
     const bool gdtOk = gdtr.limit >= 23U;
-    const bool bssOk = (acc == posixos::kExpectedCheckSum);
+    const bool bssOk = (acc == victorios::kExpectedCheckSum);
 
     if (pagingOk && cr3Ok && gdtOk && bssOk) {
-        posixos::serial_write("POSIXOS PHASE1 KERNEL BOOT OK\n");
-        posixos::outb(posixos::kIsaDebugExitPort, 0x10U);
+        victorios::serial_write("VICTORIOS PHASE1 KERNEL BOOT OK\n");
+        victorios::outb(victorios::kIsaDebugExitPort, 0x10U);
     } else {
-        posixos::serial_write("POSIXOS PHASE1 KERNEL BOOT FAIL\n");
-        posixos::outb(posixos::kIsaDebugExitPort, 0x01U);
+        victorios::serial_write("VICTORIOS PHASE1 KERNEL BOOT FAIL\n");
+        victorios::outb(victorios::kIsaDebugExitPort, 0x01U);
     }
 
     while (true) {

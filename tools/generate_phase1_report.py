@@ -160,7 +160,7 @@ def draw_footer(ctx: cairo.Context, page_num: int) -> None:
     ctx.stroke()
     draw_text(
         ctx,
-        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  ISO/IEC 14882:2024  |  Phase 1 Report",
+        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  ISO/IEC 14882:2024  |  Phase 1 Report",
         MARGIN,
         y,
         460,
@@ -208,7 +208,7 @@ def draw_page1(ctx: cairo.Context, metrics: dict) -> None:
     )
     draw_text(
         ctx,
-        "Host: linux-amd64  →  Target: x86_64-unknown-posixos  |  -mcmodel=kernel  |  Dec 2026",
+        "Host: linux-amd64  →  Target: x86_64-unknown-victorios  |  -mcmodel=kernel  |  Dec 2026",
         MARGIN,
         51,
         395,
@@ -537,10 +537,10 @@ def draw_page2(ctx: cairo.Context, metrics: dict) -> None:
     rx = MARGIN + left_w + col_gap
     code_box_h = 3 * card_h + 14.0
     fill_stroke_rect(ctx, rx, y, right_w, code_box_h, DARK_CODE, SLATE, r=5.0)
-    draw_text(ctx, "LIVE AUDIT: posixos_kernel.o + QEMU BOOT", rx + 9, y + 7, right_w - 18, "Inter Bold 6.2", (0.56, 0.88, 0.84))
+    draw_text(ctx, "LIVE AUDIT: victorios_kernel.o + QEMU BOOT", rx + 9, y + 7, right_w - 18, "Inter Bold 6.2", (0.56, 0.88, 0.84))
     draw_text(ctx, "posixcc -ffreestanding -mno-red-zone -mcmodel=kernel -c", rx + 9, y + 18, right_w - 18, "Inter 5.5", (0.68, 0.75, 0.85), markup=True)
     disasm = (
-        "&lt;_ZN7posixos4outbEth&gt; / &lt;inb&gt; / &lt;read_cr0&gt; / &lt;read_gdtr&gt;:\n"
+        "&lt;_ZN7victorios4outbEth&gt; / &lt;inb&gt; / &lt;read_cr0&gt; / &lt;read_gdtr&gt;:\n"
         "  8d5: ee                out    dx,al\n"
         "  92e: ec                in     al,dx\n"
         "  973: 0f 20 c0          mov    rax,cr0\n"
@@ -556,7 +556,7 @@ def draw_page2(ctx: cairo.Context, metrics: dict) -> None:
         "Sections: .text, .rodata, .data (4B), .bss (16B gPageTags)\n"
         "\n"
         "qemu-system-x86_64 -serial stdio -device isa-debug-exit:\n"
-        "  [SERIAL] POSIXOS PHASE1 KERNEL BOOT OK\n"
+        "  [SERIAL] VICTORIOS PHASE1 KERNEL BOOT OK\n"
         "  [EXIT]   status=33 ((0x10 &lt;&lt; 1) | 1) in 0.22s"
     )
     draw_text(ctx, disasm, rx + 9, y + 31, right_w - 18, "Liberation Mono 5.2", (0.87, 0.93, 0.98), markup=True, line_spacing=1.08, max_h=code_box_h - 35)
@@ -600,7 +600,7 @@ def draw_page2(ctx: cairo.Context, metrics: dict) -> None:
     vw = CONTENT_W - t1_w - 17
     subcards = [
         ("Live Higher-Half QEMU Kernel Boot", GREEN, GREEN_BG,
-         "Compiled <tt>posixos_kernel.cpp</tt> with <tt>posixcc -mcmodel=kernel -mno-red-zone</tt>, linked with <tt>boot.S</tt> at <tt>0xFFFFFFFF80105000</tt>, converted via <tt>objcopy</tt>, and booted in <tt>qemu-system-x86_64</tt> verifying COM1 banner and exit code <tt>33</tt>."),
+         "Compiled <tt>victorios_kernel.cpp</tt> with <tt>posixcc -mcmodel=kernel -mno-red-zone</tt>, linked with <tt>boot.S</tt> at <tt>0xFFFFFFFF80105000</tt>, converted via <tt>objcopy</tt>, and booted in <tt>qemu-system-x86_64</tt> verifying COM1 banner and exit code <tt>33</tt>."),
         ("Multi-Section ELF64 & Privileged Audit", AMBER, AMBER_BG,
          "Verified <tt>.rodata</tt>/<tt>.data</tt>/<tt>.bss</tt>, <tt>R_X86_64_PC32</tt>, zero forbidden <tt>R_X86_64_32</tt>, zero negative <tt>[rsp-...]</tt> red-zone accesses, zero <tt>(bad)</tt> encodings, and opcodes <tt>cli/sti/inb/outb/cr0/cr3/rdmsr/sgdt</tt>."),
         ("Phase 1 Front-End, stdlib/ & Preprocessor Suites", BLUE, BLUE_BG,

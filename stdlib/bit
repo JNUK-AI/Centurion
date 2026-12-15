@@ -11,7 +11,7 @@
 namespace std {
 
 /**
- * @brief Scalar byte order enumerators for x86_64-unknown-posixos.
+ * @brief Scalar byte order enumerators for x86_64-unknown-victorios.
  */
 enum class endian {
     little = 0, ///< Little-endian byte order.

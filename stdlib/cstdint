@@ -1,6 +1,6 @@
 /**
  * @file cstdint
- * @brief Freestanding fixed-width integer types and limit macros for x86_64-unknown-posixos.
+ * @brief Freestanding fixed-width integer types and limit macros for x86_64-unknown-victorios.
  */
 #pragma once
 

@@ -56,7 +56,7 @@ int main()
 
     // 1. Itanium ABI vtable/RTTI symbol mangling checks.
     {
-        const compiler::TargetInfo target = compiler::TargetInfo::forPosixOSUserspace();
+        const compiler::TargetInfo target = compiler::TargetInfo::forVictoriosUserspace();
         const compiler::ABIInfo abi(target);
         COMPILER_EXPECT_EQ(abi.mangleVtableSymbol("Base"), std::string("_ZTV4Base"));
         COMPILER_EXPECT_EQ(abi.mangleTypeInfoSymbol("Base"), std::string("_ZTI4Base"));

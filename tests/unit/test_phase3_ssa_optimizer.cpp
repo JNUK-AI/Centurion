@@ -66,7 +66,7 @@ bool buildUnoptimizedSSA(const std::string& source, compiler::SSAModule& outMod)
     if (tu == nullptr || diag.hasErrors()) {
         return false;
     }
-    const compiler::TargetInfo target = compiler::TargetInfo::forPosixOSUserspace();
+    const compiler::TargetInfo target = compiler::TargetInfo::forVictoriosUserspace();
     compiler::Sema sema(target, diag);
     if (!sema.analyze(tu) || diag.hasErrors()) {
         return false;

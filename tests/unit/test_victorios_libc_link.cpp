@@ -1,6 +1,6 @@
 /**
- * @file test_posixos_libc_link.cpp
- * @brief Integration tests for hosted x86_64-unknown-posixos compilation and libc linking.
+ * @file test_victorios_libc_link.cpp
+ * @brief Integration tests for hosted x86_64-unknown-victorios compilation and libc linking.
  */
 
 #include "TestHarness.hpp"
@@ -15,13 +15,13 @@
 namespace {
 
 /**
- * @brief Locate the sibling ../posixos directory relative to this test source.
- * @return Filesystem path to posixos root, or empty path if absent.
+ * @brief Locate the sibling ../victorios directory relative to this test source.
+ * @return Filesystem path to victorios root, or empty path if absent.
  */
-std::filesystem::path findPosixOSRoot()
+std::filesystem::path findVictoriosRoot()
 {
     const std::filesystem::path thisFile(__FILE__);
-    const std::filesystem::path candidate = thisFile.parent_path().parent_path().parent_path().parent_path() / "posixos";
+    const std::filesystem::path candidate = thisFile.parent_path().parent_path().parent_path().parent_path() / "victorios";
     std::error_code ec;
     if (std::filesystem::is_directory(candidate / "libc" / "include", ec)
         && std::filesystem::is_regular_file(candidate / "build" / "libc" / "libc.a", ec)) {
@@ -54,14 +54,14 @@ bool runCmdCapture(const std::string& cmd, std::string& outStdout)
 } // namespace
 
 /**
- * @brief Verify hosted C++23 compilation and ld.lld linking against posixos libc.a/libm.a.
+ * @brief Verify hosted C++23 compilation and ld.lld linking against victorios libc.a/libm.a.
  * @return Zero on success.
  */
 int main()
 {
-    const std::filesystem::path posixosRoot = findPosixOSRoot();
-    if (posixosRoot.empty()) {
-        // Sibling ../posixos checkout/build is unavailable in isolated sandbox builds.
+    const std::filesystem::path victoriosRoot = findVictoriosRoot();
+    if (victoriosRoot.empty()) {
+        // Sibling ../victorios checkout/build is unavailable in isolated sandbox builds.
         return 0;
     }
 
@@ -80,7 +80,7 @@ int main()
             nums.push_back(20);
             nums.push_back(30);
 
-            std::string label("posixos");
+            std::string label("victorios");
             label += "-libc";
 
             double root = std::sqrt(16.0);
@@ -102,17 +102,17 @@ int main()
 
     compiler::CompileOptions opts;
     opts.mode = compiler::TargetMode::HostedUserspace;
-    opts.targetTriple = "x86_64-unknown-posixos";
+    opts.targetTriple = "x86_64-unknown-victorios";
     opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
     opts.optLevel = compiler::OptLevel::O2;
-    opts.posixOSRoot = posixosRoot.string();
+    opts.victoriosRoot = victoriosRoot.string();
 
     const compiler::CompileResult res = compiler::CompilerDriver::compileSource(smokeSrc, opts);
     COMPILER_EXPECT_TRUE(res.success);
     COMPILER_EXPECT_FALSE(res.elfBytes.empty());
 
     const std::filesystem::path tmpElf = std::filesystem::temp_directory_path()
-        / ("posixcc_posixos_smoke_" + std::to_string(::getpid()) + ".elf");
+        / ("posixcc_victorios_smoke_" + std::to_string(::getpid()) + ".elf");
     COMPILER_EXPECT_TRUE(compiler::ELF64Writer::writeToFile(tmpElf.string(), res.elfBytes, true));
 
     std::string readelfOut;

@@ -1,6 +1,6 @@
-# Sovereign C++23 x86-64 Compiler (`posixos`)
+# Sovereign C++23 x86-64 Compiler (`victorios`)
 
-A sovereign, clean-room **C++23** (`ISO/IEC 14882:2024`) compiler targeting the **x86-64** architecture (`x86_64-unknown-posixos`), developed in a **`linux-amd64`** host environment for the clean-sheet operating system in `../posixos`.
+A sovereign, clean-room **C++23** (`ISO/IEC 14882:2024`) compiler targeting the **x86-64** architecture (`x86_64-unknown-victorios`), developed in a **`linux-amd64`** host environment for the clean-sheet operating system in `../victorios`.
 
 **Current Status:** Stage 1 & Stage 2 Complete — Honest C++23 Conformance Harness (`split-file`, line/phase negative verification, dynamic `stdlib/` buckets), Complete ISO C++23 Phases 1–4 Lexer & Preprocessor, Arena-Interned Canonical Recursive `TypeSystem` / `QualType`, and Complete C++23 Declarator, Record, Namespace, Statement, Expression, Fold & Lambda Grammar (`564 / 5,685` open-source C++23 conformance tests passing with `0` crashes, `24 / 24` CTest suites, `9 / 9` engineering gates). Built atop the 30-header sovereign `stdlib/` foundation from Phase 5. See [docs/reports/stage2-m23-cpp23-grammar-report.pdf](docs/reports/stage2-m23-cpp23-grammar-report.pdf) and the [C++23 Compliance Implementation Plan](docs/plans/cpp23-compliance-implementation-plan.md).
 
@@ -12,7 +12,7 @@ A sovereign, clean-room **C++23** (`ISO/IEC 14882:2024`) compiler targeting the 
 
 This project uses **Option C — Sovereign Full Clean-Room Vertical Stack**:
 * **Zero Third-Party Compiler Dependencies:** Owned C++23 front-end, SSA optimizer, native x86-64 machine encoder, ELF64 emitter, and freestanding/hosted C++23 runtime.
-* **Target Contract:** `x86_64-unknown-posixos` using **System V AMD64 ABI**, **LP64**, **Itanium C++ ABI**, and **ELF64**, supporting both freestanding kernel builds (`-mno-red-zone`, `-mcmodel=kernel`, inline assembly) and hosted userspace binaries.
+* **Target Contract:** `x86_64-unknown-victorios` using **System V AMD64 ABI**, **LP64**, **Itanium C++ ABI**, and **ELF64**, supporting both freestanding kernel builds (`-mno-red-zone`, `-mcmodel=kernel`, inline assembly) and hosted userspace binaries.
 * **Full Analysis:** Read [docs/reports/cpp23-compiler-proposal.pdf](docs/reports/cpp23-compiler-proposal.pdf).
 
 ---
@@ -60,7 +60,7 @@ Development runs under a two-tier LLM workflow governed by [AGENTS.md](AGENTS.md
 * [docs/reports/stage2-m22-type-system-report.pdf](docs/reports/stage2-m22-type-system-report.pdf) — 2-page A4 Stage 2 Milestone 2.2 engineering report detailing the arena-interned canonical recursive `TypeSystem`/`QualType` graph, multi-level cv pointers, ISO §7.3.6/§9.3.4.3/§7.3.2 rules, `ABIInfo` layout/mangling, and P2362R3 char literals.
 * [docs/reports/stage2-m23-cpp23-grammar-report.pdf](docs/reports/stage2-m23-cpp23-grammar-report.pdf) — 2-page A4 Stage 2 Milestone 2.3 engineering report detailing recursive declarators, `union`/bases/bit-fields, namespaces/`using`, init-statements, structured bindings, `<=>`, folds, C++23 lambdas, `+108` conformance surge (`564/5685`), and 9/9 gates.
 * [docs/reports/cpp23-conformance-baseline-report.pdf](docs/reports/cpp23-conformance-baseline-report.pdf) — 2-page A4 Layer 1 + Layer 2 open-source C++23 conformance baseline report covering Clang `test/CXX`, GCC `g++.dg/cpp23`, dual-mode `libc++` `stdlib/` audit, gap analysis, and Layer 3+4 verification roadmap.
-* [docs/reports/posixos-libc-integration-report.pdf](docs/reports/posixos-libc-integration-report.pdf) — 2-page A4 platform runtime milestone report detailing the `../posixos/libc/` single C/POSIX runtime boundary, pure C++23 STL `<c*>` wrappers, `runtime/cxxabi_runtime.cpp`, Itanium `new`/`delete` lowering, `-mno-red-zone` target ABI, `ld.lld` link contract, and ELF64 symbol audit.
+* [docs/reports/victorios-libc-integration-report.pdf](docs/reports/victorios-libc-integration-report.pdf) — 2-page A4 platform runtime milestone report detailing the `../victorios/libc/` single C/POSIX runtime boundary, pure C++23 STL `<c*>` wrappers, `runtime/cxxabi_runtime.cpp`, Itanium `new`/`delete` lowering, `-mno-red-zone` target ABI, `ld.lld` link contract, and ELF64 symbol audit.
 * [docs/dashboard/index.html](docs/dashboard/index.html) — Interactive Doxygen documentation coverage and GCC `gcov` test coverage dashboard (data in [docs/dashboard/metrics.json](docs/dashboard/metrics.json)).
 
 ---
@@ -74,7 +74,7 @@ bash tools/check_gates.sh
 ```
 
 Latest verified gate metrics (Stage 2 Complete — Milestone 2.3):
-* **Sovereign Standard Library:** `30+` freestanding/hosted headers in [stdlib/](stdlib/) (`algorithm`, `array`, `bit`, `cassert`, `cmath`, `compare`, `concepts`, `coroutine`, `cstddef`, `cstdint`, `cstdio`, `cstdlib`, `cstring`, `exception`, `expected`, `functional`, `initializer_list`, `iterator`, `limits`, `memory`, `new`, `numeric`, `optional`, `posixos/syscall.hpp`, `span`, `stdexcept`, `string`, `string_view`, `typeinfo`, `type_traits`, `utility`, `vector`, `version`, plus Annex D C headers)
+* **Sovereign Standard Library:** `30+` freestanding/hosted headers in [stdlib/](stdlib/) (`algorithm`, `array`, `bit`, `cassert`, `cmath`, `compare`, `concepts`, `coroutine`, `cstddef`, `cstdint`, `cstdio`, `cstdlib`, `cstring`, `exception`, `expected`, `functional`, `initializer_list`, `iterator`, `limits`, `memory`, `new`, `numeric`, `optional`, `victorios/syscall.hpp`, `span`, `stdexcept`, `string`, `string_view`, `typeinfo`, `type_traits`, `utility`, `vector`, `version`, plus Annex D C headers)
 * **Doxygen Coverage:** `1729 / 1729` entities (`100.00%`, `WARN_AS_ERROR=YES`, `440` UML SVGs across `45` compiler files)
 * **ASD-STE100 Linter:** `0` violations across `2,289` descriptions and `31` diagnostics
 * **Test Coverage (GCC `gcov`):** `81.00%` lines (`16700/20617`), `97.11%` functions (`537/553`), `68.34%` logical branches (`12182/17825`)

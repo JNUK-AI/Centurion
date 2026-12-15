@@ -11,8 +11,8 @@
 int main()
 {
     {
-        auto kernel = compiler::TargetInfo::forPosixOSKernel();
-        COMPILER_EXPECT_EQ(kernel.triple, std::string("x86_64-unknown-posixos"));
+        auto kernel = compiler::TargetInfo::forVictoriosKernel();
+        COMPILER_EXPECT_EQ(kernel.triple, std::string("x86_64-unknown-victorios"));
         COMPILER_EXPECT_TRUE(kernel.isKernelMode());
         COMPILER_EXPECT_TRUE(kernel.isFreestanding);
         COMPILER_EXPECT_TRUE(kernel.disableRedZone);
@@ -32,8 +32,8 @@ int main()
     }
 
     {
-        auto user = compiler::TargetInfo::forPosixOSUserspace();
-        COMPILER_EXPECT_EQ(user.triple, std::string("x86_64-unknown-posixos"));
+        auto user = compiler::TargetInfo::forVictoriosUserspace();
+        COMPILER_EXPECT_EQ(user.triple, std::string("x86_64-unknown-victorios"));
         COMPILER_EXPECT_FALSE(user.isKernelMode());
         COMPILER_EXPECT_FALSE(user.isFreestanding);
         COMPILER_EXPECT_TRUE(user.disableRedZone);

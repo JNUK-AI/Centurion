@@ -108,14 +108,14 @@ def generate_stage4_m44_report(root: pathlib.Path, metrics: dict, conf: dict) ->
         ],
         row_h=22.5,
     )
-    mr.draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Stage 4 Milestone 4.4  |  x86-64 Backend & Toolchain", 1)
+    mr.draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Stage 4 Milestone 4.4  |  x86-64 Backend & Toolchain", 1)
     surface.show_page()
 
     # Page 2
     mr.draw_page2_common(
         ctx,
         "STAGE 4 MILESTONE 4.4  •  ATOMICS, TLS, REGALLOC, DWARF & TOOLCHAIN VERIFICATION",
-        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Stage 4 Milestone 4.4  |  x86-64 Backend & Toolchain",
+        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Stage 4 Milestone 4.4  |  x86-64 Backend & Toolchain",
         "ARCHITECTURE CHANGES, MACHINE ENCODINGS & TOOLCHAIN FIXES",
         [
             (
@@ -159,8 +159,8 @@ def generate_stage4_m44_report(root: pathlib.Path, metrics: dict, conf: dict) ->
             ("unit.stage4_x64_backend (3-4)", "LinearScan O2 + kernel model + x87 80-bit objdump", "PASS ✓"),
             ("unit.stage4_x64_backend (5-7)", "-fPIC, ET_DYN .so, DWARF -g, .a link (42)", "PASS ✓"),
             ("differential.clang_gcc", "m44_atomics_ops &amp; m44_tls_thread_local", "PASS ✓"),
-            ("freestanding.posixos_kernel", "QEMU higher-half boot (exit=33, COM1 verified)", "PASS ✓"),
-            ("unit.posixos_libc_link", "Hosted posixos ld.lld link (no PT_TLS, 0 undef)", "PASS ✓"),
+            ("freestanding.victorios_kernel", "QEMU higher-half boot (exit=33, COM1 verified)", "PASS ✓"),
+            ("unit.victorios_libc_link", "Hosted victorios ld.lld link (no PT_TLS, 0 undef)", "PASS ✓"),
             ("unit.stage4_coroutines_mod", "Heap coroutines, symmetric transfer, BMI1 modules", "PASS ✓"),
             ("unit.stage4_exceptions", "Zero-cost DWARF .eh_frame, LSDA, exception_ptr", "PASS ✓"),
             ("conformance (5,685)", "clang/gcc/libcxx (644 pass, 0 reg/cr)", "PASS ✓"),
@@ -169,7 +169,7 @@ def generate_stage4_m44_report(root: pathlib.Path, metrics: dict, conf: dict) ->
             ("Stage 4 Backend & Toolchain Complete", mr.TEAL, mr.TEAL_BG,
              "Hardware atomics, <tt>FS:</tt>-relative <tt>thread_local</tt> TLS, linear-scan register allocation, x87 80-bit encodings, <tt>-fPIC</tt>/<tt>ET_DYN</tt>, DWARF <tt>-g</tt>, and <tt>.a</tt> archive linking are all verified via <tt>objdump</tt> and <tt>readelf</tt>."),
             ("Zero Regressions Across Freestanding & Hosted", mr.BLUE, mr.BLUE_BG,
-             "Both <tt>posixcc_cxxabi.o</tt> (<tt>-O2</tt>) and the <tt>../posixos</tt> QEMU higher-half kernel boot remain green with zero red-zone violations and zero unintended <tt>PT_TLS</tt> segments."),
+             "Both <tt>posixcc_cxxabi.o</tt> (<tt>-O2</tt>) and the <tt>../victorios</tt> QEMU higher-half kernel boot remain green with zero red-zone violations and zero unintended <tt>PT_TLS</tt> segments."),
             ("All 9 Engineering Gates & Conformance Green", mr.GREEN, mr.GREEN_BG,
              f"All <b>{ctest['passed']}/{ctest['total']}</b> CTest suites, <b>9/9</b> engineering gates (<b>100%</b> Doxygen, <b>0</b> STE100/DAG violations), and <b>644/5,685</b> conformance tests pass with <b>0</b> regressions and <b>0</b> crashes."),
         ],

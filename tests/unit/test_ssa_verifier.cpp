@@ -34,7 +34,7 @@ int main()
         compiler::Parser parser(tokens, ctx, diag);
         auto* tu = parser.parseTranslationUnit();
         COMPILER_EXPECT_TRUE(tu != nullptr);
-        auto target = compiler::TargetInfo::forPosixOSUserspace();
+        auto target = compiler::TargetInfo::forVictoriosUserspace();
         compiler::Sema sema(target, diag);
         COMPILER_EXPECT_TRUE(sema.analyze(tu));
         compiler::ABIInfo abi(target);

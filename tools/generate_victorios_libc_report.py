@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the 2-page A4 engineering report for x86_64-unknown-posixos libc integration."""
+"""Generate the 2-page A4 engineering report for x86_64-unknown-victorios libc integration."""
 
 from __future__ import annotations
 
@@ -13,9 +13,9 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import generate_milestone_reports as mr  # noqa: E402
 
 
-def generate_posixos_libc_report(root: pathlib.Path, metrics: dict) -> pathlib.Path:
-    """Render the 2-page A4 posixos libc integration report PDF."""
-    out_pdf = root / "docs" / "reports" / "posixos-libc-integration-report.pdf"
+def generate_victorios_libc_report(root: pathlib.Path, metrics: dict) -> pathlib.Path:
+    """Render the 2-page A4 victorios libc integration report PDF."""
+    out_pdf = root / "docs" / "reports" / "victorios-libc-integration-report.pdf"
     surface = cairo.PDFSurface(str(out_pdf), mr.A4_W, mr.A4_H)
     ctx = cairo.Context(surface)
 
@@ -27,8 +27,8 @@ def generate_posixos_libc_report(root: pathlib.Path, metrics: dict) -> pathlib.P
     # Page 1
     mr.draw_header_banner(
         ctx,
-        "PLATFORM RUNTIME MILESTONE REPORT  •  x86_64-unknown-posixos LIBC & C++23 STL",
-        "posixos libc Integration & Pure C++23 STL",
+        "PLATFORM RUNTIME MILESTONE REPORT  •  x86_64-unknown-victorios LIBC & C++23 STL",
+        "victorios libc Integration & Pure C++23 STL",
         "Single C/POSIX runtime boundary, sovereign C++ ABI hooks, and ld.lld link contract",
         f"{ctest['passed']}/{ctest['total']} CTest PASS  |  9/9 Engineering Gates PASS  |  Zero libgcc.a / Linux Syscalls  |  Dec 2026",
         mr.TEAL,
@@ -41,31 +41,31 @@ def generate_posixos_libc_report(root: pathlib.Path, metrics: dict) -> pathlib.P
         78.0,
         "1. SINGLE C/POSIX RUNTIME & PURE C++23 STL",
         mr.TEAL,
-        "<b>• Removed Duplicate Runtime:</b> Deleted <tt>stdlib/posixos/syscall.hpp</tt> (Linux 1/12/60) and 6 C headers (<tt>stdio.h</tt>, <tt>stdlib.h</tt>, <tt>string.h</tt>, <tt>math.h</tt>, <tt>assert.h</tt>, <tt>limits.h</tt>); kept builtins (<tt>stddef.h</tt>, <tt>stdint.h</tt>, <tt>stdarg.h</tt>) and pure C++23 STL.\n"
-        "<b>• Wrapped &lt;c*&gt; Layer:</b> Refactored 7 headers (<tt>cstdio</tt>–<tt>climits</tt>) to wrap <tt>../posixos/libc/include/*.h</tt> into <tt>namespace std</tt>.\n"
+        "<b>• Removed Duplicate Runtime:</b> Deleted <tt>stdlib/victorios/syscall.hpp</tt> (Linux 1/12/60) and 6 C headers (<tt>stdio.h</tt>, <tt>stdlib.h</tt>, <tt>string.h</tt>, <tt>math.h</tt>, <tt>assert.h</tt>, <tt>limits.h</tt>); kept builtins (<tt>stddef.h</tt>, <tt>stdint.h</tt>, <tt>stdarg.h</tt>) and pure C++23 STL.\n"
+        "<b>• Wrapped &lt;c*&gt; Layer:</b> Refactored 7 headers (<tt>cstdio</tt>–<tt>climits</tt>) to wrap <tt>../victorios/libc/include/*.h</tt> into <tt>namespace std</tt>.\n"
         "<b>• Sovereign C++ ABI:</b> Added <tt>runtime/cxxabi_runtime.cpp</tt> (<tt>posixcc_cxxabi.o</tt>) delegating <tt>new</tt>/<tt>delete</tt> to <tt>::malloc</tt>/<tt>::free</tt>/<tt>::abort</tt> plus <tt>__cxa_pure_virtual</tt> and <tt>__cxa_guard_*</tt>.",
         "2. COMPILER, TARGET ABI & LD.LLD CONTRACT",
         mr.BLUE,
         "<b>• Front-End &amp; HIR Fixes:</b> Added C <tt>typedef struct/union/enum</tt> (<tt>Parser</tt>), ISO §7.6.16 void ternary (<tt>Sema</tt>), Itanium §5.1.5 <tt>nw</tt>/<tt>na</tt>/<tt>dl</tt>/<tt>da</tt> mangling (<tt>ABIInfo</tt>), and <tt>_Znwm</tt>/<tt>_Znam</tt>/<tt>_ZdlPv</tt>/<tt>_ZdaPv</tt> lowering (<tt>HIR</tt>, removing <tt>.bss</tt> pools).\n"
-        "<b>• TargetInfo ABI:</b> Set <tt>disableRedZone=true</tt> on <tt>forPosixOSUserspace()</tt> and added <tt>forLinuxHost()</tt> for host execution tests.\n"
-        "<b>• Driver &amp; ld.lld Link:</b> Added <tt>--target=</tt>, <tt>--posixos-root</tt>/<tt>--sysroot</tt>/<tt>POSIXOS_ROOT</tt>, <tt>-isystem libc/include</tt>, and <tt>ld.lld</tt> link flags (<tt>0x1000</tt> page, zero <tt>libgcc.a</tt>).",
+        "<b>• TargetInfo ABI:</b> Set <tt>disableRedZone=true</tt> on <tt>forVictoriosUserspace()</tt> and added <tt>forLinuxHost()</tt> for host execution tests.\n"
+        "<b>• Driver &amp; ld.lld Link:</b> Added <tt>--target=</tt>, <tt>--victorios-root</tt>/<tt>--sysroot</tt>/<tt>VICTORIOS_ROOT</tt>, <tt>-isystem libc/include</tt>, and <tt>ld.lld</tt> link flags (<tt>0x1000</tt> page, zero <tt>libgcc.a</tt>).",
     )
 
     y = mr.draw_pipeline_diagram(
         ctx,
         195.0,
-        "POSIXOS LIBC & C++23 STL LAYERING PIPELINE (POSIXOS-LIBC-INTEGRATION.PUML)",
+        "VICTORIOS LIBC & C++23 STL LAYERING PIPELINE (VICTORIOS-LIBC-INTEGRATION.PUML)",
         mr.TEAL,
         [
-            ("1. STL & <c*> Wrap", "pure C++23 stdlib/\nwrap ../posixos/libc", mr.BLUE_BG, mr.BLUE),
+            ("1. STL & <c*> Wrap", "pure C++23 stdlib/\nwrap ../victorios/libc", mr.BLUE_BG, mr.BLUE),
             ("2. Front-End & ABI", "C typedef struct/enum\nvoid ?: & nw/na/dl/da", mr.PURPLE_BG, mr.PURPLE),
             ("3. HIR & x86-64", "_Znwm/_Znam/_ZdlPv\n-mno-red-zone ET_REL", mr.TEAL_BG, mr.TEAL),
             ("4. C++ ABI Runtime", "posixcc_cxxabi.o\nmalloc/free + __cxa_*", mr.AMBER_BG, mr.AMBER),
             ("5. ld.lld ELF64", "crti crt0 objs libc\nlibm crtn (0 libgcc)", mr.GREEN_BG, mr.GREEN),
         ],
         [
-            ("UML 2.5 Contract", "posixos-libc.puml", mr.TEAL),
-            ("Hosted Smoke Link", "unit.posixos_libc_link PASS", mr.BLUE),
+            ("UML 2.5 Contract", "victorios-libc.puml", mr.TEAL),
+            ("Hosted Smoke Link", "unit.victorios_libc_link PASS", mr.BLUE),
             ("Full CTest Suite", f"{ctest['passed']}/{ctest['total']} suites PASS", mr.GREEN),
             ("ELF64 Symbol Audit", "0 undef • 0 libgcc.a", mr.PURPLE),
             ("Conformance Check", "637/5685 • 0 reg / 0 cr", mr.AMBER),
@@ -95,7 +95,7 @@ def generate_posixos_libc_report(root: pathlib.Path, metrics: dict) -> pathlib.P
         mr.GREEN,
         [("Mandate", 84), ("Enforcement Gate & Command", 212), ("Observed Milestone Result", 206), ("Status", 49.276)],
         [
-            ("1. UML First", "PlantUML 2.5 models in docs/uml/ before code", "docs/uml/posixos-libc-integration.puml approved", "PASS"),
+            ("1. UML First", "PlantUML 2.5 models in docs/uml/ before code", "docs/uml/victorios-libc-integration.puml approved", "PASS"),
             ("2. Strict DAG", "python3 tools/check_dag.py", f"{doxy['by_kind']['file']['total']} compiler files, 22 cross-module edges, 0 violations", "PASS"),
             ("3. C++23 Clang", "clang++ -std=c++23 -Werror -Wdocumentation", "All targets clean, 0 compiler or doc warnings", "PASS"),
             ("4. C++23 GCC", "g++ -std=c++23 -Wall -Wextra -Wpedantic", "All targets clean across GCC C++23 build", "PASS"),
@@ -107,20 +107,20 @@ def generate_posixos_libc_report(root: pathlib.Path, metrics: dict) -> pathlib.P
         ],
         row_h=22.5,
     )
-    mr.draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  posixos libc Integration  |  Runtime Architecture", 1)
+    mr.draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  victorios libc Integration  |  Runtime Architecture", 1)
     surface.show_page()
 
     # Page 2
     mr.draw_page2_common(
         ctx,
-        "PLATFORM RUNTIME REPORT  •  x86_64-unknown-posixos LIBC, C++ ABI & ELF64 AUDIT",
-        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  posixos libc Integration  |  Runtime Architecture",
+        "PLATFORM RUNTIME REPORT  •  x86_64-unknown-victorios LIBC, C++ ABI & ELF64 AUDIT",
+        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  victorios libc Integration  |  Runtime Architecture",
         "ARCHITECTURE REFACTOR, COMPILER LOWERING & LINKER CONTRACT DEEP-DIVE",
         [
             (
                 "Clean Runtime Boundary & Zero Duplicate C Code",
                 mr.BLUE,
-                "<b>• Deleted Linux Stubs:</b> Removed <tt>stdlib/posixos/syscall.hpp</tt> (<tt>SYS_WRITE=1</tt>, <tt>SYS_BRK=12</tt>, <tt>SYS_EXIT=60</tt>) and 6 duplicate <tt>.h</tt> files so <tt>../posixos/libc/include/</tt> is the sole C/POSIX authority.\n"
+                "<b>• Deleted Linux Stubs:</b> Removed <tt>stdlib/victorios/syscall.hpp</tt> (<tt>SYS_WRITE=1</tt>, <tt>SYS_BRK=12</tt>, <tt>SYS_EXIT=60</tt>) and 6 duplicate <tt>.h</tt> files so <tt>../victorios/libc/include/</tt> is the sole C/POSIX authority.\n"
                 "<b>• Pure STL &amp; Builtins:</b> Added freestanding <tt>stdlib/stdarg.h</tt>; wrapped 7 <tt>&lt;c*&gt;</tt> headers; switched <tt>allocator&lt;T&gt;::allocate</tt> to <tt>std::calloc</tt>; guarded placement <tt>new</tt> with <tt>#ifdef __POSIXCC__</tt> and <tt>[[nodiscard]]</tt>.",
             ),
             (
@@ -130,14 +130,14 @@ def generate_posixos_libc_report(root: pathlib.Path, metrics: dict) -> pathlib.P
                 "<b>• C Interop Fixes:</b> Added C <tt>typedef struct/union/enum</tt> parsing (<tt>div_t</tt>, <tt>ldiv_t</tt>, <tt>lldiv_t</tt>) and ISO §7.6.16 void conditional typing (<tt>(expr) ? (void)0 : abort()</tt> in <tt>assert.h</tt>).",
             ),
             (
-                "posixos Target ABI, Discovery & ld.lld Linker",
+                "victorios Target ABI, Discovery & ld.lld Linker",
                 mr.GREEN,
-                "<b>• Target &amp; Discovery:</b> Enabled <tt>disableRedZone=true</tt> (<tt>redZoneBytes=0</tt>) on <tt>forPosixOSUserspace()</tt>, added <tt>forLinuxHost()</tt> (<tt>-Wl,--build-id=none</tt>), and resolved <tt>--posixos-root</tt>/<tt>--sysroot</tt>/<tt>POSIXOS_ROOT</tt> (<tt>../posixos</tt> default).\n"
+                "<b>• Target &amp; Discovery:</b> Enabled <tt>disableRedZone=true</tt> (<tt>redZoneBytes=0</tt>) on <tt>forVictoriosUserspace()</tt>, added <tt>forLinuxHost()</tt> (<tt>-Wl,--build-id=none</tt>), and resolved <tt>--victorios-root</tt>/<tt>--sysroot</tt>/<tt>VICTORIOS_ROOT</tt> (<tt>../victorios</tt> default).\n"
                 "<b>• Runtime &amp; Flags:</b> Supports <tt>-fno-pie</tt>, <tt>-fno-pic</tt>, <tt>-fno-stack-protector</tt>, and <tt>%fs:0</tt> TCB without <tt>PT_TLS</tt>; <tt>posixcc_cxxabi.o</tt> provides <tt>new</tt>/<tt>delete</tt>/<tt>__cxa_*</tt>.",
             ),
         ],
-        "X86_64-UNKNOWN-POSIXOS ELF64 LINK AUDIT",
-        "posixcc --mode=hosted --target=x86_64-unknown-posixos -O2",
+        "X86_64-UNKNOWN-VICTORIOS ELF64 LINK AUDIT",
+        "posixcc --mode=hosted --target=x86_64-unknown-victorios -O2",
         (
             "ld.lld Link Order (-z max-page-size=0x1000 -z separate-code\n"
             "  -z norelro --gc-sections):\n"
@@ -157,8 +157,8 @@ def generate_posixos_libc_report(root: pathlib.Path, metrics: dict) -> pathlib.P
         f"CTest Suite ({ctest['passed']}/{ctest['total']} PASS) & ELF64 Audit",
         ("Check / Suite", "Verified Scope", "Result"),
         [
-            ("unit.posixos_libc_link", "vector/string/printf/cmath/new ELF64", "PASS ✓"),
-            ("unit.target_and_diag", "PosixOSUserspace redZone=0 & LinuxHost", "PASS ✓"),
+            ("unit.victorios_libc_link", "vector/string/printf/cmath/new ELF64", "PASS ✓"),
+            ("unit.target_and_diag", "VictoriosUserspace redZone=0 & LinuxHost", "PASS ✓"),
             ("unit.phase5_stdlib", "30+ headers, calloc, allocator, new", "PASS ✓"),
             ("unit.phase3_selfhost", "Hosted ELF link & --build-id=none", "PASS ✓"),
             ("clauses.iso_cpp23", "§7.6.16 void ?: & C typedef struct", "PASS ✓"),
@@ -173,28 +173,28 @@ def generate_posixos_libc_report(root: pathlib.Path, metrics: dict) -> pathlib.P
             ("Memory & Diagnostic Hygiene", mr.TEAL, mr.TEAL_BG,
              "Zero-initializing <tt>allocator&lt;T&gt;</tt> via <tt>std::calloc</tt> fixed uninitialized <tt>unique_ptr</tt> moves, and <tt>[[nodiscard]]</tt> + <tt>__POSIXCC__</tt> guards preserved strict diagnostics."),
             ("Plan Sync (Milestones 4.1–5.2)", mr.BLUE, mr.BLUE_BG,
-             "Updated <tt>docs/plans/cpp23-compliance-implementation-plan.md</tt> to anchor Stage 4 ABI/runtime and Stage 5 <tt>stdlib/</tt> onto <tt>../posixos/libc/</tt>."),
+             "Updated <tt>docs/plans/cpp23-compliance-implementation-plan.md</tt> to anchor Stage 4 ABI/runtime and Stage 5 <tt>stdlib/</tt> onto <tt>../victorios/libc/</tt>."),
         ],
         "MILESTONE EXIT VERDICT & STAGE 4 HANDOFF",
         (
-            f"<b>1. Milestone Exit Verdict — PASS:</b> <tt>posixcc</tt> now treats <tt>../posixos/libc/</tt> as the sole C/POSIX runtime for <tt>x86_64-unknown-posixos</tt>, keeps <tt>stdlib/</tt> as a pure C++23 STL + builtin layer, delegates heap/ABI hooks through <tt>runtime/cxxabi_runtime.cpp</tt>, and passes <b>{ctest['passed']}/{ctest['total']}</b> CTest suites and <b>9/9</b> engineering gates.\n"
-            "<b>2. Clean ELF64 &amp; Conformance Proof:</b> Hosted <tt>x86_64-unknown-posixos</tt> smoke binaries (<tt>std::vector</tt>, <tt>std::string</tt>, <tt>printf</tt>, <tt>sqrt</tt>/<tt>sin</tt>/<tt>pow</tt>, <tt>new</tt>/<tt>delete</tt>) link via <tt>ld.lld</tt> with <b>0</b> undefined symbols, <b>0</b> <tt>libgcc.a</tt>, and <b>637/5685</b> conformance passes (<b>0</b> regressions, <b>0</b> crashes).\n"
-            "<b>3. Stage 4 Handoff:</b> Stage 4 SysV/Itanium ABI completion, <tt>.eh_frame</tt> exception unwinding, coroutine frames, and binary BMIs build directly atop this verified <tt>posixos/libc</tt> and <tt>posixcc_cxxabi.o</tt> boundary."
+            f"<b>1. Milestone Exit Verdict — PASS:</b> <tt>posixcc</tt> now treats <tt>../victorios/libc/</tt> as the sole C/POSIX runtime for <tt>x86_64-unknown-victorios</tt>, keeps <tt>stdlib/</tt> as a pure C++23 STL + builtin layer, delegates heap/ABI hooks through <tt>runtime/cxxabi_runtime.cpp</tt>, and passes <b>{ctest['passed']}/{ctest['total']}</b> CTest suites and <b>9/9</b> engineering gates.\n"
+            "<b>2. Clean ELF64 &amp; Conformance Proof:</b> Hosted <tt>x86_64-unknown-victorios</tt> smoke binaries (<tt>std::vector</tt>, <tt>std::string</tt>, <tt>printf</tt>, <tt>sqrt</tt>/<tt>sin</tt>/<tt>pow</tt>, <tt>new</tt>/<tt>delete</tt>) link via <tt>ld.lld</tt> with <b>0</b> undefined symbols, <b>0</b> <tt>libgcc.a</tt>, and <b>637/5685</b> conformance passes (<b>0</b> regressions, <b>0</b> crashes).\n"
+            "<b>3. Stage 4 Handoff:</b> Stage 4 SysV/Itanium ABI completion, <tt>.eh_frame</tt> exception unwinding, coroutine frames, and binary BMIs build directly atop this verified <tt>victorios/libc</tt> and <tt>posixcc_cxxabi.o</tt> boundary."
         ),
-        "<b>PRIMARY STANDARDS &amp; REFERENCES:</b>  [1] ISO/IEC 14882:2024 (§7.6.16 Conditional, §17.6.3 Storage)  •  [2] System V AMD64 &amp; Itanium C++ ABI (§3.3.2, §5.1.5)  •  [3] docs/uml/posixos-libc-integration.puml  •  [4] docs/plans/cpp23-compliance-implementation-plan.md",
+        "<b>PRIMARY STANDARDS &amp; REFERENCES:</b>  [1] ISO/IEC 14882:2024 (§7.6.16 Conditional, §17.6.3 Storage)  •  [2] System V AMD64 &amp; Itanium C++ ABI (§3.3.2, §5.1.5)  •  [3] docs/uml/victorios-libc-integration.puml  •  [4] docs/plans/cpp23-compliance-implementation-plan.md",
     )
     surface.finish()
     return out_pdf
 
 
 def main() -> int:
-    """Load live dashboard metrics and generate the posixos libc integration PDF."""
+    """Load live dashboard metrics and generate the victorios libc integration PDF."""
     root = pathlib.Path(__file__).resolve().parent.parent
     metrics_path = root / "docs" / "dashboard" / "metrics.json"
     if not metrics_path.exists():
         raise FileNotFoundError(f"Missing metrics JSON: {metrics_path}")
     metrics = json.loads(metrics_path.read_text(encoding="utf-8"))
-    out_pdf = generate_posixos_libc_report(root, metrics)
+    out_pdf = generate_victorios_libc_report(root, metrics)
     print(f"Generated {out_pdf}")
     return 0
 

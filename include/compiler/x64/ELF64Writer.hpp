@@ -18,7 +18,7 @@ namespace compiler {
  */
 enum class ELFOutputKind {
     RelocatableObject, ///< ET_REL relocatable ELF64 object file (.o).
-    StaticExecutable, ///< ET_EXEC static Linux/posixos ELF64 executable.
+    StaticExecutable, ///< ET_EXEC static Linux/victorios ELF64 executable.
     SharedLibrary ///< ET_DYN shared ELF64 library (.so).
 };
 

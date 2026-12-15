@@ -39,7 +39,7 @@ unsigned int gCounter = 7U;
 unsigned long gZeroed;
 
 extern "C" const char* get_banner() {
-    return "posixos-phase1";
+    return "victorios-phase1";
 }
 
 extern "C" unsigned int update_state() {
@@ -58,7 +58,7 @@ extern "C" unsigned int update_state() {
         COMPILER_EXPECT_TRUE(elfStr.find(".rodata") != std::string::npos);
         COMPILER_EXPECT_TRUE(elfStr.find(".data") != std::string::npos);
         COMPILER_EXPECT_TRUE(elfStr.find(".bss") != std::string::npos);
-        COMPILER_EXPECT_TRUE(elfStr.find("posixos-phase1") != std::string::npos);
+        COMPILER_EXPECT_TRUE(elfStr.find("victorios-phase1") != std::string::npos);
     }
 
     // 2. Privileged kernel inline assembly opcode encodings (CR0, CR3, MSR, GDT/IDT, port I/O, flags).

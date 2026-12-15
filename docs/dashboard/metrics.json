@@ -1,8 +1,8 @@
 {
   "project": "Sovereign C++23 x86-64 Compiler (posixcc)",
-  "target_triple": "x86_64-unknown-posixos",
-  "git_sha": "9e99fb7",
-  "generated_utc": "2026-12-15 10:53:10 UTC",
+  "target_triple": "x86_64-unknown-victorios",
+  "git_sha": "30791b5",
+  "generated_utc": "2026-12-15 12:05:15 UTC",
   "summary": {
     "doxygen": {
       "total": 2337,
@@ -67,72 +67,72 @@
       "total": 33,
       "passed": 33,
       "failed": 0,
-      "duration_s": 27.497,
+      "duration_s": 26.46,
       "tests": [
         {
           "name": "unit.target_and_diag",
           "status": "PASS",
-          "time_s": 0.002
+          "time_s": 0.0018
         },
         {
           "name": "unit.lexer_parser",
           "status": "PASS",
-          "time_s": 0.0099
+          "time_s": 0.0057
         },
         {
           "name": "unit.type_system",
           "status": "PASS",
-          "time_s": 0.0039
+          "time_s": 0.0038
         },
         {
           "name": "unit.parser_cpp23",
           "status": "PASS",
-          "time_s": 0.0367
+          "time_s": 0.0299
         },
         {
           "name": "unit.preprocessor",
           "status": "PASS",
-          "time_s": 0.0052
+          "time_s": 0.0032
         },
         {
           "name": "unit.sema_hir",
           "status": "PASS",
-          "time_s": 0.0167
+          "time_s": 0.0171
         },
         {
           "name": "unit.sema_lookup_overload",
           "status": "PASS",
-          "time_s": 0.1493
+          "time_s": 0.1608
         },
         {
           "name": "unit.sema_class_model",
           "status": "PASS",
-          "time_s": 0.1425
+          "time_s": 0.1359
         },
         {
           "name": "unit.sema_templates_concepts",
           "status": "PASS",
-          "time_s": 0.1639
+          "time_s": 0.1543
         },
         {
           "name": "unit.sema_consteval",
           "status": "PASS",
-          "time_s": 0.3235
+          "time_s": 0.3222
         },
         {
           "name": "unit.ssa_verifier",
           "status": "PASS",
-          "time_s": 0.0126
+          "time_s": 0.014
         },
         {
           "name": "unit.x64_mir_elf",
           "status": "PASS",
-          "time_s": 0.0136
+          "time_s": 0.0142
         },
         {
           "name": "unit.driver",
           "status": "PASS",
-          "time_s": 0.015
+          "time_s": 0.0152
         },
         {
           "name": "unit.phase1_frontend",
@@ -142,97 +142,97 @@
         {
           "name": "unit.phase1_backend",
           "status": "PASS",
-          "time_s": 0.023
+          "time_s": 0.0187
         },
         {
           "name": "unit.phase2_cpp23_frontend",
           "status": "PASS",
-          "time_s": 0.0522
+          "time_s": 0.0497
         },
         {
           "name": "unit.phase2_itanium_abi",
           "status": "PASS",
-          "time_s": 0.1056
+          "time_s": 0.0957
         },
         {
           "name": "unit.phase3_ssa_optimizer",
           "status": "PASS",
-          "time_s": 0.0216
+          "time_s": 0.0197
         },
         {
           "name": "unit.phase3_modules_coroutines",
           "status": "PASS",
-          "time_s": 0.0865
+          "time_s": 0.0957
         },
         {
           "name": "unit.phase3_selfhost_hosted",
           "status": "PASS",
-          "time_s": 0.2623
+          "time_s": 0.2391
         },
         {
           "name": "unit.phase4_fp_sse2",
           "status": "PASS",
-          "time_s": 0.0468
+          "time_s": 0.0432
         },
         {
           "name": "unit.phase4_core_cpp23",
           "status": "PASS",
-          "time_s": 0.1549
+          "time_s": 0.1523
         },
         {
           "name": "unit.phase5_stdlib",
           "status": "PASS",
-          "time_s": 1.1118
+          "time_s": 1.0978
         },
         {
           "name": "unit.coverage_boost",
           "status": "PASS",
-          "time_s": 0.1263
+          "time_s": 0.1247
         },
         {
           "name": "clauses.iso14882_2024",
           "status": "PASS",
-          "time_s": 0.1604
+          "time_s": 0.1593
         },
         {
-          "name": "unit.posixos_libc_link",
+          "name": "unit.victorios_libc_link",
           "status": "PASS",
-          "time_s": 0.3105
+          "time_s": 0.2948
         },
         {
           "name": "unit.stage4_abi",
           "status": "PASS",
-          "time_s": 0.1508
+          "time_s": 0.1342
         },
         {
           "name": "unit.stage4_exceptions",
           "status": "PASS",
-          "time_s": 0.3872
+          "time_s": 0.3862
         },
         {
           "name": "unit.stage4_coroutines_modules",
           "status": "PASS",
-          "time_s": 0.4045
+          "time_s": 0.4025
         },
         {
           "name": "unit.stage4_x64_backend",
           "status": "PASS",
-          "time_s": 0.1876
+          "time_s": 0.1844
         },
         {
           "name": "differential.clang_gcc_oracle",
           "status": "PASS",
-          "time_s": 22.1157
+          "time_s": 21.1753
         },
         {
-          "name": "freestanding.posixos_kernel_smoke",
+          "name": "freestanding.victorios_kernel_smoke",
           "status": "PASS",
-          "time_s": 0.2379
+          "time_s": 0.3037
         },
         {
           "name": "conformance.runner_unit",
           "status": "PASS",
-          "time_s": 0.609
+          "time_s": 0.558
         }
       ]
     }
@@ -1393,9 +1393,9 @@
     }
   ],
   "conformance": {
-    "generated_utc": "2026-12-15 09:47:46 UTC",
+    "generated_utc": "2026-12-15 12:05:08 UTC",
     "posixcc": "/home/jon/Documents/Code/JNUKAi/standard/build/posixcc",
-    "git_sha": "019c589",
+    "git_sha": "30791b5",
     "manifest": {
       "llvm": {
         "url": "https://github.com/llvm/llvm-project.git",
@@ -1453,7 +1453,7 @@
       "passed": 644,
       "xfail": 5041,
       "regressions": 0,
-      "progressions": 10,
+      "progressions": 0,
       "crashes": 0,
       "timeouts": 0,
       "skipped": 91,
@@ -1470,7 +1470,7 @@
           "passed": 145,
           "xfail": 554,
           "regressions": 0,
-          "progressions": 5,
+          "progressions": 0,
           "crashes": 0,
           "timeouts": 0,
           "pass_pct": 20.74
@@ -1480,7 +1480,7 @@
           "passed": 140,
           "xfail": 3803,
           "regressions": 0,
-          "progressions": 3,
+          "progressions": 0,
           "crashes": 0,
           "timeouts": 0,
           "pass_pct": 3.55
@@ -1490,7 +1490,7 @@
           "passed": 359,
           "xfail": 684,
           "regressions": 0,
-          "progressions": 2,
+          "progressions": 0,
           "crashes": 0,
           "timeouts": 0,
           "pass_pct": 34.42
@@ -1503,7 +1503,7 @@
         "passed": 202,
         "xfail": 670,
         "regressions": 0,
-        "progressions": 6,
+        "progressions": 0,
         "crashes": 0,
         "timeouts": 0,
         "skipped": 22,
@@ -1520,7 +1520,7 @@
             "passed": 90,
             "xfail": 152,
             "regressions": 0,
-            "progressions": 4,
+            "progressions": 0,
             "crashes": 0,
             "timeouts": 0,
             "pass_pct": 37.19
@@ -1540,7 +1540,7 @@
             "passed": 112,
             "xfail": 518,
             "regressions": 0,
-            "progressions": 2,
+            "progressions": 0,
             "crashes": 0,
             "timeouts": 0,
             "pass_pct": 17.78
@@ -1552,7 +1552,7 @@
             "passed": 10,
             "xfail": 49,
             "regressions": 0,
-            "progressions": 1,
+            "progressions": 0,
             "crashes": 0,
             "timeouts": 0,
             "skipped": 3,
@@ -1589,7 +1589,7 @@
                 "passed": 7,
                 "xfail": 34,
                 "regressions": 0,
-                "progressions": 1,
+                "progressions": 0,
                 "crashes": 0,
                 "timeouts": 0,
                 "pass_pct": 17.07
@@ -1993,7 +1993,7 @@
             "passed": 34,
             "xfail": 33,
             "regressions": 0,
-            "progressions": 2,
+            "progressions": 0,
             "crashes": 0,
             "timeouts": 0,
             "skipped": 3,
@@ -2010,7 +2010,7 @@
                 "passed": 22,
                 "xfail": 12,
                 "regressions": 0,
-                "progressions": 2,
+                "progressions": 0,
                 "crashes": 0,
                 "timeouts": 0,
                 "pass_pct": 64.71
@@ -2189,7 +2189,7 @@
             "passed": 3,
             "xfail": 16,
             "regressions": 0,
-            "progressions": 2,
+            "progressions": 0,
             "crashes": 0,
             "timeouts": 0,
             "skipped": 11,
@@ -2206,7 +2206,7 @@
                 "passed": 1,
                 "xfail": 8,
                 "regressions": 0,
-                "progressions": 1,
+                "progressions": 0,
                 "crashes": 0,
                 "timeouts": 0,
                 "pass_pct": 11.11
@@ -2226,7 +2226,7 @@
                 "passed": 2,
                 "xfail": 8,
                 "regressions": 0,
-                "progressions": 1,
+                "progressions": 0,
                 "crashes": 0,
                 "timeouts": 0,
                 "pass_pct": 20.0
@@ -2385,7 +2385,7 @@
             "passed": 35,
             "xfail": 172,
             "regressions": 0,
-            "progressions": 1,
+            "progressions": 0,
             "crashes": 0,
             "timeouts": 0,
             "skipped": 0,
@@ -2402,7 +2402,7 @@
                 "passed": 17,
                 "xfail": 41,
                 "regressions": 0,
-                "progressions": 1,
+                "progressions": 0,
                 "crashes": 0,
                 "timeouts": 0,
                 "pass_pct": 29.31
@@ -2436,7 +2436,7 @@
         "passed": 64,
         "xfail": 159,
         "regressions": 0,
-        "progressions": 1,
+        "progressions": 0,
         "crashes": 0,
         "timeouts": 0,
         "skipped": 17,
@@ -2463,7 +2463,7 @@
             "passed": 1,
             "xfail": 46,
             "regressions": 0,
-            "progressions": 1,
+            "progressions": 0,
             "crashes": 0,
             "timeouts": 0,
             "pass_pct": 2.13
@@ -2485,7 +2485,7 @@
             "passed": 64,
             "xfail": 159,
             "regressions": 0,
-            "progressions": 1,
+            "progressions": 0,
             "crashes": 0,
             "timeouts": 0,
             "skipped": 17,
@@ -2512,7 +2512,7 @@
                 "passed": 1,
                 "xfail": 46,
                 "regressions": 0,
-                "progressions": 1,
+                "progressions": 0,
                 "crashes": 0,
                 "timeouts": 0,
                 "pass_pct": 2.13
@@ -2536,7 +2536,7 @@
         "passed": 264,
         "xfail": 2031,
         "regressions": 0,
-        "progressions": 3,
+        "progressions": 0,
         "crashes": 0,
         "timeouts": 0,
         "skipped": 26,
@@ -2553,7 +2553,7 @@
             "passed": 8,
             "xfail": 173,
             "regressions": 0,
-            "progressions": 1,
+            "progressions": 0,
             "crashes": 0,
             "timeouts": 0,
             "pass_pct": 4.42
@@ -2563,7 +2563,7 @@
             "passed": 114,
             "xfail": 1834,
             "regressions": 0,
-            "progressions": 2,
+            "progressions": 0,
             "crashes": 0,
             "timeouts": 0,
             "pass_pct": 5.85
@@ -3173,7 +3173,7 @@
             "passed": 2,
             "xfail": 17,
             "regressions": 0,
-            "progressions": 1,
+            "progressions": 0,
             "crashes": 0,
             "timeouts": 0,
             "skipped": 0,
@@ -3200,7 +3200,7 @@
                 "passed": 1,
                 "xfail": 17,
                 "regressions": 0,
-                "progressions": 1,
+                "progressions": 0,
                 "crashes": 0,
                 "timeouts": 0,
                 "pass_pct": 5.56
@@ -3320,7 +3320,7 @@
             "passed": 2,
             "xfail": 8,
             "regressions": 0,
-            "progressions": 2,
+            "progressions": 0,
             "crashes": 0,
             "timeouts": 0,
             "skipped": 0,
@@ -3337,7 +3337,7 @@
                 "passed": 1,
                 "xfail": 2,
                 "regressions": 0,
-                "progressions": 1,
+                "progressions": 0,
                 "crashes": 0,
                 "timeouts": 0,
                 "pass_pct": 33.33
@@ -3347,7 +3347,7 @@
                 "passed": 1,
                 "xfail": 6,
                 "regressions": 0,
-                "progressions": 1,
+                "progressions": 0,
                 "crashes": 0,
                 "timeouts": 0,
                 "pass_pct": 14.29
@@ -5477,18 +5477,7 @@
       }
     },
     "regressions": [],
-    "progressions": [
-      "clang-cxx::basic/basic.scope/basic.scope.local/p2.cpp",
-      "clang-cxx::drs/cwg273.cpp",
-      "clang-cxx::drs/cwg593.cpp",
-      "clang-cxx::module/module.interface/p1.cpp",
-      "clang-cxx::module/module.unit/p7/t4.cpp",
-      "clang-cxx::temp/temp.fct.spec/temp.deduct/temp.deduct.call/p2.cpp",
-      "gcc-cpp23::cpp23/charlit-encoding1.C",
-      "libcxx-stdlib[host-header-audit]::language.support/support.exception/propagation/exception_ptr.pass.cpp",
-      "libcxx-stdlib[host-header-audit]::language.support/support.runtime/cstdarg.pass.cpp",
-      "libcxx-stdlib[host-header-audit]::language.support/support.runtime/cstdlib.aligned_alloc.compile.pass.cpp"
-    ],
+    "progressions": [],
     "crashes": []
   }
 }

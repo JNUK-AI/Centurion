@@ -606,14 +606,14 @@ def generate_stage1_report(root: pathlib.Path, metrics: dict, conf: dict) -> pat
         ],
         row_h=22.5,
     )
-    draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Conformance Fidelity & Suite Expansion  |  Stage 1", 1)
+    draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Conformance Fidelity & Suite Expansion  |  Stage 1", 1)
     surface.show_page()
 
     # Page 2
     draw_page2_common(
         ctx,
         "STAGE 1 REPORT  •  NEGATIVE FIDELITY, SUITE EXPANSION & VERIFICATION",
-        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Conformance Fidelity & Suite Expansion  |  Stage 1",
+        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Conformance Fidelity & Suite Expansion  |  Stage 1",
         "STAGE 1 ARCHITECTURAL DEEP-DIVE & HARNESS SPECIFICATION",
         [
             (
@@ -783,14 +783,14 @@ def generate_stage2_m21_report(root: pathlib.Path, metrics: dict) -> pathlib.Pat
         ],
         row_h=22.5,
     )
-    draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Phases 1–4 Lexer & Preprocessor  |  Stage 2 M2.1", 1)
+    draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Phases 1–4 Lexer & Preprocessor  |  Stage 2 M2.1", 1)
     surface.show_page()
 
     # Page 2
     draw_page2_common(
         ctx,
         "STAGE 2 M2.1 REPORT  •  LEXER, PREPROCESSOR & CONFORMANCE VERIFICATION",
-        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Phases 1–4 Lexer & Preprocessor  |  Stage 2 M2.1",
+        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Phases 1–4 Lexer & Preprocessor  |  Stage 2 M2.1",
         "M2.1 TECHNICAL ARCHITECTURE DEEP-DIVE & TOKENIZATION AUDIT",
         [
             (
@@ -958,14 +958,14 @@ def generate_stage2_m22_report(root: pathlib.Path, metrics: dict) -> pathlib.Pat
         ],
         row_h=22.5,
     )
-    draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Canonical Recursive Type System  |  Stage 2 M2.2", 1)
+    draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Canonical Recursive Type System  |  Stage 2 M2.2", 1)
     surface.show_page()
 
     # Page 2
     draw_page2_common(
         ctx,
         "STAGE 2 M2.2 REPORT  •  CANONICAL TYPE SYSTEM, ABI LAYOUT & VERIFICATION",
-        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Canonical Recursive Type System  |  Stage 2 M2.2",
+        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Canonical Recursive Type System  |  Stage 2 M2.2",
         "M2.2 CANONICAL TYPE GRAPH DEEP-DIVE & ITANIUM ABI AUDIT",
         [
             (
@@ -1140,14 +1140,14 @@ def generate_stage2_m23_report(root: pathlib.Path, metrics: dict, conf: dict) ->
         ],
         row_h=22.5,
     )
-    draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Complete C++23 Grammar  |  Stage 2 M2.3", 1)
+    draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Complete C++23 Grammar  |  Stage 2 M2.3", 1)
     surface.show_page()
 
     # Page 2
     draw_page2_common(
         ctx,
         "STAGE 2 M2.3 REPORT  •  C++23 GRAMMAR, CONFORMANCE SURGE & STAGE 2 EXIT",
-        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Complete C++23 Grammar  |  Stage 2 M2.3",
+        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Complete C++23 Grammar  |  Stage 2 M2.3",
         "M2.3 GRAMMAR ENGINEERING DEEP-DIVE & STAGE 2 CONFORMANCE AUDIT",
         [
             (
@@ -1195,7 +1195,7 @@ def generate_stage2_m23_report(root: pathlib.Path, metrics: dict, conf: dict) ->
             ("unit.lexer_parser", "Lexical Phases 1–3 + P2362R3", "PASS ✓"),
             ("unit.preprocessor", "Phase 4 PP + __has_include", "PASS ✓"),
             ("differential.clang_gcc", "86 oracle comparisons (-O0/-O2/REL)", "PASS ✓"),
-            ("freestanding.posixos_kern", "Kernel smoke & QEMU boot", "PASS ✓"),
+            ("freestanding.victorios_kern", "Kernel smoke & QEMU boot", "PASS ✓"),
             ("conformance.runner_unit", "11 runner harness unit tests", "PASS ✓"),
             ("pos_compile / pos_run", f"{totals['by_kind']['positive_compile']['passed']}/699 compile • {totals['by_kind']['positive_run']['passed']}/3943 run", f"{totals['positive_passed']} ✓"),
             ("negatives & crashes", f"{totals['negative_passed']}/1043 strict • 0 crashes", "CLEAN ✓"),

@@ -20,8 +20,8 @@
 
 int main()
 {
-    const auto kernelTarget = compiler::TargetInfo::forPosixOSKernel();
-    const auto userTarget = compiler::TargetInfo::forPosixOSUserspace();
+    const auto kernelTarget = compiler::TargetInfo::forVictoriosKernel();
+    const auto userTarget = compiler::TargetInfo::forVictoriosUserspace();
 
     {
         // Verify exact machine bytes, R8..R15, disp32, 64-bit imm, and RSP SIB encoding.

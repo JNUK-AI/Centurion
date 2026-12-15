@@ -1,4 +1,4 @@
-/* Linker script for higher-half x86-64 PosixOS Phase 1 boot verification. */
+/* Linker script for higher-half x86-64 Victorios Phase 1 boot verification. */
 ENTRY(_start)
 
 KERNEL_VMA = 0xFFFFFFFF80000000;

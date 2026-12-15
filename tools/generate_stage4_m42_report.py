@@ -108,14 +108,14 @@ def generate_stage4_m42_report(root: pathlib.Path, metrics: dict, conf: dict) ->
         ],
         row_h=22.5,
     )
-    mr.draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Stage 4 Milestone 4.2  |  Zero-Cost Exceptions", 1)
+    mr.draw_footer(ctx, "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Stage 4 Milestone 4.2  |  Zero-Cost Exceptions", 1)
     surface.show_page()
 
     # Page 2
     mr.draw_page2_common(
         ctx,
         "STAGE 4 MILESTONE 4.2  •  DWARF CFI, LSDA & UNWINDER VERIFICATION",
-        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Stage 4 Milestone 4.2  |  Zero-Cost Exceptions",
+        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Stage 4 Milestone 4.2  |  Zero-Cost Exceptions",
         "ARCHITECTURE CHANGES, LSDA/CFI ENCODING & RUNTIME VERIFICATION",
         [
             (
@@ -163,7 +163,7 @@ def generate_stage4_m42_report(root: pathlib.Path, metrics: dict, conf: dict) ->
             ("Section 2d Cross-Link", "posixcc ET_REL <-> clang++ libstdc++ EH (60)", "PASS ✓"),
             ("unit.stage4_abi", "1-64B structs, variadics, diamond cast, init", "PASS ✓"),
             ("unit.phase5_stdlib", "memory, vector, optional, expected, string", "PASS ✓"),
-            ("unit.posixos_libc_link", "posixos/libc & cxxabi.o ld.lld ELF64", "PASS ✓"),
+            ("unit.victorios_libc_link", "victorios/libc & cxxabi.o ld.lld ELF64", "PASS ✓"),
             ("freestanding.kernel", "Kernel -mcmodel=kernel & /DISCARD/ .eh_frame", "PASS ✓"),
             ("conformance (5,685)", "clang/gcc/libcxx (642 pass, 0 reg/cr)", "PASS ✓"),
         ],
@@ -179,7 +179,7 @@ def generate_stage4_m42_report(root: pathlib.Path, metrics: dict, conf: dict) ->
         (
             f"<b>1. Milestone Exit Verdict — PASS:</b> Stage 4 Milestone 4.2 is complete. <tt>posixcc</tt> emits zero-cost DWARF <tt>.eh_frame</tt> + <tt>.gcc_except_table</tt> LSDA tables, provides a sovereign Itanium Level I/II unwinder and <tt>std::exception_ptr</tt> runtime, and passes <b>{ctest['passed']}/{ctest['total']}</b> CTest suites and <b>9/9</b> gates.\n"
             "<b>2. Cross-Link &amp; Freestanding Proof:</b> <tt>posixcc_cxxabi.o</tt> builds with zero <tt>(bad)</tt> instructions, bidirectional <tt>clang++</tt> EH cross-linking passes, and freestanding kernel builds remain cleanly isolated.\n"
-            "<b>3. Next Plan Step:</b> Stage 4 (Milestones 4.1 &amp; 4.2) is now verified; the compiler is ready to proceed to Stage 5 (Host &amp; PosixOS Standard Library Integration)."
+            "<b>3. Next Plan Step:</b> Stage 4 (Milestones 4.1 &amp; 4.2) is now verified; the compiler is ready to proceed to Stage 5 (Host &amp; Victorios Standard Library Integration)."
         ),
         "<b>PRIMARY STANDARDS &amp; REFERENCES:</b>  [1] ISO/IEC 14882:2024 (§14, §17.9)  •  [2] Itanium C++ ABI (§2.2, §2.5, §2.9.5)  •  [3] DWARF/LSB §10.6 (.eh_frame)  •  [4] ELF64 §1.5  •  [5] docs/uml/stage4-exceptions-unwind.puml",
     )

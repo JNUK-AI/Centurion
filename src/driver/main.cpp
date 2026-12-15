@@ -57,14 +57,14 @@ int main(int argc, char** argv)
             options.targetTriple = arg.substr(9);
         } else if (arg == "-target" && (idx + 1) < argc) {
             options.targetTriple = argv[++idx];
-        } else if (arg.starts_with("--posixos-root=")) {
-            options.posixOSRoot = arg.substr(15);
-        } else if (arg == "--posixos-root" && (idx + 1) < argc) {
-            options.posixOSRoot = argv[++idx];
+        } else if (arg.starts_with("--victorios-root=")) {
+            options.victoriosRoot = arg.substr(17);
+        } else if (arg == "--victorios-root" && (idx + 1) < argc) {
+            options.victoriosRoot = argv[++idx];
         } else if (arg.starts_with("--sysroot=")) {
-            options.posixOSRoot = arg.substr(10);
+            options.victoriosRoot = arg.substr(10);
         } else if (arg == "--sysroot" && (idx + 1) < argc) {
-            options.posixOSRoot = argv[++idx];
+            options.victoriosRoot = argv[++idx];
         } else if (arg.starts_with("--stdlib-dir=")) {
             options.stdlibDir = arg.substr(13);
         } else if (arg.starts_with("--linker=")) {
@@ -72,7 +72,7 @@ int main(int argc, char** argv)
         } else if (arg == "-fno-pie" || arg == "-fno-pic") {
             options.isPic = false;
         } else if (arg == "-fno-stack-protector") {
-            // Standard no-SSP codegen model on posixos userspace.
+            // Standard no-SSP codegen model on victorios userspace.
         } else if (arg == "-nostdlibinc" || arg == "-nostdinc++") {
             options.noStdLibInc = true;
         } else if (arg.starts_with("-fmodule-path=")) {

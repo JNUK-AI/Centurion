@@ -80,7 +80,7 @@ CASES: list[tuple[str, str]] = [
         "unsigned int gState = 5U;\n"
         "unsigned long gZeroBuf[3];\n"
         "unsigned char read_tag() {\n"
-        "  const char* msg = \"PosixOS\";\n"
+        "  const char* msg = \"Victorios\";\n"
         "  return static_cast<unsigned char>(msg[2]);\n"
         "}\n"
         "int main() {\n"
@@ -289,7 +289,7 @@ PHASE3_CASES = [
         "  a[2] = 19;\n"
         "  std::swap(a[0], a[2]);\n"
         "  std::pair<int, int> p(a[0], a[1]);\n"
-        "  std::string_view sv(\"posixos\");\n"
+        "  std::string_view sv(\"victorios\");\n"
         "  int bonus = sv.starts_with(\"posix\") ? 7 : 0;\n"
         "  return p.first + p.second + a[2] + bonus;\n"
         "}\n",

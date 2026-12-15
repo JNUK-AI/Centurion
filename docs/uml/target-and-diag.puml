@@ -38,8 +38,8 @@ package "compiler::target" {
         +noExceptions : bool
         +noRtti : bool
         +layout : DataLayout
-        +{static} forPosixOSKernel() : TargetInfo
-        +{static} forPosixOSUserspace() : TargetInfo
+        +{static} forVictoriosKernel() : TargetInfo
+        +{static} forVictoriosUserspace() : TargetInfo
         +isKernelMode() : bool
     }
 

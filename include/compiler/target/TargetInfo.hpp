@@ -1,6 +1,6 @@
 /**
  * @file TargetInfo.hpp
- * @brief Target ABI, code model, and LP64 layout definitions for x86_64-unknown-posixos.
+ * @brief Target ABI, code model, and LP64 layout definitions for x86_64-unknown-victorios.
  */
 #pragma once
 
@@ -13,8 +13,8 @@ namespace compiler {
  * @brief Compilation mode for freestanding kernel or hosted userspace builds.
  */
 enum class TargetMode {
-    FreestandingKernel, ///< Freestanding kernel build for posixos.
-    HostedUserspace ///< Hosted userspace build for posixos.
+    FreestandingKernel, ///< Freestanding kernel build for victorios.
+    HostedUserspace ///< Hosted userspace build for victorios.
 };
 
 /**
@@ -72,16 +72,16 @@ struct TargetInfo {
     DataLayout layout; ///< LP64 type and stack layout constraints.
 
     /**
-     * @brief Create TargetInfo for freestanding posixos kernel compilation.
-     * @return Kernel-mode TargetInfo for x86_64-unknown-posixos.
+     * @brief Create TargetInfo for freestanding victorios kernel compilation.
+     * @return Kernel-mode TargetInfo for x86_64-unknown-victorios.
      */
-    static TargetInfo forPosixOSKernel();
+    static TargetInfo forVictoriosKernel();
 
     /**
-     * @brief Create TargetInfo for hosted posixos userspace compilation.
-     * @return Userspace-mode TargetInfo for x86_64-unknown-posixos.
+     * @brief Create TargetInfo for hosted victorios userspace compilation.
+     * @return Userspace-mode TargetInfo for x86_64-unknown-victorios.
      */
-    static TargetInfo forPosixOSUserspace();
+    static TargetInfo forVictoriosUserspace();
 
     /**
      * @brief Create TargetInfo for hosted Linux userspace compilation.

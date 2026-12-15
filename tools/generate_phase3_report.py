@@ -160,7 +160,7 @@ def draw_footer(ctx: cairo.Context, page_num: int) -> None:
     ctx.stroke()
     draw_text(
         ctx,
-        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  SSA -O2 & Self-Hosting  |  Phase 3 Report",
+        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  SSA -O2 & Self-Hosting  |  Phase 3 Report",
         MARGIN,
         y,
         475,
@@ -208,7 +208,7 @@ def draw_page1(ctx: cairo.Context, metrics: dict) -> None:
     )
     draw_text(
         ctx,
-        "Host: linux-amd64  →  Target: x86_64-unknown-posixos  |  Itanium C++ ABI  |  Dec 2026",
+        "Host: linux-amd64  →  Target: x86_64-unknown-victorios  |  Itanium C++ ABI  |  Dec 2026",
         MARGIN,
         51,
         395,
@@ -271,7 +271,7 @@ def draw_page1(ctx: cairo.Context, metrics: dict) -> None:
         ctx,
         "<b>• C++20/23 Modules &amp; .pcm BMI:</b> Parses <tt>export module</tt>/<tt>import</tt>/<tt>export</tt>, serializes <tt>PCM0</tt> BMIs (<tt>--emit-bmi</tt>/<tt>-fmodule-path</tt>), checks <tt>ModuleNotFound</tt>/<tt>ModulePrivateAccess</tt>.\n"
         "<b>• Stackless Coroutines:</b> Validates nested <tt>promise_type</tt> (<tt>InvalidCoroutine</tt>) and lowers <tt>co_yield</tt>/<tt>co_await</tt>/<tt>co_return</tt> into <tt>.bss</tt> frame state machines.\n"
-        "<b>• Sovereign Hosted Stdlib:</b> Delivers <tt>&lt;coroutine&gt;</tt>, <tt>&lt;utility&gt;</tt>, <tt>&lt;array&gt;</tt>, <tt>&lt;string_view&gt;</tt>, <tt>&lt;posixos/syscall.hpp&gt;</tt>, <tt>&lt;cstdio&gt;</tt>, &amp; <tt>&lt;cstdlib&gt;</tt>.",
+        "<b>• Sovereign Hosted Stdlib:</b> Delivers <tt>&lt;coroutine&gt;</tt>, <tt>&lt;utility&gt;</tt>, <tt>&lt;array&gt;</tt>, <tt>&lt;string_view&gt;</tt>, <tt>&lt;victorios/syscall.hpp&gt;</tt>, <tt>&lt;cstdio&gt;</tt>, &amp; <tt>&lt;cstdlib&gt;</tt>.",
         rx + 9,
         y + 20,
         card_w - 18,
@@ -521,7 +521,7 @@ def draw_page2(ctx: cairo.Context, metrics: dict) -> None:
         (
             "Sovereign Hosted Stdlib & Self-Hosting Build",
             GREEN,
-            "<b>• Clean-Room Hosted Library:</b> Adds <tt>&lt;coroutine&gt;</tt>, <tt>&lt;utility&gt;</tt>, <tt>&lt;array&gt;</tt>, <tt>&lt;string_view&gt;</tt>, <tt>&lt;posixos/syscall.hpp&gt;</tt>, <tt>&lt;cstdio&gt;</tt>, and <tt>&lt;cstdlib&gt;</tt> backed by <tt>syscall</tt> + 64 KiB heap.\n"
+            "<b>• Clean-Room Hosted Library:</b> Adds <tt>&lt;coroutine&gt;</tt>, <tt>&lt;utility&gt;</tt>, <tt>&lt;array&gt;</tt>, <tt>&lt;string_view&gt;</tt>, <tt>&lt;victorios/syscall.hpp&gt;</tt>, <tt>&lt;cstdio&gt;</tt>, and <tt>&lt;cstdlib&gt;</tt> backed by <tt>syscall</tt> + 64 KiB heap.\n"
             "<b>• Stage-1 → Stage-2 Self-Hosting:</b> Compiles a hosted C++23 expression compiler twice at <tt>-O2</tt> into bit-identical ELF64 executables returning <tt>51</tt> and live <tt>stdout</tt>.",
         ),
     ]
@@ -547,7 +547,7 @@ def draw_page2(ctx: cairo.Context, metrics: dict) -> None:
         " 6d9: e8 02 fc ff ff    call 2e0 &lt;_ZN3std4putsEPKa&gt;\n"
         " 6e5: 48 c7 c0 0e 00.. mov rax,0xe      # helper(3,4)\n"
         "\n"
-        "&lt;_ZN7posixos8syscall3Ellll&gt; (SysV kernel ABI):\n"
+        "&lt;_ZN7victorios8syscall3Ellll&gt; (SysV kernel ABI):\n"
         " 147: 48 8b 45 f0       mov rax,[rbp-0x10] # nr\n"
         " 14b: 48 8b 7d e8       mov rdi,[rbp-0x18] # fd\n"
         " 14f: 48 8b 75 e0       mov rsi,[rbp-0x20] # buf\n"

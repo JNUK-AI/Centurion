@@ -61,11 +61,11 @@ def verify_phase0_kernel_object(posixcc: pathlib.Path, tmp_dir: pathlib.Path) ->
 def verify_phase1_qemu_boot(posixcc: pathlib.Path, repo_root: pathlib.Path, tmp_dir: pathlib.Path) -> int:
     freestanding_dir = repo_root / "tests" / "freestanding"
     stdlib_dir = repo_root / "stdlib"
-    kernel_src = freestanding_dir / "posixos_kernel.cpp"
+    kernel_src = freestanding_dir / "victorios_kernel.cpp"
     boot_src = freestanding_dir / "boot.S"
     linker_ld = freestanding_dir / "linker.ld"
 
-    kernel_obj = tmp_dir / "posixos_kernel.o"
+    kernel_obj = tmp_dir / "victorios_kernel.o"
     comp = run_cmd(
         [
             str(posixcc),
@@ -90,7 +90,7 @@ def verify_phase1_qemu_boot(posixcc: pathlib.Path, repo_root: pathlib.Path, tmp_
     # Audit sections, relocations, and symbols on compiler-emitted ELF64 object.
     elf_audit = run_cmd(["readelf", "-h", "-S", "-r", "-s", str(kernel_obj)])
     if elf_audit.returncode != 0:
-        print(f"readelf failed on posixos_kernel.o: {elf_audit.stderr}", file=sys.stderr)
+        print(f"readelf failed on victorios_kernel.o: {elf_audit.stderr}", file=sys.stderr)
         return 1
     for req in (".text", ".rodata", ".data", ".bss", "R_X86_64_PC32", "kernel_main", "gBootStage", "gPageTags"):
         if req not in elf_audit.stdout:
@@ -115,7 +115,7 @@ def verify_phase1_qemu_boot(posixcc: pathlib.Path, repo_root: pathlib.Path, tmp_
         print(f"boot.S assembly failed: {asm_res.stderr}", file=sys.stderr)
         return 1
 
-    kernel_elf64 = tmp_dir / "posixos_kernel.elf64"
+    kernel_elf64 = tmp_dir / "victorios_kernel.elf64"
     link_res = run_cmd(
         [
             "ld",
@@ -136,7 +136,7 @@ def verify_phase1_qemu_boot(posixcc: pathlib.Path, repo_root: pathlib.Path, tmp_
         print(f"Higher-half kernel link failed:\n{link_res.stderr}", file=sys.stderr)
         return 1
 
-    kernel_elf32 = tmp_dir / "posixos_kernel.elf32"
+    kernel_elf32 = tmp_dir / "victorios_kernel.elf32"
     objcopy_res = run_cmd(["objcopy", "-O", "elf32-i386", str(kernel_elf64), str(kernel_elf32)])
     if objcopy_res.returncode != 0:
         print(f"objcopy to Multiboot elf32-i386 failed: {objcopy_res.stderr}", file=sys.stderr)
@@ -177,11 +177,11 @@ def verify_phase1_qemu_boot(posixcc: pathlib.Path, repo_root: pathlib.Path, tmp_
             file=sys.stderr,
         )
         return 1
-    if "POSIXOS PHASE1 KERNEL BOOT OK" not in qemu_res.stdout:
+    if "VICTORIOS PHASE1 KERNEL BOOT OK" not in qemu_res.stdout:
         print(f"Missing expected serial boot banner.\nstdout:\n{qemu_res.stdout}", file=sys.stderr)
         return 1
 
-    print("[QEMU BOOT PASS] Higher-half x86-64 PosixOS kernel booted cleanly (exit=33, COM1 verified)")
+    print("[QEMU BOOT PASS] Higher-half x86-64 Victorios kernel booted cleanly (exit=33, COM1 verified)")
     return 0
 
 

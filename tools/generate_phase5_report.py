@@ -160,7 +160,7 @@ def draw_footer(ctx: cairo.Context, page_num: int) -> None:
     ctx.stroke()
     draw_text(
         ctx,
-        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  30-Header Stdlib & C++23 Enablers  |  Phase 5",
+        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  30-Header Stdlib & C++23 Enablers  |  Phase 5",
         MARGIN,
         y,
         490,
@@ -208,7 +208,7 @@ def draw_page1(ctx: cairo.Context, metrics: dict) -> None:
     )
     draw_text(
         ctx,
-        "Host: linux-amd64  →  Target: x86_64-unknown-posixos  |  Itanium C++ ABI  |  Dec 2026",
+        "Host: linux-amd64  →  Target: x86_64-unknown-victorios  |  Itanium C++ ABI  |  Dec 2026",
         MARGIN,
         51,
         395,

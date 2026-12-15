@@ -1,6 +1,6 @@
 # Compiler Architecture (Sovereign Option C)
 
-This document defines the architecture of the sovereign **C++23** compiler for **x86-64** (`x86_64-unknown-posixos`).
+This document defines the architecture of the sovereign **C++23** compiler for **x86-64** (`x86_64-unknown-victorios`).
 Every design choice enforces [GOAL.md](GOAL.md) and aligns with [AGENTS.md](AGENTS.md).
 
 ---
@@ -8,7 +8,7 @@ Every design choice enforces [GOAL.md](GOAL.md) and aligns with [AGENTS.md](AGEN
 ## 1. Architectural Decision Record: ADR-001 (Sovereign Vertical Stack)
 
 * **Decision:** Build **Option C — Full Clean-Room Vertical Stack** (Front-End + SSA Optimizer + Native x86-64 Back-End + Freestanding/Hosted Runtime).
-* **Context:** This compiler supports the clean-sheet operating system in `../posixos`. Both projects require full supply-chain and technical sovereignty with zero third-party compiler dependencies.
+* **Context:** This compiler supports the clean-sheet operating system in `../victorios`. Both projects require full supply-chain and technical sovereignty with zero third-party compiler dependencies.
 * **Evidence Base:** See [docs/reports/cpp23-compiler-proposal.pdf](docs/reports/cpp23-compiler-proposal.pdf) for the comparative complexity analysis across Options A, B, and C.
 * **Consequence:** We absorb full cross-layer complexity across C++23 semantics, SSA optimization, and x86-64 code generation. To prevent silent miscompilations and architectural bloat, we enforce strict UML boundaries, mandatory IR verifiers at every stage, and `linux-amd64` differential oracles.
 
@@ -17,17 +17,17 @@ Every design choice enforces [GOAL.md](GOAL.md) and aligns with [AGENTS.md](AGEN
 ## 2. Host, Target Triple, and Dual Compilation Modes
 
 * **Host Environment:** `linux-amd64` (`x86_64-unknown-linux-gnu`)
-* **Target Triple:** `x86_64-unknown-posixos`
+* **Target Triple:** `x86_64-unknown-victorios`
 * **ABI Contract:** **System V AMD64 ABI** + **LP64** + **Itanium C++ ABI** + **ELF64**
 
 Sharing System V AMD64, LP64, Itanium C++ ABI, and ELF64 with `linux-amd64` allows host `clang++` and `g++` to act as exact external differential oracles for user-mode semantics and object layout.
 
-| Property | Freestanding Kernel Mode (`../posixos` kernel) | Hosted Userspace Mode (`../posixos` apps) |
+| Property | Freestanding Kernel Mode (`../victorios` kernel) | Hosted Userspace Mode (`../victorios` apps) |
 | :--- | :--- | :--- |
 | **Target Flags** | `-ffreestanding -mno-red-zone -mcmodel=kernel` | Hosted default (`-mcmodel=small`) |
 | **Runtime Subset** | `-fno-exceptions -fno-rtti` (configurable) | Full Itanium EH (`.eh_frame`) + RTTI |
 | **Machine Features** | Privileged inline asm (`CR3`, `MSR`, `IDT`, `LGDT`) | Full SSE/AVX scalar and vector codegen |
-| **Standard Library** | Freestanding C++23 core (`<cstdint>`, `<type_traits>`, `<bit>`, `<span>`) | Sovereign C++23 stdlib + `posixos` sysroot + `libc` |
+| **Standard Library** | Freestanding C++23 core (`<cstdint>`, `<type_traits>`, `<bit>`, `<span>`) | Sovereign C++23 stdlib + `victorios` sysroot + `libc` |
 | **Output Artifact** | ELF64 relocatable objects & static kernel image | ELF64 userspace executables & CRT (`crt0.o`, `crti.o`, `crtn.o`) |
 
 ---
@@ -38,7 +38,7 @@ Every stage below is self-contained and ends with a mandatory structural verifie
 
 ```mermaid
 flowchart TD
-    Src["C++23 Source + posixos Sysroot"] --> Drv["Driver & TargetInfo (x86_64-unknown-posixos)"]
+    Src["C++23 Source + victorios Sysroot"] --> Drv["Driver & TargetInfo (x86_64-unknown-victorios)"]
     Drv --> Lex["Preprocessor & Lexer (Phases 1–4)"]
     Lex --> Par["Recursive-Descent Parser & AST"]
     Par --> V1["ASTVerifier"]
@@ -137,7 +137,7 @@ classDiagram
 
 ## 5. Complexity Containment and Anti-Double-Debugging Strategy
 
-Option C absorbs full-stack complexity across C++23 semantics, SSA optimization, and x86-64 code generation. Without strict barriers, a subtle x86-64 miscompilation looks identical to a `posixos` kernel fault. We enforce five mandatory defenses:
+Option C absorbs full-stack complexity across C++23 semantics, SSA optimization, and x86-64 code generation. Without strict barriers, a subtle x86-64 miscompilation looks identical to a `victorios` kernel fault. We enforce five mandatory defenses:
 
 1. **Mandatory IR Boundary Verifiers:** `ASTVerifier`, `HIRVerifier`, `SSAVerifier`, and `MIRVerifier` run in all debug and CI builds. Each verifier asserts type consistency, dominance, SSA single-definition rules, and calling-convention invariants.
 2. **`linux-amd64` Differential Oracle:** Run hosted C++23 test programs through both our compiler and host `clang++`/`g++` (`-std=c++23`). Compare runtime outputs, return codes, and ABI layouts automatically.
@@ -163,7 +163,7 @@ standard/
 │   └── uml/                        # Approved UML 2.5 PlantUML/SysML specifications
 ├── include/compiler/               # Public module headers (Doxygen-documented)
 ├── src/
-│   ├── driver/                     # CLI, TargetInfo (posixos), pipeline runner
+│   ├── driver/                     # CLI, TargetInfo (victorios), pipeline runner
 │   ├── diag/                       # ASD-STE100 diagnostics & SourceManager
 │   ├── lex/                        # Preprocessor & C++23 lexer
 │   ├── parse/                      # Recursive-descent parser & AST
@@ -184,7 +184,7 @@ standard/
 
 ## 7. Bring-Up Phases
 
-1. **Phase 0 — Architecture & Governance Spike:** Lock `x86_64-unknown-posixos` `TargetInfo`, approve initial UML 2.5 models, enforce WebKit/Doxygen/STE100 CI gates, and verify a vertical slice from lexer to `objdump`-audited ELF64 binary.
-2. **Phase 1 — Freestanding `posixos` Kernel Bring-Up:** Deliver C++23 core subset, `-ffreestanding`, `-mno-red-zone`, `-mcmodel=kernel`, inline assembly, freestanding headers, and QEMU `../posixos` kernel boot tests.
+1. **Phase 0 — Architecture & Governance Spike:** Lock `x86_64-unknown-victorios` `TargetInfo`, approve initial UML 2.5 models, enforce WebKit/Doxygen/STE100 CI gates, and verify a vertical slice from lexer to `objdump`-audited ELF64 binary.
+2. **Phase 1 — Freestanding `victorios` Kernel Bring-Up:** Deliver C++23 core subset, `-ffreestanding`, `-mno-red-zone`, `-mcmodel=kernel`, inline assembly, freestanding headers, and QEMU `../victorios` kernel boot tests.
 3. **Phase 2 — Full Core C++23 Front-End & Itanium ABI:** Deliver two-phase template lookup, C++20/23 concepts subsumption, `deducing this`, `if consteval`, full `constexpr` evaluation, and Itanium vtables/RTTI/unwinding.
-4. **Phase 3 — SSA Optimizer, Modules, and Hosted Self-Hosting:** Deliver full SSA optimization passes, C++20/23 modules and coroutines, sovereign hosted C++23 standard library, and `posixos` userspace compilation.
+4. **Phase 3 — SSA Optimizer, Modules, and Hosted Self-Hosting:** Deliver full SSA optimization passes, C++20/23 modules and coroutines, sovereign hosted C++23 standard library, and `victorios` userspace compilation.

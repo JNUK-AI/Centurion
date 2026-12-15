@@ -160,7 +160,7 @@ def draw_footer(ctx: cairo.Context, page_num: int) -> None:
     ctx.stroke()
     draw_text(
         ctx,
-        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  ISO/IEC 14882:2024  |  Phase 0 Report",
+        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  ISO/IEC 14882:2024  |  Phase 0 Report",
         MARGIN,
         y,
         460,
@@ -208,7 +208,7 @@ def draw_page1(ctx: cairo.Context, metrics: dict) -> None:
     )
     draw_text(
         ctx,
-        "Host: linux-amd64  →  Target: x86_64-unknown-posixos  |  Basis: GOAL.md  |  Dec 2026",
+        "Host: linux-amd64  →  Target: x86_64-unknown-victorios  |  Basis: GOAL.md  |  Dec 2026",
         MARGIN,
         51,
         395,
@@ -250,7 +250,7 @@ def draw_page1(ctx: cairo.Context, metrics: dict) -> None:
     draw_text(ctx, "1. PHASE 0 SCOPE & TARGET LOCKED", MARGIN + 9, y + 7, card_w - 18, "Inter Bold 6.7", NAVY)
     draw_text(
         ctx,
-        "<b>• Target Contract:</b> Locked <tt>x86_64-unknown-posixos</tt> LP64 layout, SysV AMD64 ABI, and Itanium ABI across kernel and userspace modes.\n"
+        "<b>• Target Contract:</b> Locked <tt>x86_64-unknown-victorios</tt> LP64 layout, SysV AMD64 ABI, and Itanium ABI across kernel and userspace modes.\n"
         "<b>• Vertical Slice:</b> Delivered <tt>posixcc</tt> across 9 DAG libraries from Phases 1–3 lexer through native x86-64 encoder and ELF64 emitter.\n"
         "<b>• Boundary Verifiers:</b> Enforced <tt>ASTVerifier</tt>, <tt>HIRVerifier</tt>, <tt>SSAVerifier</tt>, <tt>MIRVerifier</tt>, and <tt>ELFValidator</tt> on every compile.",
         MARGIN + 9,
@@ -638,7 +638,7 @@ def draw_page2(ctx: cairo.Context, metrics: dict) -> None:
         ctx,
         f"<b>1. Phase 0 Exit Verdict — PASS (9/9 Gates):</b> All automated gates pass with zero warnings. The verified vertical slice (<tt>posixcc</tt>) matches Clang 22.1.8 and GCC 16.2.1 across SysV/Itanium ELF64 tests, achieving <b>{doxy['pct']:.1f}%</b> Doxygen coverage ({doxy['documented']}/{doxy['total']} entities), <b>{cov['lines_pct']:.1f}%</b> line, <b>{cov['functions_pct']:.1f}%</b> function, and <b>{cov['branches_pct']:.1f}%</b> branch coverage (see <tt>docs/dashboard/index.html</tt>).\n"
         "<b>2. Bounded Phase 0 Scope:</b> Phase 0 intentionally delivers scalar types (<tt>void</tt>, <tt>bool</tt>, <tt>int</tt>, <tt>long</tt>), <tt>if/else</tt>, recursion, and stack-slot lowering (<tt>[rbp - off]</tt>) to lock architecture, IR verifiers, and dashboard telemetry before optimization passes.\n"
-        "<b>3. Phase 1 Entry Criteria (Freestanding posixos Kernel):</b> Extend UML 2.5 models in <tt>docs/uml/</tt> for pointers, structs, loops (<tt>while/for</tt>), <tt>asm volatile</tt> (<tt>CR3/MSR/IDT/LGDT</tt>), <tt>-mcmodel=kernel</tt> data sections, freestanding <tt>stdlib/</tt> headers, and QEMU <tt>../posixos</tt> smoke tests.",
+        "<b>3. Phase 1 Entry Criteria (Freestanding victorios Kernel):</b> Extend UML 2.5 models in <tt>docs/uml/</tt> for pointers, structs, loops (<tt>while/for</tt>), <tt>asm volatile</tt> (<tt>CR3/MSR/IDT/LGDT</tt>), <tt>-mcmodel=kernel</tt> data sections, freestanding <tt>stdlib/</tt> headers, and QEMU <tt>../victorios</tt> smoke tests.",
         MARGIN + 14,
         y + 8,
         CONTENT_W - 24,

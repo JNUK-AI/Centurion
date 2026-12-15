@@ -316,31 +316,31 @@ namespace {
     }
 
     /**
-     * @brief Locate the posixos root containing libc/include and build/libc.
-     * @param options Compilation options with optional explicit posixOSRoot.
+     * @brief Locate the victorios root containing libc/include and build/libc.
+     * @param options Compilation options with optional explicit victoriosRoot.
      * @return Resolved filesystem path, or empty path when unavailable.
      */
-    std::filesystem::path resolvePosixOSRoot(const CompileOptions& options)
+    std::filesystem::path resolveVictoriosRoot(const CompileOptions& options)
     {
         auto isValidRoot = [](const std::filesystem::path& p) {
             std::error_code ec;
             return !p.empty() && std::filesystem::is_directory(p / "libc" / "include", ec);
         };
-        if (!options.posixOSRoot.empty()) {
-            return std::filesystem::path(options.posixOSRoot);
+        if (!options.victoriosRoot.empty()) {
+            return std::filesystem::path(options.victoriosRoot);
         }
-        if (const char* envRoot = std::getenv("POSIXOS_ROOT"); envRoot != nullptr && *envRoot != '\0') {
+        if (const char* envRoot = std::getenv("VICTORIOS_ROOT"); envRoot != nullptr && *envRoot != '\0') {
             return std::filesystem::path(envRoot);
         }
-        if (const char* envSysroot = std::getenv("POSIXOS_SYSROOT"); envSysroot != nullptr && *envSysroot != '\0') {
+        if (const char* envSysroot = std::getenv("VICTORIOS_SYSROOT"); envSysroot != nullptr && *envSysroot != '\0') {
             return std::filesystem::path(envSysroot);
         }
-        const std::filesystem::path cwdCandidate = std::filesystem::current_path() / ".." / "posixos";
+        const std::filesystem::path cwdCandidate = std::filesystem::current_path() / ".." / "victorios";
         if (isValidRoot(cwdCandidate)) {
             return std::filesystem::weakly_canonical(cwdCandidate);
         }
 #ifdef COMPILER_SOURCE_DIR
-        const std::filesystem::path srcCandidate = std::filesystem::path(COMPILER_SOURCE_DIR) / ".." / "posixos";
+        const std::filesystem::path srcCandidate = std::filesystem::path(COMPILER_SOURCE_DIR) / ".." / "victorios";
         if (isValidRoot(srcCandidate)) {
             return std::filesystem::weakly_canonical(srcCandidate);
         }
@@ -626,9 +626,9 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
 {
     CompileResult result;
 
-    TargetInfo target = TargetInfo::forPosixOSUserspace();
+    TargetInfo target = TargetInfo::forVictoriosUserspace();
     if (options.mode == TargetMode::FreestandingKernel) {
-        target = TargetInfo::forPosixOSKernel();
+        target = TargetInfo::forVictoriosKernel();
     } else if (options.targetTriple.find("linux") != std::string::npos) {
         target = TargetInfo::forLinuxHost();
     }
@@ -648,7 +648,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
     }
     target.isPic = options.isPic || (options.outputKind == ELFOutputKind::SharedLibrary);
 
-    const std::filesystem::path posixRoot = resolvePosixOSRoot(options);
+    const std::filesystem::path victoriosRoot = resolveVictoriosRoot(options);
 
     SourceManager sourceManager;
     DiagnosticsEngine diagnostics;
@@ -669,14 +669,14 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
         preprocessor.addSystemIncludeDir(dir);
     }
     if (!target.isFreestanding && !options.noStdLibInc) {
-        if (!options.stdlibDir.empty() || target.triple == "x86_64-unknown-posixos") {
+        if (!options.stdlibDir.empty() || target.triple == "x86_64-unknown-victorios") {
             const std::filesystem::path stdlibPath = resolveStdlibDir(options);
             if (!stdlibPath.empty() && !hasIncludeDir(options, stdlibPath)) {
                 preprocessor.addSystemIncludeDir(stdlibPath.string());
             }
         }
-        if (!posixRoot.empty()) {
-            const std::filesystem::path libcInc = posixRoot / "libc" / "include";
+        if (!victoriosRoot.empty()) {
+            const std::filesystem::path libcInc = victoriosRoot / "libc" / "include";
             std::error_code ec;
             if (std::filesystem::is_directory(libcInc, ec)) {
                 preprocessor.addSystemIncludeDir(libcInc.string());
@@ -951,7 +951,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
             const auto tmpOut = tmpBase.string() + ".so";
             if (ELF64Writer::writeToFile(tmpObj, objBytes, false)) {
                 std::vector<std::string> linkArgs;
-                if (target.triple == "x86_64-unknown-posixos") {
+                if (target.triple == "x86_64-unknown-victorios") {
                     linkArgs.push_back(options.linkerPath.empty() ? "ld.lld" : options.linkerPath);
                     linkArgs.push_back("-shared");
                     linkArgs.push_back("-z");
@@ -995,16 +995,16 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
                 && (!encoded.comdatSections.empty() || !encoded.initArrayRelocations.empty()
                     || !encoded.tdataBytes.empty() || encoded.tbssSizeBytes > 0u || target.isPic));
         std::error_code ec;
-        const std::filesystem::path libcBuildDir = posixRoot.empty() ? std::filesystem::path() : (posixRoot / "build" / "libc");
-        const bool hasPosixLibc = (target.triple == "x86_64-unknown-posixos")
-            && !posixRoot.empty()
+        const std::filesystem::path libcBuildDir = victoriosRoot.empty() ? std::filesystem::path() : (victoriosRoot / "build" / "libc");
+        const bool hasVictoriosLibc = (target.triple == "x86_64-unknown-victorios")
+            && !victoriosRoot.empty()
             && std::filesystem::is_regular_file(libcBuildDir / "libc.a", ec)
             && std::filesystem::is_regular_file(libcBuildDir / "libm.a", ec)
             && std::filesystem::is_regular_file(libcBuildDir / "crti.o", ec)
             && std::filesystem::is_regular_file(libcBuildDir / "crt0.o", ec)
             && std::filesystem::is_regular_file(libcBuildDir / "crtn.o", ec);
 
-        if (!needExtLink && options.posixOSRoot.empty()) {
+        if (!needExtLink && options.victoriosRoot.empty()) {
             elfBytes = ELF64Writer::writeExecutable(encoded, "main");
         } else {
             const std::vector<uint8_t> objBytes = ELF64Writer::writeObject(encoded);
@@ -1017,7 +1017,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
                     const std::filesystem::path rtObj = resolveRuntimeObj(options);
                     std::vector<std::string> linkArgs;
                     bool canLink = false;
-                    if (target.triple == "x86_64-unknown-posixos" && hasPosixLibc) {
+                    if (target.triple == "x86_64-unknown-victorios" && hasVictoriosLibc) {
                         canLink = true;
                         linkArgs.push_back(options.linkerPath.empty() ? "ld.lld" : options.linkerPath);
                         linkArgs.push_back("-z");
@@ -1043,7 +1043,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
                         linkArgs.push_back((libcBuildDir / "libm.a").string());
                         linkArgs.push_back("--end-group");
                         linkArgs.push_back((libcBuildDir / "crtn.o").string());
-                    } else if (target.triple != "x86_64-unknown-posixos") {
+                    } else if (target.triple != "x86_64-unknown-victorios") {
                         canLink = true;
                         linkArgs.push_back("/usr/bin/cc");
                         linkArgs.push_back("-no-pie");

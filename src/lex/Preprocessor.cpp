@@ -696,10 +696,10 @@ Preprocessor::Preprocessor(DiagnosticsEngine& diagnostics, bool isFreestanding)
     defineMacro("__x86_64__", "1");
     defineMacro("__amd64__", "1");
     defineMacro("__LP64__", "1");
-    defineMacro("__posixos__", "1");
+    defineMacro("__victorios__", "1");
     defineMacro("__STDC_HOSTED__", isFreestanding ? "0" : "1");
     if (isFreestanding) {
-        defineMacro("__POSIXOS_KERNEL__", "1");
+        defineMacro("__VICTORIOS_KERNEL__", "1");
     }
 }
 

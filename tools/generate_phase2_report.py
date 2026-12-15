@@ -160,7 +160,7 @@ def draw_footer(ctx: cairo.Context, page_num: int) -> None:
     ctx.stroke()
     draw_text(
         ctx,
-        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-posixos)  |  Itanium C++ ABI  |  Phase 2 Report",
+        "JNUKAi Sovereign C++23 Compiler (posixcc • x86_64-unknown-victorios)  |  Itanium C++ ABI  |  Phase 2 Report",
         MARGIN,
         y,
         475,
@@ -208,7 +208,7 @@ def draw_page1(ctx: cairo.Context, metrics: dict) -> None:
     )
     draw_text(
         ctx,
-        "Host: linux-amd64  →  Target: x86_64-unknown-posixos  |  Itanium C++ ABI  |  Dec 2026",
+        "Host: linux-amd64  →  Target: x86_64-unknown-victorios  |  Itanium C++ ABI  |  Dec 2026",
         MARGIN,
         51,
         395,
@@ -624,7 +624,7 @@ def draw_page2(ctx: cairo.Context, metrics: dict) -> None:
         ctx,
         f"<b>1. Phase 2 Exit Verdict — PASS (9/9 Gates):</b> Core C++23 front-end and Itanium C++ ABI codegen are complete and warning-free on Clang 22.1.8 and GCC 16.2.1. The compiler handles two-phase lookup, normalized concept subsumption, <tt>deducing this</tt>, <tt>if consteval</tt>, single-inheritance vtables, <tt>dynamic_cast</tt>/<tt>typeid</tt>, <tt>.eh_frame</tt>, and <tt>try</tt>/<tt>catch</tt>/<tt>throw</tt> unwinding with <b>0</b> STE100 violations.\n"
         f"<b>2. Measured Phase 2 Telemetry:</b> Dashboard records <b>{doxy['documented']}/{doxy['total']}</b> ({doxy['pct']:.1f}%) Doxygen entities across 41 compiler files (<b>{doxy['uml_svg_count']}</b> UML SVGs), <b>{cov['lines_pct']:.2f}%</b> line coverage ({cov['lines_covered']}/{cov['lines_total']}), <b>{cov['functions_pct']:.2f}%</b> function coverage ({cov['functions_covered']}/{cov['functions_total']}), <b>{cov['branches_pct']:.2f}%</b> branch coverage ({cov['branches_covered']}/{cov['branches_total']}), and <b>{ctest['passed']}/{ctest['total']}</b> CTest suites (including <b>22/22</b> Clang/GCC oracle parity).\n"
-        "<b>3. Phase 3 Entry Criteria (Optimizing SSA &amp; Hosted Userspace):</b> Next milestone targets SSA mem2reg/DCE/constant-propagation passes, linear-scan register allocation over GPRs/XMMs, multiple/virtual inheritance thunks, and full hosted <tt>libc++</tt>/<tt>posixos</tt> ELF64 runtime bring-up.",
+        "<b>3. Phase 3 Entry Criteria (Optimizing SSA &amp; Hosted Userspace):</b> Next milestone targets SSA mem2reg/DCE/constant-propagation passes, linear-scan register allocation over GPRs/XMMs, multiple/virtual inheritance thunks, and full hosted <tt>libc++</tt>/<tt>victorios</tt> ELF64 runtime bring-up.",
         MARGIN + 14,
         y + 8,
         CONTENT_W - 24,
