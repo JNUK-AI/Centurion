@@ -25,6 +25,24 @@ struct X64Relocation {
 };
 
 /**
+ * @brief Resolved call-site range and landing-pad offset for .gcc_except_table LSDA.
+ */
+struct EncodedCallSite {
+    uint64_t csStart { 0 }; ///< Function-relative start offset of protected call.
+    uint64_t csLength { 0 }; ///< Byte length of protected call instruction.
+    uint64_t csLandingPad { 0 }; ///< Function-relative landing-pad offset.
+    std::vector<X64CatchAction> actions; ///< Ordered catch and cleanup actions.
+};
+
+/**
+ * @brief Encoded Language-Specific Data Area (LSDA) for one function.
+ */
+struct EncodedLSDA {
+    std::vector<EncodedCallSite> callSites; ///< Protected call sites inside the function.
+    std::vector<std::string> typeTable; ///< Ordered 1-based RTTI _ZTI symbols (empty = catch-all).
+};
+
+/**
  * @brief Encoded machine code slice for one function in .text.
  */
 struct EncodedFunction {
@@ -32,6 +50,7 @@ struct EncodedFunction {
     uint64_t textOffset { 0 }; ///< Byte offset in .text section.
     uint64_t byteSize { 0 }; ///< Function machine code size in bytes.
     bool hasBody { false }; ///< True if function is defined in .text.
+    EncodedLSDA lsda; ///< Optional LSDA call-site and type tables.
 };
 
 /**
@@ -67,6 +86,7 @@ struct EncodedComdatSection {
     std::vector<uint8_t> bytes; ///< Raw machine code or read-only data bytes.
     std::vector<X64Relocation> textRelocations; ///< Relocations for Text COMDAT section.
     std::vector<X64DataRelocEntry> dataRelocations; ///< Relocations for Rodata COMDAT section.
+    EncodedLSDA lsda; ///< Optional LSDA call-site and type tables for COMDAT function.
 };
 
 /**
@@ -85,6 +105,7 @@ struct EncodedModule {
     std::vector<uint8_t> initArrayBytes; ///< Raw .init_array pointer table bytes.
     std::vector<X64DataRelocEntry> initArrayRelocations; ///< 64-bit relocations inside .init_array.
     std::vector<EncodedComdatSection> comdatSections; ///< Emitted ELF SHT_GROUP COMDAT sections.
+    bool emitEhInitStub { false }; ///< True to emit .init_array .eh_frame registration stub.
 };
 
 /**

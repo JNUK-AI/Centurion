@@ -19,7 +19,7 @@ namespace {
      */
     bool isTerminator(SSAOpcode op)
     {
-        return op == SSAOpcode::Return || op == SSAOpcode::Branch || op == SSAOpcode::CondBranch || op == SSAOpcode::EhThrow;
+        return op == SSAOpcode::Return || op == SSAOpcode::Branch || op == SSAOpcode::CondBranch || op == SSAOpcode::Resume;
     }
 
     /**
@@ -281,7 +281,7 @@ namespace {
         uint32_t createBlock(std::string label)
         {
             const uint32_t id = static_cast<uint32_t>(ssaFn_.blocks.size());
-            ssaFn_.blocks.push_back(SSABasicBlock { id, std::move(label), { }, { }, { } });
+            ssaFn_.blocks.push_back(SSABasicBlock { id, std::move(label), { }, { }, { }, false, { } });
             return id;
         }
 
@@ -594,6 +594,9 @@ namespace {
                 inst.callHasSret = call->callHasSret;
                 inst.callIsVariadic = call->callIsVariadic;
                 inst.hasAggRetDest = hasAggDest;
+                if (!unwindStack_.empty()) {
+                    inst.unwindBlock = unwindStack_.back().lpadBlock;
+                }
                 emit(std::move(inst));
                 return id;
             }
@@ -625,6 +628,9 @@ namespace {
                 inst.callHasSret = icall->callHasSret;
                 inst.callIsVariadic = icall->callIsVariadic;
                 inst.hasAggRetDest = hasAggDest;
+                if (!unwindStack_.empty()) {
+                    inst.unwindBlock = unwindStack_.back().lpadBlock;
+                }
                 emit(std::move(inst));
                 return id;
             }
@@ -648,24 +654,10 @@ namespace {
                 return id;
             }
             if (const auto* th = dynamic_cast<const HIRThrowExpr*>(expr)) {
-                std::vector<uint32_t> opIds;
                 if (th->value != nullptr) {
-                    opIds.push_back(lowerExpr(th->value.get()));
+                    (void)lowerExpr(th->value.get());
                 }
-                SSAInstruction inst {
-                    0,
-                    SSAOpcode::EhThrow,
-                    TypeKind::Void,
-                    th->value == nullptr ? 1 : 0,
-                    { },
-                    { },
-                    std::move(opIds),
-                    th->thrownRttiSym,
-                    0,
-                    0,
-                    false
-                };
-                emit(std::move(inst));
+                emit(SSAInstruction { 0, SSAOpcode::Call, TypeKind::Void, 0, { }, { }, { }, "__cxa_rethrow", 0, 0, false });
                 return 0;
             }
             if (const auto* seq = dynamic_cast<const HIRSeqExpr*>(expr)) {
@@ -717,98 +709,209 @@ namespace {
             if (const auto* ret = dynamic_cast<const HIRReturnStmt*>(stmt)) {
                 if (ret->value != nullptr) {
                     const uint32_t val = lowerExpr(ret->value.get());
-                    for (auto it = ehFrameStack_.rbegin(); it != ehFrameStack_.rend(); ++it) {
-                        emit(SSAInstruction { 0, SSAOpcode::EhPop, TypeKind::Void, 0, { }, { }, { *it }, "", 0, 0, false });
-                    }
                     SSAInstruction retInst { 0, SSAOpcode::Return, hirFn_.returnType, 0, { }, { }, { val }, "", 0, 0, false };
                     retInst.isFloat = isFloatTypeKind(hirFn_.returnType);
                     emit(std::move(retInst));
                 } else {
-                    for (auto it = ehFrameStack_.rbegin(); it != ehFrameStack_.rend(); ++it) {
-                        emit(SSAInstruction { 0, SSAOpcode::EhPop, TypeKind::Void, 0, { }, { }, { *it }, "", 0, 0, false });
-                    }
                     emit(SSAInstruction { 0, SSAOpcode::Return, TypeKind::Void, 0, { }, { }, { }, "", 0, 0, false });
                 }
                 return;
             }
             if (const auto* tryStmt = dynamic_cast<const HIRTryStmt*>(stmt)) {
-                const uint32_t frameSlot = allocateEntryTemp(TypeKind::Int64, 80);
-                const uint32_t tryBlock = createBlock("eh.try");
-                const uint32_t catchBlock = createBlock("eh.catch");
+                ensureEhSlots();
+                ssaFn_.hasExceptionHandling = true;
 
-                emit(SSAInstruction {
-                    0,
-                    SSAOpcode::EhPush,
-                    TypeKind::Void,
-                    tryStmt->catchIsAll ? 1 : 0,
-                    { },
-                    { },
-                    { frameSlot },
-                    tryStmt->catchIsAll ? "" : tryStmt->catchRttiSym,
-                    catchBlock,
-                    0,
-                    false });
-                emit(SSAInstruction { 0, SSAOpcode::Branch, TypeKind::Void, 0, { }, { }, { }, "", tryBlock, 0, false });
+                std::vector<SSALandingPadAction> myActions;
+                if (tryStmt->isNoexceptTerminate) {
+                    myActions.push_back(SSALandingPadAction { false, true, "", getOrAddEhType("") });
+                } else if (tryStmt->isCleanupOnly) {
+                    myActions.push_back(SSALandingPadAction { true, false, "", 0u });
+                } else {
+                    for (const HIRCatchHandler& h : tryStmt->handlers) {
+                        const std::string sym = h.isCatchAll ? "" : h.rttiSym;
+                        myActions.push_back(SSALandingPadAction { false, h.isCatchAll, sym, getOrAddEhType(sym) });
+                    }
+                }
 
-                ehFrameStack_.push_back(frameSlot);
-                currentBlock_ = tryBlock;
+                std::vector<SSALandingPadAction> combinedActions = myActions;
+                const uint32_t outerDispatch = (!unwindStack_.empty() && !tryStmt->isNoexceptTerminate)
+                    ? unwindStack_.back().dispatchBlock
+                    : 0xFFFFFFFFu;
+                if (!unwindStack_.empty() && !tryStmt->isNoexceptTerminate) {
+                    for (const SSALandingPadAction& act : unwindStack_.back().actions) {
+                        combinedActions.push_back(act);
+                    }
+                }
+
+                const uint32_t lpadBlock = createBlock("eh.lpad");
+                const uint32_t dispatchBlock = createBlock("eh.dispatch");
+                ssaFn_.blocks[lpadBlock].isLandingPad = true;
+                ssaFn_.blocks[lpadBlock].lpActions = combinedActions;
+
+                unwindStack_.push_back(UnwindFrame { lpadBlock, dispatchBlock, combinedActions });
                 lowerStmtList(tryStmt->tryBody);
-                ehFrameStack_.pop_back();
+                unwindStack_.pop_back();
                 const bool tryFallsThrough = !currentBlockTerminated();
                 const uint32_t tryEndBlock = currentBlock_;
-                if (tryFallsThrough) {
-                    emit(SSAInstruction { 0, SSAOpcode::EhPop, TypeKind::Void, 0, { }, { }, { frameSlot }, "", 0, 0, false });
+
+                // Populate landing-pad entry block (RAX -> ehExSlot_, RDX -> ehSelSlot_).
+                currentBlock_ = lpadBlock;
+                const uint32_t lpExId = nextId();
+                emit(SSAInstruction { lpExId, SSAOpcode::LandingPad, TypeKind::Int64, 0, { }, { }, { }, "", 0, 0, true });
+                const uint32_t lpSelId = nextId();
+                emit(SSAInstruction { lpSelId, SSAOpcode::EhSelector, TypeKind::Int32, 0, { }, { }, { }, "", 0, 0, true });
+                SSAInstruction stEx { 0, SSAOpcode::Store, TypeKind::Int64, 0, { }, { }, { ehExSlot_, lpExId }, "", 0, 0, false };
+                stEx.sizeBytes = 8u;
+                emit(std::move(stEx));
+                SSAInstruction stSel { 0, SSAOpcode::Store, TypeKind::Int32, 0, { }, { }, { ehSelSlot_, lpSelId }, "", 0, 0, false };
+                stSel.sizeBytes = 4u;
+                emit(std::move(stSel));
+                emit(SSAInstruction { 0, SSAOpcode::Branch, TypeKind::Void, 0, { }, { }, { }, "", dispatchBlock, 0, false });
+
+                auto emitLoadEhEx = [&]() -> uint32_t {
+                    const uint32_t id = nextId();
+                    SSAInstruction ld { id, SSAOpcode::Load, TypeKind::Int64, 0, { }, { }, { ehExSlot_ }, "", 0, 0, true };
+                    ld.sizeBytes = 8u;
+                    emit(std::move(ld));
+                    return id;
+                };
+                auto emitLoadEhSel = [&]() -> uint32_t {
+                    const uint32_t id = nextId();
+                    SSAInstruction ld { id, SSAOpcode::Load, TypeKind::Int32, 0, { }, { }, { ehSelSlot_ }, "", 0, 0, true };
+                    ld.sizeBytes = 4u;
+                    emit(std::move(ld));
+                    return id;
+                };
+                auto emitResumeOrChain = [&]() {
+                    if (outerDispatch != 0xFFFFFFFFu) {
+                        emit(SSAInstruction { 0, SSAOpcode::Branch, TypeKind::Void, 0, { }, { }, { }, "", outerDispatch, 0, false });
+                    } else {
+                        const uint32_t ex = emitLoadEhEx();
+                        emit(SSAInstruction { 0, SSAOpcode::Resume, TypeKind::Void, 0, { }, { }, { ex }, "", 0, 0, false });
+                    }
+                };
+
+                // Populate dispatch block.
+                currentBlock_ = dispatchBlock;
+                if (tryStmt->isNoexceptTerminate) {
+                    const uint32_t ex = emitLoadEhEx();
+                    SSAInstruction beginCall { nextId(), SSAOpcode::Call, TypeKind::Int64, 0, { }, { }, { ex }, "__cxa_begin_catch", 0, 0, true };
+                    beginCall.sizeBytes = 8u;
+                    emit(std::move(beginCall));
+                    emit(SSAInstruction { 0, SSAOpcode::Call, TypeKind::Void, 0, { }, { }, { }, "__posixcc_terminate", 0, 0, false });
+                    emit(SSAInstruction { 0, SSAOpcode::Resume, TypeKind::Void, 0, { }, { }, { ex }, "", 0, 0, false });
+                    if (tryFallsThrough) {
+                        currentBlock_ = tryEndBlock;
+                    }
+                    return;
                 }
 
-                currentBlock_ = catchBlock;
-                if (tryStmt->hasCatchLocal && tryStmt->catchLocalIndex < slotValues_.size()) {
-                    const uint32_t exId = nextId();
-                    SSAInstruction ldEx {
-                        exId,
-                        SSAOpcode::EhLoadValue,
-                        hirFn_.localTypes[tryStmt->catchLocalIndex],
-                        0,
-                        { },
-                        { },
-                        { },
-                        "",
-                        0,
-                        0,
-                        true
-                    };
-                    ldEx.sizeBytes = slotSizes_[tryStmt->catchLocalIndex];
-                    ldEx.isUnsigned = slotUnsigned_[tryStmt->catchLocalIndex];
-                    emit(std::move(ldEx));
-                    SSAInstruction stEx {
-                        0,
-                        SSAOpcode::Store,
-                        hirFn_.localTypes[tryStmt->catchLocalIndex],
-                        0,
-                        { },
-                        { },
-                        { slotValues_[tryStmt->catchLocalIndex], exId },
-                        "",
-                        0,
-                        0,
-                        false
-                    };
-                    stEx.sizeBytes = slotSizes_[tryStmt->catchLocalIndex];
-                    stEx.isUnsigned = slotUnsigned_[tryStmt->catchLocalIndex];
-                    emit(std::move(stEx));
+                if (tryStmt->isCleanupOnly) {
+                    lowerStmtList(tryStmt->cleanupBody);
+                    if (!currentBlockTerminated()) {
+                        emitResumeOrChain();
+                    }
+                    if (tryFallsThrough) {
+                        currentBlock_ = tryEndBlock;
+                    }
+                    return;
                 }
-                lowerStmtList(tryStmt->catchBody);
-                const bool catchFallsThrough = !currentBlockTerminated();
-                const uint32_t catchEndBlock = currentBlock_;
 
-                if (tryFallsThrough || catchFallsThrough) {
+                std::vector<std::pair<uint32_t, bool>> handlerEnds;
+                uint32_t checkBlock = dispatchBlock;
+                for (size_t hi = 0; hi < tryStmt->handlers.size(); ++hi) {
+                    const HIRCatchHandler& h = tryStmt->handlers[hi];
+                    const uint32_t tIdx = myActions[hi].ttypeIndex;
+                    const uint32_t handlerBlock = createBlock("eh.catch");
+                    const uint32_t nextCheck = createBlock("eh.next");
+
+                    currentBlock_ = checkBlock;
+                    const uint32_t selVal = emitLoadEhSel();
+                    const uint32_t idxConst = nextId();
+                    emit(SSAInstruction { idxConst, SSAOpcode::ConstInt, TypeKind::Int32, static_cast<int64_t>(tIdx), { }, { }, { }, "", 0, 0, true });
+                    const uint32_t cmpId = nextId();
+                    emit(SSAInstruction { cmpId, SSAOpcode::Binary, TypeKind::Bool, 0, UnaryOp::Negate, BinaryOp::Eq, { selVal, idxConst }, "", 0, 0, true });
+                    emit(SSAInstruction { 0, SSAOpcode::CondBranch, TypeKind::Void, 0, { }, { }, { cmpId }, "", handlerBlock, nextCheck, false });
+
+                    currentBlock_ = handlerBlock;
+                    const uint32_t ex = emitLoadEhEx();
+                    const uint32_t objPtr = nextId();
+                    SSAInstruction beginCall { objPtr, SSAOpcode::Call, TypeKind::Int64, 0, { }, { }, { ex }, "__cxa_begin_catch", 0, 0, true };
+                    beginCall.sizeBytes = 8u;
+                    beginCall.callArgTypes = { TypeKind::Int64 };
+                    emit(std::move(beginCall));
+
+                    if (h.hasLocal && h.localIndex < slotValues_.size()) {
+                        if (h.catchByRef) {
+                            SSAInstruction st { 0, SSAOpcode::Store, TypeKind::Int64, 0, { }, { }, { slotValues_[h.localIndex], objPtr }, "", 0, 0, false };
+                            st.sizeBytes = 8u;
+                            emit(std::move(st));
+                        } else if (h.catchIsStruct && h.catchSizeBytes > 0u) {
+                            const uint32_t dstAddr = nextId();
+                            SSAInstruction ao { dstAddr, SSAOpcode::AddrOf, TypeKind::Int64, 0, { }, { }, { slotValues_[h.localIndex] }, "", 0, 0, true };
+                            ao.sizeBytes = 8u;
+                            emit(std::move(ao));
+                            uint64_t off = 0u;
+                            while (off < h.catchSizeBytes) {
+                                const uint64_t rem = h.catchSizeBytes - off;
+                                const uint8_t chunk = (rem >= 8u) ? 8u : (rem >= 4u ? 4u : (rem >= 2u ? 2u : 1u));
+                                uint32_t sAddr = objPtr;
+                                uint32_t dAddr = dstAddr;
+                                if (off > 0u) {
+                                    const uint32_t offC = nextId();
+                                    emit(SSAInstruction { offC, SSAOpcode::ConstInt, TypeKind::Int64, static_cast<int64_t>(off), { }, { }, { }, "", 0, 0, true });
+                                    sAddr = nextId();
+                                    emit(SSAInstruction { sAddr, SSAOpcode::Binary, TypeKind::Int64, 0, UnaryOp::Negate, BinaryOp::Add, { objPtr, offC }, "", 0, 0, true });
+                                    dAddr = nextId();
+                                    emit(SSAInstruction { dAddr, SSAOpcode::Binary, TypeKind::Int64, 0, UnaryOp::Negate, BinaryOp::Add, { dstAddr, offC }, "", 0, 0, true });
+                                }
+                                const uint32_t ldChunk = nextId();
+                                SSAInstruction ldM { ldChunk, SSAOpcode::LoadMem, TypeKind::Int64, 0, { }, { }, { sAddr }, "", 0, 0, true };
+                                ldM.sizeBytes = chunk;
+                                emit(std::move(ldM));
+                                SSAInstruction stM { 0, SSAOpcode::StoreMem, TypeKind::Int64, 0, { }, { }, { dAddr, ldChunk }, "", 0, 0, false };
+                                stM.sizeBytes = chunk;
+                                emit(std::move(stM));
+                                off += chunk;
+                            }
+                        } else {
+                            const uint32_t ldVal = nextId();
+                            SSAInstruction ldM { ldVal, SSAOpcode::LoadMem, hirFn_.localTypes[h.localIndex], 0, { }, { }, { objPtr }, "", 0, 0, true };
+                            ldM.sizeBytes = slotSizes_[h.localIndex];
+                            ldM.isUnsigned = slotUnsigned_[h.localIndex];
+                            ldM.isFloat = slotFloat_[h.localIndex];
+                            emit(std::move(ldM));
+                            SSAInstruction st { 0, SSAOpcode::Store, hirFn_.localTypes[h.localIndex], 0, { }, { }, { slotValues_[h.localIndex], ldVal }, "", 0, 0, false };
+                            st.sizeBytes = slotSizes_[h.localIndex];
+                            st.isUnsigned = slotUnsigned_[h.localIndex];
+                            st.isFloat = slotFloat_[h.localIndex];
+                            emit(std::move(st));
+                        }
+                    }
+
+                    lowerStmtList(h.body);
+                    handlerEnds.emplace_back(currentBlock_, !currentBlockTerminated());
+                    checkBlock = nextCheck;
+                }
+
+                currentBlock_ = checkBlock;
+                emitResumeOrChain();
+
+                bool anyHandlerFallsThrough = false;
+                for (const auto& he : handlerEnds) {
+                    anyHandlerFallsThrough = anyHandlerFallsThrough || he.second;
+                }
+                if (tryFallsThrough || anyHandlerFallsThrough) {
                     const uint32_t afterBlock = createBlock("eh.after");
                     if (tryFallsThrough) {
                         ssaFn_.blocks[tryEndBlock].instructions.push_back(SSAInstruction {
                             0, SSAOpcode::Branch, TypeKind::Void, 0, { }, { }, { }, "", afterBlock, 0, false });
                     }
-                    if (catchFallsThrough) {
-                        ssaFn_.blocks[catchEndBlock].instructions.push_back(SSAInstruction {
-                            0, SSAOpcode::Branch, TypeKind::Void, 0, { }, { }, { }, "", afterBlock, 0, false });
+                    for (const auto& he : handlerEnds) {
+                        if (he.second) {
+                            ssaFn_.blocks[he.first].instructions.push_back(SSAInstruction {
+                                0, SSAOpcode::Branch, TypeKind::Void, 0, { }, { }, { }, "", afterBlock, 0, false });
+                        }
                     }
                     currentBlock_ = afterBlock;
                 }
@@ -1161,8 +1264,38 @@ namespace {
                 }
             } else if (const auto* ts = dynamic_cast<const HIRTryStmt*>(stmt)) {
                 precollectLabelBlocks(ts->tryBody);
-                precollectLabelBlocks(ts->catchBody);
+                for (const HIRCatchHandler& h : ts->handlers) {
+                    precollectLabelBlocks(h.body);
+                }
+                precollectLabelBlocks(ts->cleanupBody);
             }
+        }
+
+        struct UnwindFrame {
+            uint32_t lpadBlock { 0 };
+            uint32_t dispatchBlock { 0 };
+            std::vector<SSALandingPadAction> actions;
+        };
+
+        void ensureEhSlots()
+        {
+            if (hasEhSlots_) {
+                return;
+            }
+            hasEhSlots_ = true;
+            ehExSlot_ = allocateEntryTemp(TypeKind::Int64, 8u);
+            ehSelSlot_ = allocateEntryTemp(TypeKind::Int32, 4u);
+        }
+
+        uint32_t getOrAddEhType(const std::string& rttiSym)
+        {
+            const auto it = ehTypeIndex_.find(rttiSym);
+            if (it != ehTypeIndex_.end()) {
+                return it->second;
+            }
+            const uint32_t idx = static_cast<uint32_t>(ehTypeIndex_.size() + 1u);
+            ehTypeIndex_[rttiSym] = idx;
+            return idx;
         }
 
         const HIRFunction& hirFn_; ///< Input HIR function.
@@ -1175,7 +1308,11 @@ namespace {
         std::vector<bool> slotUnsigned_; ///< Unsigned flags indexed by HIR localIndex.
         std::vector<bool> slotFloat_; ///< Floating-point flags indexed by HIR localIndex.
         std::vector<LoopTargets> loopStack_; ///< Active enclosing loop continue/break targets.
-        std::vector<uint32_t> ehFrameStack_; ///< Active enclosing try frame slots for return cleanup.
+        std::vector<UnwindFrame> unwindStack_; ///< Active enclosing try/cleanup landing-pad frames.
+        std::unordered_map<std::string, uint32_t> ehTypeIndex_; ///< 1-based LSDA type-table indices.
+        bool hasEhSlots_ { false }; ///< True once entry EH spill slots are allocated.
+        uint32_t ehExSlot_ { 0 }; ///< Entry alloca holding caught _Unwind_Exception*.
+        uint32_t ehSelSlot_ { 0 }; ///< Entry alloca holding landing-pad selector index.
         std::unordered_map<std::string, uint32_t> labelBlocks_; ///< Pre-allocated SSA blocks for goto labels.
     };
 
@@ -1184,36 +1321,15 @@ namespace {
 SSAModule SSABuilder::build(const HIRModule& hir)
 {
     SSAModule module;
-    module.globals.reserve(hir.globals.size() + 3u);
+    module.globals.reserve(hir.globals.size());
     for (const HIRGlobal& g : hir.globals) {
         module.globals.push_back(SSAGlobal {
             g.symbolName, g.section, g.sizeBytes, g.alignBytes, g.bytes, g.relocations, g.comdatGroup, g.isWeak });
     }
     module.functions.reserve(hir.functions.size());
-    bool usesEh = false;
     for (const HIRFunction& hirFn : hir.functions) {
         FunctionSSABuilder builder(hirFn);
-        SSAFunction ssaFn = builder.build();
-        if (!usesEh) {
-            for (const SSABasicBlock& bb : ssaFn.blocks) {
-                for (const SSAInstruction& inst : bb.instructions) {
-                    if (inst.opcode == SSAOpcode::EhPush || inst.opcode == SSAOpcode::EhThrow
-                        || inst.opcode == SSAOpcode::EhPop || inst.opcode == SSAOpcode::EhLoadValue) {
-                        usesEh = true;
-                        break;
-                    }
-                }
-                if (usesEh) {
-                    break;
-                }
-            }
-        }
-        module.functions.push_back(std::move(ssaFn));
-    }
-    if (usesEh) {
-        module.globals.push_back(SSAGlobal { "__posixcc_eh_head", SectionKind::Bss, 8, 8, { }, { }, "", false });
-        module.globals.push_back(SSAGlobal { "__posixcc_eh_val", SectionKind::Bss, 8, 8, { }, { }, "", false });
-        module.globals.push_back(SSAGlobal { "__posixcc_eh_rtti", SectionKind::Bss, 8, 8, { }, { }, "", false });
+        module.functions.push_back(builder.build());
     }
     return module;
 }

@@ -158,7 +158,7 @@ namespace {
      */
     bool isInlineCandidate(const SSAFunction& fn)
     {
-        if (!fn.hasBody || fn.symbolName == "main" || fn.blocks.size() != 1u
+        if (!fn.hasBody || fn.hasExceptionHandling || fn.symbolName == "main" || fn.blocks.size() != 1u
             || fn.hasSretParam || fn.isVariadic || fn.returnABI.isAggregate) {
             return false;
         }
@@ -230,6 +230,9 @@ SSAOptStats SSAOptimizer::optimize(SSAModule& module, OptLevel level)
 
 bool SSAOptimizer::runMem2Reg(SSAFunction& fn, SSAOptStats& stats)
 {
+    if (fn.hasExceptionHandling) {
+        return false;
+    }
     bool changed = false;
     std::unordered_set<uint32_t> scalarSlots;
     std::unordered_set<uint32_t> escapedSlots;
@@ -239,8 +242,7 @@ bool SSAOptimizer::runMem2Reg(SSAFunction& fn, SSAOptStats& stats)
         for (const SSAInstruction& inst : bb.instructions) {
             if (inst.opcode == SSAOpcode::Alloca && inst.sizeBytes <= 8u) {
                 scalarSlots.insert(inst.id);
-            } else if ((inst.opcode == SSAOpcode::AddrOf || inst.opcode == SSAOpcode::EhPush
-                           || inst.opcode == SSAOpcode::EhPop || inst.opcode == SSAOpcode::InlineAsm
+            } else if ((inst.opcode == SSAOpcode::AddrOf || inst.opcode == SSAOpcode::InlineAsm
                            || inst.opcode == SSAOpcode::VaStart
                            || (inst.opcode == SSAOpcode::Param && !inst.hasResult))
                 && !inst.operands.empty()) {
@@ -750,7 +752,7 @@ bool SSAOptimizer::runInline(SSAModule& module, SSAOptStats& stats)
 
     bool changed = false;
     for (SSAFunction& caller : module.functions) {
-        if (!caller.hasBody || caller.blocks.empty()) {
+        if (!caller.hasBody || caller.hasExceptionHandling || caller.blocks.empty()) {
             continue;
         }
         std::unordered_map<uint32_t, uint32_t> replacements;
@@ -884,9 +886,10 @@ bool SSAOptimizer::runCFGSimplify(SSAFunction& fn, SSAOptStats& stats)
             continue;
         }
         for (const SSAInstruction& inst : fn.blocks[b].instructions) {
-            if (inst.opcode == SSAOpcode::EhPush && inst.targetBlockA < n && !reachable[inst.targetBlockA]) {
-                reachable[inst.targetBlockA] = true;
-                stack.push_back(inst.targetBlockA);
+            if ((inst.opcode == SSAOpcode::Call || inst.opcode == SSAOpcode::CallIndirect)
+                && inst.unwindBlock < n && !reachable[inst.unwindBlock]) {
+                reachable[inst.unwindBlock] = true;
+                stack.push_back(inst.unwindBlock);
             }
         }
         const SSAInstruction& term = fn.blocks[b].instructions.back();
@@ -929,11 +932,15 @@ bool SSAOptimizer::runCFGSimplify(SSAFunction& fn, SSAOptStats& stats)
         bb.predecessors.clear();
         bb.successors.clear();
         for (SSAInstruction& inst : bb.instructions) {
-            if (inst.opcode == SSAOpcode::Branch || inst.opcode == SSAOpcode::EhPush) {
+            if (inst.opcode == SSAOpcode::Branch) {
                 inst.targetBlockA = remap[inst.targetBlockA];
             } else if (inst.opcode == SSAOpcode::CondBranch) {
                 inst.targetBlockA = remap[inst.targetBlockA];
                 inst.targetBlockB = remap[inst.targetBlockB];
+            }
+            if ((inst.opcode == SSAOpcode::Call || inst.opcode == SSAOpcode::CallIndirect)
+                && inst.unwindBlock < n) {
+                inst.unwindBlock = remap[inst.unwindBlock];
             }
         }
     }

@@ -4,9 +4,23 @@
  */
 #pragma once
 
+#include <cstddef>
 #include <cstdlib>
 
 // [ISO/IEC 14882:2024 §17.9] Exception handling support library.
+
+#if !defined(__clang__) && !defined(__GNUC__)
+extern "C" {
+void __cxa_increment_exception_refcount(void* thrownObj);
+void __cxa_decrement_exception_refcount(void* thrownObj);
+int __cxa_uncaught_exceptions();
+void __posixcc_set_terminate(void* handler);
+void* __posixcc_get_terminate();
+void __posixcc_terminate();
+void* __posixcc_current_exception_object();
+void __posixcc_rethrow_exception(void* thrownObj);
+}
+#endif
 
 namespace std {
 
@@ -68,12 +82,278 @@ public:
     }
 };
 
+using terminate_handler = void*;
+
+/**
+ * @brief Install a new global terminate handler and return the previous one.
+ * @param f Replacement terminate callback, or nullptr.
+ * @return Previous terminate handler pointer.
+ */
+inline terminate_handler set_terminate(terminate_handler f) noexcept
+{
+#if !defined(__clang__) && !defined(__GNUC__)
+    terminate_handler prev = __posixcc_get_terminate();
+    __posixcc_set_terminate(f);
+    return prev;
+#else
+    (void)f;
+    return nullptr;
+#endif
+}
+
+/**
+ * @brief Return the currently installed terminate handler.
+ * @return Active terminate handler pointer, or nullptr.
+ */
+inline terminate_handler get_terminate() noexcept
+{
+#if !defined(__clang__) && !defined(__GNUC__)
+    return __posixcc_get_terminate();
+#else
+    return nullptr;
+#endif
+}
+
 /**
  * @brief Terminate execution immediately upon unrecoverable exception failure.
  */
 inline void terminate() noexcept
 {
+#if !defined(__clang__) && !defined(__GNUC__)
+    __posixcc_terminate();
+#endif
     std::abort();
+}
+
+/**
+ * @brief Return the number of uncaught exceptions active on the current thread.
+ * @return Count of active uncaught exceptions.
+ */
+inline int uncaught_exceptions() noexcept
+{
+#if !defined(__clang__) && !defined(__GNUC__)
+    return __cxa_uncaught_exceptions();
+#else
+    return 0;
+#endif
+}
+
+/**
+ * @brief Reference-counted handle to a captured C++ exception object.
+ */
+class exception_ptr {
+public:
+    /**
+     * @brief Construct a null exception_ptr.
+     */
+    exception_ptr() noexcept
+        : m_ptr(nullptr)
+    {
+    }
+
+    /**
+     * @brief Construct a null exception_ptr from nullptr.
+     */
+    exception_ptr(nullptr_t np) noexcept
+        : m_ptr(np)
+    {
+    }
+
+    /**
+     * @brief Copy-construct an exception_ptr, incrementing the exception refcount.
+     * @param other Source exception_ptr.
+     */
+    exception_ptr(const exception_ptr& other) noexcept
+        : m_ptr(other.m_ptr)
+    {
+#if !defined(__clang__) && !defined(__GNUC__)
+        if (m_ptr != nullptr) {
+            __cxa_increment_exception_refcount(m_ptr);
+        }
+#endif
+    }
+
+    /**
+     * @brief Move-construct an exception_ptr, transferring ownership.
+     * @param other Source exception_ptr.
+     */
+    exception_ptr(exception_ptr&& other) noexcept
+        : m_ptr(other.m_ptr)
+    {
+        other.m_ptr = nullptr;
+    }
+
+    /**
+     * @brief Destroy an exception_ptr, releasing its exception reference.
+     */
+    ~exception_ptr() noexcept
+    {
+#if !defined(__clang__) && !defined(__GNUC__)
+        if (m_ptr != nullptr) {
+            __cxa_decrement_exception_refcount(m_ptr);
+            m_ptr = nullptr;
+        }
+#else
+        m_ptr = nullptr;
+#endif
+    }
+
+    /**
+     * @brief Copy-assign an exception_ptr.
+     * @param other Source exception_ptr.
+     * @return Reference to this object.
+     */
+    exception_ptr& operator=(const exception_ptr& other) noexcept
+    {
+        if (this != &other) {
+#if !defined(__clang__) && !defined(__GNUC__)
+            if (other.m_ptr != nullptr) {
+                __cxa_increment_exception_refcount(other.m_ptr);
+            }
+            if (m_ptr != nullptr) {
+                __cxa_decrement_exception_refcount(m_ptr);
+            }
+#endif
+            m_ptr = other.m_ptr;
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Move-assign an exception_ptr.
+     * @param other Source exception_ptr.
+     * @return Reference to this object.
+     */
+    exception_ptr& operator=(exception_ptr&& other) noexcept
+    {
+        if (this != &other) {
+#if !defined(__clang__) && !defined(__GNUC__)
+            if (m_ptr != nullptr) {
+                __cxa_decrement_exception_refcount(m_ptr);
+            }
+#endif
+            m_ptr = other.m_ptr;
+            other.m_ptr = nullptr;
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Check whether this exception_ptr refers to an exception object.
+     * @return True if non-null.
+     */
+    explicit operator bool() const noexcept
+    {
+        return m_ptr != nullptr;
+    }
+
+    /**
+     * @brief Swap two exception_ptr handles.
+     * @param other Partner exception_ptr.
+     */
+    void swap(exception_ptr& other) noexcept
+    {
+        void* tmp = m_ptr;
+        m_ptr = other.m_ptr;
+        other.m_ptr = tmp;
+    }
+
+    /**
+     * @brief Construct an exception_ptr from a raw ABI exception pointer.
+     * @param ptr Raw thrown object pointer.
+     * @return Wrapped exception_ptr.
+     */
+    static exception_ptr __from_raw(void* ptr) noexcept
+    {
+        return exception_ptr(ptr);
+    }
+
+    /**
+     * @brief Return the underlying raw ABI exception pointer.
+     * @return Raw thrown object pointer, or nullptr.
+     */
+    void* __raw() const noexcept
+    {
+        return m_ptr;
+    }
+
+private:
+    explicit exception_ptr(void* ptr) noexcept
+        : m_ptr(ptr)
+    {
+    }
+
+    void* m_ptr;
+};
+
+/**
+ * @brief Compare two exception_ptr handles for equality.
+ * @param lhs Left-hand exception_ptr.
+ * @param rhs Right-hand exception_ptr.
+ * @return True if both refer to the same exception object or both are null.
+ */
+inline bool operator==(const exception_ptr& lhs, const exception_ptr& rhs) noexcept
+{
+    return lhs.__raw() == rhs.__raw();
+}
+
+/**
+ * @brief Compare two exception_ptr handles for inequality.
+ * @param lhs Left-hand exception_ptr.
+ * @param rhs Right-hand exception_ptr.
+ * @return True if handles differ.
+ */
+inline bool operator!=(const exception_ptr& lhs, const exception_ptr& rhs) noexcept
+{
+    return lhs.__raw() != rhs.__raw();
+}
+
+/**
+ * @brief Capture the currently handled exception as an exception_ptr.
+ * @return Non-null exception_ptr if inside a catch handler, or null.
+ */
+inline exception_ptr current_exception() noexcept
+{
+#if !defined(__clang__) && !defined(__GNUC__)
+    void* obj = __posixcc_current_exception_object();
+    if (obj != nullptr) {
+        __cxa_increment_exception_refcount(obj);
+    }
+    return exception_ptr::__from_raw(obj);
+#else
+    return exception_ptr();
+#endif
+}
+
+/**
+ * @brief Rethrow the exception referenced by @p p.
+ * @param p Non-null exception_ptr to rethrow.
+ */
+inline void rethrow_exception(exception_ptr p)
+{
+#if !defined(__clang__) && !defined(__GNUC__)
+    __posixcc_rethrow_exception(p.__raw());
+#else
+    (void)p;
+#endif
+    std::abort();
+}
+
+/**
+ * @brief Create an exception_ptr holding a copy of @p e.
+ * @tparam E Exception value type.
+ * @param e Exception object to capture.
+ * @return exception_ptr referring to the constructed exception.
+ */
+template <class E>
+exception_ptr make_exception_ptr(E e)
+{
+    try {
+        throw e;
+    } catch (...) {
+        return current_exception();
+    }
+    return exception_ptr();
 }
 
 } // namespace std

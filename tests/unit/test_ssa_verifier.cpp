@@ -169,13 +169,13 @@ int main()
         compiler::SSAFunction fn;
         fn.symbolName = "nondom";
         fn.hasBody = true;
-        compiler::SSABasicBlock b0 { 0, "entry", { }, { }, { } };
+        compiler::SSABasicBlock b0 { 0, "entry", { }, { }, { }, false, { } };
         b0.instructions.push_back({ 1, compiler::SSAOpcode::ConstInt, compiler::TypeKind::Bool, 1, { }, { }, { }, "", 0, 0, true });
         b0.instructions.push_back({ 0, compiler::SSAOpcode::CondBranch, compiler::TypeKind::Bool, 0, { }, { }, { 1 }, "", 1, 2, false });
-        compiler::SSABasicBlock b1 { 1, "then", { }, { }, { } };
+        compiler::SSABasicBlock b1 { 1, "then", { }, { }, { }, false, { } };
         b1.instructions.push_back({ 2, compiler::SSAOpcode::ConstInt, compiler::TypeKind::Int32, 42, { }, { }, { }, "", 0, 0, true });
         b1.instructions.push_back({ 0, compiler::SSAOpcode::Return, compiler::TypeKind::Int32, 0, { }, { }, { 2 }, "", 0, 0, false });
-        compiler::SSABasicBlock b2 { 2, "else", { }, { }, { } };
+        compiler::SSABasicBlock b2 { 2, "else", { }, { }, { }, false, { } };
         b2.instructions.push_back({ 0, compiler::SSAOpcode::Return, compiler::TypeKind::Int32, 0, { }, { }, { 2 }, "", 0, 0, false });
         fn.blocks.push_back(std::move(b0));
         fn.blocks.push_back(std::move(b1));

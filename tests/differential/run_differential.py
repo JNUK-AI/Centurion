@@ -948,6 +948,67 @@ PHASE4_CASES = [
         False,
     ),
     (
+        "m42_exceptions_unwind_raii",
+        "#include <exception>\n"
+        "int gUnwindOrder = 0;\n"
+        "struct Guard {\n"
+        "  int id;\n"
+        "  Guard(int i) : id(i) {}\n"
+        "  ~Guard() { gUnwindOrder = gUnwindOrder * 10 + id; }\n"
+        "};\n"
+        "struct Base {\n"
+        "  int v;\n"
+        "  Base(int x) : v(x) {}\n"
+        "  virtual ~Base() {}\n"
+        "  virtual int val() const { return v; }\n"
+        "};\n"
+        "struct Derived : Base {\n"
+        "  int w;\n"
+        "  Derived(int a, int b) : Base(a), w(b) {}\n"
+        "  int val() const override { return v + w; }\n"
+        "};\n"
+        "void throw_deep() {\n"
+        "  Guard g3(3);\n"
+        "  Guard g4(4);\n"
+        "  throw Derived(10, 5);\n"
+        "}\n"
+        "void mid_frame() {\n"
+        "  Guard g1(1);\n"
+        "  Guard g2(2);\n"
+        "  throw_deep();\n"
+        "}\n"
+        "int ftb_fn(int x) try {\n"
+        "  if (x < 0) { throw 7; }\n"
+        "  return x;\n"
+        "} catch (int e) {\n"
+        "  return e + 2;\n"
+        "}\n"
+        "int main() {\n"
+        "  int res = 0;\n"
+        "  try {\n"
+        "    try {\n"
+        "      mid_frame();\n"
+        "    } catch (const Base&) {\n"
+        "      throw;\n"
+        "    }\n"
+        "  } catch (const Derived& d) {\n"
+        "    res += d.val();\n"
+        "  } catch (...) {\n"
+        "    res += 100;\n"
+        "  }\n"
+        "  std::exception_ptr ep = std::make_exception_ptr(11);\n"
+        "  try {\n"
+        "    std::rethrow_exception(ep);\n"
+        "  } catch (int v) {\n"
+        "    res += v;\n"
+        "  }\n"
+        "  res += ftb_fn(-1);\n"
+        "  return (gUnwindOrder == 4321) ? res : 1;\n"
+        "}\n",
+        True,
+        False,
+    ),
+    (
         "m34_consteval_structs_unions_virt",
         "constinit int gInit = 14;\n"
         "struct Base {\n"
@@ -1302,6 +1363,53 @@ def main() -> int:
             print(f"Stage 4.1 Cross-linked ABI binary returned {rc41}, expected 154", file=sys.stderr)
             return 1
         print("[ORACLE PASS] Stage 4.1 SysV 1-64B structs + variadics + COMDAT cross-link (exit=154)")
+
+        # 2d. Stage 4.2 Exception Unwinding Cross-Link (posixcc throwing/catching .o + clang++ host).
+        eh42_lib = tmp_dir / "eh42_lib.cpp"
+        eh42_lib.write_text(
+            "struct BaseErr { int x; BaseErr(int v) : x(v) {} virtual ~BaseErr() {} };\n"
+            "struct SubErr : BaseErr { int y; SubErr(int a, int b) : BaseErr(a), y(b) {} };\n"
+            "int gCleanup = 0;\n"
+            "struct Scoped { int k; Scoped(int v) : k(v) {} ~Scoped() { gCleanup = gCleanup * 10 + k; } };\n"
+            "void host_throw();\n"
+            "void posix_throw(int a, int b) { Scoped s1(1); Scoped s2(2); throw SubErr(a, b); }\n"
+            "int posix_catch_from_host() {\n"
+            "  try { host_throw(); return 0; } catch (const BaseErr& e) { return e.x + 10; }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        eh42_obj = tmp_dir / "eh42_lib.o"
+        comp42 = run_cmd([str(posixcc), "--mode=hosted", "--emit-obj", "-I", str(stdlib_dir), str(eh42_lib), "-o", str(eh42_obj)])
+        if comp42.returncode != 0:
+            print(f"Stage 4.2 ET_REL compile failed: {comp42.stderr}", file=sys.stderr)
+            return 1
+
+        eh42_harness = tmp_dir / "eh42_harness.cpp"
+        eh42_harness.write_text(
+            "struct BaseErr { int x; BaseErr(int v) : x(v) {} virtual ~BaseErr() {} };\n"
+            "struct SubErr : BaseErr { int y; SubErr(int a, int b) : BaseErr(a), y(b) {} };\n"
+            "extern int gCleanup;\n"
+            "void posix_throw(int a, int b);\n"
+            "int posix_catch_from_host();\n"
+            "void host_throw() { throw BaseErr(30); }\n"
+            "int main() {\n"
+            "  int out = 0;\n"
+            "  try { posix_throw(12, 8); } catch (const SubErr& s) { out += s.x + s.y; }\n"
+            "  out += posix_catch_from_host();\n"
+            "  return (gCleanup == 21) ? out : 1;\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        eh42_exe = tmp_dir / "eh42_linked"
+        link42 = run_cmd(["/usr/bin/clang++", "-std=c++23", str(eh42_harness), str(eh42_obj), "-o", str(eh42_exe)])
+        if link42.returncode != 0:
+            print(f"Stage 4.2 Cross-link with clang++ failed: {link42.stderr}", file=sys.stderr)
+            return 1
+        rc42 = run_cmd([str(eh42_exe)]).returncode
+        if rc42 != 60:
+            print(f"Stage 4.2 Cross-linked EH binary returned {rc42}, expected 60", file=sys.stderr)
+            return 1
+        print("[ORACLE PASS] Stage 4.2 Zero-Cost DWARF EH cross-link with clang++ (exit=60)")
 
         # 3. Verify posixcc CLI negative argument & diagnostic paths.
         if run_cmd([str(posixcc)]).returncode != 2:

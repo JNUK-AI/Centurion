@@ -32,10 +32,9 @@ enum class SSAOpcode {
     Call, ///< Direct function call by ELF symbol name.
     CallIndirect, ///< Indirect virtual function call through computed address.
     DynCast, ///< Runtime dynamic_cast RTTI inheritance walk.
-    EhPush, ///< Push exception try-frame onto stack unwind chain.
-    EhPop, ///< Pop exception try-frame on normal exit from try block.
-    EhThrow, ///< Raise exception and unwind to matching catch handler.
-    EhLoadValue, ///< Load caught exception payload value.
+    LandingPad, ///< Receive unwind exception pointer in RAX and selector in RDX.
+    EhSelector, ///< Read unwind selector index produced by personality routine.
+    Resume, ///< Resume unwinding to caller frame with _Unwind_Resume.
     VaStart, ///< Initialize SysV AMD64 va_list descriptor.
     InlineAsm, ///< Privileged or volatile inline assembly instruction.
     Branch, ///< Unconditional jump to targetBlockA.
@@ -96,7 +95,18 @@ struct SSAInstruction {
     bool callHasSret { false }; ///< True when arg 0 is a hidden sret output pointer.
     bool callIsVariadic { false }; ///< True when calling a variadic function.
     bool hasAggRetDest { false }; ///< True when last operand is 1-16B aggregate return destination address.
+    uint32_t unwindBlock { 0xFFFFFFFFu }; ///< Optional landing-pad block index for Call/CallIndirect.
     SSAAsmPayload asmData { }; ///< Inline assembly payload when opcode is InlineAsm.
+};
+
+/**
+ * @brief Exception handler or cleanup action recorded on a landing-pad block.
+ */
+struct SSALandingPadAction {
+    bool isCleanup { false }; ///< True for RAII cleanup action (ttypeIndex == 0).
+    bool isCatchAll { false }; ///< True for catch(...) handler.
+    std::string rttiSym; ///< Matched _ZTI symbol name, or empty for cleanup/catch-all.
+    uint32_t ttypeIndex { 0 }; ///< Positive 1-based LSDA type-table index for catch handlers.
 };
 
 /**
@@ -108,6 +118,8 @@ struct SSABasicBlock {
     std::vector<SSAInstruction> instructions; ///< Ordered instructions ending with a terminator.
     std::vector<uint32_t> predecessors; ///< Predecessor block indices.
     std::vector<uint32_t> successors; ///< Successor block indices.
+    bool isLandingPad { false }; ///< True when block is an exception unwind landing pad.
+    std::vector<SSALandingPadAction> lpActions; ///< Ordered catch and cleanup actions for LSDA emission.
 };
 
 /**
@@ -124,6 +136,7 @@ struct SSAFunction {
     std::vector<SysVParamABI> paramABIs; ///< Ordered SysV parameter ABI descriptors.
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
+    bool hasExceptionHandling { false }; ///< True when function contains landing pads or unwind calls.
     std::vector<SSABasicBlock> blocks; ///< Control-flow graph basic blocks.
     uint32_t nextValueId { 1 }; ///< Monotonic SSA value identifier counter.
 };

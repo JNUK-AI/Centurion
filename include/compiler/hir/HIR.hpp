@@ -362,15 +362,28 @@ struct HIRAsmStmt : HIRStmt {
 };
 
 /**
- * @brief Structured exception try/catch statement in HIR.
+ * @brief Single ordered catch handler inside an HIRTryStmt.
+ */
+struct HIRCatchHandler {
+    bool isCatchAll { false }; ///< True for catch(...).
+    std::string rttiSym; ///< Matched exception _ZTI symbol, or empty for catch(...).
+    bool hasLocal { false }; ///< True when catch clause binds a named variable.
+    uint32_t localIndex { 0 }; ///< Local slot index receiving caught value, if named.
+    bool catchByRef { false }; ///< True when catch parameter is a reference.
+    bool catchIsStruct { false }; ///< True when catch parameter is a struct/class value.
+    uint64_t catchSizeBytes { 0 }; ///< Byte size of caught value for struct copy.
+    std::vector<std::unique_ptr<HIRStmt>> body; ///< Handler statements inside catch block.
+};
+
+/**
+ * @brief Structured exception try/catch or RAII cleanup region in HIR.
  */
 struct HIRTryStmt : HIRStmt {
-    std::vector<std::unique_ptr<HIRStmt>> tryBody; ///< Protected statements inside try block.
-    std::string catchRttiSym; ///< Matched exception _ZTI symbol, or empty for catch-all.
-    bool catchIsAll { false }; ///< True for catch(...).
-    uint32_t catchLocalIndex { 0 }; ///< Local slot index receiving caught value, if named.
-    bool hasCatchLocal { false }; ///< True when catch clause binds a named variable.
-    std::vector<std::unique_ptr<HIRStmt>> catchBody; ///< Handler statements inside catch block.
+    std::vector<std::unique_ptr<HIRStmt>> tryBody; ///< Protected statements inside try or cleanup region.
+    std::vector<HIRCatchHandler> handlers; ///< Ordered catch handlers.
+    bool isCleanupOnly { false }; ///< True for RAII unwind cleanup region without catch handlers.
+    bool isNoexceptTerminate { false }; ///< True for noexcept boundary calling std::terminate.
+    std::vector<std::unique_ptr<HIRStmt>> cleanupBody; ///< Statements executed on unwind cleanup edge.
 };
 
 /**
@@ -400,6 +413,7 @@ struct HIRFunction {
     std::vector<SysVParamABI> paramABIs; ///< Ordered SysV parameter ABI descriptors.
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
+    bool isNoexcept { false }; ///< True when noexcept boundary must terminate on unwind.
     std::vector<std::unique_ptr<HIRStmt>> body; ///< Top-level body statements.
 };
 

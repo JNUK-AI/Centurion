@@ -46,6 +46,7 @@ namespace {
     constexpr uint32_t kRX86_64_64 = 1;
     constexpr uint32_t kRX86_64_PC32 = 2;
     constexpr uint32_t kRX86_64_PLT32 = 4;
+    constexpr uint32_t kRX86_64_GOTPCREL = 9;
     constexpr uint32_t kRX86_64_32S = 11;
 
     /**
@@ -242,9 +243,121 @@ namespace {
             return kRX86_64_32S;
         case RelocationKind::Abs64:
             return kRX86_64_64;
+        case RelocationKind::GotPcRel:
+            return kRX86_64_GOTPCREL;
         default:
             return kRX86_64_PLT32;
         }
+    }
+
+    /**
+     * @brief Append an unsigned LEB128 integer to a byte buffer.
+     * @param out Destination byte vector.
+     * @param val Unsigned integer value.
+     */
+    void appendULEB128(std::vector<uint8_t>& out, uint64_t val)
+    {
+        do {
+            uint8_t byte = static_cast<uint8_t>(val & 0x7Fu);
+            val >>= 7;
+            if (val != 0) {
+                byte |= 0x80u;
+            }
+            out.push_back(byte);
+        } while (val != 0);
+    }
+
+    /**
+     * @brief Append a signed LEB128 integer to a byte buffer.
+     * @param out Destination byte vector.
+     * @param val Signed integer value.
+     */
+    void appendSLEB128(std::vector<uint8_t>& out, int64_t val)
+    {
+        bool more = true;
+        while (more) {
+            uint8_t byte = static_cast<uint8_t>(val & 0x7Fu);
+            val >>= 7;
+            if ((val == 0 && (byte & 0x40u) == 0) || (val == -1 && (byte & 0x40u) != 0)) {
+                more = false;
+            } else {
+                byte |= 0x80u;
+            }
+            out.push_back(byte);
+        }
+    }
+
+    /**
+     * @brief Build Itanium LSDA bytes and GOTPCREL relocations for one function.
+     * @param lsda Encoded LSDA call-site and type tables.
+     * @param symIndices Map from ELF symbol name to .symtab index.
+     * @param relaBuf Destination .rela buffer for .gcc_except_table.
+     * @param baseOffsetInSec Starting byte offset of this LSDA in its section.
+     * @return Raw LSDA bytes.
+     */
+    std::vector<uint8_t> buildLsdaBytes(
+        const EncodedLSDA& lsda,
+        const std::unordered_map<std::string, uint32_t>& symIndices,
+        std::vector<uint8_t>& relaBuf,
+        uint64_t baseOffsetInSec)
+    {
+        std::vector<uint8_t> actionTable;
+        std::vector<uint8_t> csTable;
+
+        for (const EncodedCallSite& cs : lsda.callSites) {
+            uint64_t csAction = 0;
+            if (!cs.actions.empty()) {
+                size_t nextPos = 0;
+                for (size_t idx = cs.actions.size(); idx-- > 0;) {
+                    const size_t curPos = actionTable.size();
+                    const int64_t tFilter = cs.actions[idx].isCleanup ? 0 : static_cast<int64_t>(cs.actions[idx].ttypeIndex);
+                    appendSLEB128(actionTable, tFilter);
+                    const size_t dispPos = actionTable.size();
+                    const int64_t disp = (idx + 1 == cs.actions.size())
+                        ? 0
+                        : (static_cast<int64_t>(nextPos) - static_cast<int64_t>(dispPos));
+                    appendSLEB128(actionTable, disp);
+                    nextPos = curPos;
+                }
+                csAction = 1u + nextPos;
+            }
+            appendULEB128(csTable, cs.csStart);
+            appendULEB128(csTable, cs.csLength);
+            appendULEB128(csTable, cs.csLandingPad);
+            appendULEB128(csTable, csAction);
+        }
+
+        std::vector<uint8_t> afterHeader;
+        afterHeader.push_back(0x01u); // DW_EH_PE_uleb128 for call-site table
+        appendULEB128(afterHeader, csTable.size());
+        afterHeader.insert(afterHeader.end(), csTable.begin(), csTable.end());
+        afterHeader.insert(afterHeader.end(), actionTable.begin(), actionTable.end());
+
+        std::vector<uint8_t> out;
+        out.push_back(0xFFu); // LPStart = DW_EH_PE_omit
+        if (lsda.typeTable.empty()) {
+            out.push_back(0xFFu); // TType = DW_EH_PE_omit
+            out.insert(out.end(), afterHeader.begin(), afterHeader.end());
+            return out;
+        }
+
+        out.push_back(0x9Bu); // DW_EH_PE_indirect | DW_EH_PE_pcrel | DW_EH_PE_sdata4
+        const uint64_t typeInfoOffset = afterHeader.size() + lsda.typeTable.size() * 4u;
+        appendULEB128(out, typeInfoOffset);
+        out.insert(out.end(), afterHeader.begin(), afterHeader.end());
+
+        for (size_t idx = lsda.typeTable.size(); idx-- > 0;) {
+            const uint64_t entryOff = baseOffsetInSec + out.size();
+            appendLE<int32_t>(out, 0);
+            if (!lsda.typeTable[idx].empty()) {
+                const uint64_t symIdx = symIndices.at(lsda.typeTable[idx]);
+                const uint64_t rInfo = (symIdx << 32) | static_cast<uint64_t>(kRX86_64_GOTPCREL);
+                appendLE<uint64_t>(relaBuf, entryOff);
+                appendLE<uint64_t>(relaBuf, rInfo);
+                appendLE<int64_t>(relaBuf, 0);
+            }
+        }
+        return out;
     }
 
 } // namespace
@@ -283,16 +396,80 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
     sections[3] = SectionEntry { addStr(shstrtab, ".data"), kShtProgbits, kShfAlloc | kShfWrite, 0, encoded.dataBytes.size(), 0, 0, 8, 0, encoded.dataBytes, false, false };
     sections[4] = SectionEntry { addStr(shstrtab, ".bss"), kShtNobits, kShfAlloc | kShfWrite, 0, encoded.bssSizeBytes, 0, 0, 8, 0, { }, true, false };
 
+    // Check whether any regular or COMDAT functions contain LSDA unwind tables.
+    bool hasAnyRegularLsda = false;
+    bool hasAnyEhFunction = false;
+    for (const EncodedFunction& fn : encoded.functions) {
+        if (fn.hasBody && fn.byteSize > 0) {
+            hasAnyEhFunction = true;
+            if (!fn.lsda.callSites.empty()) {
+                hasAnyRegularLsda = true;
+            }
+        }
+    }
+    for (const EncodedComdatSection& cs : encoded.comdatSections) {
+        if (cs.section == X64Section::Text && cs.byteSize > 0) {
+            hasAnyEhFunction = true;
+        }
+    }
+
     // Reserve COMDAT member section indices so symbols can reference their exact shndx.
-    const bool hasInitArray = !encoded.initArrayBytes.empty() || !encoded.initArrayRelocations.empty();
+    std::vector<uint8_t> textBytes = encoded.textBytes;
+    std::vector<X64Relocation> textRelocs = encoded.relocations;
+    std::vector<uint8_t> initArrayBytes = encoded.initArrayBytes;
+    std::vector<X64DataRelocEntry> initArrayRelocs = encoded.initArrayRelocations;
+
+    // Emit 22-byte local .init_array stub to register .eh_frame with sovereign unwinder.
+    uint64_t ehRegStubOff = 0;
+    const bool emitEhStub = hasAnyEhFunction && encoded.emitEhInitStub;
+    if (emitEhStub) {
+        while ((textBytes.size() % 16u) != 0) {
+            textBytes.push_back(0x90u);
+        }
+        ehRegStubOff = textBytes.size();
+        // 48 8B 05 00 00 00 00 : mov rax, [rip + __posixcc_register_eh_frame@GOTPCREL]
+        textBytes.insert(textBytes.end(), { 0x48u, 0x8Bu, 0x05u, 0x00u, 0x00u, 0x00u, 0x00u });
+        textRelocs.push_back(X64Relocation { ehRegStubOff + 3u, "__posixcc_register_eh_frame", RelocationKind::GotPcRel, -4 });
+        // 48 85 C0 : test rax, rax
+        textBytes.insert(textBytes.end(), { 0x48u, 0x85u, 0xC0u });
+        // 74 09 : jz +9 (.done)
+        textBytes.insert(textBytes.end(), { 0x74u, 0x09u });
+        // 48 8D 3D 00 00 00 00 : lea rdi, [rip + .eh_frame]
+        const uint64_t leaOff = textBytes.size();
+        textBytes.insert(textBytes.end(), { 0x48u, 0x8Du, 0x3Du, 0x00u, 0x00u, 0x00u, 0x00u });
+        textRelocs.push_back(X64Relocation { leaOff + 3u, ".L__posixcc_eh_frame_start", RelocationKind::PC32, -4 });
+        // FF E0 : jmp rax
+        textBytes.insert(textBytes.end(), { 0xFFu, 0xE0u });
+        // C3 : ret
+        textBytes.push_back(0xC3u);
+
+        const uint64_t initOff = initArrayBytes.size();
+        for (int b = 0; b < 8; ++b) {
+            initArrayBytes.push_back(0u);
+        }
+        initArrayRelocs.push_back(X64DataRelocEntry { initOff, ".L__posixcc_eh_reg", 0 });
+    }
+
+    sections[1].size = textBytes.size();
+    sections[1].data = std::move(textBytes);
+
+    const bool hasInitArray = !initArrayBytes.empty() || !initArrayRelocs.empty();
     struct ComdatPlan {
         size_t groupSecIdx { 0 };
         size_t memberSecIdx { 0 };
         size_t relaSecIdx { 0 };
+        size_t lsdaSecIdx { 0 };
+        size_t lsdaRelaSecIdx { 0 };
         bool hasRela { false };
+        bool hasLsda { false };
+        bool hasLsdaRela { false };
     };
     std::vector<ComdatPlan> comdatPlans(encoded.comdatSections.size());
-    uint16_t nextSecIdx = hasInitArray ? 8u : 6u;
+    uint16_t nextSecIdx = 6u;
+    const uint16_t gccExceptSecIdx = hasAnyRegularLsda ? nextSecIdx++ : 0u;
+    if (hasInitArray) {
+        nextSecIdx += 2u;
+    }
     for (size_t ci = 0; ci < encoded.comdatSections.size(); ++ci) {
         const EncodedComdatSection& cs = encoded.comdatSections[ci];
         comdatPlans[ci].groupSecIdx = nextSecIdx++;
@@ -302,7 +479,36 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
         if (hasRela) {
             comdatPlans[ci].relaSecIdx = nextSecIdx++;
         }
+        const bool hasLsda = (cs.section == X64Section::Text && !cs.lsda.callSites.empty());
+        comdatPlans[ci].hasLsda = hasLsda;
+        if (hasLsda) {
+            comdatPlans[ci].lsdaSecIdx = nextSecIdx++;
+            bool needsLsdaRela = false;
+            for (const std::string& t : cs.lsda.typeTable) {
+                if (!t.empty()) {
+                    needsLsdaRela = true;
+                    break;
+                }
+            }
+            comdatPlans[ci].hasLsdaRela = needsLsdaRela;
+            if (needsLsdaRela) {
+                comdatPlans[ci].lsdaRelaSecIdx = nextSecIdx++;
+            }
+        }
     }
+    bool hasAnyCie1 = hasAnyRegularLsda;
+    if (!hasAnyCie1) {
+        for (const ComdatPlan& plan : comdatPlans) {
+            if (plan.hasLsda) {
+                hasAnyCie1 = true;
+                break;
+            }
+        }
+    }
+    const uint16_t dwRefGroupSecIdx = hasAnyCie1 ? nextSecIdx++ : 0u;
+    const uint16_t dwRefDataSecIdx = hasAnyCie1 ? nextSecIdx++ : 0u;
+    const uint16_t dwRefRelaSecIdx = hasAnyCie1 ? nextSecIdx++ : 0u;
+    (void)dwRefGroupSecIdx;
 
     struct SymEntry {
         uint32_t nameOffset;
@@ -317,6 +523,28 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
 
     // [ELF64 Specification §1.6] Place all STB_LOCAL symbols before first STB_GLOBAL/STB_WEAK index in sh_info.
     std::unordered_map<std::string, uint32_t> symIndices;
+    if (emitEhStub) {
+        symIndices[".L__posixcc_eh_frame_start"] = static_cast<uint32_t>(symbols.size());
+        symbols.push_back(SymEntry { 0u, static_cast<uint8_t>((kStbLocal << 4) | 3u), 5u, 0u, 0u });
+        symIndices[".L__posixcc_eh_reg"] = static_cast<uint32_t>(symbols.size());
+        symbols.push_back(SymEntry { addStr(strtab, ".L__posixcc_eh_reg"), static_cast<uint8_t>((kStbLocal << 4) | kSttFunc), 1u, ehRegStubOff, 22u });
+    }
+    if (hasAnyRegularLsda) {
+        symIndices[".L__posixcc_gcc_except_table"] = static_cast<uint32_t>(symbols.size());
+        symbols.push_back(SymEntry { 0u, static_cast<uint8_t>((kStbLocal << 4) | 3u), gccExceptSecIdx, 0u, 0u });
+    }
+    for (size_t ci = 0; ci < encoded.comdatSections.size(); ++ci) {
+        if (encoded.comdatSections[ci].section == X64Section::Text && encoded.comdatSections[ci].byteSize > 0) {
+            const std::string textKey = ".L__comdat_text_sec_" + std::to_string(ci);
+            symIndices[textKey] = static_cast<uint32_t>(symbols.size());
+            symbols.push_back(SymEntry { 0u, static_cast<uint8_t>((kStbLocal << 4) | 3u), static_cast<uint16_t>(comdatPlans[ci].memberSecIdx), 0u, 0u });
+        }
+        if (comdatPlans[ci].hasLsda) {
+            const std::string key = ".L__lsda_sec_" + std::to_string(ci);
+            symIndices[key] = static_cast<uint32_t>(symbols.size());
+            symbols.push_back(SymEntry { 0u, static_cast<uint8_t>((kStbLocal << 4) | 3u), static_cast<uint16_t>(comdatPlans[ci].lsdaSecIdx), 0u, 0u });
+        }
+    }
     for (const EncodedGlobal& g : encoded.globals) {
         if (g.symbolName.rfind(".L", 0) != 0 || symIndices.contains(g.symbolName)) {
             continue;
@@ -330,6 +558,21 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
             objectSectionIndex(g.section),
             g.sectionOffset,
             g.byteSize });
+    }
+
+    for (const EncodedFunction& fn : encoded.functions) {
+        if (fn.symbolName != "__posixcc_global_init" || symIndices.contains(fn.symbolName)) {
+            continue;
+        }
+        const uint32_t nameOff = addStr(strtab, fn.symbolName);
+        const uint32_t symIdx = static_cast<uint32_t>(symbols.size());
+        symIndices[fn.symbolName] = symIdx;
+        symbols.push_back(SymEntry {
+            nameOff,
+            static_cast<uint8_t>((kStbLocal << 4) | kSttFunc),
+            fn.hasBody ? uint16_t(1) : uint16_t(0),
+            fn.hasBody ? fn.textOffset : 0u,
+            fn.hasBody ? fn.byteSize : 0u });
     }
 
     const uint32_t firstGlobalIndex = static_cast<uint32_t>(symbols.size());
@@ -381,29 +624,52 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
             0u,
             cs.byteSize });
     }
+    if (hasAnyCie1) {
+        const std::string dwRefSym = "DW.ref.__gxx_personality_v0";
+        if (!symIndices.contains(dwRefSym)) {
+            symIndices[dwRefSym] = static_cast<uint32_t>(symbols.size());
+            symbols.push_back(SymEntry {
+                addStr(strtab, dwRefSym),
+                static_cast<uint8_t>((kStbWeak << 4) | kSttObject),
+                dwRefDataSecIdx,
+                0u,
+                8u });
+        }
+    }
 
-    auto ensureUndefSym = [&](const std::string& symName, uint8_t stype) {
+    auto ensureUndefSym = [&](const std::string& symName, uint8_t stype, uint8_t bind = kStbGlobal) {
         if (!symIndices.contains(symName)) {
             const uint32_t nameOff = addStr(strtab, symName);
             const uint32_t symIdx = static_cast<uint32_t>(symbols.size());
             symIndices[symName] = symIdx;
             symbols.push_back(SymEntry {
                 nameOff,
-                static_cast<uint8_t>((kStbGlobal << 4) | stype),
+                static_cast<uint8_t>((bind << 4) | stype),
                 0u,
                 0u,
                 0u });
         }
     };
 
-    for (const X64Relocation& rel : encoded.relocations) {
-        ensureUndefSym(rel.symbolName, kSttFunc);
+    for (const X64Relocation& rel : textRelocs) {
+        const uint8_t bind = (rel.symbolName == "__posixcc_register_eh_frame") ? kStbWeak : kStbGlobal;
+        ensureUndefSym(rel.symbolName, kSttFunc, bind);
     }
     for (const X64DataRelocEntry& rel : encoded.rodataRelocations) {
         ensureUndefSym(rel.symbolName, kSttObject);
     }
-    for (const X64DataRelocEntry& rel : encoded.initArrayRelocations) {
+    for (const X64DataRelocEntry& rel : initArrayRelocs) {
         ensureUndefSym(rel.symbolName, kSttFunc);
+    }
+    for (const EncodedFunction& fn : encoded.functions) {
+        if (fn.hasBody && !fn.lsda.callSites.empty()) {
+            ensureUndefSym("__gxx_personality_v0", kSttFunc);
+            for (const std::string& t : fn.lsda.typeTable) {
+                if (!t.empty()) {
+                    ensureUndefSym(t, kSttObject);
+                }
+            }
+        }
     }
     for (const EncodedComdatSection& cs : encoded.comdatSections) {
         for (const X64Relocation& rel : cs.textRelocations) {
@@ -411,6 +677,14 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
         }
         for (const X64DataRelocEntry& rel : cs.dataRelocations) {
             ensureUndefSym(rel.symbolName, kSttObject);
+        }
+        if (cs.section == X64Section::Text && !cs.lsda.callSites.empty()) {
+            ensureUndefSym("__gxx_personality_v0", kSttFunc);
+            for (const std::string& t : cs.lsda.typeTable) {
+                if (!t.empty()) {
+                    ensureUndefSym(t, kSttObject);
+                }
+            }
         }
     }
 
@@ -447,14 +721,34 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
         return buf;
     };
 
-    std::vector<uint8_t> relatext = buildTextRela(encoded.relocations);
+    std::vector<uint8_t> relatext = buildTextRela(textRelocs);
     std::vector<uint8_t> relarodata = buildDataRela(encoded.rodataRelocations);
 
-    // [DWARF/LSB §10.6] Emit DWARF .eh_frame CIE + per-function FDEs + zero terminator.
+    // [Itanium C++ ABI §1.2] Build .gcc_except_table for regular functions with LSDA.
+    std::vector<uint8_t> gccExceptTable;
+    std::vector<uint8_t> relaGccExceptTable;
+    std::unordered_map<std::string, uint64_t> fnLsdaOffsets;
+    if (hasAnyRegularLsda) {
+        for (const EncodedFunction& fn : encoded.functions) {
+            if (!fn.hasBody || fn.byteSize == 0 || fn.lsda.callSites.empty()) {
+                continue;
+            }
+            while ((gccExceptTable.size() % 4u) != 0) {
+                gccExceptTable.push_back(0u);
+            }
+            const uint64_t lsdaOff = gccExceptTable.size();
+            fnLsdaOffsets[fn.symbolName] = lsdaOff;
+            std::vector<uint8_t> lsdaBytes = buildLsdaBytes(fn.lsda, symIndices, relaGccExceptTable, lsdaOff);
+            gccExceptTable.insert(gccExceptTable.end(), lsdaBytes.begin(), lsdaBytes.end());
+        }
+    }
+
+    // [DWARF/LSB §10.6] Emit DWARF .eh_frame ("zR" and "zPLR" CIEs) + FDEs + zero terminator.
     std::vector<uint8_t> ehFrame;
     std::vector<uint8_t> relaEhFrame;
     {
-        const uint64_t cieStart = ehFrame.size();
+        // CIE 0 ("zR", 24 bytes): initial CFA at rsp+8, RA at [CFA-8].
+        const uint64_t cie0Start = ehFrame.size();
         appendLE<uint32_t>(ehFrame, 20u);
         appendLE<uint32_t>(ehFrame, 0u);
         ehFrame.push_back(1u);
@@ -474,43 +768,136 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
         ehFrame.push_back(0u);
         ehFrame.push_back(0u);
 
+        // CIE 1 ("zPLR", 32 bytes) emitted only when any function needs LSDA unwinding.
+        uint64_t cie1Start = 0;
+        bool hasCie1 = hasAnyRegularLsda;
+        if (!hasCie1) {
+            for (const ComdatPlan& plan : comdatPlans) {
+                if (plan.hasLsda) {
+                    hasCie1 = true;
+                    break;
+                }
+            }
+        }
+        if (hasCie1) {
+            cie1Start = ehFrame.size();
+            appendLE<uint32_t>(ehFrame, 28u);
+            appendLE<uint32_t>(ehFrame, 0u);
+            ehFrame.push_back(1u);
+            ehFrame.push_back('z');
+            ehFrame.push_back('P');
+            ehFrame.push_back('L');
+            ehFrame.push_back('R');
+            ehFrame.push_back(0u);
+            ehFrame.push_back(1u);
+            ehFrame.push_back(0x78u);
+            ehFrame.push_back(16u);
+            ehFrame.push_back(7u); // augmentation data length
+            ehFrame.push_back(0x9Bu); // P encoding: indirect | pcrel | sdata4
+            const uint64_t persOff = ehFrame.size();
+            appendLE<int32_t>(ehFrame, 0);
+            ehFrame.push_back(0x1Bu); // L encoding: pcrel | sdata4
+            ehFrame.push_back(0x1Bu); // R encoding: pcrel | sdata4
+            ehFrame.push_back(0x0Cu);
+            ehFrame.push_back(7u);
+            ehFrame.push_back(8u);
+            ehFrame.push_back(0x90u);
+            ehFrame.push_back(1u);
+            ehFrame.push_back(0u);
+            ehFrame.push_back(0u);
+
+            const uint64_t persSymIdx = symIndices.at("DW.ref.__gxx_personality_v0");
+            const uint64_t rInfo = (persSymIdx << 32) | static_cast<uint64_t>(kRX86_64_PC32);
+            appendLE<uint64_t>(relaEhFrame, persOff);
+            appendLE<uint64_t>(relaEhFrame, rInfo);
+            appendLE<int64_t>(relaEhFrame, 0);
+        }
+
+        auto emitFde = [&](uint64_t pcSymIdx, uint64_t byteSize, bool hasLsda, uint64_t lsdaSymIdx, uint64_t lsdaOffset) {
+            const uint64_t fdeStart = ehFrame.size();
+            appendLE<uint32_t>(ehFrame, 28u);
+            const uint64_t cieBase = hasLsda ? cie1Start : cie0Start;
+            appendLE<int32_t>(ehFrame, static_cast<int32_t>(fdeStart + 4u - cieBase));
+            appendLE<int32_t>(ehFrame, 0);
+            appendLE<uint32_t>(ehFrame, static_cast<uint32_t>(byteSize));
+            const uint64_t pcRInfo = (pcSymIdx << 32) | static_cast<uint64_t>(kRX86_64_PC32);
+            appendLE<uint64_t>(relaEhFrame, fdeStart + 8u);
+            appendLE<uint64_t>(relaEhFrame, pcRInfo);
+            appendLE<int64_t>(relaEhFrame, 0);
+            if (hasLsda) {
+                ehFrame.push_back(4u);
+                const uint64_t lsdaFieldOff = ehFrame.size();
+                appendLE<int32_t>(ehFrame, 0);
+                ehFrame.insert(ehFrame.end(), { 0x41u, 0x0Eu, 0x10u, 0x86u, 0x02u, 0x43u, 0x0Du, 0x06u });
+                for (int pad = 0; pad < 3; ++pad) {
+                    ehFrame.push_back(0u);
+                }
+                const uint64_t lsdaRInfo = (lsdaSymIdx << 32) | static_cast<uint64_t>(kRX86_64_PC32);
+                appendLE<uint64_t>(relaEhFrame, lsdaFieldOff);
+                appendLE<uint64_t>(relaEhFrame, lsdaRInfo);
+                appendLE<int64_t>(relaEhFrame, static_cast<int64_t>(lsdaOffset));
+            } else {
+                ehFrame.push_back(0u);
+                ehFrame.insert(ehFrame.end(), { 0x41u, 0x0Eu, 0x10u, 0x86u, 0x02u, 0x43u, 0x0Du, 0x06u });
+                for (int pad = 0; pad < 7; ++pad) {
+                    ehFrame.push_back(0u);
+                }
+            }
+        };
+
         for (const EncodedFunction& fn : encoded.functions) {
             if (!fn.hasBody || fn.byteSize == 0) {
                 continue;
             }
-            const uint64_t fdeStart = ehFrame.size();
-            appendLE<uint32_t>(ehFrame, 20u);
-            appendLE<int32_t>(ehFrame, static_cast<int32_t>(fdeStart + 4u - cieStart));
-            appendLE<int32_t>(ehFrame, 0);
-            appendLE<uint32_t>(ehFrame, static_cast<uint32_t>(fn.byteSize));
-            ehFrame.push_back(0u);
-            for (int pad = 0; pad < 7; ++pad) {
-                ehFrame.push_back(0u);
+            const bool hasLsda = !fn.lsda.callSites.empty();
+            const uint64_t lsdaSym = hasLsda ? symIndices.at(".L__posixcc_gcc_except_table") : 0u;
+            const uint64_t lsdaOff = hasLsda ? fnLsdaOffsets.at(fn.symbolName) : 0u;
+            emitFde(symIndices.at(fn.symbolName), fn.byteSize, hasLsda, lsdaSym, lsdaOff);
+        }
+        for (size_t ci = 0; ci < encoded.comdatSections.size(); ++ci) {
+            const EncodedComdatSection& cs = encoded.comdatSections[ci];
+            if (cs.section != X64Section::Text || cs.byteSize == 0) {
+                continue;
             }
-            const uint64_t symIdx = symIndices[fn.symbolName];
-            const uint64_t rInfo = (symIdx << 32) | static_cast<uint64_t>(kRX86_64_PC32);
-            appendLE<uint64_t>(relaEhFrame, fdeStart + 8u);
-            appendLE<uint64_t>(relaEhFrame, rInfo);
-            appendLE<int64_t>(relaEhFrame, 0);
+            const bool hasLsda = comdatPlans[ci].hasLsda;
+            const uint64_t lsdaSym = hasLsda ? symIndices.at(".L__lsda_sec_" + std::to_string(ci)) : 0u;
+            const uint64_t pcSym = symIndices.at(".L__comdat_text_sec_" + std::to_string(ci));
+            emitFde(pcSym, cs.byteSize, hasLsda, lsdaSym, 0u);
         }
         appendLE<uint32_t>(ehFrame, 0u);
     }
     sections[5] = SectionEntry { addStr(shstrtab, ".eh_frame"), kShtProgbits, kShfAlloc, 0, ehFrame.size(), 0, 0, 8, 0, ehFrame, false, false };
 
+    if (hasAnyRegularLsda) {
+        sections.push_back(SectionEntry {
+            addStr(shstrtab, ".gcc_except_table"),
+            kShtProgbits,
+            kShfAlloc,
+            0,
+            gccExceptTable.size(),
+            0,
+            0,
+            4,
+            0,
+            std::move(gccExceptTable),
+            false,
+            false });
+    }
+
     if (hasInitArray) {
-        std::vector<uint8_t> relaInitArr = buildDataRela(encoded.initArrayRelocations);
+        std::vector<uint8_t> relaInitArr = buildDataRela(initArrayRelocs);
         const uint32_t initArrIdx = static_cast<uint32_t>(sections.size());
         sections.push_back(SectionEntry {
             addStr(shstrtab, ".init_array"),
             kShtInitArray,
             kShfAlloc | kShfWrite,
             0,
-            encoded.initArrayBytes.size(),
+            initArrayBytes.size(),
             0,
             0,
             8,
             8,
-            encoded.initArrayBytes,
+            std::move(initArrayBytes),
             false,
             false });
         sections.push_back(SectionEntry {
@@ -528,7 +915,7 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
             true });
     }
 
-    // [ELF64 Specification §1.5] Emit SHT_GROUP (GRP_COMDAT) + member + .rela.* for each COMDAT item.
+    // [ELF64 Specification §1.5] Emit SHT_GROUP (GRP_COMDAT) + member + .rela.* + LSDA for each COMDAT item.
     for (size_t ci = 0; ci < encoded.comdatSections.size(); ++ci) {
         const EncodedComdatSection& cs = encoded.comdatSections[ci];
         const ComdatPlan& plan = comdatPlans[ci];
@@ -537,6 +924,12 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
         appendLE<uint32_t>(grpData, static_cast<uint32_t>(plan.memberSecIdx));
         if (plan.hasRela) {
             appendLE<uint32_t>(grpData, static_cast<uint32_t>(plan.relaSecIdx));
+        }
+        if (plan.hasLsda) {
+            appendLE<uint32_t>(grpData, static_cast<uint32_t>(plan.lsdaSecIdx));
+            if (plan.hasLsdaRela) {
+                appendLE<uint32_t>(grpData, static_cast<uint32_t>(plan.lsdaRelaSecIdx));
+            }
         }
         sections.push_back(SectionEntry {
             addStr(shstrtab, ".group"),
@@ -585,11 +978,104 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
                 false,
                 true });
         }
+
+        if (plan.hasLsda) {
+            std::vector<uint8_t> comdatLsdaRela;
+            std::vector<uint8_t> comdatLsda = buildLsdaBytes(cs.lsda, symIndices, comdatLsdaRela, 0u);
+            std::string lsdaSecName = ".gcc_except_table." + cs.groupSymbol;
+            sections.push_back(SectionEntry {
+                addStr(shstrtab, lsdaSecName),
+                kShtProgbits,
+                kShfAlloc | kShfGroup,
+                0,
+                comdatLsda.size(),
+                0,
+                0,
+                4,
+                0,
+                std::move(comdatLsda),
+                false,
+                false });
+            if (plan.hasLsdaRela) {
+                sections.push_back(SectionEntry {
+                    addStr(shstrtab, ".rela" + lsdaSecName),
+                    kShtRela,
+                    kShfGroup,
+                    0,
+                    comdatLsdaRela.size(),
+                    0,
+                    static_cast<uint32_t>(plan.lsdaSecIdx),
+                    8,
+                    24,
+                    std::move(comdatLsdaRela),
+                    false,
+                    true });
+            }
+        }
+    }
+
+    if (hasAnyCie1) {
+        const std::string dwRefSym = "DW.ref.__gxx_personality_v0";
+        std::vector<uint8_t> grpData;
+        appendLE<uint32_t>(grpData, 1u); // GRP_COMDAT
+        appendLE<uint32_t>(grpData, static_cast<uint32_t>(dwRefDataSecIdx));
+        appendLE<uint32_t>(grpData, static_cast<uint32_t>(dwRefRelaSecIdx));
+        sections.push_back(SectionEntry {
+            addStr(shstrtab, ".group"),
+            kShtGroup,
+            0,
+            0,
+            grpData.size(),
+            0,
+            symIndices.at(dwRefSym),
+            4,
+            4,
+            std::move(grpData),
+            false,
+            true });
+
+        std::vector<uint8_t> dwRefBytes(8u, 0u);
+        sections.push_back(SectionEntry {
+            addStr(shstrtab, ".data." + dwRefSym),
+            kShtProgbits,
+            kShfAlloc | kShfWrite | kShfGroup,
+            0,
+            8u,
+            0,
+            0,
+            8,
+            0,
+            std::move(dwRefBytes),
+            false,
+            false });
+
+        std::vector<uint8_t> dwRefRela;
+        const uint64_t persSymIdx = symIndices.at("__gxx_personality_v0");
+        const uint64_t rInfo = (persSymIdx << 32) | static_cast<uint64_t>(kRX86_64_64);
+        appendLE<uint64_t>(dwRefRela, 0u);
+        appendLE<uint64_t>(dwRefRela, rInfo);
+        appendLE<int64_t>(dwRefRela, 0);
+        sections.push_back(SectionEntry {
+            addStr(shstrtab, ".rela.data." + dwRefSym),
+            kShtRela,
+            kShfGroup,
+            0,
+            dwRefRela.size(),
+            0,
+            static_cast<uint32_t>(dwRefDataSecIdx),
+            8,
+            24,
+            std::move(dwRefRela),
+            false,
+            true });
     }
 
     sections.push_back(SectionEntry { addStr(shstrtab, ".rela.text"), kShtRela, 0, 0, relatext.size(), 0, 1, 8, 24, std::move(relatext), false, true });
     sections.push_back(SectionEntry { addStr(shstrtab, ".rela.rodata"), kShtRela, 0, 0, relarodata.size(), 0, 2, 8, 24, std::move(relarodata), false, true });
     sections.push_back(SectionEntry { addStr(shstrtab, ".rela.eh_frame"), kShtRela, 0, 0, relaEhFrame.size(), 0, 5, 8, 24, std::move(relaEhFrame), false, true });
+    if (hasAnyRegularLsda && !relaGccExceptTable.empty()) {
+        sections.push_back(SectionEntry { addStr(shstrtab, ".rela.gcc_except_table"), kShtRela, 0, 0, relaGccExceptTable.size(), 0, gccExceptSecIdx, 8, 24, std::move(relaGccExceptTable), false, true });
+    }
 
     const uint32_t symtabSecIdx = static_cast<uint32_t>(sections.size());
     const uint32_t strtabSecIdx = symtabSecIdx + 1u;

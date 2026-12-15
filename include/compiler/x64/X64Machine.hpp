@@ -287,7 +287,8 @@ enum class RelocationKind {
     PC32, ///< 32-bit PC-relative data relocation (R_X86_64_PC32).
     Abs32S, ///< 32-bit signed absolute kernel relocation (R_X86_64_32S).
     Abs32, ///< 32-bit unsigned relocation (disallowed in kernel code model).
-    Abs64 ///< 64-bit absolute relocation (R_X86_64_64).
+    Abs64, ///< 64-bit absolute relocation (R_X86_64_64).
+    GotPcRel ///< 32-bit PC-relative GOT slot relocation (R_X86_64_GOTPCREL).
 };
 
 /**
@@ -304,6 +305,26 @@ struct X64Instruction {
 };
 
 /**
+ * @brief Exception catch or cleanup action associated with an X64CallSite.
+ */
+struct X64CatchAction {
+    bool isCleanup { false }; ///< True for RAII cleanup action.
+    bool isCatchAll { false }; ///< True for catch(...) handler.
+    std::string rttiSym; ///< Matched _ZTI symbol name, or empty for cleanup/catch-all.
+    uint32_t ttypeIndex { 0 }; ///< Positive 1-based LSDA type-table index.
+};
+
+/**
+ * @brief Protected call-site range and landing-pad target in MIR.
+ */
+struct X64CallSite {
+    std::string startLabel; ///< Local MIR label immediately before call instruction.
+    std::string endLabel; ///< Local MIR label immediately after call instruction.
+    std::string landingPadLabel; ///< Local MIR label of target landing-pad block.
+    std::vector<X64CatchAction> actions; ///< Ordered catch and cleanup actions.
+};
+
+/**
  * @brief Machine-level representation of one lowered x86-64 function.
  */
 struct X64Function {
@@ -314,6 +335,7 @@ struct X64Function {
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
     std::vector<X64Instruction> instructions; ///< Ordered machine instructions.
+    std::vector<X64CallSite> callSites; ///< Exception call-site descriptors for LSDA emission.
 };
 
 /**

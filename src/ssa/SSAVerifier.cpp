@@ -18,7 +18,7 @@ namespace {
      */
     bool isTerminator(SSAOpcode op)
     {
-        return op == SSAOpcode::Return || op == SSAOpcode::Branch || op == SSAOpcode::CondBranch || op == SSAOpcode::EhThrow;
+        return op == SSAOpcode::Return || op == SSAOpcode::Branch || op == SSAOpcode::CondBranch || op == SSAOpcode::Resume;
     }
 
     /**
@@ -50,11 +50,12 @@ namespace {
                 continue;
             }
             for (const SSAInstruction& inst : fn.blocks[b].instructions) {
-                if (inst.opcode == SSAOpcode::EhPush && inst.targetBlockA < n) {
-                    preds[inst.targetBlockA].push_back(b);
-                    if (!outReachable[inst.targetBlockA]) {
-                        outReachable[inst.targetBlockA] = true;
-                        stack.push_back(inst.targetBlockA);
+                if ((inst.opcode == SSAOpcode::Call || inst.opcode == SSAOpcode::CallIndirect)
+                    && inst.unwindBlock < n) {
+                    preds[inst.unwindBlock].push_back(b);
+                    if (!outReachable[inst.unwindBlock]) {
+                        outReachable[inst.unwindBlock] = true;
+                        stack.push_back(inst.unwindBlock);
                     }
                 }
             }
@@ -198,12 +199,13 @@ bool SSAVerifier::verify(const SSAModule& module, DiagnosticsEngine& diag)
                     diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "DynCast lacks operand or RTTI target");
                     return false;
                 }
-                if (inst.opcode == SSAOpcode::EhPush && (inst.operands.empty() || inst.targetBlockA >= blockCount)) {
-                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "EhPush lacks frame slot or catch block");
+                if ((inst.opcode == SSAOpcode::Call || inst.opcode == SSAOpcode::CallIndirect)
+                    && inst.unwindBlock != 0xFFFFFFFFu && inst.unwindBlock >= blockCount) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Call unwindBlock out of range");
                     return false;
                 }
-                if (inst.opcode == SSAOpcode::EhPop && inst.operands.empty()) {
-                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "EhPop lacks frame slot");
+                if (inst.opcode == SSAOpcode::Resume && inst.operands.empty()) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Resume lacks exception operand");
                     return false;
                 }
                 if (inst.opcode == SSAOpcode::VaStart && inst.operands.empty()) {

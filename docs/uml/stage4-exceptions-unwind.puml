@@ -1,0 +1,143 @@
+@startuml stage4-exceptions-unwind
+title Stage 4 Milestone 4.2: Zero-Cost Exception Unwinding (.eh_frame + LSDA)
+
+package "Frontend (parse / sema)" {
+    class FunctionDecl {
+        +bool isNoexcept
+        +bool isFunctionTryBlock
+        +vector<CatchClause> functionTryCatches
+    }
+    class TryStmt {
+        +CompoundStmt* tryBody
+        +vector<CatchClause> catches
+    }
+    class CatchClause {
+        +bool isCatchAll
+        +Type catchType
+        +string varName
+        +CompoundStmt* body
+    }
+    class ThrowExpr {
+        +Expr* value
+        +bool isRethrow
+    }
+}
+
+package "HIR (hir)" {
+    class HIRFunction {
+        +bool isNoexcept
+    }
+    class HIRCatchHandler {
+        +bool isCatchAll
+        +string rttiSym
+        +bool hasLocal
+        +uint32_t localIndex
+        +bool catchByRef
+        +bool catchIsStruct
+        +uint64_t catchSizeBytes
+        +vector<HIRStmt> body
+    }
+    class HIRTryStmt {
+        +vector<HIRStmt> tryBody
+        +vector<HIRCatchHandler> handlers
+        +bool isCleanupOnly
+        +bool isNoexceptTerminate
+        +vector<HIRStmt> cleanupBody
+    }
+}
+
+package "SSA (ssa)" {
+    enum SSAOpcode {
+        LandingPad
+        EhSelector
+        Resume
+    }
+    class SSALandingPadAction {
+        +bool isCleanup
+        +bool isCatchAll
+        +string rttiSym
+        +uint32_t ttypeIndex
+    }
+    class SSABasicBlock {
+        +bool isLandingPad
+        +vector<SSALandingPadAction> lpActions
+    }
+    class SSAInstruction {
+        +uint32_t unwindBlock
+    }
+    class SSAFunction {
+        +bool hasExceptionHandling
+    }
+}
+
+package "X64 & ELF64 (x64)" {
+    class X64CatchAction {
+        +bool isCleanup
+        +bool isCatchAll
+        +string rttiSym
+        +uint32_t ttypeIndex
+    }
+    class X64CallSite {
+        +string startLabel
+        +string endLabel
+        +string landingPadLabel
+        +vector<X64CatchAction> actions
+    }
+    class EncodedLSDA {
+        +vector<EncodedCallSite> callSites
+        +vector<string> typeTable
+    }
+    class EncodedComdatSection {
+        +EncodedLSDA lsda
+    }
+    class ELF64Writer {
+        +encodeLSDA()
+        +emitEhFrame("zR" / "zPLR")
+        +emitEhInitReg("__posixcc_eh_reg")
+    }
+}
+
+package "Sovereign ABI Runtime & STL" {
+    class CxxAbiUnwinder {
+        +__posixcc_register_eh_frame()
+        +_Unwind_RaiseException()
+        +_Unwind_Resume()
+        +_Unwind_GetIP() / SetIP()
+        +_Unwind_GetGR() / SetGR()
+        +_Unwind_GetLanguageSpecificData()
+        +_Unwind_GetRegionStart()
+        +_Unwind_DeleteException()
+        +__gxx_personality_v0()
+        +__cxa_allocate_exception()
+        +__cxa_free_exception()
+        +__cxa_throw()
+        +__cxa_rethrow()
+        +__cxa_begin_catch()
+        +__cxa_end_catch()
+        +__cxa_get_exception_ptr()
+        +__cxa_uncaught_exceptions()
+        +__cxa_increment_exception_refcount()
+        +__cxa_decrement_exception_refcount()
+        +__pointer_type_info
+    }
+    class StdException {
+        +exception_ptr
+        +current_exception()
+        +rethrow_exception()
+        +make_exception_ptr()
+        +uncaught_exceptions()
+        +set_terminate()
+    }
+}
+
+FunctionDecl --> TryStmt
+TryStmt *-- CatchClause
+HIRTryStmt *-- HIRCatchHandler
+SSABasicBlock *-- SSALandingPadAction
+SSAFunction *-- SSABasicBlock
+X64CallSite *-- X64CatchAction
+ELF64Writer ..> EncodedLSDA : emits .gcc_except_table
+ELF64Writer ..> CxxAbiUnwinder : registers .eh_frame
+StdException ..> CxxAbiUnwinder : delegates ABI hooks
+
+@enduml

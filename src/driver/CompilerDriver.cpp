@@ -581,13 +581,14 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
     }
 
     // Stage 7: Native x86-64 machine encoding.
-    const EncodedModule encoded = X64Encoder::encode(mir, diagnostics);
+    EncodedModule encoded = X64Encoder::encode(mir, diagnostics);
     if (diagnostics.hasErrors()) {
         result.diagnostics = diagnostics.diagnostics();
         return result;
     }
 
     // Stage 8: ELF64 emission + hosted linking + mandatory ELFValidator.
+    encoded.emitEhInitStub = !target.isFreestanding;
     std::vector<uint8_t> elfBytes;
     if (options.outputKind == ELFOutputKind::RelocatableObject) {
         elfBytes = ELF64Writer::writeObject(encoded);

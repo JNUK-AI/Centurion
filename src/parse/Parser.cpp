@@ -1514,6 +1514,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
             if (check(TokenKind::KwNoexcept) && !parseNoexceptSpecifier(ctor->isNoexcept)) {
                 return nullptr;
             }
+            const bool isCtorTry = match(TokenKind::KwTry);
             if (match(TokenKind::Colon)) {
                 while (true) {
                     if (!check(TokenKind::Identifier)) {
@@ -1561,6 +1562,12 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
             }
             if (!parseFunctionBodyOrEnding(ctor, true, false)) {
                 return nullptr;
+            }
+            if (isCtorTry) {
+                ctor->isFunctionTryBlock = true;
+                if (!parseCatchClauses(ctor->functionTryCatches)) {
+                    return nullptr;
+                }
             }
             sd->methods.push_back(ctor);
             continue;
@@ -2322,6 +2329,22 @@ bool Parser::parseFunctionBodyOrEnding(FunctionDecl* fn, bool allowDefault, bool
         fn->isDeclarationOnly = true;
         return true;
     }
+    if (check(TokenKind::KwTry)) {
+        auto* ts = context_.create<TryStmt>();
+        ts->location = current().location;
+        advance();
+        ts->tryBody = parseCompoundStmt();
+        if (ts->tryBody == nullptr || !parseCatchClauses(ts->catches)) {
+            return false;
+        }
+        auto* wrapper = context_.create<CompoundStmt>();
+        wrapper->location = ts->location;
+        wrapper->statements.push_back(ts);
+        fn->body = wrapper;
+        fn->isFunctionTryBlock = true;
+        fn->isDeclarationOnly = false;
+        return true;
+    }
     fn->body = parseCompoundStmt();
     if (fn->body == nullptr) {
         return false;
@@ -2363,6 +2386,39 @@ bool Parser::parseAlignas(uint64_t& outAlign)
         }
     } else if (outAlign == 0) {
         outAlign = 8;
+    }
+    return true;
+}
+
+bool Parser::parseCatchClauses(std::vector<CatchClause>& outCatches)
+{
+    while (match(TokenKind::KwCatch)) {
+        CatchClause cc;
+        if (!expect(TokenKind::LParen, "(")) {
+            return false;
+        }
+        if (match(TokenKind::Ellipsis)) {
+            cc.isCatchAll = true;
+        } else {
+            if (!parseTypeId(cc.catchType)) {
+                return false;
+            }
+            if (check(TokenKind::Identifier)) {
+                cc.varName = advance().lexeme;
+            }
+        }
+        if (!expect(TokenKind::RParen, ")")) {
+            return false;
+        }
+        cc.body = parseCompoundStmt();
+        if (cc.body == nullptr) {
+            return false;
+        }
+        outCatches.push_back(std::move(cc));
+    }
+    if (outCatches.empty()) {
+        reportError(DiagnosticId::ExpectedToken, current().location, "catch");
+        return false;
     }
     return true;
 }
@@ -3656,35 +3712,7 @@ Stmt* Parser::parseStatement()
         auto* ts = context_.create<TryStmt>();
         ts->location = tokens_[cursor_ - 1].location;
         ts->tryBody = parseCompoundStmt();
-        if (ts->tryBody == nullptr) {
-            return nullptr;
-        }
-        while (match(TokenKind::KwCatch)) {
-            CatchClause cc;
-            if (!expect(TokenKind::LParen, "(")) {
-                return nullptr;
-            }
-            if (match(TokenKind::Ellipsis)) {
-                cc.isCatchAll = true;
-            } else {
-                if (!parseTypeId(cc.catchType)) {
-                    return nullptr;
-                }
-                if (check(TokenKind::Identifier)) {
-                    cc.varName = advance().lexeme;
-                }
-            }
-            if (!expect(TokenKind::RParen, ")")) {
-                return nullptr;
-            }
-            cc.body = parseCompoundStmt();
-            if (cc.body == nullptr) {
-                return nullptr;
-            }
-            ts->catches.push_back(std::move(cc));
-        }
-        if (ts->catches.empty()) {
-            reportError(DiagnosticId::ExpectedToken, current().location, "catch");
+        if (ts->tryBody == nullptr || !parseCatchClauses(ts->catches)) {
             return nullptr;
         }
         return ts;

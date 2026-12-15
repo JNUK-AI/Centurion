@@ -1397,6 +1397,25 @@ bool Sema::analyzeFunction(FunctionDecl* func)
             return false;
         }
     }
+    for (CatchClause& cc : func->functionTryCatches) {
+        if (target_.noExceptions) {
+            diagnostics_.emitError(DiagnosticId::ExceptionsDisabled, func->location, "try");
+            return false;
+        }
+        scopes_.emplace_back();
+        if (!cc.isCatchAll) {
+            cc.catchType = resolveType(cc.catchType, activeNamespaces_);
+            if (!cc.varName.empty()) {
+                scopes_.back()[cc.varName] = cc.catchType;
+            }
+        }
+        bool catchRet = false;
+        if (!analyzeStmt(cc.body, func->returnRichType, catchRet)) {
+            scopes_.pop_back();
+            return false;
+        }
+        scopes_.pop_back();
+    }
     return true;
 }
 
@@ -2220,14 +2239,13 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
         if (!analyzeStmt(ts->tryBody, expectedReturn, tryRet)) {
             return false;
         }
+        bool allCatchesRet = !ts->catches.empty();
         for (CatchClause& cc : ts->catches) {
             scopes_.emplace_back();
             if (!cc.isCatchAll) {
                 cc.catchType = resolveType(cc.catchType, activeNamespaces_);
                 if (!cc.varName.empty()) {
-                    Type bindT = cc.catchType;
-                    bindT.isReference = false;
-                    scopes_.back()[cc.varName] = bindT;
+                    scopes_.back()[cc.varName] = cc.catchType;
                 }
             }
             bool catchRet = false;
@@ -2235,8 +2253,10 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                 scopes_.pop_back();
                 return false;
             }
+            allCatchesRet = allCatchesRet && catchRet;
             scopes_.pop_back();
         }
+        outAlwaysReturns = tryRet && allCatchesRet;
         return true;
     }
 
@@ -2417,6 +2437,25 @@ bool Sema::analyzeExpr(Expr* expr)
                     diagnostics_.emitError(DiagnosticId::AmbiguousMember, ref->location, ref->name);
                     return false;
                 }
+            }
+        }
+        if (const auto ovIt = overloads_.find(ref->name); ovIt != overloads_.end()) {
+            // [ISO/IEC 14882:2024 §7.3.4] Function-to-pointer decay (defer noexcept-qualified function types).
+            bool hasNonNoexcept = false;
+            for (const auto& cand : ovIt->second) {
+                if (cand.decl != nullptr && !cand.decl->isNoexcept) {
+                    hasNonNoexcept = true;
+                    break;
+                }
+            }
+            if (hasNonNoexcept) {
+                Type fnPtrT;
+                fnPtrT.base = BaseTypeKind::Void;
+                fnPtrT.pointerDepth = 1;
+                ref->richType = fnPtrT;
+                ref->inferredType = TypeKind::Int64;
+                ref->isLValue = false;
+                return true;
             }
         }
         diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, ref->location, ref->name);

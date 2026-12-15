@@ -4,6 +4,7 @@
  */
 #include "compiler/x64/X64Encoder.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <unordered_map>
@@ -804,6 +805,38 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
             std::vector<PendingFixup> localFixups;
             encodeInstList(fn.instructions, cs.bytes, localLbls, localFixups);
             cs.byteSize = cs.bytes.size();
+            for (const X64CallSite& xcs : fn.callSites) {
+                const auto sbIt = localLbls.find(xcs.startLabel);
+                const auto seIt = localLbls.find(xcs.endLabel);
+                if (sbIt == localLbls.end() || seIt == localLbls.end()) {
+                    continue;
+                }
+                uint64_t lpad = 0u;
+                if (!xcs.landingPadLabel.empty()) {
+                    const auto lpIt = localLbls.find(xcs.landingPadLabel);
+                    if (lpIt == localLbls.end()) {
+                        continue;
+                    }
+                    lpad = lpIt->second;
+                }
+                EncodedCallSite ecs;
+                ecs.csStart = sbIt->second;
+                ecs.csLength = seIt->second - sbIt->second;
+                ecs.csLandingPad = lpad;
+                ecs.actions = xcs.actions;
+                for (const X64CatchAction& act : xcs.actions) {
+                    if (!act.isCleanup && act.ttypeIndex > 0u) {
+                        if (cs.lsda.typeTable.size() < act.ttypeIndex) {
+                            cs.lsda.typeTable.resize(act.ttypeIndex);
+                        }
+                        cs.lsda.typeTable[act.ttypeIndex - 1u] = act.rttiSym;
+                    }
+                }
+                cs.lsda.callSites.push_back(std::move(ecs));
+            }
+            std::sort(cs.lsda.callSites.begin(), cs.lsda.callSites.end(), [](const EncodedCallSite& a, const EncodedCallSite& b) {
+                return a.csStart < b.csStart;
+            });
             for (const PendingFixup& fixup : localFixups) {
                 if (fixup.isLocalLabel) {
                     const auto it = localLbls.find(fixup.target);
@@ -836,6 +869,38 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
         encoded.symbolOffsets[fn.symbolName] = fnStart;
         encodeInstList(fn.instructions, encoded.textBytes, labelOffsets, fixups);
         fnMeta.byteSize = encoded.textBytes.size() - fnStart;
+        for (const X64CallSite& xcs : fn.callSites) {
+            const auto sbIt = labelOffsets.find(xcs.startLabel);
+            const auto seIt = labelOffsets.find(xcs.endLabel);
+            if (sbIt == labelOffsets.end() || seIt == labelOffsets.end()) {
+                continue;
+            }
+            uint64_t lpad = 0u;
+            if (!xcs.landingPadLabel.empty()) {
+                const auto lpIt = labelOffsets.find(xcs.landingPadLabel);
+                if (lpIt == labelOffsets.end()) {
+                    continue;
+                }
+                lpad = lpIt->second - fnStart;
+            }
+            EncodedCallSite ecs;
+            ecs.csStart = sbIt->second - fnStart;
+            ecs.csLength = seIt->second - sbIt->second;
+            ecs.csLandingPad = lpad;
+            ecs.actions = xcs.actions;
+            for (const X64CatchAction& act : xcs.actions) {
+                if (!act.isCleanup && act.ttypeIndex > 0u) {
+                    if (fnMeta.lsda.typeTable.size() < act.ttypeIndex) {
+                        fnMeta.lsda.typeTable.resize(act.ttypeIndex);
+                    }
+                    fnMeta.lsda.typeTable[act.ttypeIndex - 1u] = act.rttiSym;
+                }
+            }
+            fnMeta.lsda.callSites.push_back(std::move(ecs));
+        }
+        std::sort(fnMeta.lsda.callSites.begin(), fnMeta.lsda.callSites.end(), [](const EncodedCallSite& a, const EncodedCallSite& b) {
+            return a.csStart < b.csStart;
+        });
         encoded.functions.push_back(std::move(fnMeta));
     }
 

@@ -242,6 +242,12 @@ target_compile_definitions(test_stage4_abi PRIVATE COMPILER_TEST_STDLIB_DIR="${C
 add_dependencies(test_stage4_abi posixcc_runtime)
 add_test(NAME unit.stage4_abi COMMAND test_stage4_abi)
 
+add_executable(test_stage4_exceptions tests/unit/test_stage4_exceptions.cpp)
+target_link_libraries(test_stage4_exceptions PRIVATE compiler_driver)
+target_compile_definitions(test_stage4_exceptions PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
+add_dependencies(test_stage4_exceptions posixcc_runtime)
+add_test(NAME unit.stage4_exceptions COMMAND test_stage4_exceptions)
+
 add_test(
     NAME differential.clang_gcc_oracle
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/differential/run_differential.py $<TARGET_FILE:posixcc>

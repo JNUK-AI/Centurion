@@ -468,6 +468,11 @@ bool ASTVerifier::verify(const TranslationUnit* tu, DiagnosticsEngine& diag)
             if (!method->isDeclarationOnly && (method->body == nullptr || !verifyStmt(method->body, diag))) {
                 return false;
             }
+            for (const CatchClause& cc : method->functionTryCatches) {
+                if (!verifyStmt(cc.body, diag)) {
+                    return false;
+                }
+            }
         }
         for (const FunctionDecl* friendFn : sd->friendFunctions) {
             if (friendFn == nullptr || friendFn->name.empty()) {

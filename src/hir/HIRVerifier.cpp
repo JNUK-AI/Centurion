@@ -285,7 +285,18 @@ namespace {
                     return false;
                 }
             }
-            for (const auto& s : trys->catchBody) {
+            for (const HIRCatchHandler& h : trys->handlers) {
+                if (h.hasLocal && h.localIndex >= localCount) {
+                    diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "HIRCatchHandler local index out of range");
+                    return false;
+                }
+                for (const auto& s : h.body) {
+                    if (!verifyHIRStmt(s.get(), returnType, localCount, diag)) {
+                        return false;
+                    }
+                }
+            }
+            for (const auto& s : trys->cleanupBody) {
                 if (!verifyHIRStmt(s.get(), returnType, localCount, diag)) {
                     return false;
                 }

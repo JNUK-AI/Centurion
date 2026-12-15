@@ -256,6 +256,13 @@ private:
     bool parseNoexceptSpecifier(bool& outIsNoexcept);
 
     /**
+     * @brief Parse one or more catch clauses into @p outCatches.
+     * @param outCatches Output vector of parsed CatchClause descriptors.
+     * @return True if at least one catch clause is parsed cleanly.
+     */
+    bool parseCatchClauses(std::vector<CatchClause>& outCatches);
+
+    /**
      * @brief Parse a qualified identifier name with optional template argument list.
      * @param outScopes Leading namespace/struct scopes.
      * @param outScopeArgs Template arguments on each scope component.
