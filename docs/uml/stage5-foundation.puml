@@ -1,0 +1,66 @@
+@startuml stage5-foundation
+title Stage 5.0: Sovereign stdlib internal foundation (stdlib/__detail/) and conformance harness wiring
+
+package "Harness (tools/run_conformance.py)" {
+    class map_libcxx_header_bucket {
+        +prefix_map: list[tuple[str, str]]
+        +name_dispatch: list[tuple[str, list[tuple[str, str]]]]
+        +extended_map: list[tuple[str, str]]
+        +map_libcxx_header_bucket(rel_under_std, available_headers) str | None
+    }
+    class discover_tests {
+        +available_headers: set[str]
+    }
+    discover_tests --> map_libcxx_header_bucket : maps libc++ path to bucket
+}
+
+package "stdlib/__detail (internal, depends on no stdlib header)" {
+    class "__config.hpp" as Config {
+        +POSIXCC_STDLIB_VERSION
+        +POSIXCC_STDLIB_IS_POSIXCC
+        +POSIXCC_STDLIB_HAS_BUILTIN_ADDRESSOF
+        +POSIXCC_STDLIB_NO_UNIQUE_ADDRESS
+        +POSIXCC_STDLIB_NODISCARD
+    }
+    class "__type_traits_core.hpp" as TTCore {
+        +integral_constant<T, v>
+        +bool_constant<B>
+        +true_type
+        +false_type
+        +is_same<T, U>
+        +remove_reference<T>
+        +remove_cv<T>
+        +remove_cvref<T>
+        +add_rvalue_reference<T>
+        +type_identity<T>
+        +enable_if<B, T>
+        +conditional<B, T, U>
+        +void_t<Ts...>
+        +declval<T>()
+    }
+    class "__compressed_pair.hpp" as CPair {
+        -First first
+        -Second second
+        +first() First&
+        +second() Second&
+        +first_ref() First&&
+        +second_ref() Second&&
+    }
+    class "__addressof.hpp" as AddrOf {
+        +{static} addressof<T>(T& v) T*
+    }
+}
+
+package "stdlib public headers (Stage 5.1 and later)" {
+    class "<c*> wrappers" as CWrappers
+    class "<type_traits> (Phase 5.1b)" as PublicTT
+    class "containers (Phase 5.3x)" as Containers
+}
+
+CPair --> Config : uses NO_UNIQUE_ADDRESS macro
+AddrOf --> Config : uses HAS_BUILTIN_ADDRESSOF macro
+PublicTT ..> TTCore : re-exports primitives into namespace std
+Containers ..> CPair : stores allocator and object
+Containers ..> AddrOf : bypasses a deleted operator&
+CWrappers ..> Config : __POSIXCC__ guards
+@enduml

@@ -420,6 +420,40 @@ def map_libcxx_header_bucket(
 ) -> str | None:
     """Map a libc++ test path under std/ to a stdlib/ header bucket, or None."""
     norm = rel_under_std.replace("\\", "/")
+
+    # [Stage 5.0] Shared libc++ directories hold tests for many headers. Each entry
+    # maps one directory prefix to (name needle, header bucket) pairs. The first
+    # needle found in the path wins. Buckets stay gated on the header files that
+    # exist in stdlib/, so a missing header never inflates the score.
+    name_dispatch: list[tuple[str, list[tuple[str, str]]]] = [
+        ("input.output/file.streams/c.files/", [("cinttypes", "cinttypes"), ("cstdio", "cstdio")]),
+        ("input.output/iostream.format/print.fun/", [("print", "print")]),
+        ("input.output/string.streams/span.streams/", [("spanstream", "spanstream")]),
+        ("input.output/syncstream/", [("syncstream", "syncstream")]),
+        ("language.support/support.initlist/", [("", "initializer_list")]),
+        ("language.support/support.limits/c.limits/", [("cfloat", "cfloat"), ("climits", "climits")]),
+        ("language.support/support.limits/support.limits.general/", [(".version.", "version")]),
+        ("language.support/support.runtime/", [("csetjmp", "csetjmp"), ("csignal", "csignal"), ("cstdarg", "cstdarg"), ("ctime", "ctime")]),
+        ("language.support/support.exception/", [("stdexcept", "stdexcept")]),
+        ("language.support/support.general/", [("stdfloat", "stdfloat")]),
+        ("numerics/cfenv/", [("cfenv", "cfenv")]),
+        ("localization/c.locales/", [("clocale", "clocale")]),
+        ("strings/c.strings/", [("cctype", "cctype"), ("cuchar", "cuchar"), ("cwctype", "cwctype"), ("cwchar", "cwchar"), ("cstring", "cstring")]),
+        ("thread/thread.stoptoken/", [("stop_token", "stop_token")]),
+        ("utilities/expol/", [("execution", "execution")]),
+        ("utilities/type.index/", [("typeindex", "typeindex")]),
+        ("utilities/utility/mem.res/", [("memory_resource", "memory_resource")]),
+    ]
+
+    for prefix, candidates in name_dispatch:
+        if not norm.startswith(prefix):
+            continue
+        for needle, header in candidates:
+            # An empty needle is a catch-all for a directory that holds tests
+            # for exactly one header.
+            if (not needle or needle in norm) and available_headers is not None and header in available_headers:
+                return header
+
     prefix_map: list[tuple[str, str]] = [
         ("algorithms/", "algorithm"),
         ("concepts/", "concepts"),

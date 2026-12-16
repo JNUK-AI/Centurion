@@ -170,6 +170,8 @@ Every milestone below follows the exact order required by [AGENTS.md](../../AGEN
 
 *Goal: Expand `stdlib/` from ~30 minimal headers to the full ISO/IEC 14882:2024 library (~105+ headers), keeping `stdlib/` strictly a pure C++23 STL + compiler-builtin header layer (`stddef.h`, `stdint.h`, `stdarg.h`) with `<c*>` headers wrapping `../victorios/libc/include/*.h` into `namespace std`. Each wave first targets ≥95% positive pass rate in `libcxx-stdlib[host-header-audit]` (verifying header conformance independently under `clang++`), then ratchets `libcxx-stdlib[posixcc]` to match.*
 
+> **Detailed Execution Runbook (22 Micro-Phases for `Qwen4-35B-A3B`):** See [stage5-stdlib-implementation-plan.md](stage5-stdlib-implementation-plan.md).
+
 * **Wave 5.1 — Language Support & Metaprogramming:**
   Complete `<type_traits>`, `<concepts>`, `<compare>`, `<utility>`, `<limits>`, `<new>`, `<exception>`, `<stdexcept>`, `<typeinfo>`, `<initializer_list>`, `<version>`; add `<tuple>`, `<source_location>`, `<system_error>`, `<typeindex>`, `<stacktrace>`, `<stdfloat>`, and wrap remaining `../victorios/libc/include/*.h` headers into `namespace std` (`<cctype>`, `<cfenv>`, `<cinttypes>`, `<clocale>`, `<csetjmp>`, `<csignal>`, `<cstdarg>`, `<ctime>`, `<cuchar>`, `<cwchar>`, `<cwctype>`).
 * **Wave 5.2 — Iterators, Ranges, Memory & Algorithms:**

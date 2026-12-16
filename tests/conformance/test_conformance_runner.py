@@ -214,6 +214,64 @@ class DirectiveParserTests(unittest.TestCase):
                 "tuple",
             )
 
+    def test_stage5_name_dispatch_buckets(self) -> None:
+        rc = import_runner()
+        cases = {
+            "input.output/file.streams/c.files/cinttypes.pass.cpp": "cinttypes",
+            "input.output/file.streams/c.files/cstdio.pass.cpp": "cstdio",
+            "input.output/iostream.format/print.fun/print.pass.cpp": "print",
+            "input.output/string.streams/span.streams/spanstream.pass.cpp": "spanstream",
+            "input.output/syncstream/syncstream.pass.cpp": "syncstream",
+            "language.support/support.initlist/support.initlist.cons/ctor.pass.cpp": "initializer_list",
+            "language.support/support.limits/c.limits/cfloat.pass.cpp": "cfloat",
+            "language.support/support.limits/c.limits/climits.pass.cpp": "climits",
+            "language.support/support.limits/support.limits.general/vector.version.compile.pass.cpp": "version",
+            "language.support/support.runtime/csetjmp.pass.cpp": "csetjmp",
+            "language.support/support.runtime/csignal.pass.cpp": "csignal",
+            "language.support/support.runtime/cstdarg.pass.cpp": "cstdarg",
+            "language.support/support.runtime/ctime.pass.cpp": "ctime",
+            "language.support/support.exception/stdexcept.pass.cpp": "stdexcept",
+            "language.support/support.general/stdfloat.pass.cpp": "stdfloat",
+            "numerics/cfenv/cfenv.pass.cpp": "cfenv",
+            "localization/c.locales/clocale.pass.cpp": "clocale",
+            "strings/c.strings/cctype.pass.cpp": "cctype",
+            "strings/c.strings/cuchar.pass.cpp": "cuchar",
+            "strings/c.strings/cwctype.pass.cpp": "cwctype",
+            "strings/c.strings/cwchar.pass.cpp": "cwchar",
+            "strings/c.strings/cstring.pass.cpp": "cstring",
+            "thread/thread.stoptoken/stop_token.pass.cpp": "stop_token",
+            "utilities/expol/execution.pass.cpp": "execution",
+            "utilities/type.index/typeindex.pass.cpp": "typeindex",
+            "utilities/utility/mem.res/memory_resource.pass.cpp": "memory_resource",
+        }
+        # Paths under name_dispatch-only prefixes stay unmapped when the header
+        # file does not exist in stdlib/ (legacy prefix_map buckets are ungated
+        # and therefore excluded from the negative assertions).
+        gated_only = [p for p, h in cases.items() if p not in (
+            "input.output/file.streams/c.files/cinttypes.pass.cpp",
+            "input.output/file.streams/c.files/cstdio.pass.cpp",
+            "language.support/support.runtime/csetjmp.pass.cpp",
+            "language.support/support.runtime/csignal.pass.cpp",
+            "language.support/support.runtime/cstdarg.pass.cpp",
+            "language.support/support.runtime/ctime.pass.cpp",
+            "language.support/support.exception/stdexcept.pass.cpp",
+            "strings/c.strings/cstring.pass.cpp",
+            "utilities/utility/mem.res/memory_resource.pass.cpp",
+        )]
+        for path in gated_only:
+            with self.subTest(path=path):
+                self.assertIsNone(rc.map_libcxx_header_bucket(path))
+        for path, header in cases.items():
+            with self.subTest(path=path):
+                self.assertEqual(
+                    rc.map_libcxx_header_bucket(path, available_headers={header}),
+                    header,
+                )
+        # A different available header must not claim the bucket.
+        self.assertIsNone(
+            rc.map_libcxx_header_bucket("utilities/type.index/typeindex.pass.cpp", available_headers={"utility"})
+        )
+
 
 class CrashClassificationTests(unittest.TestCase):
     """Verify negative tests never pass when the compiler crashes or times out."""
