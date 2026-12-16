@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstddef>
+#include <version>
 
 // [ISO/IEC 14882:2024 §24.3.7] Class template array.
 

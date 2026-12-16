@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstddef>
+#include <version>
 #include <string.h>
 
 // [ISO/IEC 14882:2024 §23.5] Null-terminated byte string and memory utilities.

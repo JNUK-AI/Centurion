@@ -4,7 +4,10 @@
  */
 #pragma once
 
+#include "__detail/__swap.hpp"
+
 #include <type_traits>
+#include <version>
 
 // [ISO/IEC 14882:2024 §22.2] Utility components header.
 
@@ -52,7 +55,7 @@ constexpr T&& forward(remove_reference_t<T>&& val) noexcept
  * @return Rvalue reference to T (or void for void).
  */
 template <typename T>
-add_rvalue_reference_t<T> declval() noexcept;
+constexpr add_rvalue_reference_t<T> declval() noexcept;
 
 /**
  * @brief Form a const lvalue reference to t.
@@ -81,7 +84,8 @@ void as_const(const T&&) = delete;
  * @param value Enumeration value.
  * @return Underlying integer value.
  */
-#if defined(__clang__) || defined(__GNUC__)
+// [gap G5-004] posixcc defines __GNUC__ but has no __underlying_type builtin.
+#if (defined(__clang__) || defined(__GNUC__)) && !defined(__POSIXCC__)
 template <typename Enum>
 constexpr __underlying_type(Enum) to_underlying(Enum value) noexcept
 {
@@ -100,7 +104,8 @@ constexpr int to_underlying(Enum value) noexcept
  */
 [[noreturn]] inline void unreachable() noexcept
 {
-#if defined(__clang__) || defined(__GNUC__)
+    // [gap G5-014] posixcc defines __GNUC__ but has no __builtin_unreachable.
+#if (defined(__clang__) || defined(__GNUC__)) && !defined(__POSIXCC__)
     __builtin_unreachable();
 #else
     for (;;) {
@@ -144,19 +149,7 @@ struct in_place_index_t {
 template <unsigned long I>
 inline constexpr in_place_index_t<I> in_place_index = in_place_index_t<I>();
 
-/**
- * @brief Exchange the stored values of two variables.
- * @tparam T Value type supporting copy or move assignment.
- * @param a First variable reference.
- * @param b Second variable reference.
- */
-template <typename T>
-constexpr void swap(T& a, T& b) noexcept
-{
-    T tmp = std::move(a);
-    a = std::move(b);
-    b = std::move(tmp);
-}
+// std::swap is provided by the shared internal header __detail/__swap.hpp.
 
 /**
  * @brief Replace obj with new_value and return the previous value.

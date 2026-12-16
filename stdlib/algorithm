@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstddef>
+#include <version>
 #include <utility>
 
 // [ISO/IEC 14882:2024 §27] Algorithms library.

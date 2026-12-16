@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <version>
 
 // [ISO/IEC 14882:2024 §22.15] Bit manipulation utilities for freestanding C++23.
 

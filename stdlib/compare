@@ -1,12 +1,22 @@
 /**
  * @file compare
- * @brief Sovereign C++23 three-way comparison category types.
+ * @brief Sovereign C++23 three-way comparison category types and CPOs.
+ *
+ * Two implementations are selected at preprocessing time:
+ * - host compilers (clang++/g++) get the full ISO/IEC 14882:2024 §17.11
+ *   implementation with class-type category constants;
+ * - posixcc gets the reduced Phase 5.0 implementation, because posixcc cannot
+ *   parse out-of-line class member definitions or self-type static members
+ *   [gaps G5-012/G5-013] and miscompiles the restructured class layout.
  */
 #pragma once
 
 #include <cstdint>
+#include <version>
 
-// [ISO/IEC 14882:2024 §17.11] Comparisons support header.
+#if defined(__POSIXCC__)
+
+// [ISO/IEC 14882:2024 §17.11] Comparisons support header (posixcc path).
 
 namespace std {
 
@@ -321,3 +331,965 @@ private:
 };
 
 } // namespace std
+
+
+#else
+
+#include <concepts>
+#include <type_traits>
+#include <utility>
+
+// [ISO/IEC 14882:2024 §17.11] Comparisons support header (host path).
+
+namespace std {
+
+class weak_ordering;
+class strong_ordering;
+class partial_ordering;
+
+/**
+ * @brief Total ordering category supporting exact equality and substitutability.
+ */
+class strong_ordering {
+public:
+    // [gap G5-013] posixcc cannot declare static members of the enclosing class
+    // type; category constants exist only on the host path.
+#if !defined(__POSIXCC__)
+    static const strong_ordering less; ///< Value indicating strictly less than.
+    static const strong_ordering equal; ///< Value indicating exact equality.
+    static const strong_ordering equivalent; ///< Alias for strong_ordering::equal.
+    static const strong_ordering greater; ///< Value indicating strictly greater than.
+#endif
+
+    /**
+     * @brief Construct a strong_ordering from a category sentinel code.
+     * @param v Signed comparison code (-1, 0, or 1).
+     */
+    constexpr strong_ordering(int8_t v) noexcept
+        : value_(v)
+    {
+    }
+
+    /**
+     * @brief Compare two strong_ordering values for equality.
+     * @param rhs Right-hand ordering value.
+     * @return True when both states match.
+     */
+    constexpr bool operator==(const strong_ordering& rhs) const noexcept
+    {
+        return value_ == rhs.value_;
+    }
+
+    /**
+     * @brief Compare two strong_ordering values for inequality.
+     * @param rhs Right-hand ordering value.
+     * @return True when states differ.
+     */
+    constexpr bool operator!=(const strong_ordering& rhs) const noexcept
+    {
+        return value_ != rhs.value_;
+    }
+
+    /**
+     * @brief Test equality against zero or category sentinel code.
+     * @param v Comparison sentinel.
+     * @return True when value_ equals v.
+     */
+    constexpr bool operator==(int v) const noexcept
+    {
+        return value_ == static_cast<int8_t>(v);
+    }
+
+    /**
+     * @brief Test inequality against zero or category sentinel code.
+     * @param v Comparison sentinel.
+     * @return True when value_ differs from v.
+     */
+    constexpr bool operator!=(int v) const noexcept
+    {
+        return value_ != static_cast<int8_t>(v);
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly less than another ordering.
+     * @param rhs Right-hand ordering value.
+     * @return True when less.
+     */
+    constexpr bool operator<(const strong_ordering& rhs) const noexcept
+    {
+        return value_ < rhs.value_;
+    }
+
+    /**
+     * @brief Test whether this ordering is less than or equal to another.
+     * @param rhs Right-hand ordering value.
+     * @return True when not greater.
+     */
+    constexpr bool operator<=(const strong_ordering& rhs) const noexcept
+    {
+        return value_ <= rhs.value_;
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly greater than another.
+     * @param rhs Right-hand ordering value.
+     * @return True when greater.
+     */
+    constexpr bool operator>(const strong_ordering& rhs) const noexcept
+    {
+        return value_ > rhs.value_;
+    }
+
+    /**
+     * @brief Test whether this ordering is greater than or equal to another.
+     * @param rhs Right-hand ordering value.
+     * @return True when not less.
+     */
+    constexpr bool operator>=(const strong_ordering& rhs) const noexcept
+    {
+        return value_ >= rhs.value_;
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly less than zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when negative.
+     */
+    constexpr bool operator<(int zero) const noexcept
+    {
+        return value_ < static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is less than or equal to zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when non-positive.
+     */
+    constexpr bool operator<=(int zero) const noexcept
+    {
+        return value_ <= static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly greater than zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when positive.
+     */
+    constexpr bool operator>(int zero) const noexcept
+    {
+        return value_ > static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is greater than or equal to zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when non-negative.
+     */
+    constexpr bool operator>=(int zero) const noexcept
+    {
+        return value_ >= static_cast<int8_t>(zero);
+    }
+
+private:
+    int8_t value_; ///< Signed ordering state (-1, 0, or 1).
+
+    friend class weak_ordering;
+    friend class partial_ordering;
+};
+
+/**
+ * @brief Comparison category permitting weak equivalence without substitutability.
+ */
+class weak_ordering {
+public:
+    // [gap G5-013] posixcc cannot declare static members of the enclosing class
+    // type; category constants exist only on the host path.
+#if !defined(__POSIXCC__)
+    static const weak_ordering less; ///< Value indicating less than.
+    static const weak_ordering equivalent; ///< Value indicating weakly equivalent.
+    static const weak_ordering greater; ///< Value indicating greater than.
+#endif
+
+    /**
+     * @brief Construct a weak_ordering from a category sentinel code.
+     * @param v Signed comparison code (-1, 0, or 1).
+     */
+    constexpr weak_ordering(int8_t v) noexcept
+        : value_(v)
+    {
+    }
+
+    /**
+     * @brief Convert a strong_ordering to a weak_ordering.
+     * @param o Source strong ordering.
+     */
+    constexpr weak_ordering(const strong_ordering& o) noexcept
+        : value_(o.value_)
+    {
+    }
+
+    /**
+     * @brief Compare two weak_ordering values for equality.
+     * @param rhs Right-hand ordering value.
+     * @return True when both states match.
+     */
+    constexpr bool operator==(const weak_ordering& rhs) const noexcept
+    {
+        return value_ == rhs.value_;
+    }
+
+    /**
+     * @brief Compare two weak_ordering values for inequality.
+     * @param rhs Right-hand ordering value.
+     * @return True when states differ.
+     */
+    constexpr bool operator!=(const weak_ordering& rhs) const noexcept
+    {
+        return value_ != rhs.value_;
+    }
+
+    /**
+     * @brief Test equality against zero or category sentinel code.
+     * @param v Comparison sentinel.
+     * @return True when value_ equals v.
+     */
+    constexpr bool operator==(int v) const noexcept
+    {
+        return value_ == static_cast<int8_t>(v);
+    }
+
+    /**
+     * @brief Test inequality against zero or category sentinel code.
+     * @param v Comparison sentinel.
+     * @return True when value_ differs from v.
+     */
+    constexpr bool operator!=(int v) const noexcept
+    {
+        return value_ != static_cast<int8_t>(v);
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly less than another ordering.
+     * @param rhs Right-hand ordering value.
+     * @return True when less.
+     */
+    constexpr bool operator<(const weak_ordering& rhs) const noexcept
+    {
+        return value_ < rhs.value_;
+    }
+
+    /**
+     * @brief Test whether this ordering is less than or equivalent to another.
+     * @param rhs Right-hand ordering value.
+     * @return True when not greater.
+     */
+    constexpr bool operator<=(const weak_ordering& rhs) const noexcept
+    {
+        return value_ <= rhs.value_;
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly greater than another.
+     * @param rhs Right-hand ordering value.
+     * @return True when greater.
+     */
+    constexpr bool operator>(const weak_ordering& rhs) const noexcept
+    {
+        return value_ > rhs.value_;
+    }
+
+    /**
+     * @brief Test whether this ordering is greater than or equivalent to another.
+     * @param rhs Right-hand ordering value.
+     * @return True when not less.
+     */
+    constexpr bool operator>=(const weak_ordering& rhs) const noexcept
+    {
+        return value_ >= rhs.value_;
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly less than zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when negative.
+     */
+    constexpr bool operator<(int zero) const noexcept
+    {
+        return value_ < static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is less than or equivalent to zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when non-positive.
+     */
+    constexpr bool operator<=(int zero) const noexcept
+    {
+        return value_ <= static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly greater than zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when positive.
+     */
+    constexpr bool operator>(int zero) const noexcept
+    {
+        return value_ > static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is greater than or equivalent to zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when non-negative.
+     */
+    constexpr bool operator>=(int zero) const noexcept
+    {
+        return value_ >= static_cast<int8_t>(zero);
+    }
+
+private:
+    int8_t value_; ///< Signed ordering state (-1, 0, or 1).
+
+    friend class strong_ordering;
+    friend class partial_ordering;
+};
+
+/**
+ * @brief Comparison category permitting unordered outcomes alongside less, equivalent, and greater.
+ */
+class partial_ordering {
+public:
+    // [ISO/IEC 14882:2024 §17.11.1] Category constants as values of the class
+    // type so the compiler builtin <=> can synthesize results. Declared here
+    // and defined out-of-line because the class is incomplete inside its body.
+    // [gap G5-013] posixcc cannot declare or define static data members of the
+    // enclosing class type, so the constants exist only on the host path.
+#if !defined(__POSIXCC__)
+    static const partial_ordering less; ///< Value indicating less than.
+    static const partial_ordering equivalent; ///< Value indicating equivalent.
+    static const partial_ordering greater; ///< Value indicating greater than.
+    static const partial_ordering unordered; ///< Value indicating unordered.
+#endif
+
+    /**
+     * @brief Construct a partial_ordering from a category sentinel code.
+     * @param v Signed comparison code (-1, 0, 1, or 2).
+     */
+    constexpr partial_ordering(int8_t v) noexcept
+        : value_(v)
+        , is_ordered_(v != 2)
+    {
+    }
+
+    /**
+     * @brief Convert a weak_ordering to a partial_ordering.
+     * @param o Source weak ordering.
+     */
+    constexpr partial_ordering(const weak_ordering& o) noexcept
+        : value_(o.value_)
+        , is_ordered_(true)
+    {
+    }
+
+    /**
+     * @brief Convert a strong_ordering to a partial_ordering.
+     * @param o Source strong ordering.
+     */
+    constexpr partial_ordering(const strong_ordering& o) noexcept
+        : value_(o.value_)
+        , is_ordered_(true)
+    {
+    }
+
+    /**
+     * @brief Compare two partial_ordering values for equality.
+     * @param rhs Right-hand ordering value.
+     * @return True when both ordering states match.
+     */
+    constexpr bool operator==(const partial_ordering& rhs) const noexcept
+    {
+        return value_ == rhs.value_ && is_ordered_ == rhs.is_ordered_;
+    }
+
+    /**
+     * @brief Compare two partial_ordering values for inequality.
+     * @param rhs Right-hand ordering value.
+     * @return True when ordering states differ.
+     */
+    constexpr bool operator!=(const partial_ordering& rhs) const noexcept
+    {
+        return value_ != rhs.value_ || is_ordered_ != rhs.is_ordered_;
+    }
+
+    /**
+     * @brief Compare ordering value against zero or category sentinel code.
+     * @param v Comparison sentinel (0 or category constant).
+     * @return True when states match.
+     */
+    constexpr bool operator==(int v) const noexcept
+    {
+        return is_ordered_ ? (value_ == static_cast<int8_t>(v)) : (static_cast<int8_t>(v) == 2);
+    }
+
+    /**
+     * @brief Test inequality against zero or category sentinel code.
+     * @param v Comparison sentinel (0 or category constant).
+     * @return True when states differ.
+     */
+    constexpr bool operator!=(int v) const noexcept
+    {
+        return is_ordered_ ? (value_ != static_cast<int8_t>(v)) : (static_cast<int8_t>(v) != 2);
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly less than another ordering.
+     * @param rhs Right-hand ordering value.
+     * @return True when ordered and less.
+     */
+    constexpr bool operator<(const partial_ordering& rhs) const noexcept
+    {
+        return is_ordered_ && rhs.is_ordered_ && value_ < rhs.value_;
+    }
+
+    /**
+     * @brief Test whether this ordering is less than or equivalent to another.
+     * @param rhs Right-hand ordering value.
+     * @return True when ordered and not greater.
+     */
+    constexpr bool operator<=(const partial_ordering& rhs) const noexcept
+    {
+        return is_ordered_ && rhs.is_ordered_ && value_ <= rhs.value_;
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly greater than another.
+     * @param rhs Right-hand ordering value.
+     * @return True when ordered and greater.
+     */
+    constexpr bool operator>(const partial_ordering& rhs) const noexcept
+    {
+        return is_ordered_ && rhs.is_ordered_ && value_ > rhs.value_;
+    }
+
+    /**
+     * @brief Test whether this ordering is greater than or equivalent to another.
+     * @param rhs Right-hand ordering value.
+     * @return True when ordered and not less.
+     */
+    constexpr bool operator>=(const partial_ordering& rhs) const noexcept
+    {
+        return is_ordered_ && rhs.is_ordered_ && value_ >= rhs.value_;
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly less than zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when ordered and negative.
+     */
+    constexpr bool operator<(int zero) const noexcept
+    {
+        return is_ordered_ && value_ < static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is less than or equivalent to zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when ordered and non-positive.
+     */
+    constexpr bool operator<=(int zero) const noexcept
+    {
+        return is_ordered_ && value_ <= static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is strictly greater than zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when ordered and positive.
+     */
+    constexpr bool operator>(int zero) const noexcept
+    {
+        return is_ordered_ && value_ > static_cast<int8_t>(zero);
+    }
+
+    /**
+     * @brief Test whether this ordering is greater than or equivalent to zero.
+     * @param zero Zero comparison sentinel.
+     * @return True when ordered and non-negative.
+     */
+    constexpr bool operator>=(int zero) const noexcept
+    {
+        return is_ordered_ && value_ >= static_cast<int8_t>(zero);
+    }
+
+private:
+    int8_t value_; ///< Signed ordering state (-1, 0, 1, or 2).
+    bool is_ordered_; ///< False only for partial_ordering::unordered.
+
+    friend class weak_ordering;
+    friend class strong_ordering;
+};
+
+// [gap G5-012/G5-013] posixcc cannot parse out-of-line definitions of class
+// members (functions or static data), so the category constants are defined
+// out-of-line only on the host path. On both paths, internal detail constants
+// of complete class type are provided for the CPO implementations.
+#if !defined(__POSIXCC__)
+// Out-of-line definitions of the category constants [ISO/IEC 14882:2024 §17.11.1].
+inline constexpr partial_ordering partial_ordering::less = partial_ordering(-1);
+inline constexpr partial_ordering partial_ordering::equivalent = partial_ordering(0);
+inline constexpr partial_ordering partial_ordering::greater = partial_ordering(1);
+inline constexpr partial_ordering partial_ordering::unordered = partial_ordering(2);
+inline constexpr weak_ordering weak_ordering::less = weak_ordering(-1);
+inline constexpr weak_ordering weak_ordering::equivalent = weak_ordering(0);
+inline constexpr weak_ordering weak_ordering::greater = weak_ordering(1);
+inline constexpr strong_ordering strong_ordering::less = strong_ordering(-1);
+inline constexpr strong_ordering strong_ordering::equal = strong_ordering(0);
+inline constexpr strong_ordering strong_ordering::equivalent = strong_ordering(0);
+inline constexpr strong_ordering strong_ordering::greater = strong_ordering(1);
+#endif
+
+namespace __detail {
+
+    // Category constant values at namespace scope (complete class types).
+    inline constexpr strong_ordering __strong_less = strong_ordering(-1); ///< strong_ordering::less value.
+    inline constexpr strong_ordering __strong_equal = strong_ordering(0); ///< strong_ordering::equal value.
+    inline constexpr strong_ordering __strong_greater = strong_ordering(1); ///< strong_ordering::greater value.
+    inline constexpr weak_ordering __weak_less = weak_ordering(-1); ///< weak_ordering::less value.
+    inline constexpr weak_ordering __weak_equivalent = weak_ordering(0); ///< weak_ordering::equivalent value.
+    inline constexpr weak_ordering __weak_greater = weak_ordering(1); ///< weak_ordering::greater value.
+    inline constexpr partial_ordering __partial_less = partial_ordering(-1); ///< partial_ordering::less value.
+    inline constexpr partial_ordering __partial_equivalent = partial_ordering(0); ///< partial_ordering::equivalent value.
+    inline constexpr partial_ordering __partial_greater = partial_ordering(1); ///< partial_ordering::greater value.
+    inline constexpr partial_ordering __partial_unordered = partial_ordering(2); ///< partial_ordering::unordered value.
+
+} // namespace __detail
+
+/**
+ * @brief Compute the common comparison category of the given ordering types.
+ * @tparam Ts Ordering category types.
+ */
+template <typename... Ts>
+struct common_comparison_category {
+    using type = conditional_t<
+        disjunction_v<is_same<remove_cvref_t<Ts>, partial_ordering>...>,
+        partial_ordering,
+        conditional_t<disjunction_v<is_same<remove_cvref_t<Ts>, weak_ordering>...>, weak_ordering, strong_ordering>>; ///< Weakest common category.
+};
+
+/**
+ * @brief Alias helper for common_comparison_category.
+ * @tparam Ts Ordering category types.
+ */
+template <typename... Ts>
+using common_comparison_category_t = typename common_comparison_category<Ts...>::type;
+
+namespace __detail {
+
+    /**
+     * @brief Internal three-way comparison callable object.
+     */
+    struct __compare_three_way_fn {
+        /**
+         * @brief Invoke the three-way comparison operator.
+         * @param t Left-hand value.
+         * @param u Right-hand value.
+         * @return The <=> result.
+         */
+        template <typename T, typename U>
+        constexpr auto operator()(T&& t, U&& u) const
+#if defined(__POSIXCC__)
+            // [gap G5-009] posixcc lacks the noexcept(expr) operator.
+            noexcept
+#else
+            noexcept(noexcept(std::forward<T>(t) <=> std::forward<U>(u)))
+#endif
+            -> decltype(std::forward<T>(t) <=> std::forward<U>(u))
+        {
+            return std::forward<T>(t) <=> std::forward<U>(u);
+        }
+    };
+
+    /**
+     * @brief Result type of the <=> operator between T and U.
+     * @tparam T Left-hand type.
+     * @tparam U Right-hand type.
+     * @tparam void SFINAE tag.
+     */
+    template <typename T, typename U, typename = void>
+    struct __three_way_result {
+    };
+
+    /**
+     * @brief Specialization exposing the <=> result type.
+     * @tparam T Left-hand type.
+     * @tparam U Right-hand type.
+     */
+    template <typename T, typename U>
+    struct __three_way_result<T, U, void_t<decltype(declval<T>() <=> declval<U>())>> {
+        using type = decltype(declval<T>() <=> declval<U>()); ///< Three-way result type.
+    };
+
+    /**
+     * @brief True when expr <=> expr yields exactly the given ordering category.
+     * @tparam Cat Ordering category type.
+     */
+    template <typename Cat, typename T, typename U>
+    concept __three_way_yields = requires(T&& t, U&& u) { { std::forward<T>(t) <=> std::forward<U>(u) } -> same_as<Cat>; } && requires(T&& t, U&& u) { t == u; };
+
+    /**
+     * @brief True when expr <=> expr is convertible to the given ordering category.
+     * @tparam Cat Ordering category type.
+     * @tparam T Left-hand type.
+     * @tparam U Right-hand type.
+     */
+    template <typename Cat, typename T, typename U>
+    concept __three_way_convertible = requires(T&& t, U&& u) { static_cast<Cat>(std::forward<T>(t) <=> std::forward<U>(u)); } && requires(T&& t, U&& u) { t == u; };
+
+    /**
+     * @brief ADL-only strong_order probe: std::strong_order is not yet declared
+     *        at this point in the header, so unqualified lookup finds only ADL
+     *        overloads [ISO/IEC 14882:2024 §17.11.3].
+     * @tparam T Left-hand type.
+     * @tparam U Right-hand type.
+     */
+    template <typename T, typename U>
+    concept __adl_strong_order = requires(T&& t, U&& u) {
+        { static_cast<strong_ordering>(strong_order(std::forward<T>(t), std::forward<U>(u))) };
+    };
+
+    /**
+     * @brief ADL-only weak_order probe.
+     * @tparam T Left-hand type.
+     * @tparam U Right-hand type.
+     */
+    template <typename T, typename U>
+    concept __adl_weak_order = requires(T&& t, U&& u) {
+        { static_cast<weak_ordering>(weak_order(std::forward<T>(t), std::forward<U>(u))) };
+    };
+
+    /**
+     * @brief ADL-only partial_order probe.
+     * @tparam T Left-hand type.
+     * @tparam U Right-hand type.
+     */
+    template <typename T, typename U>
+    concept __adl_partial_order = requires(T&& t, U&& u) {
+        { static_cast<partial_ordering>(partial_order(std::forward<T>(t), std::forward<U>(u))) };
+    };
+
+    /**
+     * @brief Internal compare_strong_order_fallback callable object: ADL
+     *        strong_order when viable, otherwise < and ==.
+     */
+    struct __strong_order_fallback_fn {
+        /**
+         * @brief Compare via ADL strong_order or the < fallback.
+         * @param t Left-hand value.
+         * @param u Right-hand value.
+         * @return The strong ordering result.
+         */
+        template <typename T, typename U>
+            requires(!is_same_v<remove_cvref_t<T>, long double> && !is_same_v<remove_cvref_t<U>, long double> && is_same_v<remove_cvref_t<T>, remove_cvref_t<U>> && (__adl_strong_order<T, U> || __three_way_convertible<strong_ordering, T, U> || requires(T&& a, U&& b) { a < b; }))
+        constexpr strong_ordering operator()(T&& t, U&& u) const
+        {
+            if constexpr (__adl_strong_order<T, U>) {
+                return static_cast<strong_ordering>(strong_order(std::forward<T>(t), std::forward<U>(u)));
+            } else if constexpr (__three_way_convertible<strong_ordering, T, U>) {
+                return static_cast<strong_ordering>(std::forward<T>(t) <=> std::forward<U>(u));
+            } else {
+                if (std::forward<T>(t) < std::forward<U>(u)) {
+                    return __strong_less;
+                }
+                if (std::forward<U>(u) < std::forward<T>(t)) {
+                    return __strong_greater;
+                }
+                return __strong_equal;
+            }
+        }
+    };
+
+    /**
+     * @brief Internal compare_weak_order_fallback callable object.
+     */
+    struct __weak_order_fallback_fn {
+        /**
+         * @brief Compare via ADL weak_order or the < fallback.
+         * @param t Left-hand value.
+         * @param u Right-hand value.
+         * @return The weak ordering result.
+         */
+        template <typename T, typename U>
+            requires(!is_same_v<remove_cvref_t<T>, long double> && !is_same_v<remove_cvref_t<U>, long double> && is_same_v<remove_cvref_t<T>, remove_cvref_t<U>> && (__adl_weak_order<T, U> || __three_way_convertible<weak_ordering, T, U> || requires(T&& a, U&& b) { a < b; }))
+        constexpr weak_ordering operator()(T&& t, U&& u) const
+        {
+            if constexpr (__adl_weak_order<T, U>) {
+                return static_cast<weak_ordering>(weak_order(std::forward<T>(t), std::forward<U>(u)));
+            } else if constexpr (__three_way_convertible<weak_ordering, T, U>) {
+                return static_cast<weak_ordering>(std::forward<T>(t) <=> std::forward<U>(u));
+            } else {
+                if (std::forward<T>(t) < std::forward<U>(u)) {
+                    return __weak_less;
+                }
+                if (std::forward<U>(u) < std::forward<T>(t)) {
+                    return __weak_greater;
+                }
+                return __weak_equivalent;
+            }
+        }
+    };
+
+    /**
+     * @brief Internal compare_partial_order_fallback callable object.
+     */
+    struct __partial_order_fallback_fn {
+        /**
+         * @brief Compare via ADL partial_order, or < and == fallback.
+         * @param t Left-hand value.
+         * @param u Right-hand value.
+         * @return The partial ordering result.
+         */
+        template <typename T, typename U>
+            requires(!is_same_v<remove_cvref_t<T>, long double> && !is_same_v<remove_cvref_t<U>, long double> && is_same_v<remove_cvref_t<T>, remove_cvref_t<U>> && (__adl_partial_order<T, U> || __three_way_convertible<partial_ordering, T, U> || (requires(T&& a, U&& b) { a < b; } && requires(T&& a, U&& b) { a == b; })))
+        constexpr partial_ordering operator()(T&& t, U&& u) const
+        {
+            if constexpr (__adl_partial_order<T, U>) {
+                return static_cast<partial_ordering>(partial_order(std::forward<T>(t), std::forward<U>(u)));
+            } else if constexpr (__three_way_convertible<partial_ordering, T, U>) {
+                return static_cast<partial_ordering>(std::forward<T>(t) <=> std::forward<U>(u));
+            } else {
+                if (std::forward<T>(t) < std::forward<U>(u)) {
+                    return __partial_less;
+                }
+                if (std::forward<U>(u) < std::forward<T>(t)) {
+                    return __partial_greater;
+                }
+                if (std::forward<T>(t) == std::forward<U>(u)) {
+                    return __partial_equivalent;
+                }
+                return __partial_unordered;
+            }
+        }
+    };
+
+} // namespace __detail
+
+/// Fallback strong ordering callable [ISO/IEC 14882:2024 §17.11.3]. Defined
+/// before std::strong_order so its ADL probe cannot see the CPO itself.
+inline constexpr __detail::__strong_order_fallback_fn compare_strong_order_fallback { };
+
+/// Fallback weak ordering callable [ISO/IEC 14882:2024 §17.11.3].
+inline constexpr __detail::__weak_order_fallback_fn compare_weak_order_fallback { };
+
+/// Fallback partial ordering callable [ISO/IEC 14882:2024 §17.11.3].
+inline constexpr __detail::__partial_order_fallback_fn compare_partial_order_fallback { };
+
+namespace __detail {
+
+    /**
+     * @brief Internal strong_order callable object: <=> when it yields
+     *        strong_ordering, otherwise the ADL/</== fallback.
+     */
+    struct __strong_order_fn {
+        /**
+         * @brief Perform a strong three-way comparison.
+         * @param t Left-hand value.
+         * @param u Right-hand value.
+         * @return The strong ordering result.
+         */
+        template <typename T, typename U>
+            requires(!is_same_v<remove_cvref_t<T>, long double> && !is_same_v<remove_cvref_t<U>, long double> && is_same_v<remove_cvref_t<T>, remove_cvref_t<U>> && (__three_way_yields<strong_ordering, T, U> || requires(T&& a, U&& b) { compare_strong_order_fallback(a, b); }))
+        constexpr strong_ordering operator()(T&& t, U&& u) const
+        {
+            if constexpr (__three_way_yields<strong_ordering, T, U>) {
+                return std::forward<T>(t) <=> std::forward<U>(u);
+            } else {
+                return compare_strong_order_fallback(std::forward<T>(t), std::forward<U>(u));
+            }
+        }
+    };
+
+    /**
+     * @brief Internal weak_order callable object.
+     */
+    struct __weak_order_fn {
+        /**
+         * @brief Perform a weak three-way comparison.
+         * @param t Left-hand value.
+         * @param u Right-hand value.
+         * @return The weak ordering result.
+         */
+        template <typename T, typename U>
+            requires(!is_same_v<remove_cvref_t<T>, long double> && !is_same_v<remove_cvref_t<U>, long double> && is_same_v<remove_cvref_t<T>, remove_cvref_t<U>> && (__three_way_yields<weak_ordering, T, U> || requires(T&& a, U&& b) { compare_weak_order_fallback(a, b); }))
+        constexpr weak_ordering operator()(T&& t, U&& u) const
+        {
+            if constexpr (__three_way_yields<weak_ordering, T, U>) {
+                return std::forward<T>(t) <=> std::forward<U>(u);
+            } else {
+                return compare_weak_order_fallback(std::forward<T>(t), std::forward<U>(u));
+            }
+        }
+    };
+
+    /**
+     * @brief Internal partial_order callable object.
+     */
+    struct __partial_order_fn {
+        /**
+         * @brief Perform a partial three-way comparison.
+         * @param t Left-hand value.
+         * @param u Right-hand value.
+         * @return The partial ordering result.
+         */
+        template <typename T, typename U>
+            requires(!is_same_v<remove_cvref_t<T>, long double> && !is_same_v<remove_cvref_t<U>, long double> && is_same_v<remove_cvref_t<T>, remove_cvref_t<U>> && (__three_way_yields<partial_ordering, T, U> || requires(T&& a, U&& b) { compare_partial_order_fallback(a, b); }))
+        constexpr partial_ordering operator()(T&& t, U&& u) const
+        {
+            if constexpr (__three_way_yields<partial_ordering, T, U>) {
+                return std::forward<T>(t) <=> std::forward<U>(u);
+            } else {
+                return compare_partial_order_fallback(std::forward<T>(t), std::forward<U>(u));
+            }
+        }
+    };
+
+    /**
+     * @brief Internal is_eq callable object.
+     */
+    struct __is_eq_fn {
+        /**
+         * @brief Test whether an ordering value equals zero.
+         * @param v Ordering value.
+         * @return True when equivalent.
+         */
+        template <typename T>
+        constexpr bool operator()(const T& v) const noexcept
+        {
+            return v == 0;
+        }
+    };
+
+    /**
+     * @brief Internal is_neq callable object.
+     */
+    struct __is_neq_fn {
+        /**
+         * @brief Test whether an ordering value differs from zero.
+         * @param v Ordering value.
+         * @return True when not equivalent.
+         */
+        template <typename T>
+        constexpr bool operator()(const T& v) const noexcept
+        {
+            return v != 0;
+        }
+    };
+
+    /**
+     * @brief Internal is_lt callable object.
+     */
+    struct __is_lt_fn {
+        /**
+         * @brief Test whether an ordering value is less than zero.
+         * @param v Ordering value.
+         * @return True when less.
+         */
+        template <typename T>
+        constexpr bool operator()(const T& v) const noexcept
+        {
+            return v < 0;
+        }
+    };
+
+    /**
+     * @brief Internal is_lteq callable object.
+     */
+    struct __is_lteq_fn {
+        /**
+         * @brief Test whether an ordering value is less than or equal to zero.
+         * @param v Ordering value.
+         * @return True when less or equivalent.
+         */
+        template <typename T>
+        constexpr bool operator()(const T& v) const noexcept
+        {
+            return v <= 0;
+        }
+    };
+
+    /**
+     * @brief Internal is_gt callable object.
+     */
+    struct __is_gt_fn {
+        /**
+         * @brief Test whether an ordering value is greater than zero.
+         * @param v Ordering value.
+         * @return True when greater.
+         */
+        template <typename T>
+        constexpr bool operator()(const T& v) const noexcept
+        {
+            return v > 0;
+        }
+    };
+
+    /**
+     * @brief Internal is_gteq callable object.
+     */
+    struct __is_gteq_fn {
+        /**
+         * @brief Test whether an ordering value is greater than or equal to zero.
+         * @param v Ordering value.
+         * @return True when greater or equivalent.
+         */
+        template <typename T>
+        constexpr bool operator()(const T& v) const noexcept
+        {
+            return v >= 0;
+        }
+    };
+
+} // namespace __detail
+
+/// Three-way comparison callable [ISO/IEC 14882:2024 §17.11.2].
+inline constexpr __detail::__compare_three_way_fn compare_three_way { };
+
+/**
+ * @brief Result type of the three-way comparison of T and U.
+ * @tparam T Left-hand type.
+ * @tparam U Right-hand type.
+ */
+template <typename T, typename U = T>
+using compare_three_way_result = typename __detail::__three_way_result<T, U>::type;
+
+/// Strong three-way comparison callable [ISO/IEC 14882:2024 §17.11.3].
+inline constexpr __detail::__strong_order_fn strong_order { };
+
+/// Weak three-way comparison callable [ISO/IEC 14882:2024 §17.11.3].
+inline constexpr __detail::__weak_order_fn weak_order { };
+
+/// Partial three-way comparison callable [ISO/IEC 14882:2024 §17.11.3].
+inline constexpr __detail::__partial_order_fn partial_order { };
+
+/// Test ordering equivalence with zero [ISO/IEC 14882:2024 §17.11.5].
+inline constexpr __detail::__is_eq_fn is_eq { };
+
+/// Test ordering inequality with zero [ISO/IEC 14882:2024 §17.11.5].
+inline constexpr __detail::__is_neq_fn is_neq { };
+
+/// Test ordering less-than zero [ISO/IEC 14882:2024 §17.11.5].
+inline constexpr __detail::__is_lt_fn is_lt { };
+
+/// Test ordering less-or-equivalent to zero [ISO/IEC 14882:2024 §17.11.5].
+inline constexpr __detail::__is_lteq_fn is_lteq { };
+
+/// Test ordering greater-than zero [ISO/IEC 14882:2024 §17.11.5].
+inline constexpr __detail::__is_gt_fn is_gt { };
+
+/// Test ordering greater-or-equivalent to zero [ISO/IEC 14882:2024 §17.11.5].
+inline constexpr __detail::__is_gteq_fn is_gteq { };
+
+} // namespace std
+
+
+#endif

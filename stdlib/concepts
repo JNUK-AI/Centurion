@@ -5,30 +5,56 @@
 #pragma once
 
 #include <type_traits>
+#include <utility>
+#include <version>
 
-// [ISO/IEC 14882:2024 §18.4] Core language concepts.
+// [ISO/IEC 14882:2024 §18] Concepts library.
 
 namespace std {
 
-namespace detail {
-
-    /**
-     * @brief Symmetrical helper concept checking type identity in both orders.
-     * @tparam T First candidate type.
-     * @tparam U Second candidate type.
-     */
-    template <typename T, typename U>
-    concept same_as_impl = is_same_v<T, U>;
-
-} // namespace detail
-
 /**
- * @brief Require two types T and U to be identical.
+ * @brief Require two types T and U to be identical (symmetric).
  * @tparam T First candidate type.
  * @tparam U Second candidate type.
  */
 template <typename T, typename U>
-concept same_as = detail::same_as_impl<T, U> && detail::same_as_impl<U, T>;
+concept same_as = is_same_v<T, U> && is_same_v<U, T>;
+
+// Note: deliberately written with is_same_v on both sides so that concept
+// subsumption behaves exactly like the ISO formulation.
+
+/**
+ * @brief Require T to derive from Base.
+ * @tparam T Candidate derived type.
+ * @tparam Base Base type.
+ */
+template <typename T, typename Base>
+concept derived_from = is_base_of_v<Base, T> && is_convertible_v<const volatile T*, const volatile Base*>;
+
+/**
+ * @brief Require From to be convertible to To.
+ * @tparam From Source type.
+ * @tparam To Target type.
+ */
+template <typename From, typename To>
+concept convertible_to = is_convertible_v<From, To> && requires { static_cast<To>(declval<From>()); };
+
+/**
+ * @brief Require T and U to share a common reference type.
+ * @tparam T First type.
+ * @tparam U Second type.
+ */
+template <typename T, typename U>
+concept common_reference_with
+    = same_as<common_reference_t<T, U>, common_reference_t<U, T>> && convertible_to<T, common_reference_t<T, U>> && convertible_to<U, common_reference_t<T, U>>;
+
+/**
+ * @brief Require T and U to share a common type.
+ * @tparam T First type.
+ * @tparam U Second type.
+ */
+template <typename T, typename U>
+concept common_with = same_as<common_type_t<T, U>, common_type_t<U, T>>;
 
 /**
  * @brief Require T to be a fundamental integral type.
@@ -52,42 +78,41 @@ template <typename T>
 concept unsigned_integral = integral<T> && !signed_integral<T>;
 
 /**
- * @brief Require values of type T to support equality comparison.
+ * @brief Require T to be a floating-point type.
  * @tparam T Candidate type.
  */
 template <typename T>
-concept equality_comparable = requires(const T a, const T b) {
-    a == b;
-    a != b;
-};
+concept floating_point = is_floating_point_v<T>;
 
 /**
- * @brief Require values of type T to support total relational ordering.
- * @tparam T Candidate type.
+ * @brief Require values of type T to be assignable from U.
+ * @tparam T Assigned-to type.
+ * @tparam U Assigned-from type.
  */
-template <typename T>
-concept totally_ordered = equality_comparable<T> && requires(const T a, const T b) {
-    a < b;
-    a <= b;
-    a > b;
-    a >= b;
-};
+template <typename T, typename U>
+concept assignable_from
+    = is_lvalue_reference_v<T> && requires(T t, U&& u) {
+          { t = forward<U>(u) } -> same_as<T&>;
+      };
 
 /**
- * @brief Require values of type T to support copy construction and assignment.
- * @tparam T Candidate type.
+ * @brief Require values of type T and U to be swappable with each other.
+ * @tparam T First type.
+ * @tparam U Second type.
  */
-template <typename T>
-concept copyable = requires(T a, const T b) {
-    a = b;
-};
+template <typename T, typename U>
+concept swappable_with
+    = requires(T& t, U& u) {
+          swap(t, u);
+          swap(u, t);
+      };
 
 /**
- * @brief Require values of type T to be both equality-comparable and copyable.
+ * @brief Require values of type T to be swappable.
  * @tparam T Candidate type.
  */
 template <typename T>
-concept regular = copyable<T> && equality_comparable<T>;
+concept swappable = swappable_with<T, T>;
 
 /**
  * @brief Require type T to be nothrow-destructible.
@@ -95,5 +120,199 @@ concept regular = copyable<T> && equality_comparable<T>;
  */
 template <typename T>
 concept destructible = is_nothrow_destructible_v<T>;
+
+/**
+ * @brief Require type T to be constructible from Args...
+ * @tparam T Constructed type.
+ * @tparam Args Constructor argument types.
+ */
+template <typename T, typename... Args>
+concept constructible_from = destructible<T> && is_constructible_v<T, Args...>;
+
+/**
+ * @brief Require type T to be default-constructible.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept default_initializable = constructible_from<T> && requires { T { }; };
+
+/**
+ * @brief Require type T to be move-constructible.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept move_constructible = constructible_from<T, T> && convertible_to<T, T>;
+
+/**
+ * @brief Require type T to be copy-constructible.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept copy_constructible
+    = move_constructible<T> && constructible_from<T, add_lvalue_reference_t<T>> && constructible_from<T, add_lvalue_reference_t<const T>> && convertible_to<add_lvalue_reference_t<T>, T> && convertible_to<add_lvalue_reference_t<const T>, T>;
+
+/**
+ * @brief Boolean-testable helper: convertible to bool and negatable to bool.
+ * @tparam B Candidate type.
+ */
+template <typename B>
+concept __boolean_testable_impl = convertible_to<B, bool> && requires(B b) { { !b } -> convertible_to<bool>; };
+
+/**
+ * @brief Require values of type B to be usable in boolean contexts.
+ * @tparam B Candidate type.
+ */
+template <typename B>
+concept boolean_testable = __boolean_testable_impl<B> && __boolean_testable_impl<decltype(!declval<B>())>;
+
+/**
+ * @brief Require values of type T to support equality comparison.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept equality_comparable
+    = requires(const remove_reference_t<T>& a, const remove_reference_t<T>& b) {
+          { a == b } -> boolean_testable;
+          { a != b } -> boolean_testable;
+      };
+
+/**
+ * @brief Require values of types T and U to support cross-type equality.
+ * @tparam T First type.
+ * @tparam U Second type.
+ */
+template <typename T, typename U>
+concept equality_comparable_with
+    = requires(const remove_reference_t<T>& t, const remove_reference_t<U>& u) {
+          { t == u } -> boolean_testable;
+          { t != u } -> boolean_testable;
+          { u == t } -> boolean_testable;
+          { u != t } -> boolean_testable;
+      };
+
+/**
+ * @brief Require values of type T to support total relational ordering.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept totally_ordered
+    = equality_comparable<T> && requires(const remove_reference_t<T>& a, const remove_reference_t<T>& b) {
+          { a < b } -> boolean_testable;
+          { a > b } -> boolean_testable;
+          { a <= b } -> boolean_testable;
+          { a >= b } -> boolean_testable;
+      };
+
+/**
+ * @brief Require values of types T and U to support cross-type total ordering.
+ * @tparam T First type.
+ * @tparam U Second type.
+ */
+template <typename T, typename U>
+concept totally_ordered_with
+    = equality_comparable_with<T, U> && requires(const remove_reference_t<T>& t, const remove_reference_t<U>& u) {
+          { t < u } -> boolean_testable;
+          { t > u } -> boolean_testable;
+          { t <= u } -> boolean_testable;
+          { t >= u } -> boolean_testable;
+          { u < t } -> boolean_testable;
+          { u > t } -> boolean_testable;
+          { u <= t } -> boolean_testable;
+          { u >= t } -> boolean_testable;
+      };
+
+/**
+ * @brief Require T to be three-way comparable with itself.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept three_way_comparable = totally_ordered<T> && requires(const remove_reference_t<T>& a, const remove_reference_t<T>& b) { a <=> b; };
+
+/**
+ * @brief Require T and U to be three-way comparable with each other.
+ * @tparam T First type.
+ * @tparam U Second type.
+ */
+template <typename T, typename U>
+concept three_way_comparable_with = totally_ordered_with<T, U>;
+
+/**
+ * @brief Require T to be movable.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept movable = is_object_v<T> && move_constructible<T> && assignable_from<T&, T> && swappable<T>;
+
+/**
+ * @brief Require T to be copyable.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept copyable = copy_constructible<T> && movable<T> && assignable_from<T&, const T&>;
+
+/**
+ * @brief Require T to be semiregular.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept semiregular = copyable<T> && default_initializable<T>;
+
+/**
+ * @brief Require T to be regular.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+concept regular = semiregular<T> && equality_comparable<T>;
+
+/**
+ * @brief Require F to be invocable with Args...
+ * @tparam F Callable type.
+ * @tparam Args Argument types.
+ */
+template <typename F, typename... Args>
+concept invocable = is_invocable_v<F, Args...>;
+
+/**
+ * @brief Require F to be regularly invocable with Args...
+ * @tparam F Callable type.
+ * @tparam Args Argument types.
+ */
+template <typename F, typename... Args>
+concept regular_invocable = invocable<F, Args...>;
+
+/**
+ * @brief Require F to be a predicate with Args... (invocable, boolean result).
+ * @tparam F Callable type.
+ * @tparam Args Argument types.
+ */
+template <typename F, typename... Args>
+concept predicate = regular_invocable<F, Args...> && boolean_testable<invoke_result_t<F, Args...>>;
+
+/**
+ * @brief Require F to be a relation between T and U.
+ * @tparam F Callable type.
+ * @tparam T First argument type.
+ * @tparam U Second argument type.
+ */
+template <typename F, typename T, typename U>
+concept relation = predicate<F, T, U> && predicate<F, U, T> && predicate<F, T, T> && predicate<F, U, U>;
+
+/**
+ * @brief Require F to be an equivalence relation on T (and optionally U).
+ * @tparam F Callable type.
+ * @tparam T First argument type.
+ * @tparam U Second argument type (defaults to T).
+ */
+template <typename F, typename T, typename U = T>
+concept equivalence_relation = relation<F, T, U>;
+
+/**
+ * @brief Require F to be a strict weak ordering on T (and optionally U).
+ * @tparam F Callable type.
+ * @tparam T First argument type.
+ * @tparam U Second argument type (defaults to T).
+ */
+template <typename F, typename T, typename U = T>
+concept strict_weak_order = relation<F, T, U>;
 
 } // namespace std

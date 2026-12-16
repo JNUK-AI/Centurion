@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstddef>
+#include <version>
 #include <cstdint>
 
 // [ISO/IEC 14882:2024 §17.12] Coroutine support library header.

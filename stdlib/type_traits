@@ -1,72 +1,184 @@
 /**
  * @file type_traits
- * @brief Freestanding compile-time type traits library.
+ * @brief Freestanding C++23 compile-time type traits library.
+ *
+ * Builtin-backed definitions are used when the compiler provides the __is_*
+ * family [POSIXCC_STDLIB_HAS_TYPE_BUILTINS]; otherwise pure C++23
+ * requires-expression fallbacks apply [gap G5-004].
  */
 #pragma once
+
+#include "__detail/__config.hpp"
+#include "__detail/__swap.hpp"
+#include "__detail/__type_traits_core.hpp"
+#include <version>
+
+#include <cstddef>
 
 // [ISO/IEC 14882:2024 §21.3] Compile-time type queries and transformations.
 
 namespace std {
 
-/**
- * @brief Wraps a static constant integral or boolean value of type T.
- * @tparam T Constant value type.
- * @tparam v Constant value.
- */
+// [ISO/IEC 14882:2024 §21.3.3] The core primitives are re-exported from the
+// internal foundation so both namespaces share one canonical definition.
+// [gap G5-018] on posixcc the primitives are defined directly in namespace std
+// (qualified lookup through using-declarations fails there), so no re-export.
+#if !defined(__POSIXCC__)
+using __detail::add_rvalue_reference;
+using __detail::bool_constant;
+using __detail::conditional;
+using __detail::enable_if;
+using __detail::false_type;
+using __detail::integral_constant;
+using __detail::is_same;
+using __detail::remove_cv;
+using __detail::remove_cvref;
+using __detail::remove_reference;
+using __detail::true_type;
+using __detail::type_identity;
+#endif
+
+/// Inline variable helper for integral_constant value access.
 template <typename T, T v>
-struct integral_constant {
-    static constexpr T value = v; ///< Stored compile-time constant value.
-    using value_type = T; ///< Type of the stored constant.
-};
-
-/**
- * @brief Trait wrapper around a compile-time boolean constant B.
- * @tparam B Compile-time boolean value.
- */
-template <bool B>
-struct bool_constant {
-    static constexpr bool value = B; ///< Stored boolean constant value.
-    using value_type = bool; ///< Boolean value type.
-};
-
-/**
- * @brief Convenience trait exposing static constexpr bool value == true.
- */
-struct true_type {
-    static constexpr bool value = true; ///< Compile-time true constant.
-    using value_type = bool; ///< Boolean value type.
-};
-
-/**
- * @brief Convenience trait exposing static constexpr bool value == false.
- */
-struct false_type {
-    static constexpr bool value = false; ///< Compile-time false constant.
-    using value_type = bool; ///< Boolean value type.
-};
-
-/**
- * @brief Check whether two types T and U are identical.
- * @tparam T First candidate type.
- * @tparam U Second candidate type.
- */
-template <typename T, typename U>
-struct is_same {
-    static constexpr bool value = false; ///< False when types differ.
-};
-
-/**
- * @brief Specialization for identical types T and T.
- * @tparam T Identical type.
- */
-template <typename T>
-struct is_same<T, T> {
-    static constexpr bool value = true; ///< True when both types match.
-};
+inline constexpr T integral_constant_v = v;
 
 /// Inline variable helper for is_same.
 template <typename T, typename U>
 inline constexpr bool is_same_v = is_same<T, U>::value;
+
+/// Inline variable helper for bool_constant.
+template <bool B>
+inline constexpr bool bool_constant_v = B;
+
+/// Alias helper for remove_reference.
+template <typename T>
+using remove_reference_t = typename remove_reference<T>::type;
+
+/// Alias helper for remove_cv.
+template <typename T>
+using remove_cv_t = typename remove_cv<T>::type;
+
+/// Alias helper for remove_cvref.
+template <typename T>
+using remove_cvref_t = typename remove_cvref<T>::type;
+
+/// Alias helper for add_rvalue_reference.
+template <typename T>
+using add_rvalue_reference_t = typename add_rvalue_reference<T>::type;
+
+/// Alias helper for type_identity.
+template <typename T>
+using type_identity_t = typename type_identity<T>::type;
+
+/// Alias helper for enable_if.
+template <bool B, typename T = void>
+using enable_if_t = typename enable_if<B, T>::type;
+
+/// Alias helper for conditional.
+template <bool B, typename T, typename U>
+using conditional_t = typename conditional<B, T, U>::type;
+
+/// Produce void for any list of well-formed types [ISO/IEC 14882:2024 §21.3.6.5].
+template <typename... Ts>
+using void_t = __detail::void_t<Ts...>;
+
+/// Name an rvalue reference without evaluating an expression [ISO/IEC 14882:2024 §21.3.7.5].
+template <typename T>
+constexpr add_rvalue_reference_t<T> declval() noexcept;
+
+namespace __detail {
+
+    /**
+     * @brief Base-class helper deriving every property trait from true_type or
+     *        false_type so is_base_of<std::true_type, Trait> works as ISO requires.
+     * @tparam B Trait value.
+     */
+    template <bool B>
+    struct __trait : conditional_t<B, true_type, false_type> {
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Logical negation of a trait value.
+ * @tparam B Trait providing a static constexpr bool value.
+ */
+template <typename B>
+struct negation : __detail::__trait<!B::value> {
+    static constexpr bool value = !B::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for negation.
+template <typename B>
+inline constexpr bool negation_v = negation<B>::value;
+
+/**
+ * @brief Logical conjunction of trait values.
+ * @tparam Bs Trait types.
+ */
+template <typename... Bs>
+struct conjunction : true_type {
+    static constexpr bool value = true;
+};
+
+/**
+ * @brief Specialization for a single trait: derive from the trait itself
+ *        so is_base_of<true_type, conjunction<B>> holds [ISO/IEC 14882:2024 §21.3.6.4].
+ * @tparam B The only trait.
+ */
+template <typename B>
+struct conjunction<B> : B {
+    static constexpr bool value = B::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Specialization for a non-empty trait list.
+ * @tparam B First trait.
+ * @tparam Rest Remaining traits.
+ */
+template <typename B, typename... Rest>
+struct conjunction<B, Rest...> : conditional_t<bool(B::value), conjunction<Rest...>, B> {
+    static constexpr bool value = conditional_t<bool(B::value), conjunction<Rest...>, B>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for conjunction.
+template <typename... Bs>
+inline constexpr bool conjunction_v = conjunction<Bs...>::value;
+
+/**
+ * @brief Logical disjunction of trait values.
+ * @tparam Bs Trait types.
+ */
+template <typename... Bs>
+struct disjunction : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Specialization for a single trait: derive from the trait itself
+ *        so is_base_of<false_type, disjunction<B>> holds [ISO/IEC 14882:2024 §21.3.6.4].
+ * @tparam B The only trait.
+ */
+template <typename B>
+struct disjunction<B> : B {
+    static constexpr bool value = B::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Specialization for a non-empty trait list.
+ * @tparam B First trait.
+ * @tparam Rest Remaining traits.
+ */
+template <typename B, typename... Rest>
+struct disjunction<B, Rest...> : conditional_t<bool(B::value), B, disjunction<Rest...>> {
+    static constexpr bool value = conditional_t<bool(B::value), B, disjunction<Rest...>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for disjunction.
+template <typename... Bs>
+inline constexpr bool disjunction_v = disjunction<Bs...>::value;
+
+// --- cv-qualifier transforms ---------------------------------------------------
 
 /**
  * @brief Remove top-level const qualifier from T.
@@ -74,7 +186,7 @@ inline constexpr bool is_same_v = is_same<T, U>::value;
  */
 template <typename T>
 struct remove_const {
-    using type = T; ///< Unmodified non-const type.
+    using type = T; ///< Unmodified type when not const.
 };
 
 /**
@@ -96,7 +208,7 @@ using remove_const_t = typename remove_const<T>::type;
  */
 template <typename T>
 struct remove_volatile {
-    using type = T; ///< Unmodified non-volatile type.
+    using type = T; ///< Unmodified type when not volatile.
 };
 
 /**
@@ -113,69 +225,12 @@ template <typename T>
 using remove_volatile_t = typename remove_volatile<T>::type;
 
 /**
- * @brief Remove both const and volatile qualifiers from T.
- * @tparam T Source type.
- */
-template <typename T>
-struct remove_cv {
-    using type = remove_volatile_t<remove_const_t<T> >; ///< Type without const or volatile.
-};
-
-/// Alias helper for remove_cv.
-template <typename T>
-using remove_cv_t = typename remove_cv<T>::type;
-
-/**
- * @brief Remove reference qualifier from T.
- * @tparam T Source type.
- */
-template <typename T>
-struct remove_reference {
-    using type = T; ///< Unmodified non-reference type.
-};
-
-/**
- * @brief Remove lvalue reference qualifier from T&.
- * @tparam T Pointed type.
- */
-template <typename T>
-struct remove_reference<T&> {
-    using type = T; ///< Underlying non-reference type.
-};
-
-/**
- * @brief Remove rvalue reference qualifier from T&&.
- * @tparam T Referenced type.
- */
-template <typename T>
-struct remove_reference<T&&> {
-    using type = T; ///< Underlying non-reference type.
-};
-
-/// Alias helper for remove_reference.
-template <typename T>
-using remove_reference_t = typename remove_reference<T>::type;
-
-/**
- * @brief Check whether T is the void type (ignoring cv-qualifiers).
- * @tparam T Candidate type.
- */
-template <typename T>
-struct is_void {
-    static constexpr bool value = is_same<remove_cv_t<T>, void>::value; ///< True for void.
-};
-
-/// Inline variable helper for is_void.
-template <typename T>
-inline constexpr bool is_void_v = is_void<T>::value;
-
-/**
  * @brief Check whether T has a top-level const qualifier.
  * @tparam T Candidate type.
  */
 template <typename T>
-struct is_const {
-    static constexpr bool value = false; ///< False for non-const types.
+struct is_const : false_type {
+    static constexpr bool value = false;
 };
 
 /**
@@ -183,8 +238,8 @@ struct is_const {
  * @tparam T Underlying type.
  */
 template <typename T>
-struct is_const<const T> {
-    static constexpr bool value = true; ///< True for top-level const types.
+struct is_const<const T> : true_type {
+    static constexpr bool value = true;
 };
 
 /// Inline variable helper for is_const.
@@ -192,93 +247,261 @@ template <typename T>
 inline constexpr bool is_const_v = is_const<T>::value;
 
 /**
- * @brief Check whether T is an object pointer type.
+ * @brief Check whether T has a top-level volatile qualifier.
  * @tparam T Candidate type.
  */
 template <typename T>
-struct is_pointer_helper {
-    static constexpr bool value = false; ///< False for non-pointer types.
+struct is_volatile : false_type {
+    static constexpr bool value = false;
 };
 
 /**
- * @brief Specialization for pointer types T*.
- * @tparam T Pointee type.
+ * @brief Specialization for volatile-qualified types.
+ * @tparam T Underlying type.
  */
 template <typename T>
-struct is_pointer_helper<T*> {
-    static constexpr bool value = true; ///< True for pointer types.
+struct is_volatile<volatile T> : true_type {
+    static constexpr bool value = true;
 };
 
+/// Inline variable helper for is_volatile.
+template <typename T>
+inline constexpr bool is_volatile_v = is_volatile<T>::value;
+
 /**
- * @brief Check whether T (ignoring cv-qualifiers) is a pointer type.
+ * @brief Check whether T is the void type (ignoring cv-qualifiers).
  * @tparam T Candidate type.
  */
 template <typename T>
-struct is_pointer {
-    static constexpr bool value = is_pointer_helper<remove_cv_t<T> >::value; ///< True for pointer types.
+struct is_void : is_same<remove_cv_t<T>, void> {
+    static constexpr bool value = is_same<remove_cv_t<T>, void>::value;
 };
 
-/// Inline variable helper for is_pointer.
+/// Inline variable helper for is_void.
 template <typename T>
-inline constexpr bool is_pointer_v = is_pointer<T>::value;
+inline constexpr bool is_void_v = is_void<T>::value;
 
 /**
- * @brief Helper trait testing fundamental integral types after cv-stripping.
- * @tparam T Stripped type.
- */
-template <typename T>
-struct is_integral_helper {
-    static constexpr bool value = false; ///< False for non-integral types.
-};
-
-template <>
-struct is_integral_helper<bool> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_integral_helper<char> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_integral_helper<signed char> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_integral_helper<unsigned char> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_integral_helper<short> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_integral_helper<unsigned short> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_integral_helper<int> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_integral_helper<unsigned int> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_integral_helper<long> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_integral_helper<unsigned long> {
-    static constexpr bool value = true;
-};
-
-/**
- * @brief Check whether T is an integral type.
+ * @brief Check whether T is the nullptr_t type.
  * @tparam T Candidate type.
  */
 template <typename T>
-struct is_integral {
-    static constexpr bool value = is_integral_helper<remove_cv_t<T> >::value; ///< True for integral types.
+struct is_null_pointer : is_same<remove_cv_t<T>, nullptr_t> {
+    static constexpr bool value = is_same<remove_cv_t<T>, nullptr_t>::value;
+};
+
+/// Inline variable helper for is_null_pointer.
+template <typename T>
+inline constexpr bool is_null_pointer_v = is_null_pointer<T>::value;
+
+// --- arithmetic queries ----------------------------------------------------------
+
+namespace __detail {
+
+    /**
+     * @brief Enumerate every integral type for is_integral.
+     * @tparam T cv-stripped candidate type.
+     */
+    template <typename T>
+    struct is_integral_enum : false_type {
+        static constexpr bool value = false;
+    };
+
+    template <>
+    struct is_integral_enum<bool> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<char> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<signed char> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<unsigned char> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<wchar_t> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<char8_t> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<char16_t> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<char32_t> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<short> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<unsigned short> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<int> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<unsigned int> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<long> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<unsigned long> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<long long> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<unsigned long long> : true_type {
+        static constexpr bool value = true;
+    };
+
+#if defined(__SIZEOF_INT128__) && !defined(__POSIXCC__)
+    template <>
+    struct is_integral_enum<__int128_t> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_integral_enum<__uint128_t> : true_type {
+        static constexpr bool value = true;
+    };
+#endif
+
+    /**
+     * @brief Enumerate floating-point types for is_floating_point.
+     * @tparam T cv-stripped candidate type.
+     */
+    template <typename T>
+    struct is_floating_point_enum : false_type {
+        static constexpr bool value = false;
+    };
+
+    template <>
+    struct is_floating_point_enum<float> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_floating_point_enum<double> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_floating_point_enum<long double> : true_type {
+        static constexpr bool value = true;
+    };
+
+    /**
+     * @brief Enumerate signed arithmetic types.
+     * @tparam T cv-stripped candidate type.
+     */
+    template <typename T>
+    struct is_signed_enum : false_type {
+        static constexpr bool value = false;
+    };
+
+    template <>
+    struct is_signed_enum<signed char> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_signed_enum<wchar_t> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_signed_enum<char16_t> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_signed_enum<char32_t> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_signed_enum<short> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_signed_enum<int> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_signed_enum<long> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_signed_enum<long long> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_signed_enum<float> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_signed_enum<double> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_signed_enum<long double> : true_type {
+        static constexpr bool value = true;
+    };
+
+    /**
+     * @brief Enumerate unsigned arithmetic types.
+     * @tparam T cv-stripped candidate type.
+     */
+    template <typename T>
+    struct is_unsigned_enum : false_type {
+        static constexpr bool value = false;
+    };
+
+    template <>
+    struct is_unsigned_enum<bool> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_unsigned_enum<unsigned char> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_unsigned_enum<unsigned short> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_unsigned_enum<unsigned int> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_unsigned_enum<unsigned long> : true_type {
+        static constexpr bool value = true;
+    };
+    template <>
+    struct is_unsigned_enum<unsigned long long> : true_type {
+        static constexpr bool value = true;
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Check whether T is an integral type [ISO/IEC 14882:2024 §21.3.7.1].
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_integral : __detail::is_integral_enum<remove_cv_t<T>> {
+    static constexpr bool value = __detail::is_integral_enum<remove_cv_t<T>>::value;
 };
 
 /// Inline variable helper for is_integral.
@@ -286,158 +509,12 @@ template <typename T>
 inline constexpr bool is_integral_v = is_integral<T>::value;
 
 /**
- * @brief Check whether T is a signed integer type.
+ * @brief Check whether T is a floating-point type.
  * @tparam T Candidate type.
  */
 template <typename T>
-struct is_signed_helper {
-    static constexpr bool value = false; ///< False by default.
-};
-
-template <>
-struct is_signed_helper<signed char> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_signed_helper<short> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_signed_helper<int> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_signed_helper<long> {
-    static constexpr bool value = true;
-};
-
-/**
- * @brief Check whether T is a signed arithmetic type.
- * @tparam T Candidate type.
- */
-template <typename T>
-struct is_signed {
-    static constexpr bool value = is_signed_helper<remove_cv_t<T> >::value; ///< True for signed integer types.
-};
-
-/// Inline variable helper for is_signed.
-template <typename T>
-inline constexpr bool is_signed_v = is_signed<T>::value;
-
-/**
- * @brief Check whether T is an unsigned integer type.
- * @tparam T Candidate type.
- */
-template <typename T>
-struct is_unsigned_helper {
-    static constexpr bool value = false; ///< False by default.
-};
-
-template <>
-struct is_unsigned_helper<bool> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_unsigned_helper<unsigned char> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_unsigned_helper<unsigned short> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_unsigned_helper<unsigned int> {
-    static constexpr bool value = true;
-};
-template <>
-struct is_unsigned_helper<unsigned long> {
-    static constexpr bool value = true;
-};
-
-/**
- * @brief Check whether T is an unsigned integer type.
- * @tparam T Candidate type.
- */
-template <typename T>
-struct is_unsigned {
-    static constexpr bool value = is_unsigned_helper<remove_cv_t<T> >::value; ///< True for unsigned types.
-};
-
-/// Inline variable helper for is_unsigned.
-template <typename T>
-inline constexpr bool is_unsigned_v = is_unsigned<T>::value;
-
-/**
- * @brief Select type T when B is true or F when B is false.
- * @tparam B Boolean selector.
- * @tparam T Type selected when B is true.
- * @tparam F Type selected when B is false.
- */
-template <bool B, typename T, typename F>
-struct conditional {
-    using type = T; ///< Selected type T.
-};
-
-/**
- * @brief False specialization selecting F.
- * @tparam T Type ignored.
- * @tparam F Selected type F.
- */
-template <typename T, typename F>
-struct conditional<false, T, F> {
-    using type = F; ///< Selected type F.
-};
-
-/// Alias helper for conditional.
-template <bool B, typename T, typename F>
-using conditional_t = typename conditional<B, T, F>::type;
-
-/**
- * @brief Conditionally define a member type alias when B is true (SFINAE helper).
- * @tparam B Boolean predicate.
- * @tparam T Exposed alias type when B is true.
- */
-template <bool B, typename T>
-struct enable_if {
-};
-
-/**
- * @brief Specialization exposing member type alias T when B is true.
- * @tparam T Exposed alias type.
- */
-template <typename T>
-struct enable_if<true, T> {
-    using type = T; ///< Enabled member type alias.
-};
-
-/// Alias helper for enable_if.
-template <bool B, typename T>
-using enable_if_t = typename enable_if<B, T>::type;
-
-/**
- * @brief Trait detecting floating-point types.
- * @tparam T Candidate type.
- */
-template <typename T>
-struct is_floating_point_helper {
-    static constexpr bool value = false; ///< False for non-floating types.
-};
-template <>
-struct is_floating_point_helper<float> {
-    static constexpr bool value = true; ///< True for float.
-};
-template <>
-struct is_floating_point_helper<double> {
-    static constexpr bool value = true; ///< True for double.
-};
-
-/**
- * @brief Check whether T is a floating-point type after cv removal.
- * @tparam T Candidate type.
- */
-template <typename T>
-struct is_floating_point {
-    static constexpr bool value = is_floating_point_helper<remove_cv_t<T> >::value; ///< True for float or double.
+struct is_floating_point : __detail::is_floating_point_enum<remove_cv_t<T>> {
+    static constexpr bool value = __detail::is_floating_point_enum<remove_cv_t<T>>::value;
 };
 
 /// Inline variable helper for is_floating_point.
@@ -445,17 +522,709 @@ template <typename T>
 inline constexpr bool is_floating_point_v = is_floating_point<T>::value;
 
 /**
- * @brief Check whether T is an integral or floating-point arithmetic type.
+ * @brief Check whether T is an arithmetic type (integral or floating-point).
  * @tparam T Candidate type.
  */
 template <typename T>
-struct is_arithmetic {
-    static constexpr bool value = is_integral<T>::value || is_floating_point<T>::value; ///< True for arithmetic types.
+struct is_arithmetic : __detail::__trait<is_integral_v<T> || is_floating_point_v<T>> {
+    static constexpr bool value = is_integral_v<T> || is_floating_point_v<T>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_arithmetic.
 template <typename T>
 inline constexpr bool is_arithmetic_v = is_arithmetic<T>::value;
+
+/**
+ * @brief Check whether T is a fundamental type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_fundamental : __detail::__trait<is_arithmetic_v<T> || is_void_v<T> || is_null_pointer_v<T>> {
+    static constexpr bool value = is_arithmetic_v<T> || is_void_v<T> || is_null_pointer_v<T>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_fundamental.
+template <typename T>
+inline constexpr bool is_fundamental_v = is_fundamental<T>::value;
+
+/**
+ * @brief Check whether T is a compound type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_compound : negation<is_fundamental<T>> {
+    static constexpr bool value = negation<is_fundamental<T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_compound.
+template <typename T>
+inline constexpr bool is_compound_v = is_compound<T>::value;
+
+// --- class / union / enum / function queries -------------------------------------
+
+#if POSIXCC_STDLIB_HAS_TYPE_BUILTINS
+
+/**
+ * @brief Check whether T is a class type (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_class : __detail::__trait<__is_class(T)> {
+    static constexpr bool value = __is_class(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is a union type (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_union : __detail::__trait<__is_union(T)> {
+    static constexpr bool value = __is_union(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is an enumeration type (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_enum : __detail::__trait<__is_enum(T)> {
+    static constexpr bool value = __is_enum(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is a function type (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_function : __detail::__trait<__is_function(T)> {
+    static constexpr bool value = __is_function(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+#else
+
+// [gap G5-004] posixcc has no __is_class/__is_union/__is_enum builtins, so the
+// class/union/enum fallbacks report false. is_function uses the classic trick:
+// a function type is the only type for which const T is not const-qualified.
+/**
+ * @brief Check whether T is a class type (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_class : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is a union type (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_union : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is an enumeration type (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_enum : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is a function type (pure C++23 fallback).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_function : __detail::__trait<!is_const<const T>::value && !is_reference<T>::value> {
+    static constexpr bool value = !is_const<const T>::value && !is_reference<T>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+#endif
+
+/// Inline variable helper for is_class.
+template <typename T>
+inline constexpr bool is_class_v = is_class<T>::value;
+
+/// Inline variable helper for is_union.
+template <typename T>
+inline constexpr bool is_union_v = is_union<T>::value;
+
+/// Inline variable helper for is_enum.
+template <typename T>
+inline constexpr bool is_enum_v = is_enum<T>::value;
+
+/// Inline variable helper for is_function.
+template <typename T>
+inline constexpr bool is_function_v = is_function<T>::value;
+
+// --- pointer / reference / member-pointer queries ---------------------------------
+
+/**
+ * @brief Check whether T is a pointer type (member pointers excluded).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_pointer_helper : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Specialization for object pointer types.
+ * @tparam T Pointee type.
+ */
+template <typename T>
+struct is_pointer_helper<T*> : true_type {
+    static constexpr bool value = true;
+};
+
+/**
+ * @brief Check whether T (ignoring cv) is a pointer type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_pointer : is_pointer_helper<remove_cv_t<T>> {
+    static constexpr bool value = is_pointer_helper<remove_cv_t<T>>::value;
+};
+
+/// Inline variable helper for is_pointer.
+template <typename T>
+inline constexpr bool is_pointer_v = is_pointer<T>::value;
+
+/**
+ * @brief Remove the pointer qualifier from T.
+ * @tparam T Source type.
+ */
+template <typename T>
+struct remove_pointer {
+    using type = T; ///< Unmodified non-pointer type.
+};
+
+/**
+ * @brief Remove the pointer qualifier from T*.
+ * @tparam T Pointee type.
+ */
+template <typename T>
+struct remove_pointer<T*> {
+    using type = T; ///< Pointee type.
+};
+
+/**
+ * @brief Remove the pointer qualifier from const T*.
+ * @tparam T Pointee type.
+ */
+template <typename T>
+struct remove_pointer<const T*> {
+    using type = const T; ///< Const pointee type.
+};
+
+/**
+ * @brief Remove the pointer qualifier from volatile T*.
+ * @tparam T Pointee type.
+ */
+template <typename T>
+struct remove_pointer<volatile T*> {
+    using type = volatile T; ///< Volatile pointee type.
+};
+
+/**
+ * @brief Remove the pointer qualifier from const volatile T*.
+ * @tparam T Pointee type.
+ */
+template <typename T>
+struct remove_pointer<const volatile T*> {
+    using type = const volatile T; ///< Const volatile pointee type.
+};
+
+/// Alias helper for remove_pointer.
+template <typename T>
+using remove_pointer_t = typename remove_pointer<T>::type;
+
+/**
+ * @brief Add a pointer type to T when referenceable.
+ * @tparam T Source type.
+ */
+template <typename T>
+struct add_pointer {
+    using type = remove_pointer_t<remove_reference_t<T>>*; ///< Pointer to the bare type.
+};
+
+/**
+ * @brief Keep void unchanged when adding a pointer.
+ */
+template <>
+struct add_pointer<void> {
+    using type = void; ///< void stays void.
+};
+
+/**
+ * @brief Keep const void unchanged when adding a pointer.
+ */
+template <>
+struct add_pointer<const void> {
+    using type = const void; ///< const void stays const void.
+};
+
+/**
+ * @brief Keep volatile void unchanged when adding a pointer.
+ */
+template <>
+struct add_pointer<volatile void> {
+    using type = volatile void; ///< volatile void stays volatile void.
+};
+
+/**
+ * @brief Keep const volatile void unchanged when adding a pointer.
+ */
+template <>
+struct add_pointer<const volatile void> {
+    using type = const volatile void; ///< const volatile void stays unchanged.
+};
+
+/// Alias helper for add_pointer.
+template <typename T>
+using add_pointer_t = typename add_pointer<T>::type;
+
+/**
+ * @brief Check whether T is a reference type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_reference : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Specialization for lvalue references.
+ * @tparam T Referenced type.
+ */
+template <typename T>
+struct is_reference<T&> : true_type {
+    static constexpr bool value = true;
+};
+
+/**
+ * @brief Specialization for rvalue references.
+ * @tparam T Referenced type.
+ */
+template <typename T>
+struct is_reference<T&&> : true_type {
+    static constexpr bool value = true;
+};
+
+/// Inline variable helper for is_reference.
+template <typename T>
+inline constexpr bool is_reference_v = is_reference<T>::value;
+
+/**
+ * @brief Check whether T is an lvalue reference type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_lvalue_reference : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Specialization for lvalue references.
+ * @tparam T Referenced type.
+ */
+template <typename T>
+struct is_lvalue_reference<T&> : true_type {
+    static constexpr bool value = true;
+};
+
+/// Inline variable helper for is_lvalue_reference.
+template <typename T>
+inline constexpr bool is_lvalue_reference_v = is_lvalue_reference<T>::value;
+
+/**
+ * @brief Check whether T is an rvalue reference type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_rvalue_reference : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Specialization for rvalue references.
+ * @tparam T Referenced type.
+ */
+template <typename T>
+struct is_rvalue_reference<T&&> : true_type {
+    static constexpr bool value = true;
+};
+
+/// Inline variable helper for is_rvalue_reference.
+template <typename T>
+inline constexpr bool is_rvalue_reference_v = is_rvalue_reference<T>::value;
+
+/**
+ * @brief Check whether T is a pointer-to-member type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_member_pointer_helper : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Specialization for pointer-to-member types.
+ * @tparam T Member type.
+ * @tparam C Class type.
+ */
+template <typename T, typename C>
+struct is_member_pointer_helper<T C::*> : true_type {
+    static constexpr bool value = true;
+};
+
+/**
+ * @brief Check whether T is a pointer-to-member type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_member_pointer : is_member_pointer_helper<remove_cv_t<T>> {
+    static constexpr bool value = is_member_pointer_helper<remove_cv_t<T>>::value;
+};
+
+/// Inline variable helper for is_member_pointer.
+template <typename T>
+inline constexpr bool is_member_pointer_v = is_member_pointer<T>::value;
+
+/**
+ * @brief Check whether T is a pointer-to-member-function type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_member_function_pointer_helper : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Specialization for pointer-to-member-function types.
+ * @tparam F Function type.
+ * @tparam C Class type.
+ */
+template <typename F, typename C>
+struct is_member_function_pointer_helper<F C::*> : is_function<F> {
+    static constexpr bool value = is_function<F>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is a pointer-to-member-function type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_member_function_pointer : is_member_function_pointer_helper<remove_cv_t<T>> {
+    static constexpr bool value = is_member_function_pointer_helper<remove_cv_t<T>>::value;
+};
+
+/// Inline variable helper for is_member_function_pointer.
+template <typename T>
+inline constexpr bool is_member_function_pointer_v = is_member_function_pointer<T>::value;
+
+/**
+ * @brief Check whether T is a pointer-to-member-object type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_member_object_pointer
+    : __detail::__trait<is_member_pointer_v<T> && !is_member_function_pointer_v<T>> {
+    static constexpr bool value = is_member_pointer_v<T> && !is_member_function_pointer_v<T>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_member_object_pointer.
+template <typename T>
+inline constexpr bool is_member_object_pointer_v = is_member_object_pointer<T>::value;
+
+// --- object / scalar queries ------------------------------------------------------
+
+/**
+ * @brief Check whether T is an object type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_object : __detail::__trait<!is_function_v<T> && !is_reference_v<T> && !is_void_v<T>> {
+    static constexpr bool value = !is_function_v<T> && !is_reference_v<T> && !is_void_v<T>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_object.
+template <typename T>
+inline constexpr bool is_object_v = is_object<T>::value;
+
+/**
+ * @brief Check whether T is a scalar type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_scalar
+    : __detail::__trait<is_arithmetic_v<T> || is_pointer_v<T> || is_member_pointer_v<T> || is_null_pointer_v<T> || is_enum_v<T>> {
+    static constexpr bool value = is_arithmetic_v<T> || is_pointer_v<T> || is_member_pointer_v<T> || is_null_pointer_v<T> || is_enum_v<T>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_scalar.
+template <typename T>
+inline constexpr bool is_scalar_v = is_scalar<T>::value;
+
+// --- array queries ------------------------------------------------------------------
+
+/**
+ * @brief Check whether T is an array type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_array : false_type {
+    static constexpr bool value = false;
+};
+
+// [gap G5-010] posixcc rejects partial specializations on array types (T[]/T[N])
+// at declaration time, so the array specializations exist only on the host path.
+#if !defined(__POSIXCC__)
+/**
+ * @brief Specialization for unbounded arrays T[].
+ * @tparam T Element type.
+ */
+template <typename T>
+struct is_array<T[]> : true_type {
+    static constexpr bool value = true;
+};
+
+/**
+ * @brief Specialization for bounded arrays T[N].
+ * @tparam T Element type.
+ * @tparam N Element count.
+ */
+template <typename T, size_t N>
+struct is_array<T[N]> : true_type {
+    static constexpr bool value = true;
+};
+#endif
+
+/// Inline variable helper for is_array.
+template <typename T>
+inline constexpr bool is_array_v = is_array<T>::value;
+
+/**
+ * @brief Check whether T is a bounded array type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_bounded_array : false_type {
+    static constexpr bool value = false;
+};
+
+// [gap G5-010] posixcc rejects array partial specializations; host path only.
+#if !defined(__POSIXCC__)
+/**
+ * @brief Specialization for bounded arrays T[N].
+ * @tparam T Element type.
+ * @tparam N Element count.
+ */
+template <typename T, size_t N>
+struct is_bounded_array<T[N]> : true_type {
+    static constexpr bool value = true;
+};
+#endif
+
+/// Inline variable helper for is_bounded_array.
+template <typename T>
+inline constexpr bool is_bounded_array_v = is_bounded_array<T>::value;
+
+/**
+ * @brief Check whether T is an unbounded array type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_unbounded_array : false_type {
+    static constexpr bool value = false;
+};
+
+// [gap G5-010] posixcc rejects array partial specializations; host path only.
+#if !defined(__POSIXCC__)
+/**
+ * @brief Specialization for unbounded arrays T[].
+ * @tparam T Element type.
+ */
+template <typename T>
+struct is_unbounded_array<T[]> : true_type {
+    static constexpr bool value = true;
+};
+#endif
+
+/// Inline variable helper for is_unbounded_array.
+template <typename T>
+inline constexpr bool is_unbounded_array_v = is_unbounded_array<T>::value;
+
+/**
+ * @brief Query the number of dimensions of array type T.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct rank : integral_constant<size_t, 0> {
+    static constexpr size_t value = integral_constant<size_t, 0>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+// [gap G5-010] posixcc rejects array partial specializations; host path only.
+#if !defined(__POSIXCC__)
+/**
+ * @brief Specialization for arrays T[N].
+ * @tparam T Element type.
+ * @tparam N Element count.
+ */
+template <typename T, size_t N>
+struct rank<T[N]> : integral_constant<size_t, 1 + rank<T>::value> {
+    static constexpr size_t value = integral_constant<size_t, 1 + rank<T>::value>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Specialization for unbounded arrays T[].
+ * @tparam T Element type.
+ */
+template <typename T>
+struct rank<T[]> : integral_constant<size_t, 1 + rank<T>::value> {
+    static constexpr size_t value = integral_constant<size_t, 1 + rank<T>::value>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+#endif
+
+/// Inline variable helper for rank.
+template <typename T>
+inline constexpr size_t rank_v = rank<T>::value;
+
+/**
+ * @brief Query the size of dimension N of array type T.
+ * @tparam T Candidate type.
+ * @tparam N Dimension index.
+ */
+template <typename T, unsigned N = 0>
+struct extent : integral_constant<size_t, 0> {
+    static constexpr size_t value = integral_constant<size_t, 0>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+// [gap G5-010] posixcc rejects array partial specializations; host path only.
+#if !defined(__POSIXCC__)
+/**
+ * @brief Specialization for the outermost dimension of T[].
+ * @tparam T Element type.
+ */
+template <typename T>
+struct extent<T[], 0> : integral_constant<size_t, 0> {
+    static constexpr size_t value = integral_constant<size_t, 0>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Specialization for the outermost dimension of T[M].
+ * @tparam T Element type.
+ * @tparam M Element count.
+ */
+template <typename T, size_t M>
+struct extent<T[M], 0> : integral_constant<size_t, M> {
+    static constexpr size_t value = integral_constant<size_t, M>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Specialization for inner dimensions of T[M].
+ * @tparam T Element type.
+ * @tparam M Element count.
+ * @tparam N Dimension index.
+ */
+template <typename T, size_t M, unsigned N>
+struct extent<T[M], N> : extent<T, N - 1> {
+    static constexpr size_t value = extent<T, N - 1>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+#endif
+
+/// Inline variable helper for extent.
+template <typename T, unsigned N = 0>
+inline constexpr size_t extent_v = extent<T, N>::value;
+
+/**
+ * @brief Remove the outermost array extent from T.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct remove_extent {
+    using type = T; ///< Unmodified non-array type.
+};
+
+// [gap G5-010] posixcc rejects array partial specializations; host path only.
+#if !defined(__POSIXCC__)
+/**
+ * @brief Remove the outermost extent from T[].
+ * @tparam T Element type.
+ */
+template <typename T>
+struct remove_extent<T[]> {
+    using type = T; ///< Element type.
+};
+
+/**
+ * @brief Remove the outermost extent from T[N].
+ * @tparam T Element type.
+ * @tparam N Element count.
+ */
+template <typename T, size_t N>
+struct remove_extent<T[N]> {
+    using type = T; ///< Element type.
+};
+#endif
+
+/// Alias helper for remove_extent.
+template <typename T>
+using remove_extent_t = typename remove_extent<T>::type;
+
+/**
+ * @brief Remove all array extents from T.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct remove_all_extents {
+    using type = T; ///< Unmodified non-array type.
+};
+
+// [gap G5-010] posixcc rejects array partial specializations; host path only.
+#if !defined(__POSIXCC__)
+/**
+ * @brief Remove all extents from T[].
+ * @tparam T Element type.
+ */
+template <typename T>
+struct remove_all_extents<T[]> {
+    using type = typename remove_all_extents<T>::type; ///< Fully stripped element type.
+};
+
+/**
+ * @brief Remove all extents from T[N].
+ * @tparam T Element type.
+ * @tparam N Element count.
+ */
+template <typename T, size_t N>
+struct remove_all_extents<T[N]> {
+    using type = typename remove_all_extents<T>::type; ///< Fully stripped element type.
+};
+#endif
+
+/// Alias helper for remove_all_extents.
+template <typename T>
+using remove_all_extents_t = typename remove_all_extents<T>::type;
+
+// --- alignment ---------------------------------------------------------------------
+
+/**
+ * @brief Query the alignment requirement of T.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct alignment_of : integral_constant<size_t, alignof(T)> {
+    static constexpr size_t value = integral_constant<size_t, alignof(T)>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for alignment_of.
+template <typename T>
+inline constexpr size_t alignment_of_v = alignment_of<T>::value;
+
+// --- add_cv / add_const / add_volatile / add_lvalue_reference -------------------------
 
 /**
  * @brief Add top-level const qualifier to T.
@@ -504,67 +1273,2002 @@ template <typename T>
 struct add_lvalue_reference {
     using type = T&; ///< Lvalue reference to T.
 };
+
+/**
+ * @brief Keep void unchanged for lvalue references.
+ */
 template <>
 struct add_lvalue_reference<void> {
-    using type = void; ///< Unchanged void type.
+    using type = void; ///< void stays void.
 };
+
+/**
+ * @brief Keep const void unchanged for lvalue references.
+ */
 template <>
 struct add_lvalue_reference<const void> {
-    using type = const void; ///< Unchanged const void type.
+    using type = const void; ///< const void stays const void.
 };
+
+/**
+ * @brief Keep volatile void unchanged for lvalue references.
+ */
 template <>
 struct add_lvalue_reference<volatile void> {
-    using type = volatile void; ///< Unchanged volatile void type.
+    using type = volatile void; ///< volatile void stays volatile void.
 };
+
+/**
+ * @brief Keep const volatile void unchanged for lvalue references.
+ */
 template <>
 struct add_lvalue_reference<const volatile void> {
-    using type = const volatile void; ///< Unchanged const volatile void type.
+    using type = const volatile void; ///< const volatile void stays unchanged.
 };
 
 /// Alias helper for add_lvalue_reference.
 template <typename T>
 using add_lvalue_reference_t = typename add_lvalue_reference<T>::type;
 
+// add_rvalue_reference is re-exported from __detail above.
+
+// --- decay ---------------------------------------------------------------------------
+
+namespace __detail {
+
+    /**
+     * @brief Decay non-array, non-function types by stripping cv and reference.
+     * @tparam T Source type.
+     */
+    template <typename T>
+    struct decay_impl {
+        using type = remove_cv_t<remove_reference_t<T>>; ///< Bare type.
+    };
+
+// [gap G5-010] posixcc rejects array partial specializations; host path only.
+#if !defined(__POSIXCC__)
+    /**
+     * @brief Decay unbounded arrays to element pointers.
+     * @tparam T Element type.
+     */
+    template <typename T>
+    struct decay_impl<T[]> {
+        using type = T*; ///< Element pointer type.
+    };
+
+    /**
+     * @brief Decay bounded arrays to element pointers.
+     * @tparam T Element type.
+     * @tparam N Element count.
+     */
+    template <typename T, size_t N>
+    struct decay_impl<T[N]> {
+        using type = T*; ///< Element pointer type.
+    };
+#endif
+
+    /**
+     * @brief Decay function types to function pointers.
+     * @tparam R Return type.
+     * @tparam Args Parameter types.
+     */
+    template <typename R, typename... Args>
+    struct decay_impl<R(Args...)> {
+        using type = R (*)(Args...); ///< Function pointer type.
+    };
+
+    /**
+     * @brief Decay noexcept function types to function pointers.
+     * @tparam R Return type.
+     * @tparam Args Parameter types.
+     */
+    template <typename R, typename... Args>
+    struct decay_impl<R(Args...) noexcept> {
+        using type = R (*)(Args...) noexcept; ///< Noexcept function pointer type.
+    };
+
+} // namespace __detail
+
 /**
- * @brief Form an rvalue reference type from T when referenceable.
+ * @brief Apply the array-to-pointer, function-to-pointer, and cv/ref decay rules.
  * @tparam T Source type.
  */
 template <typename T>
-struct add_rvalue_reference {
-    using type = T&&; ///< Rvalue reference to T.
-};
-template <>
-struct add_rvalue_reference<void> {
-    using type = void; ///< Unchanged void type.
-};
-template <>
-struct add_rvalue_reference<const void> {
-    using type = const void; ///< Unchanged const void type.
-};
-template <>
-struct add_rvalue_reference<volatile void> {
-    using type = volatile void; ///< Unchanged volatile void type.
-};
-template <>
-struct add_rvalue_reference<const volatile void> {
-    using type = const volatile void; ///< Unchanged const volatile void type.
+struct decay {
+    using type = typename __detail::decay_impl<T>::type; ///< Decayed type.
 };
 
-/// Alias helper for add_rvalue_reference.
+/// Alias helper for decay.
 template <typename T>
-using add_rvalue_reference_t = typename add_rvalue_reference<T>::type;
+using decay_t = typename decay<T>::type;
+
+// --- signed / unsigned -----------------------------------------------------------------
 
 /**
- * @brief Check if type T has a non-throwing destructor.
+ * @brief Check whether T is a signed arithmetic type.
  * @tparam T Candidate type.
  */
 template <typename T>
-struct is_nothrow_destructible {
-    static constexpr bool value = !is_void_v<T>; ///< True when T is destructible without throwing.
+struct is_signed : __detail::__trait<is_arithmetic_v<T> && __detail::is_signed_enum<remove_cv_t<T>>::value> {
+    static constexpr bool value = is_arithmetic_v<T> && __detail::is_signed_enum<remove_cv_t<T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_signed.
+template <typename T>
+inline constexpr bool is_signed_v = is_signed<T>::value;
+
+/**
+ * @brief Check whether T is an unsigned arithmetic type.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_unsigned : __detail::__trait<is_arithmetic_v<T> && __detail::is_unsigned_enum<remove_cv_t<T>>::value> {
+    static constexpr bool value = is_arithmetic_v<T> && __detail::is_unsigned_enum<remove_cv_t<T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_unsigned.
+template <typename T>
+inline constexpr bool is_unsigned_v = is_unsigned<T>::value;
+
+namespace __detail {
+
+    /**
+     * @brief Map an integral or enumeration type to its signed counterpart.
+     * @tparam T cv-stripped candidate type.
+     */
+    template <typename T>
+    struct make_signed_map {
+        using type = conditional_t<sizeof(T) <= 1, signed char,
+            conditional_t<sizeof(T) <= 2, short, conditional_t<sizeof(T) <= 4, int, long long>>>; ///< Signed type of matching size.
+    };
+
+    template <>
+    struct make_signed_map<bool> {
+    };
+    template <>
+    struct make_signed_map<char> {
+        using type = signed char; ///< char maps to signed char.
+    };
+    template <>
+    struct make_signed_map<wchar_t> {
+        using type = conditional_t<sizeof(wchar_t) <= 2, short, conditional_t<sizeof(wchar_t) <= 4, int, long long>>; ///< Signed wchar_t counterpart.
+    };
+    template <>
+    struct make_signed_map<char8_t> {
+        using type = signed char; ///< char8_t maps to signed char.
+    };
+    template <>
+    struct make_signed_map<char16_t> {
+        using type = unsigned short; ///< char16_t maps to a signed 16-bit type.
+    };
+    template <>
+    struct make_signed_map<char32_t> {
+        using type = unsigned int; ///< char32_t maps to a signed 32-bit type.
+    };
+
+    /**
+     * @brief Map an integral or enumeration type to its unsigned counterpart.
+     * @tparam T cv-stripped candidate type.
+     */
+    template <typename T>
+    struct make_unsigned_map {
+        using type = conditional_t<sizeof(T) <= 1, unsigned char,
+            conditional_t<sizeof(T) <= 2, unsigned short, conditional_t<sizeof(T) <= 4, unsigned int, unsigned long long>>>; ///< Unsigned type of matching size.
+    };
+
+    template <>
+    struct make_unsigned_map<bool> {
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Obtain the signed integer type corresponding to T.
+ * @tparam T Integral or enumeration type.
+ */
+template <typename T>
+struct make_signed {
+private:
+    using bare = remove_cv_t<T>;
+
+public:
+    using type = typename __detail::make_signed_map<bare>::type; ///< Signed counterpart type.
+};
+
+/// Alias helper for make_signed.
+template <typename T>
+using make_signed_t = typename make_signed<T>::type;
+
+/**
+ * @brief Obtain the unsigned integer type corresponding to T.
+ * @tparam T Integral or enumeration type.
+ */
+template <typename T>
+struct make_unsigned {
+private:
+    using bare = remove_cv_t<T>;
+
+public:
+    using type = typename __detail::make_unsigned_map<bare>::type; ///< Unsigned counterpart type.
+};
+
+/// Alias helper for make_unsigned.
+template <typename T>
+using make_unsigned_t = typename make_unsigned<T>::type;
+
+// --- construction / assignment / destruction / conversion queries -------------------------
+
+namespace __detail {
+
+    /**
+     * @brief Tag type returned by SFINAE fallback probes.
+     */
+    struct __no {
+    };
+
+    /**
+     * @brief Declaration-only construction probe used inside noexcept operators.
+     * @tparam T Constructed type.
+     * @tparam Args Constructor argument types.
+     */
+    template <typename T, typename... Args>
+    T __construct_probe(Args...);
+
+    /**
+     * @brief noexcept of a construction probe [gap G5-009 on posixcc: no noexcept operator].
+     * @tparam T Constructed type.
+     * @tparam Args Constructor argument types.
+     */
+    template <typename T, typename... Args>
+    consteval bool __noexcept_construct()
+    {
+#if !defined(__POSIXCC__)
+        // [gap G5-009] host path uses the noexcept operator directly.
+        return noexcept(T(declval<Args>()...));
+#else
+        return true;
+#endif
+    }
+
+    /**
+     * @brief noexcept of an assignment probe [gap G5-009 on posixcc].
+     * @tparam T Assigned-to type.
+     * @tparam U Assigned-from type.
+     */
+    template <typename T, typename U>
+    consteval bool __noexcept_assign()
+    {
+#if !defined(__POSIXCC__)
+        return noexcept(declval<T>() = declval<U>());
+#else
+        return true;
+#endif
+    }
+
+    /**
+     * @brief noexcept of a destruction probe [gap G5-009 on posixcc].
+     * @tparam T Destroyed type.
+     */
+    template <typename T>
+    consteval bool __noexcept_destruct()
+    {
+#if !defined(__POSIXCC__)
+        return noexcept(declval<T&>().~T());
+#else
+        return true;
+#endif
+    }
+
+    /**
+     * @brief noexcept of a conversion probe [gap G5-009 on posixcc].
+     * @tparam From Source type.
+     * @tparam To Target type.
+     */
+    template <typename From, typename To>
+    consteval bool __noexcept_convert()
+    {
+#if !defined(__POSIXCC__)
+        return noexcept(static_cast<To>(declval<From>()));
+#else
+        return true;
+#endif
+    }
+
+    /**
+     * @brief noexcept of an invocation probe [gap G5-009 on posixcc].
+     * @tparam F Callable type.
+     * @tparam Args Argument types.
+     */
+    template <typename T, typename C, typename U>
+    auto __invoke_mop(U&& obj, T C::* mp) -> decltype(static_cast<U&&>(obj).*mp);
+    template <typename T, typename C, typename U>
+    auto __invoke_mop(U* ptr, T C::* mp) -> decltype(ptr->*mp);
+    template <typename R, typename C, typename... Ps, typename U, typename... As>
+    auto __invoke_mfp(U&& obj, R (C::*mp)(Ps...), As&&... args)
+        -> decltype((static_cast<U&&>(obj).*mp)(static_cast<As&&>(args)...));
+    template <typename R, typename C, typename... Ps, typename U, typename... As>
+    auto __invoke_mfp(U* ptr, R (C::*mp)(Ps...), As&&... args)
+        -> decltype((ptr->*mp)(static_cast<As&&>(args)...));
+
+    template <typename F, typename... Args>
+    consteval bool __noexcept_invoke()
+    {
+#if !defined(__POSIXCC__)
+        if constexpr (is_member_object_pointer_v<F>) {
+            return noexcept(__invoke_mop(declval<Args>()..., declval<F>()));
+        } else if constexpr (is_member_function_pointer_v<F>) {
+            return noexcept(__invoke_mfp(declval<Args>()..., declval<F>()));
+        } else {
+            return noexcept(declval<F>()(declval<Args>()...));
+        }
+#else
+        return true;
+#endif
+    }
+
+    /**
+     * @brief Detect constructibility via an unevaluated T(Args...) expression.
+     * @tparam T Constructed type.
+     * @tparam Args Constructor argument types.
+     */
+    template <typename T, typename... Args>
+    auto __constructible_test(int) -> decltype(T(declval<Args>()...));
+
+    /**
+     * @brief Fallback when T(Args...) is ill-formed.
+     * @tparam T Constructed type.
+     * @tparam Args Constructor argument types.
+     */
+    template <typename T, typename... Args>
+    auto __constructible_test(...) -> __no;
+
+    /**
+     * @brief Detect assignability via an unevaluated lhs = rhs expression.
+     * @tparam T Assigned-to type.
+     * @tparam U Assigned-from type.
+     */
+    template <typename T, typename U>
+    auto __assignable_test(int) -> decltype(declval<T>() = declval<U>());
+
+    /**
+     * @brief Fallback when assignment is ill-formed.
+     * @tparam T Assigned-to type.
+     * @tparam U Assigned-from type.
+     */
+    template <typename T, typename U>
+    auto __assignable_test(...) -> __no;
+
+    /**
+     * @brief Detect destructibility via an unevaluated pseudo-destructor call.
+     * @tparam T Destroyed type.
+     */
+    template <typename T>
+    auto __destructible_test(int) -> decltype(declval<T&>().~T());
+
+    /**
+     * @brief Fallback when destruction is ill-formed.
+     * @tparam T Destroyed type.
+     */
+    template <typename T>
+    auto __destructible_test(...) -> __no;
+
+    /**
+     * @brief Detect convertibility via an unevaluated static_cast.
+     * @tparam From Source type.
+     * @tparam To Target type.
+     */
+    template <typename From, typename To>
+    auto __convertible_test(int) -> decltype(static_cast<To>(declval<From>()));
+
+    /**
+     * @brief Fallback when the conversion is ill-formed.
+     * @tparam From Source type.
+     * @tparam To Target type.
+     */
+    template <typename From, typename To>
+    auto __convertible_test(...) -> __no;
+
+    /**
+     * @brief True when the probe did not fall back to __no.
+     * @tparam T Probe result type.
+     */
+    template <typename T>
+    struct __probe_ok : __trait<!is_same_v<T, __no>> {
+        static constexpr bool value = !is_same_v<T, __no>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Check whether T is constructible from Args...
+ * @tparam T Constructed type.
+ * @tparam Args Constructor argument types.
+ */
+template <typename T, typename... Args>
+struct is_constructible : __detail::__probe_ok<decltype(__detail::__constructible_test<T, Args...>(0))> {
+    static constexpr bool value = __detail::__probe_ok<decltype(__detail::__constructible_test<T, Args...>(0))>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_constructible.
+template <typename T, typename... Args>
+inline constexpr bool is_constructible_v = is_constructible<T, Args...>::value;
+
+/**
+ * @brief Check whether T is default-constructible.
+ * @tparam T Constructed type.
+ */
+template <typename T>
+struct is_default_constructible : is_constructible<T> {
+    static constexpr bool value = is_constructible<T>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_default_constructible.
+template <typename T>
+inline constexpr bool is_default_constructible_v = is_default_constructible<T>::value;
+
+/**
+ * @brief Check whether T is copy-constructible.
+ * @tparam T Constructed type.
+ */
+template <typename T>
+struct is_copy_constructible : is_constructible<T, add_lvalue_reference_t<const T>> {
+    static constexpr bool value = is_constructible<T, add_lvalue_reference_t<const T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_copy_constructible.
+template <typename T>
+inline constexpr bool is_copy_constructible_v = is_copy_constructible<T>::value;
+
+/**
+ * @brief Check whether T is move-constructible.
+ * @tparam T Constructed type.
+ */
+template <typename T>
+struct is_move_constructible : is_constructible<T, add_rvalue_reference_t<T>> {
+    static constexpr bool value = is_constructible<T, add_rvalue_reference_t<T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_move_constructible.
+template <typename T>
+inline constexpr bool is_move_constructible_v = is_move_constructible<T>::value;
+
+/**
+ * @brief Check whether T is assignable from U.
+ * @tparam T Assigned-to type.
+ * @tparam U Assigned-from type.
+ */
+template <typename T, typename U>
+struct is_assignable : __detail::__probe_ok<decltype(__detail::__assignable_test<T, U>(0))> {
+    static constexpr bool value = __detail::__probe_ok<decltype(__detail::__assignable_test<T, U>(0))>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_assignable.
+template <typename T, typename U>
+inline constexpr bool is_assignable_v = is_assignable<T, U>::value;
+
+/**
+ * @brief Check whether T is copy-assignable.
+ * @tparam T Assigned-to type.
+ */
+template <typename T>
+struct is_copy_assignable : is_assignable<add_lvalue_reference_t<T>, add_lvalue_reference_t<const T>> {
+    static constexpr bool value = is_assignable<add_lvalue_reference_t<T>, add_lvalue_reference_t<const T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_copy_assignable.
+template <typename T>
+inline constexpr bool is_copy_assignable_v = is_copy_assignable<T>::value;
+
+/**
+ * @brief Check whether T is move-assignable.
+ * @tparam T Assigned-to type.
+ */
+template <typename T>
+struct is_move_assignable : is_assignable<add_lvalue_reference_t<T>, add_rvalue_reference_t<T>> {
+    static constexpr bool value = is_assignable<add_lvalue_reference_t<T>, add_rvalue_reference_t<T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_move_assignable.
+template <typename T>
+inline constexpr bool is_move_assignable_v = is_move_assignable<T>::value;
+
+/**
+ * @brief Check whether T is destructible.
+ * @tparam T Destroyed type.
+ */
+template <typename T>
+struct is_destructible : __detail::__probe_ok<decltype(__detail::__destructible_test<T>(0))> {
+    static constexpr bool value = __detail::__probe_ok<decltype(__detail::__destructible_test<T>(0))>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_destructible.
+template <typename T>
+inline constexpr bool is_destructible_v = is_destructible<T>::value;
+
+/**
+ * @brief Check whether From is convertible to To.
+ * @tparam From Source type.
+ * @tparam To Target type.
+ */
+#if POSIXCC_STDLIB_HAS_IS_CONVERTIBLE_TO
+template <typename From, typename To>
+struct is_convertible : __detail::__trait<__is_convertible_to(From, To)> {
+    static constexpr bool value = __is_convertible_to(From, To); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+#else
+template <typename From, typename To>
+struct is_convertible : __detail::__probe_ok<decltype(__detail::__convertible_test<From, To>(0))> {
+    static constexpr bool value = __detail::__probe_ok<decltype(__detail::__convertible_test<From, To>(0))>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+#endif
+
+// [ISO/IEC 14882:2024 §21.3.7.6] Every type is convertible to (cv) void, even
+// though some compilers report the builtin as false for these cases.
+// [gap G5-010-class] posixcc rejects the constrained partial specialization; its
+// probe path already reports true for cv-void targets (static_cast<void> works).
+#if !defined(__POSIXCC__)
+template <typename From, typename To>
+    requires is_void_v<To>
+struct is_convertible<From, To> : true_type {
+    static constexpr bool value = true;
+};
+#endif
+
+// Identity conversion holds even when the move constructor is deleted, because
+// a prvalue result is copy-elided [ISO/IEC 14882:2024 §9.5.1].
+template <typename T>
+struct is_convertible<T, T> : true_type {
+    static constexpr bool value = true;
+};
+
+/// Inline variable helper for is_convertible.
+template <typename From, typename To>
+inline constexpr bool is_convertible_v = is_convertible<From, To>::value;
+
+// --- nothrow queries ---------------------------------------------------------------------
+
+namespace __detail {
+
+    /**
+     * @brief Lazy nothrow-constructible evaluation: the noexcept operand is only
+     *        instantiated when T is constructible, so ill-formed expressions stay
+     *        SFINAE-friendly instead of producing a hard error.
+     * @tparam T Constructed type.
+     * @tparam Constructible Whether T is constructible from Args...
+     * @tparam Args Constructor argument types.
+     */
+    template <typename T, bool Constructible, typename... Args>
+    struct is_nothrow_constructible_impl : __detail::__trait<__noexcept_construct<T, Args...>()> {
+        static constexpr bool value = __noexcept_construct<T, Args...>(); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    };
+
+    /**
+     * @brief Specialization for non-constructible T (never nothrow).
+     * @tparam T Constructed type.
+     * @tparam Args Constructor argument types.
+     */
+    template <typename T, typename... Args>
+    struct is_nothrow_constructible_impl<T, false, Args...> : false_type {
+        static constexpr bool value = false;
+    };
+
+    /**
+     * @brief Lazy nothrow-assignable evaluation.
+     * @tparam T Assigned-to type.
+     * @tparam Assignable Whether the assignment is well-formed.
+     * @tparam U Assigned-from type.
+     */
+    template <typename T, bool Assignable, typename U>
+    struct is_nothrow_assignable_impl : __detail::__trait<__noexcept_assign<T, U>()> {
+        static constexpr bool value = __noexcept_assign<T, U>(); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    };
+
+    /**
+     * @brief Specialization for non-assignable T.
+     * @tparam T Assigned-to type.
+     * @tparam U Assigned-from type.
+     */
+    template <typename T, typename U>
+    struct is_nothrow_assignable_impl<T, false, U> : false_type {
+        static constexpr bool value = false;
+    };
+
+    /**
+     * @brief Lazy nothrow-destructible evaluation.
+     * @tparam T Destroyed type.
+     * @tparam Destructible Whether T is destructible.
+     */
+    template <typename T, bool Destructible>
+    struct is_nothrow_destructible_impl : __detail::__trait<__noexcept_destruct<T>()> {
+        static constexpr bool value = __noexcept_destruct<T>(); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    };
+
+    /**
+     * @brief Specialization for non-destructible T.
+     * @tparam T Destroyed type.
+     */
+    template <typename T>
+    struct is_nothrow_destructible_impl<T, false> : false_type {
+        static constexpr bool value = false;
+    };
+
+    /**
+     * @brief Lazy nothrow-convertible evaluation.
+     * @tparam From Source type.
+     * @tparam Convertible Whether the conversion is well-formed.
+     * @tparam To Target type.
+     */
+    template <typename From, bool Convertible, typename To>
+    struct is_nothrow_convertible_impl : __detail::__trait<__noexcept_convert<From, To>()> {
+        static constexpr bool value = __noexcept_convert<From, To>(); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    };
+
+    /**
+     * @brief Specialization for non-convertible From.
+     * @tparam From Source type.
+     * @tparam To Target type.
+     */
+    template <typename From, typename To>
+    struct is_nothrow_convertible_impl<From, false, To> : false_type {
+        static constexpr bool value = false;
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Check whether T is nothrow-constructible from Args...
+ * @tparam T Constructed type.
+ * @tparam Args Constructor argument types.
+ */
+template <typename T, typename... Args>
+struct is_nothrow_constructible : __detail::is_nothrow_constructible_impl<T, is_constructible_v<T, Args...>, Args...> {
+    static constexpr bool value = __detail::is_nothrow_constructible_impl<T, is_constructible_v<T, Args...>, Args...>::value;
+};
+
+/// Inline variable helper for is_nothrow_constructible.
+template <typename T, typename... Args>
+inline constexpr bool is_nothrow_constructible_v = is_nothrow_constructible<T, Args...>::value;
+
+/**
+ * @brief Check whether T is nothrow-default-constructible.
+ * @tparam T Constructed type.
+ */
+template <typename T>
+struct is_nothrow_default_constructible : is_nothrow_constructible<T> {
+    static constexpr bool value = is_nothrow_constructible<T>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_nothrow_default_constructible.
+template <typename T>
+inline constexpr bool is_nothrow_default_constructible_v = is_nothrow_default_constructible<T>::value;
+
+/**
+ * @brief Check whether T is nothrow-copy-constructible.
+ * @tparam T Constructed type.
+ */
+template <typename T>
+struct is_nothrow_copy_constructible : is_nothrow_constructible<T, add_lvalue_reference_t<const T>> {
+    static constexpr bool value = is_nothrow_constructible<T, add_lvalue_reference_t<const T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_nothrow_copy_constructible.
+template <typename T>
+inline constexpr bool is_nothrow_copy_constructible_v = is_nothrow_copy_constructible<T>::value;
+
+/**
+ * @brief Check whether T is nothrow-move-constructible.
+ * @tparam T Constructed type.
+ */
+template <typename T>
+struct is_nothrow_move_constructible : is_nothrow_constructible<T, add_rvalue_reference_t<T>> {
+    static constexpr bool value = is_nothrow_constructible<T, add_rvalue_reference_t<T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_nothrow_move_constructible.
+template <typename T>
+inline constexpr bool is_nothrow_move_constructible_v = is_nothrow_move_constructible<T>::value;
+
+/**
+ * @brief Check whether T is nothrow-assignable from U.
+ * @tparam T Assigned-to type.
+ * @tparam U Assigned-from type.
+ */
+template <typename T, typename U>
+struct is_nothrow_assignable : __detail::is_nothrow_assignable_impl<T, is_assignable_v<T, U>, U> {
+    static constexpr bool value = __detail::is_nothrow_assignable_impl<T, is_assignable_v<T, U>, U>::value;
+};
+
+/// Inline variable helper for is_nothrow_assignable.
+template <typename T, typename U>
+inline constexpr bool is_nothrow_assignable_v = is_nothrow_assignable<T, U>::value;
+
+/**
+ * @brief Check whether T is nothrow-copy-assignable.
+ * @tparam T Assigned-to type.
+ */
+template <typename T>
+struct is_nothrow_copy_assignable : is_nothrow_assignable<add_lvalue_reference_t<T>, add_lvalue_reference_t<const T>> {
+    static constexpr bool value = is_nothrow_assignable<add_lvalue_reference_t<T>, add_lvalue_reference_t<const T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_nothrow_copy_assignable.
+template <typename T>
+inline constexpr bool is_nothrow_copy_assignable_v = is_nothrow_copy_assignable<T>::value;
+
+/**
+ * @brief Check whether T is nothrow-move-assignable.
+ * @tparam T Assigned-to type.
+ */
+template <typename T>
+struct is_nothrow_move_assignable : is_nothrow_assignable<add_lvalue_reference_t<T>, add_rvalue_reference_t<T>> {
+    static constexpr bool value = is_nothrow_assignable<add_lvalue_reference_t<T>, add_rvalue_reference_t<T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_nothrow_move_assignable.
+template <typename T>
+inline constexpr bool is_nothrow_move_assignable_v = is_nothrow_move_assignable<T>::value;
+
+/**
+ * @brief Check whether T has a non-throwing destructor.
+ * @tparam T Destroyed type.
+ */
+template <typename T>
+struct is_nothrow_destructible : __detail::is_nothrow_destructible_impl<T, is_destructible_v<T>> {
+    static constexpr bool value = __detail::is_nothrow_destructible_impl<T, is_destructible_v<T>>::value;
 };
 
 /// Inline variable helper for is_nothrow_destructible.
 template <typename T>
 inline constexpr bool is_nothrow_destructible_v = is_nothrow_destructible<T>::value;
+
+/**
+ * @brief Check whether From is nothrow-convertible to To.
+ * @tparam From Source type.
+ * @tparam To Target type.
+ */
+template <typename From, typename To>
+struct is_nothrow_convertible : __detail::is_nothrow_convertible_impl<From, is_convertible_v<From, To>, To> {
+    static constexpr bool value = __detail::is_nothrow_convertible_impl<From, is_convertible_v<From, To>, To>::value;
+};
+
+/// Inline variable helper for is_nothrow_convertible.
+template <typename From, typename To>
+inline constexpr bool is_nothrow_convertible_v = is_nothrow_convertible<From, To>::value;
+
+// --- trivial / layout / class-hierarchy queries (builtin-backed) ----------------------
+
+#if POSIXCC_STDLIB_HAS_TYPE_BUILTINS
+
+/**
+ * @brief Check whether T is a trivial type (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_trivial : __detail::__trait<__is_trivial(T)> {
+    static constexpr bool value = __is_trivial(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is trivially copyable (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_trivially_copyable : __detail::__trait<__is_trivially_copyable(T)> {
+    static constexpr bool value = __is_trivially_copyable(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is a POD type (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_pod : __detail::__trait<__is_pod(T)> {
+    static constexpr bool value = __is_pod(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is a standard-layout type (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_standard_layout : __detail::__trait<__is_standard_layout(T)> {
+    static constexpr bool value = __is_standard_layout(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is an aggregate type (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_aggregate : __detail::__trait<__is_aggregate(T)> {
+    static constexpr bool value = __is_aggregate(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is trivially constructible (builtin-backed).
+ * @tparam T Candidate type.
+ * @tparam Args Constructor argument types.
+ */
+template <typename T, typename... Args>
+struct is_trivially_constructible : __detail::__trait<__is_trivially_constructible(T, Args...)> {
+    static constexpr bool value = __is_trivially_constructible(T, Args...); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is trivially default-constructible (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_trivially_default_constructible : __detail::__trait<__is_trivially_constructible(T)> {
+    static constexpr bool value = __is_trivially_constructible(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is trivially copy-constructible (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_trivially_copy_constructible : __detail::__trait<__is_trivially_constructible(T, add_lvalue_reference_t<const T>)> {
+    static constexpr bool value = __is_trivially_constructible(T, add_lvalue_reference_t<const T>); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is trivially move-constructible (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_trivially_move_constructible : __detail::__trait<__is_trivially_constructible(T, add_rvalue_reference_t<T>)> {
+    static constexpr bool value = __is_trivially_constructible(T, add_rvalue_reference_t<T>); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is trivially assignable (builtin-backed).
+ * @tparam T Assigned-to type.
+ * @tparam U Assigned-from type.
+ */
+template <typename T, typename U>
+struct is_trivially_assignable : __detail::__trait<__is_trivially_assignable(T, U)> {
+    static constexpr bool value = __is_trivially_assignable(T, U); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is trivially copy-assignable (builtin-backed).
+ * @tparam T Assigned-to type.
+ */
+template <typename T>
+struct is_trivially_copy_assignable : __detail::__trait<__is_trivially_assignable(add_lvalue_reference_t<T>, add_lvalue_reference_t<const T>)> {
+    static constexpr bool value = __is_trivially_assignable(add_lvalue_reference_t<T>, add_lvalue_reference_t<const T>); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is trivially move-assignable (builtin-backed).
+ * @tparam T Assigned-to type.
+ */
+template <typename T>
+struct is_trivially_move_assignable : __detail::__trait<__is_trivially_assignable(add_lvalue_reference_t<T>, add_rvalue_reference_t<T>)> {
+    static constexpr bool value = __is_trivially_assignable(add_lvalue_reference_t<T>, add_rvalue_reference_t<T>); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is trivially destructible (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_trivially_destructible : __detail::__trait<__is_trivially_destructible(T)> {
+    static constexpr bool value = __is_trivially_destructible(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is an empty class type (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_empty : __detail::__trait<__is_empty(T)> {
+    static constexpr bool value = __is_empty(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is a polymorphic class type (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_polymorphic : __detail::__trait<__is_polymorphic(T)> {
+    static constexpr bool value = __is_polymorphic(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is an abstract class type (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_abstract : __detail::__trait<__is_abstract(T)> {
+    static constexpr bool value = __is_abstract(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is a final class type (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_final : __detail::__trait<__is_final(T)> {
+    static constexpr bool value = __is_final(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T has a virtual destructor (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct has_virtual_destructor : __detail::__trait<__has_virtual_destructor(T)> {
+    static constexpr bool value = __has_virtual_destructor(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether Base is a base class of Derived (builtin-backed).
+ * @tparam Base Base type.
+ * @tparam Derived Derived type.
+ */
+template <typename Base, typename Derived>
+struct is_base_of : __detail::__trait<__is_base_of(Base, Derived)> {
+    static constexpr bool value = __is_base_of(Base, Derived); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Query the underlying type of enumeration type T (builtin-backed).
+ * @tparam T Enumeration type.
+ */
+template <typename T>
+struct underlying_type {
+    using type = __underlying_type(T); ///< Underlying integer type.
+};
+
+/**
+ * @brief Check whether T is a scoped enumeration (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_scoped_enum : __detail::__trait<__is_scoped_enum(T)> {
+    static constexpr bool value = __is_scoped_enum(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether a reference can bind to a temporary of type U (builtin-backed).
+ * @tparam T Reference type.
+ * @tparam U Referenced type.
+ */
+template <typename T, typename U>
+struct reference_constructs_from_temporary : __detail::__trait<__reference_constructs_from_temporary(T, U)> {
+    static constexpr bool value = __reference_constructs_from_temporary(T, U); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether a reference converts from a temporary of type U (builtin-backed).
+ * @tparam T Reference type.
+ * @tparam U Referenced type.
+ */
+template <typename T, typename U>
+struct reference_converts_from_temporary : __detail::__trait<__reference_converts_from_temporary(T, U)> {
+    static constexpr bool value = __reference_converts_from_temporary(T, U); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T and U are layout-compatible (builtin-backed).
+ * @tparam T First type.
+ * @tparam U Second type.
+ */
+template <typename T, typename U>
+struct is_layout_compatible : __detail::__trait<__is_layout_compatible(T, U)> {
+    static constexpr bool value = __is_layout_compatible(T, U); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether Base is pointer-interconvertible with Derived (builtin-backed).
+ * @tparam Base Base type.
+ * @tparam Derived Derived type.
+ */
+template <typename Base, typename Derived>
+struct is_pointer_interconvertible_base_of : __detail::__trait<__is_pointer_interconvertible_base_of(Base, Derived)> {
+    static constexpr bool value = __is_pointer_interconvertible_base_of(Base, Derived); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T has an implicit lifetime (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_implicit_lifetime : __detail::__trait<__builtin_is_implicit_lifetime(T)> {
+    static constexpr bool value = __builtin_is_implicit_lifetime(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+#if POSIXCC_STDLIB_HAS_IS_WITHIN_LIFETIME
+/**
+ * @brief Check whether an object of type T is within its lifetime (builtin-backed).
+ * @tparam T Object type.
+ */
+template <typename T>
+struct is_within_lifetime : __detail::__trait<__builtin_is_within_lifetime(declval<T*>())> {
+    static constexpr bool value = __builtin_is_within_lifetime(declval<T*>()); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+#else
+/**
+ * @brief Within-lifetime query (fallback: false, gap G5-004: GCC lacks the builtin).
+ * @tparam T Object type.
+ */
+template <typename T>
+struct is_within_lifetime : false_type {
+    static constexpr bool value = false;
+};
+#endif
+
+#else
+
+// [gap G5-004] Pure-C++23 fallbacks. Triviality, layout, emptiness,
+// polymorphism, abstractness, finality, virtual destructors, base-of,
+// underlying_type, and the lifetime queries are not decidable without
+// compiler builtins; they conservatively report false (or omit member type).
+
+/**
+ * @brief Check whether T has an implicit lifetime (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_implicit_lifetime : false_type {
+    // The builtin hard-errors on incomplete T; mirror that on the posixcc path
+    // so negative conformance tests observe the same diagnostic.
+    static constexpr bool value = sizeof(T) == 0 ? true : false;
+};
+
+/**
+ * @brief Within-lifetime query (fallback: false, see gap G5-004).
+ * @tparam T Object type.
+ */
+template <typename T>
+struct is_within_lifetime : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is a trivial type (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_trivial : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is trivially copyable (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_trivially_copyable : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is a POD type (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_pod : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is a standard-layout type (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_standard_layout : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is an aggregate type (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_aggregate : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is trivially constructible (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ * @tparam Args Constructor argument types.
+ */
+template <typename T, typename... Args>
+struct is_trivially_constructible : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is trivially default-constructible (fallback: false).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_trivially_default_constructible : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is trivially copy-constructible (fallback: false).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_trivially_copy_constructible : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is trivially move-constructible (fallback: false).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_trivially_move_constructible : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is trivially assignable (fallback: false).
+ * @tparam T Assigned-to type.
+ * @tparam U Assigned-from type.
+ */
+template <typename T, typename U>
+struct is_trivially_assignable : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is trivially copy-assignable (fallback: false).
+ * @tparam T Assigned-to type.
+ */
+template <typename T>
+struct is_trivially_copy_assignable : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is trivially move-assignable (fallback: false).
+ * @tparam T Assigned-to type.
+ */
+template <typename T>
+struct is_trivially_move_assignable : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is trivially destructible (fallback: nothrow-destructible).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_trivially_destructible : is_nothrow_destructible<T> {
+    static constexpr bool value = is_nothrow_destructible<T>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Check whether T is an empty class type (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_empty : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is a polymorphic class type (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_polymorphic : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is an abstract class type (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_abstract : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T is a final class type (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_final : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether T has a virtual destructor (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct has_virtual_destructor : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Check whether Base is a base class of Derived (fallback: same-type only).
+ * @tparam Base Base type.
+ * @tparam Derived Derived type.
+ */
+template <typename Base, typename Derived>
+struct is_base_of : is_same<remove_cv_t<Base>, remove_cv_t<Derived>> {
+    static constexpr bool value = is_same<remove_cv_t<Base>, remove_cv_t<Derived>>::value;
+};
+
+/**
+ * @brief Underlying type of enumeration T (unavailable without builtins, gap G5-004).
+ * @tparam T Enumeration type.
+ */
+template <typename T>
+struct underlying_type {
+};
+
+/**
+ * @brief Check whether T is a scoped enumeration (fallback: false, see gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_scoped_enum : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Reference-to-temporary binding query (fallback: false, see gap G5-004).
+ * @tparam T Reference type.
+ * @tparam U Referenced type.
+ */
+template <typename T, typename U>
+struct reference_constructs_from_temporary : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Reference temporary conversion query (fallback: false, see gap G5-004).
+ * @tparam T Reference type.
+ * @tparam U Referenced type.
+ */
+template <typename T, typename U>
+struct reference_converts_from_temporary : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Layout compatibility query (fallback: false, see gap G5-004).
+ * @tparam T First type.
+ * @tparam U Second type.
+ */
+template <typename T, typename U>
+struct is_layout_compatible : false_type {
+    static constexpr bool value = false;
+};
+
+/**
+ * @brief Pointer-interconvertible base query (fallback: false, see gap G5-004).
+ * @tparam Base Base type.
+ * @tparam Derived Derived type.
+ */
+template <typename Base, typename Derived>
+struct is_pointer_interconvertible_base_of : false_type {
+    static constexpr bool value = false;
+};
+
+#endif
+
+/// Inline variable helper for is_trivial.
+template <typename T>
+inline constexpr bool is_trivial_v = is_trivial<T>::value;
+
+/// Inline variable helper for is_trivially_copyable.
+template <typename T>
+inline constexpr bool is_trivially_copyable_v = is_trivially_copyable<T>::value;
+
+/// Inline variable helper for is_pod.
+template <typename T>
+inline constexpr bool is_pod_v = is_pod<T>::value;
+
+/// Inline variable helper for is_standard_layout.
+template <typename T>
+inline constexpr bool is_standard_layout_v = is_standard_layout<T>::value;
+
+/// Inline variable helper for is_aggregate.
+template <typename T>
+inline constexpr bool is_aggregate_v = is_aggregate<T>::value;
+
+/// Inline variable helper for is_trivially_constructible.
+template <typename T, typename... Args>
+inline constexpr bool is_trivially_constructible_v = is_trivially_constructible<T, Args...>::value;
+
+/// Inline variable helper for is_trivially_default_constructible.
+template <typename T>
+inline constexpr bool is_trivially_default_constructible_v = is_trivially_default_constructible<T>::value;
+
+/// Inline variable helper for is_trivially_copy_constructible.
+template <typename T>
+inline constexpr bool is_trivially_copy_constructible_v = is_trivially_copy_constructible<T>::value;
+
+/// Inline variable helper for is_trivially_move_constructible.
+template <typename T>
+inline constexpr bool is_trivially_move_constructible_v = is_trivially_move_constructible<T>::value;
+
+/// Inline variable helper for is_trivially_assignable.
+template <typename T, typename U>
+inline constexpr bool is_trivially_assignable_v = is_trivially_assignable<T, U>::value;
+
+/// Inline variable helper for is_trivially_copy_assignable.
+template <typename T>
+inline constexpr bool is_trivially_copy_assignable_v = is_trivially_copy_assignable<T>::value;
+
+/// Inline variable helper for is_trivially_move_assignable.
+template <typename T>
+inline constexpr bool is_trivially_move_assignable_v = is_trivially_move_assignable<T>::value;
+
+/// Inline variable helper for is_trivially_destructible.
+template <typename T>
+inline constexpr bool is_trivially_destructible_v = is_trivially_destructible<T>::value;
+
+/// Inline variable helper for is_empty.
+template <typename T>
+inline constexpr bool is_empty_v = is_empty<T>::value;
+
+/// Inline variable helper for is_polymorphic.
+template <typename T>
+inline constexpr bool is_polymorphic_v = is_polymorphic<T>::value;
+
+/// Inline variable helper for is_abstract.
+template <typename T>
+inline constexpr bool is_abstract_v = is_abstract<T>::value;
+
+/// Inline variable helper for is_final.
+template <typename T>
+inline constexpr bool is_final_v = is_final<T>::value;
+
+/// Inline variable helper for has_virtual_destructor.
+template <typename T>
+inline constexpr bool has_virtual_destructor_v = has_virtual_destructor<T>::value;
+
+/// Inline variable helper for is_base_of.
+template <typename Base, typename Derived>
+inline constexpr bool is_base_of_v = is_base_of<Base, Derived>::value;
+
+/// Alias helper for underlying_type.
+template <typename T>
+using underlying_type_t = typename underlying_type<T>::type;
+
+/// Inline variable helper for is_scoped_enum.
+template <typename T>
+inline constexpr bool is_scoped_enum_v = is_scoped_enum<T>::value;
+
+#if POSIXCC_STDLIB_HAS_TYPE_BUILTINS
+
+/**
+ * @brief Check whether T has unique object representations (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct has_unique_object_representations : __detail::__trait<__has_unique_object_representations(T)> {
+    static constexpr bool value = __has_unique_object_representations(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+#else
+
+/**
+ * @brief Check whether T has unique object representations (fallback: false, gap G5-004).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct has_unique_object_representations : false_type {
+    static constexpr bool value = false;
+};
+
+#endif
+
+/// Inline variable helper for has_unique_object_representations.
+template <typename T>
+inline constexpr bool has_unique_object_representations_v = has_unique_object_representations<T>::value;
+
+/// Inline variable helper for is_implicit_lifetime.
+template <typename T>
+inline constexpr bool is_implicit_lifetime_v = is_implicit_lifetime<T>::value;
+
+/// Inline variable helper for reference_constructs_from_temporary.
+template <typename T, typename U>
+inline constexpr bool reference_constructs_from_temporary_v = reference_constructs_from_temporary<T, U>::value;
+
+/// Inline variable helper for reference_converts_from_temporary.
+template <typename T, typename U>
+inline constexpr bool reference_converts_from_temporary_v = reference_converts_from_temporary<T, U>::value;
+
+/// Inline variable helper for is_layout_compatible.
+template <typename T, typename U>
+inline constexpr bool is_layout_compatible_v = is_layout_compatible<T, U>::value;
+
+/// Inline variable helper for is_pointer_interconvertible_base_of.
+template <typename Base, typename Derived>
+inline constexpr bool is_pointer_interconvertible_base_of_v = is_pointer_interconvertible_base_of<Base, Derived>::value;
+
+/// Inline variable helper for is_within_lifetime.
+template <typename T>
+inline constexpr bool is_within_lifetime_v = is_within_lifetime<T>::value;
+
+// --- invocation ---------------------------------------------------------------------------
+
+namespace __detail {
+
+    /**
+     * @brief Member-object-pointer invocation on a reference or derived reference.
+     * @tparam T Member type.
+     * @tparam C Class type.
+     * @tparam U Object type.
+     */
+    template <typename T, typename C, typename U>
+    auto __invoke_mop(U&& obj, T C::* mp) -> decltype(static_cast<U&&>(obj).*mp);
+
+    /**
+     * @brief Member-object-pointer invocation on a pointer or derived pointer.
+     * @tparam T Member type.
+     * @tparam C Class type.
+     * @tparam U Pointer type.
+     */
+    template <typename T, typename C, typename U>
+    auto __invoke_mop(U* ptr, T C::* mp) -> decltype(ptr->*mp);
+
+    /**
+     * @brief Member-function-pointer invocation on a reference.
+     * @tparam R Return type.
+     * @tparam C Class type.
+     * @tparam Ps Parameter types.
+     * @tparam U Object type.
+     * @tparam As Argument types.
+     */
+    template <typename R, typename C, typename... Ps, typename U, typename... As>
+    auto __invoke_mfp(U&& obj, R (C::*mp)(Ps...), As&&... args)
+        -> decltype((static_cast<U&&>(obj).*mp)(static_cast<As&&>(args)...));
+
+    /**
+     * @brief Member-function-pointer invocation on a pointer.
+     * @tparam R Return type.
+     * @tparam C Class type.
+     * @tparam Ps Parameter types.
+     * @tparam U Pointer type.
+     * @tparam As Argument types.
+     */
+    template <typename R, typename C, typename... Ps, typename U, typename... As>
+    auto __invoke_mfp(U* ptr, R (C::*mp)(Ps...), As&&... args)
+        -> decltype((ptr->*mp)(static_cast<As&&>(args)...));
+
+    /**
+     * @brief Compute the invocation result for a non-member-pointer callable.
+     * @tparam F Callable type.
+     * @tparam Args Argument types.
+     */
+    template <typename F, typename... Args>
+    struct __invoke_regular {
+    private:
+        template <typename G, typename... As>
+        static auto test(int) -> decltype(declval<G>()(declval<As>()...));
+        template <typename G, typename... As>
+        static auto test(...) -> void;
+
+    public:
+        using type = decltype(test<F, Args...>(0)); ///< Result of the call expression.
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Compute the result of invoking F with Args...
+ *
+ * Handles regular callables, member object pointers, and member function
+ * pointers [ISO/IEC 14882:2024 §21.3.8.3].
+ * @tparam F Callable type.
+ * @tparam Args Argument types.
+ */
+template <typename F, typename... Args>
+struct invoke_result {
+private:
+    template <typename G, typename... As>
+    static auto test(int) -> decltype(declval<G>()(declval<As>()...));
+    template <typename G, typename... As>
+    static auto test(...) -> void;
+
+public:
+    using type = decltype(test<F, Args...>(0)); ///< Result of the invocation.
+};
+
+/**
+ * @brief Invocation result for a member object pointer T C::*.
+ * @tparam T Member type.
+ * @tparam C Class type.
+ * @tparam U Object type (class, reference, or pointer).
+ */
+template <typename T, typename C, typename U, typename... Rest>
+struct invoke_result<T C::*, U, Rest...> {
+    static_assert(sizeof...(Rest) == 0, "member object pointer takes exactly one object argument");
+    using type = decltype(__detail::__invoke_mop(declval<U>(), declval<T C::*>())); ///< Member access result.
+};
+
+// [gap G5-011] posixcc cannot match partial specializations on member function
+// pointer types R (C::*)(Ps...); host path only.
+#if !defined(__POSIXCC__)
+/**
+ * @brief Invocation result for a member function pointer R (C::*)(Ps...).
+ * @tparam R Return type.
+ * @tparam C Class type.
+ * @tparam Ps Parameter types.
+ * @tparam U Object type (class, reference, or pointer).
+ * @tparam As Argument types.
+ */
+template <typename R, typename C, typename... Ps, typename U, typename... As>
+struct invoke_result<R (C::*)(Ps...), U, As...> {
+    using type = decltype(__detail::__invoke_mfp(declval<U>(), declval<R (C::*)(Ps...)>(), declval<As>()...)); ///< Call result.
+};
+#endif
+
+/// Alias helper for invoke_result.
+template <typename F, typename... Args>
+using invoke_result_t = typename invoke_result<F, Args...>::type;
+
+namespace __detail {
+
+    /**
+     * @brief True when the invocation expression itself is well-formed, covering
+     *        regular callables and member pointers [ISO/IEC 14882:2024 §21.3.8.2].
+     * @tparam F Callable type.
+     * @tparam Args Argument types.
+     */
+    template <typename F, typename... Args>
+    concept __invocable_expr = requires { declval<F>()(declval<Args>()...); }
+        || (is_member_object_pointer_v<F> && sizeof...(Args) == 1 && requires { __invoke_mop(declval<Args>()..., declval<F>()); })
+        || (is_member_function_pointer_v<F> && requires { __invoke_mfp(declval<Args>()..., declval<F>()); });
+
+} // namespace __detail
+
+/**
+ * @brief Check whether F is invocable with Args...
+ * @tparam F Callable type.
+ * @tparam Args Argument types.
+ */
+template <typename F, typename... Args>
+struct is_invocable : __detail::__trait<__detail::__invocable_expr<F, Args...>> {
+    static constexpr bool value = __detail::__invocable_expr<F, Args...>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_invocable.
+template <typename F, typename... Args>
+inline constexpr bool is_invocable_v = is_invocable<F, Args...>::value;
+
+/**
+ * @brief Check whether F is invocable with Args... and the result converts to R.
+ * @tparam R Expected result type.
+ * @tparam F Callable type.
+ * @tparam Args Argument types.
+ */
+namespace __detail {
+
+    /**
+     * @brief Lazy invocable-with-result evaluation: invoke_result is only
+     *        instantiated when F is actually invocable.
+     * @tparam R Expected result type.
+     * @tparam F Callable type.
+     * @tparam Invocable Whether F is invocable with Args...
+     * @tparam Args Argument types.
+     */
+    template <typename R, typename F, bool Invocable, typename... Args>
+    struct is_invocable_r_impl : __detail::__trait<is_convertible_v<typename invoke_result<F, Args...>::type, R>> {
+        static constexpr bool value = is_convertible_v<typename invoke_result<F, Args...>::type, R>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    };
+
+    /**
+     * @brief Specialization for non-invocable F.
+     * @tparam R Expected result type.
+     * @tparam F Callable type.
+     * @tparam Args Argument types.
+     */
+    template <typename R, typename F, typename... Args>
+    struct is_invocable_r_impl<R, F, false, Args...> : false_type {
+        static constexpr bool value = false;
+    };
+
+    /**
+     * @brief Lazy nothrow-invocable-with-result evaluation.
+     * @tparam R Expected result type.
+     * @tparam F Callable type.
+     * @tparam NothrowInvocable Whether F is nothrow-invocable.
+     * @tparam Args Argument types.
+     */
+    template <typename R, typename F, bool NothrowInvocable, typename... Args>
+    struct is_nothrow_invocable_r_impl : __detail::__trait<is_convertible_v<typename invoke_result<F, Args...>::type, R>> {
+        static constexpr bool value = is_convertible_v<typename invoke_result<F, Args...>::type, R>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    };
+
+    /**
+     * @brief Specialization for non-nothrow-invocable F.
+     * @tparam R Expected result type.
+     * @tparam F Callable type.
+     * @tparam Args Argument types.
+     */
+    template <typename R, typename F, typename... Args>
+    struct is_nothrow_invocable_r_impl<R, F, false, Args...> : false_type {
+        static constexpr bool value = false;
+    };
+
+} // namespace __detail
+
+template <typename R, typename F, typename... Args>
+struct is_invocable_r : __detail::is_invocable_r_impl<R, F, is_invocable_v<F, Args...>, Args...> {
+    static constexpr bool value = __detail::is_invocable_r_impl<R, F, is_invocable_v<F, Args...>, Args...>::value;
+};
+
+/// Inline variable helper for is_invocable_r.
+template <typename R, typename F, typename... Args>
+inline constexpr bool is_invocable_r_v = is_invocable_r<R, F, Args...>::value;
+
+/**
+ * @brief Check whether invoking F with Args... is non-throwing.
+ * @tparam F Callable type.
+ * @tparam Args Argument types.
+ */
+namespace __detail {
+
+    /**
+     * @brief Lazy nothrow-invocable evaluation: the noexcept operand is only
+     *        instantiated when F is invocable with Args....
+     * @tparam F Callable type.
+     * @tparam Invocable Whether F is invocable.
+     * @tparam Args Argument types.
+     */
+    template <typename F, bool Invocable, typename... Args>
+    struct is_nothrow_invocable_impl : __detail::__trait<__noexcept_invoke<F, Args...>()> {
+        static constexpr bool value = __noexcept_invoke<F, Args...>(); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    };
+
+    /**
+     * @brief Specialization for non-invocable F.
+     * @tparam F Callable type.
+     * @tparam Args Argument types.
+     */
+    template <typename F, typename... Args>
+    struct is_nothrow_invocable_impl<F, false, Args...> : false_type {
+        static constexpr bool value = false;
+    };
+
+} // namespace __detail
+
+template <typename F, typename... Args>
+struct is_nothrow_invocable : __detail::is_nothrow_invocable_impl<F, is_invocable_v<F, Args...>, Args...> {
+    static constexpr bool value = __detail::is_nothrow_invocable_impl<F, is_invocable_v<F, Args...>, Args...>::value;
+};
+
+/// Inline variable helper for is_nothrow_invocable.
+template <typename F, typename... Args>
+inline constexpr bool is_nothrow_invocable_v = is_nothrow_invocable<F, Args...>::value;
+
+/**
+ * @brief Check whether invoking F with Args... is non-throwing and yields R.
+ * @tparam R Expected result type.
+ * @tparam F Callable type.
+ * @tparam Args Argument types.
+ */
+template <typename R, typename F, typename... Args>
+struct is_nothrow_invocable_r
+    : __detail::is_nothrow_invocable_r_impl<R, F, is_nothrow_invocable_v<F, Args...>, Args...> {
+    static constexpr bool value = __detail::is_nothrow_invocable_r_impl<R, F, is_nothrow_invocable_v<F, Args...>, Args...>::value;
+};
+
+/// Inline variable helper for is_nothrow_invocable_r.
+template <typename R, typename F, typename... Args>
+inline constexpr bool is_nothrow_invocable_r_v = is_nothrow_invocable_r<R, F, Args...>::value;
+
+// --- common type / common reference ------------------------------------------------------------
+
+/**
+ * @brief Compute the common type of a type list.
+ * @tparam Ts Type list.
+ */
+template <typename... Ts>
+struct common_type {
+};
+
+/**
+ * @brief Common type of a single type.
+ * @tparam T The type.
+ */
+template <typename T>
+struct common_type<T> {
+    using type = decay_t<T>; ///< Decayed type.
+};
+
+namespace __detail {
+
+    /**
+     * @brief SFINAE-friendly two-type common type computation.
+     * @tparam T First type.
+     * @tparam U Second type.
+     * @tparam void SFINAE tag.
+     */
+    template <typename T, typename U, typename = void>
+    struct __common_type2 {
+    };
+
+    /**
+     * @brief Specialization exposing the conditional-operator common type.
+     * @tparam T First type.
+     * @tparam U Second type.
+     */
+    template <typename T, typename U>
+    struct __common_type2<T, U, void_t<decltype(false ? declval<T>() : declval<U>())>> {
+        using type = decay_t<decltype(false ? declval<T>() : declval<U>())>; ///< Common decayed type.
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Compute the common type of T and U (SFINAE-friendly: no member type
+ *        when the conditional operator is ill-formed).
+ * @tparam T First type.
+ * @tparam U Second type.
+ */
+template <typename T, typename U>
+struct common_type<T, U> : __detail::__common_type2<T, U> {
+};
+
+/**
+ * @brief Recursive common type of two or more types.
+ * @tparam T First type.
+ * @tparam U Second type.
+ * @tparam Rest Remaining types.
+ */
+template <typename T, typename U, typename... Rest>
+struct common_type<T, U, Rest...> {
+    using type = typename common_type<typename common_type<T, U>::type, Rest...>::type; ///< Recursively reduced common type.
+};
+
+/// Alias helper for common_type.
+template <typename... Ts>
+using common_type_t = typename common_type<Ts...>::type;
+
+namespace __detail {
+
+    /**
+     * @brief Common reference of two lvalue references: an lvalue reference to the
+     *        common type of the referenced types when convertible [ISO §21.3.8.6].
+     * @tparam T First referenced type.
+     * @tparam U Second referenced type.
+     * @tparam void SFINAE tag.
+     */
+    template <typename T, typename U, typename = void>
+    struct __common_ref_lvalue {
+    };
+
+    /**
+     * @brief Specialization for convertible referenced types.
+     * @tparam T First referenced type.
+     * @tparam U Second referenced type.
+     */
+    template <typename T, typename U>
+    struct __common_ref_lvalue<T, U, void_t<add_lvalue_reference_t<common_type_t<T, U>>>>
+        : enable_if<is_convertible_v<add_lvalue_reference_t<T>, add_lvalue_reference_t<common_type_t<T, U>>> && is_convertible_v<add_lvalue_reference_t<U>, add_lvalue_reference_t<common_type_t<T, U>>>, add_lvalue_reference_t<common_type_t<T, U>>> {
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Compute a common reference type of T and U.
+ * @tparam T First type.
+ * @tparam U Second type.
+ */
+template <typename T, typename U>
+struct common_reference {
+    using type = common_type_t<T, U>; ///< Fallback to the common type.
+};
+
+/**
+ * @brief Common reference of identical lvalue reference types.
+ * @tparam T Referenced type.
+ * @tparam U Referenced type.
+ */
+template <typename T, typename U>
+    requires is_same_v<T&, U&>
+struct common_reference<T&, U&> {
+    using type = T&; ///< Shared lvalue reference type.
+};
+
+/**
+ * @brief Common reference of two lvalue references.
+ * @tparam T First referenced type.
+ * @tparam U Second referenced type.
+ */
+template <typename T, typename U>
+struct common_reference<T&, U&> : __detail::__common_ref_lvalue<T, U> {
+};
+
+/// Alias helper for common_reference.
+template <typename... Ts>
+using common_reference_t = typename common_reference<Ts...>::type;
+
+// --- unwrap helpers ----------------------------------------------------------------------------
+
+/// Forward declaration of the reference wrapper declared in <functional>.
+template <typename T>
+class reference_wrapper;
+
+/**
+ * @brief Expose the type wrapped by a reference_wrapper-like type.
+ * @tparam T Wrapped type.
+ */
+template <typename T>
+struct unwrap_reference {
+    using type = T; ///< Unwrapped type.
+};
+
+/**
+ * @brief Unwrap a reference_wrapper specialization.
+ * @tparam T Wrapped type.
+ */
+template <typename T>
+struct unwrap_reference<reference_wrapper<T>> {
+    using type = T&; ///< Referenced type.
+};
+
+/// Alias helper for unwrap_reference.
+template <typename T>
+using unwrap_reference_t = typename unwrap_reference<T>::type;
+
+/**
+ * @brief Decay and unwrap a possibly wrapped type.
+ * @tparam T Source type.
+ */
+template <typename T>
+struct unwrap_ref_decay {
+    using type = unwrap_reference_t<decay_t<T>>; ///< Decayed unwrapped type.
+};
+
+/// Alias helper for unwrap_ref_decay.
+template <typename T>
+using unwrap_ref_decay_t = typename unwrap_ref_decay<T>::type;
+
+// --- swappability --------------------------------------------------------------------------------
+
+/**
+ * @brief Check whether values of type T can be swapped.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+    struct is_swappable : __detail::__trait < requires(T& a, T& b) {
+    swap(a, b);
+}>
+{
+    static constexpr bool value = requires(T& a, T& b) { swap(a, b); }; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_swappable.
+template <typename T>
+inline constexpr bool is_swappable_v = is_swappable<T>::value;
+
+/**
+ * @brief Check whether T and U values can be swapped with each other.
+ * @tparam T First type.
+ * @tparam U Second type.
+ */
+template <typename T, typename U>
+    struct is_swappable_with
+    : __detail::__trait
+      < requires {
+    swap(declval<T>(), declval<U>());
+} && requires { swap(declval<U>(), declval<T>()); }>
+{
+    static constexpr bool value = requires { swap(declval<T>(), declval<U>()); } && requires { swap(declval<U>(), declval<T>()); }; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/// Inline variable helper for is_swappable_with.
+template <typename T, typename U>
+inline constexpr bool is_swappable_with_v = is_swappable_with<T, U>::value;
+
+/**
+ * @brief Check whether T and U values can be swapped without throwing.
+ * @tparam T First type.
+ * @tparam U Second type.
+ */
+namespace __detail {
+
+    /**
+     * @brief Lazy nothrow-swappable-with evaluation (noexcept operand only
+     *        instantiated when the swap is well-formed).
+     * @tparam T First type.
+     * @tparam U Second type.
+     * @tparam Swappable Whether the swap is well-formed.
+     */
+    template <typename T, typename U, bool Swappable>
+    struct is_nothrow_swappable_with_impl
+        : __trait<true /* [gap G5-009] */> {
+        static constexpr bool value = true /* [gap G5-009] */;
+    };
+
+    /**
+     * @brief Specialization for non-swappable types.
+     * @tparam T First type.
+     * @tparam U Second type.
+     */
+    template <typename T, typename U>
+    struct is_nothrow_swappable_with_impl<T, U, false> : false_type {
+        static constexpr bool value = false;
+    };
+
+} // namespace __detail
+
+template <typename T, typename U>
+struct is_nothrow_swappable_with
+    : __detail::is_nothrow_swappable_with_impl<T, U, is_swappable_with_v<T, U>> {
+    static constexpr bool value = __detail::is_nothrow_swappable_with_impl<T, U, is_swappable_with_v<T, U>>::value;
+};
+
+/// Inline variable helper for is_nothrow_swappable_with.
+template <typename T, typename U>
+inline constexpr bool is_nothrow_swappable_with_v = is_nothrow_swappable_with<T, U>::value;
+
+/**
+ * @brief Check whether values of type T can be swapped without throwing.
+ * @tparam T Candidate type.
+ */
+namespace __detail {
+
+    /**
+     * @brief Lazy nothrow-swappable evaluation.
+     * @tparam T Candidate type.
+     * @tparam Swappable Whether swap is well-formed.
+     */
+    template <typename T, bool Swappable>
+    struct is_nothrow_swappable_impl : __trait<true /* [gap G5-009] */> {
+        static constexpr bool value = true /* [gap G5-009] */;
+    };
+
+    /**
+     * @brief Specialization for non-swappable types.
+     * @tparam T Candidate type.
+     */
+    template <typename T>
+    struct is_nothrow_swappable_impl<T, false> : false_type {
+        static constexpr bool value = false;
+    };
+
+} // namespace __detail
+
+template <typename T>
+struct is_nothrow_swappable : __detail::is_nothrow_swappable_impl<T, is_swappable_v<T>> {
+    static constexpr bool value = __detail::is_nothrow_swappable_impl<T, is_swappable_v<T>>::value;
+};
+
+/// Inline variable helper for is_nothrow_swappable.
+template <typename T>
+inline constexpr bool is_nothrow_swappable_v = is_nothrow_swappable<T>::value;
+
+// --- constant evaluation ------------------------------------------------------------------------
+
+/**
+ * @brief Check whether the current evaluation is a constant expression.
+ * @return True during constant evaluation.
+ */
+// [gap G5-019] posixcc emits this inline function with an exception landing pad
+// in freestanding mode, breaking kernel links; it is omitted on the posixcc path.
+#if !defined(__POSIXCC__)
+#if POSIXCC_STDLIB_HAS_TYPE_BUILTINS
+inline constexpr bool is_constant_evaluated() noexcept
+{
+    return __builtin_is_constant_evaluated();
+}
+#else
+// [gap G5-004] no __builtin_is_constant_evaluated; report false.
+inline constexpr bool is_constant_evaluated() noexcept
+{
+    return false;
+}
+#endif
+#endif
 
 } // namespace std

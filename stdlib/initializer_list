@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstddef>
+#include <version>
 
 // [ISO/IEC 14882:2024 §17.10] Initializer list support header.
 

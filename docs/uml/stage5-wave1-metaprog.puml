@@ -1,0 +1,74 @@
+@startuml stage5-wave1-metaprog
+title Phase 5.1b: Metaprogramming headers (<type_traits>, <concepts>, <compare>, <version>, <stdfloat>)
+
+package "stdlib/__detail (Phase 5.0)" {
+    class "__config.hpp" as Config {
+        +POSIXCC_STDLIB_HAS_TYPE_BUILTINS
+        +POSIXCC_STDLIB_HAS_BUILTIN_ADDRESSOF
+    }
+    class "__type_traits_core.hpp" as TTCore {
+        +integral_constant<T, v>
+        +bool_constant<B>
+        +is_same<T, U>
+        +enable_if<B, T>
+        +void_t<Ts...>
+        +declval<T>()
+    }
+}
+
+package "stdlib public (namespace std)" {
+    class "<type_traits>" as TT {
+        +is_integral/is_floating_point/is_arithmetic
+        +is_class/is_union/is_enum/is_function
+        +is_pointer/is_reference/is_member_pointer family
+        +is_array/rank/extent/remove_extent(s)
+        +is_constructible/is_assignable/is_convertible/is_destructible
+        +is_nothrow_* family
+        +is_trivial*/is_standard_layout/is_aggregate/is_empty family
+        +is_base_of/underlying_type/is_scoped_enum
+        +invoke_result/is_invocable(_r)/is_nothrow_invocable(_r)
+        +common_type/common_reference
+        +decay/remove_*/add_*/alignment_of
+        +conjunction/disjunction/negation
+        +unwrap_ref_decay/is_swappable(_with)
+        +is_constant_evaluated()
+        +_v / _t aliases for every trait
+    }
+    class "<concepts>" as Concepts {
+        +same_as/derived_from/convertible_to
+        +integral/signed_integral/unsigned_integral/floating_point
+        +common_with/common_reference_with
+        +assignable_from/swappable(_with)/destructible
+        +constructible_from/default_initializable
+        +move_constructible/copy_constructible
+        +boolean_testable/equality_comparable(_with)
+        +totally_ordered(_with)/three_way_comparable(_with)
+        +movable/copyable/semiregular/regular
+        +invocable/regular_invocable/predicate/relation
+        +equivalence_relation/strict_weak_order
+    }
+    class "<compare>" as Compare {
+        +partial_ordering/weak_ordering/strong_ordering
+        +strong->weak->partial implicit conversions
+        +compare_three_way CPO
+        +compare_three_way_result<T, U>
+        +strong_order/weak_order/partial_order CPOs
+        +common_comparison_category
+        +is_eq/is_neq/is_lt/is_lteq/is_gt/is_gteq
+    }
+    class "<version>" as Version {
+        +__cpp_lib_* feature-test macros
+    }
+    class "<stdfloat>" as Stdfloat {
+        +float16_t/float32_t/float64_t/float128_t/bfloat16_t
+        guarded by __STDCPP_FLOAT*_T__ macros
+    }
+}
+
+TT --> Config : builtin probes (gap G5-004 fallbacks)
+TT --> TTCore : re-exports core primitives into std
+Concepts --> TT : uses _v traits
+Concepts --> "<utility>" : forward/swap in requires-expressions
+Compare --> Concepts : same_as in CPO constraints
+Stdfloat --> Config : feature-macro guards
+@enduml

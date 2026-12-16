@@ -31,6 +31,33 @@
 #define POSIXCC_STDLIB_HAS_BUILTIN_ADDRESSOF 0
 #endif
 
+/// Non-zero when the compiler provides the core __is_* type-trait builtin family
+/// plus __underlying_type, __builtin_is_constant_evaluated, and
+/// __builtin_is_implicit_lifetime. posixcc implements none of these yet
+/// [gap G5-004], so <type_traits> falls back to pure C++23 definitions there.
+/// __is_convertible_to and __builtin_is_within_lifetime are probed separately
+/// because GCC 16 lacks them while providing everything else.
+#if !defined(__POSIXCC__) && defined(__has_builtin)
+#if __has_builtin(__is_class) && __has_builtin(__is_enum) && __has_builtin(__underlying_type) && __has_builtin(__builtin_is_constant_evaluated) && __has_builtin(__builtin_is_implicit_lifetime)
+#define POSIXCC_STDLIB_HAS_TYPE_BUILTINS 1
+#endif
+#if __has_builtin(__is_convertible_to)
+#define POSIXCC_STDLIB_HAS_IS_CONVERTIBLE_TO 1
+#endif
+#if __has_builtin(__builtin_is_within_lifetime)
+#define POSIXCC_STDLIB_HAS_IS_WITHIN_LIFETIME 1
+#endif
+#endif
+#ifndef POSIXCC_STDLIB_HAS_TYPE_BUILTINS
+#define POSIXCC_STDLIB_HAS_TYPE_BUILTINS 0
+#endif
+#ifndef POSIXCC_STDLIB_HAS_IS_CONVERTIBLE_TO
+#define POSIXCC_STDLIB_HAS_IS_CONVERTIBLE_TO 0
+#endif
+#ifndef POSIXCC_STDLIB_HAS_IS_WITHIN_LIFETIME
+#define POSIXCC_STDLIB_HAS_IS_WITHIN_LIFETIME 0
+#endif
+
 /// Empty-argument attribute macro used by empty-base and empty-member optimization.
 #if defined(__has_cpp_attribute)
 #if __has_cpp_attribute(no_unique_address)

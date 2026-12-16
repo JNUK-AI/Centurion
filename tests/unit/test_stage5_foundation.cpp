@@ -60,7 +60,7 @@ int testTypeTransforms()
     static_assert(std::is_same_v<__detail::remove_cv_t<const volatile int>, int>);
     static_assert(std::is_same_v<__detail::remove_cvref_t<const int&>, int>);
     static_assert(std::is_same_v<__detail::add_rvalue_reference_t<int>, int&&>);
-    static_assert(std::is_same_v<__detail::add_rvalue_reference_t<int&>, int&&>);
+    static_assert(std::is_same_v<__detail::add_rvalue_reference_t<int&>, int&>);
     static_assert(std::is_same_v<__detail::add_rvalue_reference_t<void>, void>);
     static_assert(std::is_same_v<__detail::type_identity_t<char>, char>);
     return 0;

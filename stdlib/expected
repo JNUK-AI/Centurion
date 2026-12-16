@@ -5,6 +5,7 @@
 #pragma once
 
 #include <utility>
+#include <version>
 
 // [ISO/IEC 14882:2024 §22.8] Expected value-or-error vocabulary type.
 

@@ -227,6 +227,12 @@ add_executable(test_stage5_foundation tests/unit/test_stage5_foundation.cpp)
 target_link_libraries(test_stage5_foundation PRIVATE compiler_options)
 add_test(NAME unit.stage5_foundation COMMAND test_stage5_foundation)
 
+add_executable(test_stage5_metaprog tests/unit/test_stage5_metaprog.cpp)
+# Compiled against the sovereign stdlib only so std:: definitions never
+# collide with the host C++ library pulled in by other unit tests.
+target_compile_options(test_stage5_metaprog PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
+add_test(NAME unit.stage5_metaprog COMMAND test_stage5_metaprog)
+
 add_executable(test_coverage_boost tests/unit/test_coverage_boost.cpp)
 target_link_libraries(test_coverage_boost PRIVATE compiler_driver)
 add_test(NAME unit.coverage_boost COMMAND test_coverage_boost)

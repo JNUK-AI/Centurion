@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstddef>
+#include <version>
 #include <cstdint>
 
 // [ISO/IEC 14882:2024 §24.7.2] Contiguous non-owning sequence view std::span.
