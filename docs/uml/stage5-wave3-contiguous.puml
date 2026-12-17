@@ -1,0 +1,64 @@
+@startuml stage5-wave3-contiguous
+title Phase 5.3b: <array> + <vector> + <span> + <mdspan> (contiguous containers & views)
+
+package "stdlib existing (deps 5.2c/5.2e)" {
+    class "<memory>" as Mem {
+        +allocator<T>, allocator_traits, construct_at/destroy_at, uninitialized_*
+    }
+    class "<ranges>" as Rng {
+        +range concepts, subrange, ref_view, view_interface, enable_borrowed_range/view
+    }
+    class "<iterator>" as It {
+        +contiguous_iterator, reverse_iterator, counted_iterator
+    }
+}
+
+package "<array> completion" {
+    class "array<T,N>" as Arr {
+        +constexpr element access, fill, swap, to_array, get<I>, tuple_size/tuple_element, operator<=>
+    }
+}
+
+package "<vector> completion" {
+    class "vector<T,Alloc>" as Vec {
+        +full ctors (range/init-list/count), assign, insert/erase, emplace_back
+        +push/pop, reserve/resize/shrink, swap, comparisons, at
+        +POCCA/POCMA/POCS via allocator_traits
+    }
+    class "vector<bool,Alloc>" as VBool {
+        +bit-packed storage, reference proxy, flip, swap
+    }
+}
+
+package "<span> completion" {
+    class "span<T,Extent>" as Span {
+        +static/dynamic extent, first/last/subspan, as_bytes/as_writable_bytes
+        +enable_borrowed_range/enable_view = true, range ctors
+    }
+}
+
+package "<mdspan> (new)" {
+    class "extents<IndexType, Exts...>" as Ext {
+        +rank, extent(i), size, static/dynamic extents
+    }
+    class "dextents / dyn rank" as DExt {
+    }
+    class "layout_left / layout_right / layout_stride" as Lay {
+        +mapping<Extents>: operator()(indices...) -> offset
+    }
+    class "default_accessor<T>" as Acc {
+        +access(p, i), offset
+    }
+    class "mdspan<T,Extents,LayoutPolicy,Accessor>" as Md {
+        +data_handle, extents, mapping, accessor, operator(), submdspan
+    }
+    class "full_extent_t / submdspan" as Sub {
+    }
+}
+
+Vec --> Mem
+Span --> Rng
+Md --> Ext
+Md --> Lay
+Lay --> Ext
+@enduml

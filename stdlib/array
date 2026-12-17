@@ -4,7 +4,13 @@
  */
 #pragma once
 
+// [gap G5-039] posixcc emits exception-runtime refs for <compare> comparison categories in freestanding TUs.
+#if !defined(__POSIXCC__)
+#include <compare>
+#endif
 #include <cstddef>
+#include <tuple>
+#include <utility>
 #include <version>
 
 // [ISO/IEC 14882:2024 §24.3.7] Class template array.
@@ -129,6 +135,28 @@ struct array {
     {
         return elems_[N - 1UL];
     }
+
+    /**
+     * @brief Assign value to every element.
+     * @param value Fill value.
+     */
+    constexpr void fill(const T& value)
+    {
+        for (size_t i = 0; i < N; ++i) {
+            elems_[i] = value;
+        }
+    }
+
+    /**
+     * @brief Swap contents with another array.
+     * @param other Other array.
+     */
+    constexpr void swap(array& other) noexcept
+    {
+        for (size_t i = 0; i < N; ++i) {
+            std::swap(elems_[i], other.elems_[i]);
+        }
+    }
 };
 
 /**
@@ -138,5 +166,170 @@ struct array {
  */
 template <typename T, typename... U>
 array(T, U...) -> array<T, 1 + sizeof...(U)>;
+// [ISO/IEC 14882:2024 §24.3.7] array free functions and tuple interface.
+
+/**
+ * @brief Return reference to element I of an array.
+ * @tparam I Index.
+ * @tparam T Element type.
+ * @tparam N Extent.
+ * @param a Array.
+ * @return Reference to a[I].
+ */
+template <size_t I, typename T, size_t N>
+constexpr T& get(array<T, N>& a) noexcept
+{
+    return a.elems_[I];
+}
+
+/**
+ * @brief Return const reference to element I of an array.
+ * @tparam I Index.
+ * @tparam T Element type.
+ * @tparam N Extent.
+ * @param a Array.
+ * @return Const reference to a[I].
+ */
+template <size_t I, typename T, size_t N>
+constexpr const T& get(const array<T, N>& a) noexcept
+{
+    return a.elems_[I];
+}
+
+/**
+ * @brief Return rvalue reference to element I of an array rvalue.
+ * @tparam I Index.
+ * @tparam T Element type.
+ * @tparam N Extent.
+ * @param a Array rvalue.
+ * @return Rvalue reference to a[I].
+ */
+template <size_t I, typename T, size_t N>
+constexpr T&& get(array<T, N>&& a) noexcept
+{
+    return static_cast<T&&>(a.elems_[I]);
+}
+
+/**
+ * @brief Fill every element of the array with value.
+ * @tparam T Element type.
+ * @tparam N Extent.
+ * @param a Array to fill.
+ * @param value Fill value.
+ */
+template <typename T, size_t N>
+constexpr void fill(array<T, N>& a, const T& value)
+{
+    for (size_t i = 0; i < N; ++i) {
+        a.elems_[i] = value;
+    }
+}
+
+// fill is also a member; provide the member via a non-member only when missing.
+// (array has no fill member; add one through a member function below.)
+
+/**
+ * @brief Swap the contents of two arrays.
+ * @tparam T Element type.
+ * @tparam N Extent.
+ * @param a First array.
+ * @param b Second array.
+ */
+template <typename T, size_t N>
+constexpr void swap(array<T, N>& a, array<T, N>& b) noexcept
+{
+    for (size_t i = 0; i < N; ++i) {
+        std::swap(a.elems_[i], b.elems_[i]);
+    }
+}
+
+/**
+ * @brief Three-way compare two arrays lexicographically.
+ * @tparam T Element type.
+ * @tparam N Extent.
+ * @param a First array.
+ * @param b Second array.
+ * @return Ordering of a vs b.
+ */
+#if !defined(__POSIXCC__)
+template <typename T, size_t N>
+constexpr auto operator<=>(const array<T, N>& a, const array<T, N>& b)
+{
+    for (size_t i = 0; i < N; ++i) {
+        if (a.elems_[i] < b.elems_[i]) {
+            return std::strong_ordering::less;
+        }
+        if (b.elems_[i] < a.elems_[i]) {
+            return std::strong_ordering::greater;
+        }
+    }
+    return std::strong_ordering::equal;
+}
+#endif
+
+/**
+ * @brief Equality of two arrays.
+ * @tparam T Element type.
+ * @tparam N Extent.
+ * @param a First array.
+ * @param b Second array.
+ * @return True when all elements compare equal.
+ */
+template <typename T, size_t N>
+constexpr bool operator==(const array<T, N>& a, const array<T, N>& b)
+{
+    for (size_t i = 0; i < N; ++i) {
+        if (!(a.elems_[i] == b.elems_[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+template <typename T, size_t N>
+constexpr array<T, N> to_array(const T (&a)[N])
+{
+    array<T, N> out { };
+    for (size_t i = 0; i < N; ++i) {
+        out.elems_[i] = a[i];
+    }
+    return out;
+}
+
+/**
+ * @brief Create a std::array from a C array rvalue (moves elements).
+ * @tparam T Element type.
+ * @tparam N Extent.
+ * @param a C array rvalue.
+ * @return std::array<T, N> with moved elements.
+ */
+template <typename T, size_t N>
+constexpr array<T, N> to_array(T (&&a)[N])
+{
+    array<T, N> out { };
+    for (size_t i = 0; i < N; ++i) {
+        out.elems_[i] = static_cast<T&&>(a[i]);
+    }
+    return out;
+}
+/**
+ * @brief std::tuple_size specialization for std::array.
+ * @tparam T Element type.
+ * @tparam N Extent.
+ */
+template <typename T, size_t N>
+struct tuple_size<array<T, N>> : integral_constant<size_t, N> {
+};
+
+/**
+ * @brief std::tuple_element specialization for std::array.
+ * @tparam I Index.
+ * @tparam T Element type.
+ * @tparam N Extent.
+ */
+template <size_t I, typename T, size_t N>
+struct tuple_element<I, array<T, N>> {
+    using type = T; ///< Element type.
+};
 
 } // namespace std

@@ -842,7 +842,14 @@ struct allocator {
             return nullptr;
         }
         if consteval {
+#if !defined(__POSIXCC__)
+            // Raw storage: element lifetimes are started by construct_at,
+            // so plain new T[] (which would start them) is wrong here.
+            return static_cast<T*>(::operator new(count * sizeof(T)));
+#else
+            // [gap G5-026] posixcc cannot call ::operator new directly
             return new T[count];
+#endif
         } else {
             return static_cast<T*>(std::calloc(count, sizeof(T)));
         }
@@ -853,9 +860,10 @@ struct allocator {
      * @param count Minimum number of elements.
      * @return Allocated storage and the count actually reserved.
      */
-    constexpr auto allocate_at_least(size_t count) -> decltype(allocate(count))
+    // [gap G5-038] posixcc rejects a trailing `decltype(allocate(count))` self-reference on instantiation.
+    constexpr inline T* allocate_at_least(size_t count)
     {
-        return allocate(count);
+        return this->allocate(count);
     }
 
     /**
@@ -870,7 +878,11 @@ struct allocator {
             return;
         }
         if consteval {
+#if !defined(__POSIXCC__)
+            ::operator delete(ptr);
+#else
             delete[] ptr;
+#endif
         } else {
             std::free(ptr);
         }

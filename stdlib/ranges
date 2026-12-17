@@ -192,9 +192,9 @@ namespace ranges {
          */
         struct __cdata_fn {
             template <typename R>
-            constexpr auto operator()(const R& r) const -> decltype(std::ranges::data(r))
+            constexpr auto operator()(const R& r) const -> decltype(std::data(r))
             {
-                return std::ranges::data(r);
+                return std::data(r);
             }
         };
 
@@ -405,7 +405,8 @@ namespace ranges {
      * @tparam S Sentinel type.
      * @tparam K Size hint: sized (with size) or unsized.
      */
-    template <typename I, typename S = I, size_t K = dynamic_extent>
+    // [gap G5-037] posixcc cannot use the `dynamic_extent` variable as a default NTTP; use the cast literal.
+    template <typename I, typename S = I, size_t K = static_cast<size_t>(-1)>
     struct subrange;
     /**
      * @brief subrange iterators outlive the subrange object.
@@ -417,6 +418,24 @@ namespace ranges {
     // [gap G5-033] posixcc rejects variable-template partial specializations here
     template <typename I, typename S, size_t K>
     inline constexpr bool enable_borrowed_range<subrange<I, S, K>> = true;
+#endif
+
+#if !defined(__POSIXCC__)
+    /**
+     * @brief span iterators outlive the span object.
+     * @tparam T Element type.
+     * @tparam E Extent.
+     */
+    template <typename T, size_t E>
+    inline constexpr bool enable_borrowed_range<span<T, E>> = true;
+
+    /**
+     * @brief span is a view.
+     * @tparam T Element type.
+     * @tparam E Extent.
+     */
+    template <typename T, size_t E>
+    inline constexpr bool enable_view<span<T, E>> = true;
 #endif
 
     /**

@@ -6,7 +6,10 @@
 
 #include "__detail/__swap.hpp"
 
+// [gap G5-039] posixcc emits exception-runtime refs for <compare> categories in freestanding TUs.
+#if !defined(__POSIXCC__)
 #include <compare>
+#endif
 #include <cstddef>
 #include <type_traits>
 #include <version>
@@ -149,7 +152,12 @@ constexpr int to_underlying(Enum value) noexcept
 /**
  * @brief Invoke undefined behavior to mark unreachable execution paths.
  */
+// [gap G5-040] posixcc emits exception-runtime refs for noexcept functions in freestanding TUs.
+#if defined(__POSIXCC__)
+[[noreturn]] inline void unreachable()
+#else
 [[noreturn]] inline void unreachable() noexcept
+#endif
 {
     // [gap G5-014] posixcc defines __GNUC__ but has no __builtin_unreachable.
 #if (defined(__clang__) || defined(__GNUC__)) && !defined(__POSIXCC__)

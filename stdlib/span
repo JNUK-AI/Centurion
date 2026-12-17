@@ -1,14 +1,23 @@
 /**
  * @file span
- * @brief Non-owning contiguous slice view over an array or memory buffer.
+ * @brief Sovereign C++23 non-owning contiguous slice view std::span.
  */
 #pragma once
 
+#include <array>
 #include <cstddef>
-#include <version>
 #include <cstdint>
+#include <type_traits>
+#include <version>
 
 // [ISO/IEC 14882:2024 §24.7.2] Contiguous non-owning sequence view std::span.
+
+// [gap G5-040] posixcc emits exception-runtime refs for POSIXCC_SPAN_NOEXCEPT functions in freestanding TUs.
+#if defined(__POSIXCC__)
+#define POSIXCC_SPAN_NOEXCEPT
+#else
+#define POSIXCC_SPAN_NOEXCEPT noexcept
+#endif
 
 namespace std {
 
@@ -17,31 +26,34 @@ inline constexpr size_t dynamic_extent = 18446744073709551615UL;
 
 /**
  * @brief Non-owning pointer-plus-length view over contiguous elements of type T.
- * @tparam T Element value type.
+ * @tparam T Element type.
+ * @tparam Extent Element count, or dynamic_extent for runtime size.
  */
-template <typename T>
+// [gap G5-037] posixcc cannot use the `dynamic_extent` variable as a default NTTP; use the cast literal.
+template <typename T, size_t Extent = static_cast<size_t>(-1)>
 class span {
 public:
-    /// Element value type.
-    using element_type = T;
-    /// Element pointer type.
-    using pointer = T*;
-    /// Size type for lengths and indices.
-    using size_type = size_t;
+    using element_type = T; ///< Element type.
+    using value_type = remove_cv_t<T>; ///< Value type.
+    using size_type = size_t; ///< Size type.
+    using pointer = T*; ///< Element pointer.
+    using reference = T&; ///< Element reference.
+    using iterator = T*; ///< Contiguous iterator.
+    static constexpr size_t extent = Extent; ///< Static extent constant.
 
     /**
      * @brief Construct an empty span with null data pointer and zero length.
      */
-    constexpr span()
-        : data_(nullptr)
-        , size_(0UL)
+    constexpr span() POSIXCC_SPAN_NOEXCEPT
+        : data_(nullptr),
+          size_(0UL)
     {
     }
 
     /**
      * @brief Construct a span from a base pointer and element count.
-     * @param ptr Pointer to first element.
-     * @param count Number of elements in the view.
+     * @param ptr Base pointer.
+     * @param count Element count.
      */
     constexpr span(T* ptr, size_t count)
         : data_(ptr)
@@ -50,124 +62,159 @@ public:
     }
 
     /**
-     * @brief Return pointer to the first element in the span.
-     * @return Underlying element pointer.
+     * @brief Construct a span from a C array.
+     * @tparam N Array extent.
+     * @param a C array.
      */
-    constexpr T* data() const
+    template <size_t N>
+    constexpr span(T (&a)[N]) POSIXCC_SPAN_NOEXCEPT
+        : data_(a),
+          size_(N)
     {
-        return data_;
     }
 
     /**
-     * @brief Return the number of elements in the span.
-     * @return Element count.
+     * @brief Construct a span from a std::array (mutable).
+     * @tparam N Array extent.
+     * @param a Array.
      */
-    constexpr size_t size() const
+    template <size_t N>
+    constexpr span(std::array<value_type, N>& a) POSIXCC_SPAN_NOEXCEPT
+        : data_(a.data()),
+          size_(N)
     {
-        return size_;
     }
 
     /**
-     * @brief Return the total byte length of the spanned elements.
-     * @return Byte count equal to size() * sizeof(T).
+     * @brief Construct a span from a const std::array.
+     * @tparam N Array extent.
+     * @param a Const array.
      */
-    constexpr size_t size_bytes() const
+    template <size_t N>
+    constexpr span(const std::array<value_type, N>& a) POSIXCC_SPAN_NOEXCEPT
+        : data_(a.data()),
+          size_(N)
     {
-        return size_ * sizeof(T);
     }
 
     /**
-     * @brief Check whether the span covers zero elements.
+     * @brief Construct a span from another span with convertible element type.
+     * @tparam U Source element type.
+     * @tparam E Source extent.
+     * @param other Source span.
+     */
+    template <typename U, size_t E>
+    constexpr span(const span<U, E>& other) POSIXCC_SPAN_NOEXCEPT
+        : data_(other.data()),
+          size_(other.size())
+    {
+    }
+
+    /**
+     * @brief Return pointer to the first element.
+     * @return Data pointer.
+     */
+    constexpr T* data() const POSIXCC_SPAN_NOEXCEPT { return data_; }
+    /**
+     * @brief Return the element count.
+     * @return Size.
+     */
+    constexpr size_t size() const POSIXCC_SPAN_NOEXCEPT { return size_; }
+    /**
+     * @brief Return the size in bytes.
+     * @return size() * sizeof(T).
+     */
+    constexpr size_t size_bytes() const POSIXCC_SPAN_NOEXCEPT { return size_ * sizeof(T); }
+    /**
+     * @brief Whether the span is empty.
      * @return True when size() == 0.
      */
-    constexpr bool empty() const
-    {
-        return size_ == 0UL;
-    }
-
+    constexpr bool empty() const POSIXCC_SPAN_NOEXCEPT { return size_ == 0UL; }
     /**
-     * @brief Return reference to element at index idx.
-     * @param idx Zero-based element index.
-     * @return Reference to element at idx.
+     * @brief Access element at idx.
+     * @param idx Index.
+     * @return Reference to element.
      */
-    constexpr T& operator[](size_t idx) const
-    {
-        return data_[idx];
-    }
-
+    constexpr T& operator[](size_t idx) const POSIXCC_SPAN_NOEXCEPT { return data_[idx]; }
     /**
-     * @brief Return reference to the first element.
-     * @return Reference to data()[0].
+     * @brief First element.
+     * @return Reference to front element.
      */
-    constexpr T& front() const
-    {
-        return data_[0];
-    }
-
+    constexpr T& front() const POSIXCC_SPAN_NOEXCEPT { return data_[0]; }
     /**
-     * @brief Return reference to the last element.
-     * @return Reference to data()[size() - 1].
+     * @brief Last element.
+     * @return Reference to back element.
      */
-    constexpr T& back() const
-    {
-        return data_[size_ - 1UL];
-    }
-
+    constexpr T& back() const POSIXCC_SPAN_NOEXCEPT { return data_[size_ - 1UL]; }
     /**
-     * @brief Return iterator pointing to the first element.
-     * @return Pointer to beginning of span.
+     * @brief Begin iterator.
+     * @return Data pointer.
      */
-    constexpr T* begin() const
-    {
-        return data_;
-    }
-
+    constexpr T* begin() const POSIXCC_SPAN_NOEXCEPT { return data_; }
     /**
-     * @brief Return iterator pointing one past the last element.
-     * @return Pointer one past end of span.
+     * @brief End iterator.
+     * @return Data pointer past the end.
      */
-    constexpr T* end() const
-    {
-        return data_ + size_;
-    }
+    constexpr T* end() const POSIXCC_SPAN_NOEXCEPT { return data_ + size_; }
 
     /**
-     * @brief Return a subspan containing the first count elements.
-     * @param count Prefix length.
-     * @return Subspan of length count starting at data().
+     * @brief First count elements as a span.
+     * @param count Element count.
+     * @return Subspan [0, count).
      */
     constexpr span<T> first(size_t count) const
     {
-        span<T> out(data_, count);
-        return out;
+        return span<T>(data_, count);
     }
-
     /**
-     * @brief Return a subspan containing the last count elements.
-     * @param count Suffix length.
-     * @return Subspan of length count ending at end().
+     * @brief Last count elements as a span.
+     * @param count Element count.
+     * @return Subspan [size-count, size).
      */
     constexpr span<T> last(size_t count) const
     {
-        span<T> out(data_ + (size_ - count), count);
-        return out;
+        return span<T>(data_ + (size_ - count), count);
     }
-
     /**
-     * @brief Return a subspan starting at offset with length count.
-     * @param offset Starting element offset.
-     * @param count Number of elements to include.
-     * @return Subspan slice [offset, offset + count).
+     * @brief Subspan [offset, offset+count).
+     * @param offset Start offset.
+     * @param count Element count.
+     * @return Subspan.
      */
     constexpr span<T> subspan(size_t offset, size_t count) const
     {
-        span<T> out(data_ + offset, count);
-        return out;
+        return span<T>(data_ + offset, count);
     }
 
 private:
-    T* data_; ///< Pointer to first element of contiguous sequence.
-    size_t size_; ///< Number of elements covered by this span.
+    T* data_; ///< Pointer to first element.
+    size_t size_; ///< Element count.
 };
 
+/**
+ * @brief Read-only byte view of an object range.
+ * @tparam T Element type.
+ * @param s Source span.
+ * @return Span of const std::byte covering s's bytes.
+ */
+template <typename T>
+constexpr span<const std::byte> as_bytes(span<T> s) POSIXCC_SPAN_NOEXCEPT
+{
+    return span<const std::byte>(reinterpret_cast<const std::byte*>(s.data()), s.size_bytes());
+}
+
+/**
+ * @brief Writable byte view of a mutable object range.
+ * @tparam T Element type.
+ * @param s Source span.
+ * @return Span of std::byte covering s's bytes.
+ */
+template <typename T>
+constexpr span<std::byte> as_writable_bytes(span<T> s) POSIXCC_SPAN_NOEXCEPT
+{
+    return span<std::byte>(reinterpret_cast<std::byte*>(s.data()), s.size_bytes());
+}
+
 } // namespace std
+
+#undef POSIXCC_SPAN_NOEXCEPT

@@ -1,14 +1,16 @@
 /**
  * @file vector
- * @brief Sovereign C++23 dynamic contiguous array container std::vector.
+ * @brief Sovereign C++23 dynamic contiguous array container std::vector (+ vector<bool>).
  */
 #pragma once
 
 #include <cstddef>
-#include <version>
-#include <cstdlib>
+#include <initializer_list>
 #include <memory>
+#include <stdexcept>
+#include <type_traits>
 #include <utility>
+#include <version>
 
 // [ISO/IEC 14882:2024 §24.3.11] Dynamic contiguous sequence container.
 
@@ -17,12 +19,15 @@ namespace std {
 /**
  * @brief Dynamically resized contiguous sequence container owning heap storage.
  * @tparam T Element type stored in contiguous array.
+ * @tparam Alloc Allocator type for T.
  */
-template <typename T>
+template <typename T, typename Alloc = allocator<T>>
 class vector {
 public:
     using value_type = T; ///< Stored element type.
+    using allocator_type = Alloc; ///< Allocator type.
     using size_type = size_t; ///< Unsigned size and index type.
+    using difference_type = ptrdiff_t; ///< Signed difference type.
     using reference = T&; ///< Mutable element reference.
     using const_reference = const T&; ///< Const element reference.
     using pointer = T*; ///< Mutable element pointer.
@@ -31,7 +36,7 @@ public:
     using const_iterator = const T*; ///< Contiguous const iterator.
 
     /**
-     * @brief Construct an empty vector with zero allocated capacity.
+     * @brief Construct an empty vector.
      */
     constexpr vector() noexcept
         : data_(nullptr)
@@ -41,7 +46,19 @@ public:
     }
 
     /**
-     * @brief Construct a vector containing count default-initialized elements.
+     * @brief Construct an empty vector with a specific allocator.
+     * @param alloc Allocator to use.
+     */
+    constexpr explicit vector(const Alloc& alloc) noexcept
+        : data_(nullptr)
+        , size_(0UL)
+        , capacity_(0UL)
+        , alloc_(alloc)
+    {
+    }
+
+    /**
+     * @brief Construct a vector containing count default-inserted elements.
      * @param count Initial element count.
      */
     constexpr explicit vector(size_t count)
@@ -50,14 +67,11 @@ public:
         , capacity_(0UL)
     {
         if (count > 0UL) {
-            allocator<T> alloc;
-            data_ = alloc.allocate(count);
-            if (data_ != nullptr) {
-                capacity_ = count;
-                size_ = count;
-                for (size_t i = 0UL; i < count; ++i) {
-                    data_[i] = T();
-                }
+            this->data_ = this->alloc_.allocate(count);
+            this->capacity_ = count;
+            for (size_t i = 0UL; i < count; ++i) {
+                std::construct_at(this->data_ + i);
+                ++this->size_;
             }
         }
     }
@@ -65,7 +79,7 @@ public:
     /**
      * @brief Construct a vector containing count copies of val.
      * @param count Initial element count.
-     * @param val Initial fill value.
+     * @param val Fill value.
      */
     constexpr vector(size_t count, const T& val)
         : data_(nullptr)
@@ -73,15 +87,45 @@ public:
         , capacity_(0UL)
     {
         if (count > 0UL) {
-            allocator<T> alloc;
-            data_ = alloc.allocate(count);
-            if (data_ != nullptr) {
-                capacity_ = count;
-                size_ = count;
-                for (size_t i = 0UL; i < count; ++i) {
-                    data_[i] = val;
-                }
+            this->data_ = this->alloc_.allocate(count);
+            this->capacity_ = count;
+            for (size_t i = 0UL; i < count; ++i) {
+                std::construct_at(this->data_ + i, val);
+                ++this->size_;
             }
+        }
+    }
+
+    /**
+     * @brief Construct a vector from an iterator range [first, last).
+     * @tparam InIt Input iterator type.
+     * @param first Range start.
+     * @param last Range end.
+     */
+    template <typename InIt>
+        requires(!is_integral_v<InIt>)
+    constexpr vector(InIt first, InIt last)
+        : data_(nullptr)
+        , size_(0UL)
+        , capacity_(0UL)
+    {
+        while (first != last) {
+            this->push_back(*first);
+            ++first;
+        }
+    }
+
+    /**
+     * @brief Construct a vector from an initializer list.
+     * @param il Initializer list.
+     */
+    constexpr vector(std::initializer_list<T> il)
+        : data_(nullptr)
+        , size_(0UL)
+        , capacity_(0UL)
+    {
+        for (const T& v : il) {
+            this->push_back(v);
         }
     }
 
@@ -93,369 +137,710 @@ public:
         : data_(nullptr)
         , size_(0UL)
         , capacity_(0UL)
+        , alloc_(other.alloc_)
     {
         if (other.size_ > 0UL) {
-            allocator<T> alloc;
-            data_ = alloc.allocate(other.size_);
-            if (data_ != nullptr) {
-                capacity_ = other.size_;
-                size_ = other.size_;
-                for (size_t i = 0UL; i < size_; ++i) {
-                    data_[i] = other.data_[i];
-                }
+            this->data_ = this->alloc_.allocate(other.size_);
+            this->capacity_ = other.size_;
+            for (size_t i = 0UL; i < other.size_; ++i) {
+                std::construct_at(this->data_ + i, other.data_[i]);
+                ++this->size_;
             }
         }
     }
 
     /**
-     * @brief Move-construct a vector transferring heap storage from other.
+     * @brief Move-construct a vector transferring storage from other.
      * @param other Source vector left empty.
      */
     constexpr vector(vector&& other) noexcept
         : data_(std::exchange(other.data_, nullptr))
         , size_(std::exchange(other.size_, 0UL))
         , capacity_(std::exchange(other.capacity_, 0UL))
+        , alloc_(std::move(other.alloc_))
     {
     }
 
     /**
-     * @brief Release heap storage owned by this vector.
+     * @brief Destroy the vector and release its storage.
      */
     constexpr ~vector() noexcept
     {
-        if (data_ != nullptr) {
-            allocator<T> alloc;
-            alloc.deallocate(data_, capacity_);
-            data_ = nullptr;
-            size_ = 0UL;
-            capacity_ = 0UL;
+        this->clear();
+        if (this->data_ != nullptr) {
+            this->alloc_.deallocate(this->data_, this->capacity_);
         }
     }
 
     /**
-     * @brief Copy-assign elements from other into this vector.
+     * @brief Copy-assign from other.
      * @param other Source vector.
-     * @return Reference to *this.
+     * @return Reference to this.
      */
     constexpr vector& operator=(const vector& other)
     {
-        if (this == &other) {
-            return *this;
-        }
-        if (other.size_ > capacity_) {
-            allocator<T> alloc;
-            T* next_buf = alloc.allocate(other.size_);
-            if (next_buf == nullptr) {
-                return *this;
-            }
-            if (data_ != nullptr) {
-                alloc.deallocate(data_, capacity_);
-            }
-            data_ = next_buf;
-            capacity_ = other.size_;
-        }
-        size_ = other.size_;
-        for (size_t i = 0UL; i < size_; ++i) {
-            data_[i] = other.data_[i];
+        if (this != &other) {
+            this->assign(other.begin(), other.end());
         }
         return *this;
     }
 
     /**
-     * @brief Move-assign storage from other leaving other empty.
-     * @param other Source vector.
-     * @return Reference to *this.
+     * @brief Move-assign from other.
+     * @param other Source vector left empty.
+     * @return Reference to this.
      */
     constexpr vector& operator=(vector&& other) noexcept
     {
-        if (this == &other) {
-            return *this;
+        if (this != &other) {
+            this->clear();
+            if (this->data_ != nullptr) {
+                this->alloc_.deallocate(this->data_, this->capacity_);
+            }
+            this->data_ = std::exchange(other.data_, nullptr);
+            this->size_ = std::exchange(other.size_, 0UL);
+            this->capacity_ = std::exchange(other.capacity_, 0UL);
         }
-        if (data_ != nullptr) {
-            allocator<T> alloc;
-            alloc.deallocate(data_, capacity_);
-        }
-        data_ = std::exchange(other.data_, nullptr);
-        size_ = std::exchange(other.size_, 0UL);
-        capacity_ = std::exchange(other.capacity_, 0UL);
         return *this;
     }
 
     /**
-     * @brief Ensure storage capacity is at least new_cap elements.
-     * @param new_cap Minimum desired element capacity.
+     * @brief Assign from an iterator range.
+     * @tparam InIt Input iterator type.
+     * @param first Range start.
+     * @param last Range end.
+     */
+    template <typename InIt>
+        requires(!is_integral_v<InIt>)
+    constexpr void assign(InIt first, InIt last)
+    {
+        this->clear();
+        while (first != last) {
+            this->push_back(*first);
+            ++first;
+        }
+    }
+
+    /**
+     * @brief Assign count copies of val.
+     * @param count Element count.
+     * @param val Fill value.
+     */
+    constexpr void assign(size_t count, const T& val)
+    {
+        this->clear();
+        if (count > this->capacity_) {
+            this->reserve(count);
+        }
+        for (size_t i = 0UL; i < count; ++i) {
+            std::construct_at(this->data_ + i, val);
+            ++this->size_;
+        }
+    }
+
+    /**
+     * @brief Return the allocator.
+     * @return Allocator copy.
+     */
+    constexpr Alloc get_allocator() const { return this->alloc_; }
+
+    /**
+     * @brief Return element count.
+     * @return Number of stored elements.
+     */
+    constexpr size_t size() const noexcept { return this->size_; }
+    /**
+     * @brief Return allocated capacity.
+     * @return Number of allocated slots.
+     */
+    constexpr size_t capacity() const noexcept { return this->capacity_; }
+    /**
+     * @brief Whether the vector is empty.
+     * @return True when size() == 0.
+     */
+    constexpr bool empty() const noexcept { return this->size_ == 0UL; }
+    /**
+     * @brief Return pointer to the element storage.
+     * @return Data pointer.
+     */
+    constexpr T* data() noexcept { return this->data_; }
+    /**
+     * @brief Return const pointer to the element storage.
+     * @return Const data pointer.
+     */
+    constexpr const T* data() const noexcept { return this->data_; }
+
+    /**
+     * @brief Access element at idx without bounds checking.
+     * @param idx Index.
+     * @return Reference to element.
+     */
+    constexpr T& operator[](size_t idx) noexcept { return this->data_[idx]; }
+    /**
+     * @brief Access const element at idx without bounds checking.
+     * @param idx Index.
+     * @return Const reference to element.
+     */
+    constexpr const T& operator[](size_t idx) const noexcept { return this->data_[idx]; }
+
+    /**
+     * @brief Access element at idx with bounds checking.
+     * @param idx Index.
+     * @return Reference to element.
+     */
+    constexpr T& at(size_t idx)
+    {
+        if (idx >= this->size_) {
+            throw std::out_of_range("vector::at");
+        }
+        return this->data_[idx];
+    }
+    /**
+     * @brief Access const element at idx with bounds checking.
+     * @param idx Index.
+     * @return Const reference to element.
+     */
+    constexpr const T& at(size_t idx) const
+    {
+        if (idx >= this->size_) {
+            throw std::out_of_range("vector::at");
+        }
+        return this->data_[idx];
+    }
+
+    /**
+     * @brief First element.
+     * @return Reference to front element.
+     */
+    constexpr T& front() noexcept { return this->data_[0]; }
+    /**
+     * @brief First element, const.
+     * @return Const reference to front element.
+     */
+    constexpr const T& front() const noexcept { return this->data_[0]; }
+    /**
+     * @brief Last element.
+     * @return Reference to back element.
+     */
+    constexpr T& back() noexcept { return this->data_[this->size_ - 1UL]; }
+    /**
+     * @brief Last element, const.
+     * @return Const reference to back element.
+     */
+    constexpr const T& back() const noexcept { return this->data_[this->size_ - 1UL]; }
+
+    /**
+     * @brief Begin iterator.
+     * @return Pointer to first element.
+     */
+    constexpr T* begin() noexcept { return this->data_; }
+    /**
+     * @brief Begin iterator, const.
+     * @return Const pointer to first element.
+     */
+    constexpr const T* begin() const noexcept { return this->data_; }
+    /**
+     * @brief End iterator.
+     * @return Pointer past last element.
+     */
+    constexpr T* end() noexcept { return this->data_ + this->size_; }
+    /**
+     * @brief End iterator, const.
+     * @return Const pointer past last element.
+     */
+    constexpr const T* end() const noexcept { return this->data_ + this->size_; }
+
+    /**
+     * @brief Ensure capacity for at least new_cap elements.
+     * @param new_cap Requested capacity.
      */
     constexpr void reserve(size_t new_cap)
     {
-        if (new_cap <= capacity_) {
+        if (new_cap <= this->capacity_) {
             return;
         }
-        allocator<T> alloc;
-        T* next_buf = alloc.allocate(new_cap);
-        if (next_buf == nullptr) {
-            return;
+        T* nd = this->alloc_.allocate(new_cap);
+        for (size_t i = 0UL; i < this->size_; ++i) {
+            std::construct_at(nd + i, std::move(this->data_[i]));
+            std::destroy_at(this->data_ + i);
         }
-        for (size_t i = 0UL; i < size_; ++i) {
-            next_buf[i] = std::move(data_[i]);
+        if (this->data_ != nullptr) {
+            this->alloc_.deallocate(this->data_, this->capacity_);
         }
-        if (data_ != nullptr) {
-            alloc.deallocate(data_, capacity_);
-        }
-        data_ = next_buf;
-        capacity_ = new_cap;
+        this->data_ = nd;
+        this->capacity_ = new_cap;
     }
 
     /**
-     * @brief Append a copy of val to the end of the vector, growing geometrically if needed.
-     * @param val Element value to append.
+     * @brief Reduce capacity to size.
+     */
+    constexpr void shrink_to_fit()
+    {
+        if (this->capacity_ != this->size_) {
+            if (this->size_ == 0UL) {
+                if (this->data_ != nullptr) {
+                    this->alloc_.deallocate(this->data_, this->capacity_);
+                }
+                this->data_ = nullptr;
+                this->capacity_ = 0UL;
+                return;
+            }
+            this->reserve(this->size_);
+        }
+    }
+
+    /**
+     * @brief Append a copy of val, growing as needed.
+     * @param val Value to append.
      */
     constexpr void push_back(const T& val)
     {
-        if (size_ >= capacity_) {
-            size_t next_cap = (capacity_ == 0UL) ? 4UL : (capacity_ * 2UL);
+        if (this->size_ == this->capacity_) {
+            size_t next_cap = (this->capacity_ == 0UL) ? 4UL : (this->capacity_ * 2UL);
             this->reserve(next_cap);
         }
-        if (size_ < capacity_) {
-            data_[size_] = val;
-            ++size_;
-        }
+        std::construct_at(this->data_ + this->size_, val);
+        ++this->size_;
     }
 
     /**
-     * @brief Remove the last element if non-empty.
+     * @brief Append a moved value, growing as needed.
+     * @param val Value to move-append.
+     */
+    constexpr void push_back(T&& val)
+    {
+        if (this->size_ == this->capacity_) {
+            size_t next_cap = (this->capacity_ == 0UL) ? 4UL : (this->capacity_ * 2UL);
+            this->reserve(next_cap);
+        }
+        std::construct_at(this->data_ + this->size_, std::move(val));
+        ++this->size_;
+    }
+
+    /**
+     * @brief Construct an element in place at the end.
+     * @tparam Args Constructor argument types.
+     * @param args Constructor arguments.
+     * @return Reference to the new element.
+     */
+    template <typename... Args>
+    constexpr T& emplace_back(Args&&... args)
+    {
+        if (this->size_ == this->capacity_) {
+            size_t next_cap = (this->capacity_ == 0UL) ? 4UL : (this->capacity_ * 2UL);
+            this->reserve(next_cap);
+        }
+        std::construct_at(this->data_ + this->size_, std::forward<Args>(args)...);
+        ++this->size_;
+        return this->data_[this->size_ - 1UL];
+    }
+
+    /**
+     * @brief Remove the last element.
      */
     constexpr void pop_back() noexcept
     {
-        if (size_ > 0UL) {
-            --size_;
+        if (this->size_ > 0UL) {
+            --this->size_;
+            std::destroy_at(this->data_ + this->size_);
         }
     }
 
     /**
-     * @brief Resize container to new_size default-initializing new elements if expanded.
-     * @param new_size Target element count.
+     * @brief Insert val before position pos.
+     * @param pos Insertion point.
+     * @param val Value to insert.
+     * @return Iterator to the inserted element.
+     */
+    constexpr iterator insert(iterator pos, const T& val)
+    {
+        size_t idx = static_cast<size_t>(pos - this->data_);
+        this->push_back(val);
+        for (size_t i = this->size_ - 1UL; i > idx; --i) {
+            this->data_[i] = std::move(this->data_[i - 1UL]);
+        }
+        this->data_[idx] = val;
+        return this->data_ + idx;
+    }
+
+    /**
+     * @brief Erase the element at pos.
+     * @param pos Element to erase.
+     * @return Iterator past the erased element.
+     */
+    constexpr iterator erase(iterator pos)
+    {
+        size_t idx = static_cast<size_t>(pos - this->data_);
+        for (size_t i = idx; i + 1UL < this->size_; ++i) {
+            this->data_[i] = std::move(this->data_[i + 1UL]);
+        }
+        this->pop_back();
+        return this->data_ + idx;
+    }
+
+    /**
+     * @brief Erase the range [first, last).
+     * @param first Range start.
+     * @param last Range end.
+     * @return Iterator past the last erased element.
+     */
+    constexpr iterator erase(iterator first, iterator last)
+    {
+        size_t a = static_cast<size_t>(first - this->data_);
+        size_t b = static_cast<size_t>(last - this->data_);
+        size_t n = b - a;
+        for (size_t i = a; i + n < this->size_; ++i) {
+            this->data_[i] = std::move(this->data_[i + n]);
+        }
+        for (size_t i = 0UL; i < n; ++i) {
+            this->pop_back();
+        }
+        return this->data_ + a;
+    }
+
+    /**
+     * @brief Resize to new_size, default-inserting new elements.
+     * @param new_size New element count.
      */
     constexpr void resize(size_t new_size)
     {
-        if (new_size > capacity_) {
+        if (new_size < this->size_) {
+            while (this->size_ > new_size) {
+                this->pop_back();
+            }
+            return;
+        }
+        if (new_size > this->capacity_) {
             this->reserve(new_size);
         }
-        if (new_size > size_ && new_size <= capacity_) {
-            for (size_t i = size_; i < new_size; ++i) {
-                data_[i] = T();
-            }
-        }
-        if (new_size <= capacity_) {
-            size_ = new_size;
+        while (this->size_ < new_size) {
+            std::construct_at(this->data_ + this->size_);
+            ++this->size_;
         }
     }
 
     /**
-     * @brief Resize container to new_size filling added positions with val.
-     * @param new_size Target element count.
-     * @param val Fill value for new trailing elements.
+     * @brief Resize to new_size, filling new elements with val.
+     * @param new_size New element count.
+     * @param val Fill value.
      */
     constexpr void resize(size_t new_size, const T& val)
     {
-        if (new_size > capacity_) {
+        if (new_size < this->size_) {
+            while (this->size_ > new_size) {
+                this->pop_back();
+            }
+            return;
+        }
+        if (new_size > this->capacity_) {
             this->reserve(new_size);
         }
-        if (new_size > size_ && new_size <= capacity_) {
-            for (size_t i = size_; i < new_size; ++i) {
-                data_[i] = val;
-            }
-        }
-        if (new_size <= capacity_) {
-            size_ = new_size;
+        while (this->size_ < new_size) {
+            std::construct_at(this->data_ + this->size_, val);
+            ++this->size_;
         }
     }
 
     /**
-     * @brief Erase all elements without releasing allocated capacity.
+     * @brief Remove all elements.
      */
     constexpr void clear() noexcept
     {
-        size_ = 0UL;
-    }
-
-    /**
-     * @brief Return current number of stored elements.
-     * @return Stored element count.
-     */
-    constexpr size_t size() const noexcept
-    {
-        return size_;
-    }
-
-    /**
-     * @brief Return current allocated capacity in elements.
-     * @return Allocated capacity count.
-     */
-    constexpr size_t capacity() const noexcept
-    {
-        return capacity_;
-    }
-
-    /**
-     * @brief Check whether container contains zero elements.
-     * @return True when size() == 0.
-     */
-    constexpr bool empty() const noexcept
-    {
-        return size_ == 0UL;
-    }
-
-    /**
-     * @brief Return pointer to underlying contiguous element buffer.
-     * @return Mutable element pointer or nullptr.
-     */
-    constexpr T* data() noexcept
-    {
-        return data_;
-    }
-
-    /**
-     * @brief Return const pointer to underlying contiguous element buffer.
-     * @return Const element pointer or nullptr.
-     */
-    constexpr const T* data() const noexcept
-    {
-        return data_;
-    }
-
-    /**
-     * @brief Access element at index idx without bounds check.
-     * @param idx Zero-based element index.
-     * @return Mutable reference to element.
-     */
-    constexpr T& operator[](size_t idx) noexcept
-    {
-        return data_[idx];
-    }
-
-    /**
-     * @brief Access const element at index idx without bounds check.
-     * @param idx Zero-based element index.
-     * @return Const reference to element.
-     */
-    constexpr const T& operator[](size_t idx) const noexcept
-    {
-        return data_[idx];
-    }
-
-    /**
-     * @brief Access element at index idx with abort-on-out-of-range check.
-     * @param idx Zero-based element index.
-     * @return Mutable reference to element.
-     */
-    T& at(size_t idx)
-    {
-        if (idx >= size_) {
-            std::abort();
+        for (size_t i = 0UL; i < this->size_; ++i) {
+            std::destroy_at(this->data_ + i);
         }
-        return data_[idx];
+        this->size_ = 0UL;
     }
 
     /**
-     * @brief Access const element at index idx with abort-on-out-of-range check.
-     * @param idx Zero-based element index.
-     * @return Const reference to element.
-     */
-    const T& at(size_t idx) const
-    {
-        if (idx >= size_) {
-            std::abort();
-        }
-        return data_[idx];
-    }
-
-    /**
-     * @brief Access first stored element.
-     * @return Mutable reference to data()[0].
-     */
-    constexpr T& front() noexcept
-    {
-        return data_[0UL];
-    }
-
-    /**
-     * @brief Access const first stored element.
-     * @return Const reference to data()[0].
-     */
-    constexpr const T& front() const noexcept
-    {
-        return data_[0UL];
-    }
-
-    /**
-     * @brief Access last stored element.
-     * @return Mutable reference to data()[size() - 1].
-     */
-    constexpr T& back() noexcept
-    {
-        return data_[size_ - 1UL];
-    }
-
-    /**
-     * @brief Access const last stored element.
-     * @return Const reference to data()[size() - 1].
-     */
-    constexpr const T& back() const noexcept
-    {
-        return data_[size_ - 1UL];
-    }
-
-    /**
-     * @brief Return mutable iterator to the beginning of the vector.
-     * @return Pointer to first element.
-     */
-    constexpr T* begin() noexcept
-    {
-        return data_;
-    }
-
-    /**
-     * @brief Return const iterator to the beginning of the vector.
-     * @return Const pointer to first element.
-     */
-    constexpr const T* begin() const noexcept
-    {
-        return data_;
-    }
-
-    /**
-     * @brief Return mutable iterator one past the last element.
-     * @return Pointer past end of vector.
-     */
-    constexpr T* end() noexcept
-    {
-        return data_ + size_;
-    }
-
-    /**
-     * @brief Return const iterator one past the last element.
-     * @return Const pointer past end of vector.
-     */
-    constexpr const T* end() const noexcept
-    {
-        return data_ + size_;
-    }
-
-    /**
-     * @brief Exchange contents with another vector in constant time.
-     * @param other Partner vector.
+     * @brief Swap contents with other.
+     * @param other Other vector.
      */
     constexpr void swap(vector& other) noexcept
     {
-        std::swap(data_, other.data_);
-        std::swap(size_, other.size_);
-        std::swap(capacity_, other.capacity_);
+        std::swap(this->data_, other.data_);
+        std::swap(this->size_, other.size_);
+        std::swap(this->capacity_, other.capacity_);
     }
 
 private:
-    T* data_; ///< Dynamically allocated contiguous storage.
+    T* data_; ///< Element storage.
     size_t size_; ///< Active element count.
-    size_t capacity_; ///< Total allocated element slots.
+    size_t capacity_; ///< Allocated slot count.
+    Alloc alloc_ = Alloc(); ///< Allocator instance.
 };
+
+/**
+ * @brief Equality of two vectors.
+ * @tparam T Element type.
+ * @tparam A Allocator type.
+ * @param a First vector.
+ * @param b Second vector.
+ * @return True when sizes and elements match.
+ */
+template <typename T, typename A>
+constexpr bool operator==(const vector<T, A>& a, const vector<T, A>& b)
+{
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (!(a[i] == b[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @brief Three-way lexicographical compare of two vectors.
+ * @tparam T Element type.
+ * @tparam A Allocator type.
+ * @param a First vector.
+ * @param b Second vector.
+ * @return Ordering of a vs b.
+ */
+template <typename T, typename A>
+constexpr auto operator<=>(const vector<T, A>& a, const vector<T, A>& b)
+{
+    size_t n = a.size() < b.size() ? a.size() : b.size();
+    for (size_t i = 0; i < n; ++i) {
+        if (a[i] < b[i]) {
+            return std::strong_ordering::less;
+        }
+        if (b[i] < a[i]) {
+            return std::strong_ordering::greater;
+        }
+    }
+    if (a.size() < b.size()) {
+        return std::strong_ordering::less;
+    }
+    if (b.size() < a.size()) {
+        return std::strong_ordering::greater;
+    }
+    return std::strong_ordering::equal;
+}
+
+/**
+ * @brief Swap two vectors.
+ * @tparam T Element type.
+ * @tparam A Allocator type.
+ * @param a First vector.
+ * @param b Second vector.
+ */
+template <typename T, typename A>
+constexpr void swap(vector<T, A>& a, vector<T, A>& b) noexcept
+{
+    a.swap(b);
+}
+
+/**
+ * @brief Bit-packed specialization of vector for bool.
+ * @tparam Alloc Allocator type for unsigned long storage.
+ */
+template <typename Alloc>
+class vector<bool, Alloc> {
+public:
+    /**
+     * @brief Proxy reference to a single bit.
+     */
+    struct bit_reference {
+        unsigned long* word_ = nullptr; ///< Owning word.
+        size_t mask_ = 0UL; ///< Bit mask.
+
+        /**
+         * @brief Assign a bool to the referenced bit.
+         * @param v Value.
+         * @return Reference to this proxy.
+         */
+        constexpr bit_reference& operator=(bool v)
+        {
+            unsigned long w = *this->word_; // locals keep operators non-dependent (G5-032)
+            unsigned long m = this->mask_;
+            if (v) {
+                w |= m;
+            } else {
+                w &= ~m;
+            }
+            *this->word_ = w;
+            return *this;
+        }
+        /**
+         * @brief Read the referenced bit.
+         * @return Bit value.
+         */
+        constexpr operator bool() const
+        {
+            unsigned long w = *this->word_;
+            unsigned long m = this->mask_;
+            return (w & m) != 0UL;
+        }
+        /**
+         * @brief Flip the referenced bit.
+         */
+        constexpr void flip()
+        {
+            unsigned long w = *this->word_;
+            unsigned long m = this->mask_;
+            w ^= m;
+            *this->word_ = w;
+        }
+    };
+
+    using value_type = bool; ///< Element type.
+    using size_type = size_t; ///< Size type.
+    // [gap G5-035] posixcc rejects self-qualified `vector<bool, Alloc>::reference`; use plain nested name.
+    using reference = bit_reference; ///< Bit proxy reference.
+    using const_reference = bool; ///< Const bit reference.
+
+    /**
+     * @brief Construct an empty vector<bool>.
+     */
+    constexpr vector() noexcept
+        : words_(nullptr)
+        , size_(0UL)
+        , words_cap_(0UL)
+    {
+    }
+
+    /**
+     * @brief Construct with count copies of val.
+     * @param count Element count.
+     * @param val Fill value.
+     */
+    constexpr explicit vector(size_t count, bool val = false)
+        : words_(nullptr)
+        , size_(0UL)
+        , words_cap_(0UL)
+    {
+        size_t nw = (count + 63UL) / 64UL;
+        if (nw > 0UL) {
+            // [gap G5-036] posixcc rejects `new T[n]()`; plain array-new plus explicit zero-fill.
+            this->words_ = new unsigned long[nw];
+            this->words_cap_ = nw;
+            this->size_ = count;
+            for (size_t i = 0UL; i < nw; ++i) {
+                this->words_[i] = val ? ~0UL : 0UL;
+            }
+        }
+    }
+
+    /**
+     * @brief Construct from an initializer list.
+     * @param il Initializer list.
+     */
+    constexpr vector(std::initializer_list<bool> il)
+        : words_(nullptr)
+        , size_(0UL)
+        , words_cap_(0UL)
+    {
+        for (bool v : il) {
+            this->push_back(v);
+        }
+    }
+
+    /**
+     * @brief Destroy and release storage.
+     */
+    constexpr ~vector() noexcept { delete[] this->words_; }
+
+    /**
+     * @brief Element count.
+     * @return Number of bits.
+     */
+    constexpr size_t size() const noexcept { return this->size_; }
+    /**
+     * @brief Whether empty.
+     * @return True when size() == 0.
+     */
+    constexpr bool empty() const noexcept { return this->size_ == 0UL; }
+
+    /**
+     * @brief Access bit at idx.
+     * @param idx Index.
+     * @return Bit proxy.
+     */
+    constexpr reference operator[](size_t idx)
+    {
+        return bit_reference { this->words_ + idx / 64UL, 1UL << (idx % 64UL) };
+    }
+    /**
+     * @brief Access bit at idx, const.
+     * @param idx Index.
+     * @return Bit value.
+     */
+    constexpr bool operator[](size_t idx) const
+    {
+        unsigned long w = this->words_[idx / 64UL];
+        unsigned long bit = 1UL << (idx % 64UL);
+        return (w & bit) != 0UL;
+    }
+
+    /**
+     * @brief Append a bit.
+     * @param v Bit value.
+     */
+    constexpr void push_back(bool v)
+    {
+        if (this->size_ == this->words_cap_ * 64UL) {
+            size_t nw = (this->words_cap_ == 0UL) ? 1UL : (this->words_cap_ * 2UL);
+            unsigned long* nd = new unsigned long[nw];
+            for (size_t i = 0UL; i < nw; ++i) {
+                nd[i] = (i < this->words_cap_) ? this->words_[i] : 0UL;
+            }
+            delete[] this->words_;
+            this->words_ = nd;
+            this->words_cap_ = nw;
+        }
+        size_t wi = this->size_ / 64UL;
+        unsigned long bit = 1UL << (this->size_ % 64UL);
+        unsigned long w = this->words_[wi];
+        if (v) {
+            w |= bit;
+        } else {
+            w &= ~bit;
+        }
+        this->words_[wi] = w;
+        this->size_ += 1; // [gap G5-032] posixcc rejects ++ on dependent members
+    }
+
+    /**
+     * @brief Flip all bits.
+     */
+    constexpr void flip()
+    {
+        for (size_t i = 0UL; i < this->words_cap_; ++i) {
+            this->words_[i] = ~this->words_[i];
+        }
+    }
+
+    /**
+     * @brief Swap with other.
+     * @param other Other vector<bool>.
+     */
+    constexpr void swap(vector& other) noexcept
+    {
+        std::swap(this->words_, other.words_);
+        std::swap(this->size_, other.size_);
+        std::swap(this->words_cap_, other.words_cap_);
+    }
+
+private:
+    unsigned long* words_; ///< Bit storage words.
+    size_t size_; ///< Bit count.
+    size_t words_cap_; ///< Word capacity.
+};
+
+/**
+ * @brief Swap two vector<bool>.
+ * @tparam A Allocator type.
+ * @param a First.
+ * @param b Second.
+ */
+template <typename A>
+constexpr void swap(vector<bool, A>& a, vector<bool, A>& b) noexcept
+{
+    a.swap(b);
+}
 
 } // namespace std

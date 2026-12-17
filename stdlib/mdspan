@@ -1,0 +1,436 @@
+/**
+ * @file mdspan
+ * @brief Sovereign C++23 multi-dimensional span: extents, layouts, mdspan.
+ */
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <utility>
+#include <version>
+
+// [ISO/IEC 14882:2024 §24.7.3.2-3] mdspan multidimensional view.
+
+namespace std {
+
+/// Tag for full-extent submdspan slicing.
+struct full_extent_t {
+    explicit full_extent_t() = default;
+};
+/// Constant full_extent instance.
+inline constexpr full_extent_t full_extent { };
+
+/**
+ * @brief Multi-dimensional extent descriptor with rank and per-dimension sizes.
+ * @tparam IndexType Index type.
+ * @tparam Exts Static extents (dynamic_extent for runtime dimensions).
+ */
+template <typename IndexType, size_t... Exts>
+struct extents {
+    std::array<IndexType, sizeof...(Exts)> vals_; ///< Extent values per dimension (declared first: posixcc G5-024).
+
+    static constexpr size_t rank() noexcept { return sizeof...(Exts); } ///< Number of dimensions.
+
+    /**
+     * @brief Return the compile-time extent table.
+     * @return Array of static extents.
+     */
+    static constexpr std::array<size_t, sizeof...(Exts)> static_array()
+    {
+        return std::array<size_t, sizeof...(Exts)> { Exts... };
+    }
+
+    /**
+     * @brief Number of dynamic (runtime) extents.
+     * @return Count of dynamic_extent entries.
+     */
+    static constexpr size_t rank_dynamic() noexcept
+    {
+        size_t n = 0;
+        for (size_t d = 0; d < sizeof...(Exts); ++d) {
+            if (static_array()[d] == dynamic_extent) {
+                ++n;
+            }
+        }
+        return n;
+    }
+
+    /**
+     * @brief Default constructor: dynamic extents are zero.
+     */
+    constexpr extents()
+        : vals_(static_array())
+    {
+    }
+
+    /**
+     * @brief Construct from dynamic extent values (in dimension order).
+     * @param es Dynamic extent values.
+     */
+#if !defined(__POSIXCC__)
+    // [gap G5-021] posixcc rejects pack expansion in call arguments
+    template <typename... Args>
+    constexpr explicit extents(Args... es)
+        : vals_(static_array())
+    {
+        size_t dyn_idx = 0;
+        assign_dyn(vals_, dyn_idx, static_cast<IndexType>(es)...);
+    }
+#endif
+
+    /**
+     * @brief Return extent of dimension i.
+     * @param i Dimension index.
+     * @return Extent value.
+     */
+    constexpr IndexType extent(size_t i) const
+    {
+        return static_cast<IndexType>(vals_[i]);
+    }
+
+    /**
+     * @brief Total element count.
+     * @return Product of all extents.
+     */
+    constexpr IndexType size() const
+    {
+        IndexType total = 1;
+        for (size_t d = 0; d < sizeof...(Exts); ++d) {
+            total *= static_cast<IndexType>(vals_[d]);
+        }
+        return total;
+    }
+
+    /**
+     * @brief Equality of extents.
+     * @param o Other extents.
+     * @return True when all extents match.
+     */
+    constexpr bool operator==(const extents& o) const
+    {
+        for (size_t d = 0; d < sizeof...(Exts); ++d) {
+            if (vals_[d] != o.vals_[d]) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+private:
+    /**
+     * @brief Assign one dynamic value then recurse.
+     * @tparam First First value type.
+     * @tparam Rest Remaining value types.
+     * @param vals Extent storage.
+     * @param dyn_idx Dynamic position counter (in/out).
+     * @param first Current value.
+     * @param rest Remaining values.
+     */
+#if !defined(__POSIXCC__)
+    template <typename First, typename... Rest>
+    static constexpr void assign_dyn(std::array<IndexType, sizeof...(Exts)>& vals, size_t& dyn_idx, First first, Rest... rest)
+    {
+        for (size_t d = 0; d < sizeof...(Exts); ++d) {
+            if (static_array()[d] == dynamic_extent) {
+                if (dyn_idx == 0) {
+                    vals[d] = static_cast<IndexType>(first);
+                    ++dyn_idx;
+                    assign_dyn(vals, dyn_idx, rest...);
+                    return;
+                }
+                --dyn_idx;
+            }
+        }
+    }
+
+    /**
+     * @brief Base case: no more values.
+     * @param vals Extent storage.
+     * @param dyn_idx Dynamic position counter.
+     */
+    static constexpr void assign_dyn(std::array<IndexType, sizeof...(Exts)>&, size_t&)
+    {
+    }
+#endif
+};
+
+/**
+ * @brief Dynamic-rank extents alias.
+ * @tparam IndexType Index type.
+ * @tparam Rank Number of dimensions.
+ */
+#if !defined(__POSIXCC__)
+// [gap G5-021] posixcc rejects pack expansion producing NTTP arguments
+namespace __detail {
+    /**
+     * @brief Helper building an extents type with Rank dynamic extents.
+     * @tparam T Index type.
+     * @tparam N Rank.
+     * @tparam Is Index sequence.
+     * @param Index sequence.
+     * @return extents type with N dynamic extents.
+     */
+    template <typename T, size_t N, size_t... Is>
+    auto dextents_impl(std::index_sequence<Is...>) -> extents<T, ((void)Is, dynamic_extent)...>;
+}
+/**
+ * @brief Dynamic-rank extents alias.
+ * @tparam IndexType Index type.
+ * @tparam Rank Number of dimensions.
+ */
+template <typename IndexType, size_t Rank>
+using dextents = decltype(__detail::dextents_impl<IndexType, Rank>(std::make_index_sequence<Rank> { }));
+#endif
+
+// Note: dextents via pack expansion of dynamic_extent is host-only friendly;
+// see gap note if posixcc rejects.
+
+/**
+ * @brief Row-major (layout_left) mapping policy.
+ */
+struct layout_left {
+    /**
+     * @brief Mapping from indices to linear offset for row-major layout.
+     * @tparam Ext Extents type.
+     */
+    template <typename Ext>
+    struct mapping {
+        Ext exts_; ///< Stored extents.
+
+        /**
+         * @brief Construct mapping from extents.
+         * @param e Extents.
+         */
+        constexpr explicit mapping(const Ext& e)
+            : exts_(e)
+        {
+        }
+
+        /**
+         * @brief Compute linear offset for indices (row-major: last index fastest).
+         * @tparam Indices Index types.
+         * @param indices Per-dimension indices.
+         * @return Linear offset.
+         */
+#if !defined(__POSIXCC__)
+        // [gap G5-021] posixcc rejects pack expansion in braced-init lists
+        template <typename... Indices>
+        constexpr size_t operator()(Indices... indices) const
+        {
+            std::array<size_t, sizeof...(Indices)> idx { static_cast<size_t>(indices)... };
+            size_t off = 0;
+            for (size_t d = 0; d < sizeof...(Indices); ++d) {
+                off = off * static_cast<size_t>(this->exts_.extent(d)) + idx[d];
+            }
+            return off;
+        }
+#endif
+    };
+};
+
+/**
+ * @brief Column-major (layout_right) mapping policy.
+ */
+struct layout_right {
+    /**
+     * @brief Mapping from indices to linear offset for column-major layout.
+     * @tparam Ext Extents type.
+     */
+    template <typename Ext>
+    struct mapping {
+        Ext exts_; ///< Stored extents.
+
+        /**
+         * @brief Construct mapping from extents.
+         * @param e Extents.
+         */
+        constexpr explicit mapping(const Ext& e)
+            : exts_(e)
+        {
+        }
+
+        /**
+         * @brief Compute linear offset for indices (column-major: first index fastest).
+         * @tparam Indices Index types.
+         * @param indices Per-dimension indices.
+         * @return Linear offset.
+         */
+#if !defined(__POSIXCC__)
+        // [gap G5-021] posixcc rejects pack expansion in braced-init lists
+        template <typename... Indices>
+        constexpr size_t operator()(Indices... indices) const
+        {
+            std::array<size_t, sizeof...(Indices)> idx { static_cast<size_t>(indices)... };
+            size_t off = 0;
+            for (size_t d = sizeof...(Indices); d > 0; --d) {
+                off = off * static_cast<size_t>(this->exts_.extent(d - 1)) + idx[d - 1];
+            }
+            return off;
+        }
+#endif
+    };
+};
+
+/**
+ * @brief Stride-based (layout_stride) mapping policy.
+ */
+struct layout_stride {
+    /**
+     * @brief Mapping from indices to linear offset using explicit strides.
+     * @tparam Ext Extents type.
+     */
+    template <typename Ext>
+    struct mapping {
+        Ext exts_; ///< Stored extents.
+        std::array<size_t, Ext::rank()> strides_; ///< Per-dimension strides.
+
+        /**
+         * @brief Construct mapping from extents and strides.
+         * @param e Extents.
+         * @param s Strides.
+         */
+        constexpr mapping(const Ext& e, std::array<size_t, Ext::rank()> s)
+            : exts_(e)
+            , strides_(s)
+        {
+        }
+
+        /**
+         * @brief Compute linear offset for indices.
+         * @tparam Indices Index types.
+         * @param indices Per-dimension indices.
+         * @return Linear offset.
+         */
+#if !defined(__POSIXCC__)
+        // [gap G5-021] posixcc rejects pack expansion in braced-init lists
+        template <typename... Indices>
+        constexpr size_t operator()(Indices... indices) const
+        {
+            std::array<size_t, sizeof...(Indices)> idx { static_cast<size_t>(indices)... };
+            size_t off = 0;
+            for (size_t d = 0; d < sizeof...(Indices); ++d) {
+                off += idx[d] * this->strides_[d];
+            }
+            return off;
+        }
+#endif
+    };
+};
+
+/**
+ * @brief Default element accessor: direct pointer indexing.
+ * @tparam T Element type.
+ */
+template <typename T>
+struct default_accessor {
+    /**
+     * @brief Access element at linear offset.
+     * @param p Data pointer.
+     * @param i Linear offset.
+     * @return Reference to element.
+     */
+    constexpr T& access(T* p, size_t i) const noexcept { return p[i]; }
+    /**
+     * @brief Return offset (identity for default accessor).
+     * @param i Linear offset.
+     * @return Same offset.
+     */
+    constexpr size_t offset(size_t i) const noexcept { return i; }
+};
+
+/**
+ * @brief Non-owning multidimensional view over contiguous storage.
+ * @tparam T Element type.
+ * @tparam Extents Extents type.
+ * @tparam LayoutPolicy Layout policy type.
+ * @tparam Accessor Element accessor type.
+ */
+template <typename T, typename Extents, typename LayoutPolicy, typename Accessor = default_accessor<T>>
+class mdspan {
+public:
+    using element_type = T; ///< Element type.
+    using extents_type = Extents; ///< Extents type.
+    using layout_type = LayoutPolicy; ///< Layout policy.
+    using accessor_type = Accessor; ///< Accessor type.
+#if !defined(__POSIXCC__)
+    using mapping_type = typename LayoutPolicy::template mapping<Extents>; ///< Mapping type.
+#else
+    // [gap G5-034] posixcc rejects `::template` qualified dependent template-id; bare form parses.
+    using mapping_type = typename LayoutPolicy::mapping<Extents>; ///< Mapping type (posixcc).
+#endif
+
+    /**
+     * @brief Construct from data pointer and extents.
+     * @param ptr Data pointer.
+     * @param ext Extents.
+     */
+    constexpr mdspan(T* ptr, const Extents& ext)
+        : ptr_(ptr)
+        , exts_(ext)
+        , map_(ext)
+    {
+    }
+
+    /**
+     * @brief Construct from data pointer, extents, layout mapping, accessor.
+     * @param ptr Data pointer.
+     * @param ext Extents.
+     * @param m Layout mapping.
+     * @param a Accessor.
+     */
+    constexpr mdspan(T* ptr, const Extents& ext, const mapping_type& m, const Accessor& a)
+        : ptr_(ptr)
+        , exts_(ext)
+        , map_(m)
+        , acc_(a)
+    {
+    }
+
+    /**
+     * @brief Return the extents.
+     * @return Stored extents.
+     */
+    constexpr const Extents& extents() const noexcept { return exts_; }
+    /**
+     * @brief Return the layout mapping.
+     * @return Stored mapping.
+     */
+    constexpr const mapping_type& mapping() const noexcept { return map_; }
+    /**
+     * @brief Return the accessor.
+     * @return Stored accessor.
+     */
+    constexpr const Accessor& accessor() const noexcept { return acc_; }
+    /**
+     * @brief Return the data handle.
+     * @return Data pointer.
+     */
+    constexpr T* data_handle() const noexcept { return ptr_; }
+    /**
+     * @brief Total element count.
+     * @return extents().size().
+     */
+    constexpr size_t size() const noexcept { return static_cast<size_t>(exts_.size()); }
+
+    /**
+     * @brief Access element at multi-index.
+     * @tparam Indices Index types.
+     * @param indices Per-dimension indices.
+     * @return Reference to element.
+     */
+    template <typename... Indices>
+    constexpr T& operator()(Indices... indices) const
+    {
+        return this->acc_.access(this->ptr_, this->map_(static_cast<size_t>(indices)...));
+    }
+
+private:
+    T* ptr_; ///< Data pointer.
+    Extents exts_; ///< Extents.
+    mapping_type map_; ///< Layout mapping.
+    Accessor acc_ = Accessor(); ///< Element accessor.
+};
+
+} // namespace std
