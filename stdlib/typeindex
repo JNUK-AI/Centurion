@@ -1,0 +1,82 @@
+/**
+ * @file typeindex
+ * @brief Sovereign C++23 std::type_index: type_info wrapper usable as a map key.
+ */
+#pragma once
+
+#include <cstddef>
+#include <functional>
+#include <typeinfo>
+#include <version>
+
+// [ISO/IEC 14882:2024 §17.7.5] Class std::type_index.
+
+namespace std {
+
+/**
+ * @brief Lightweight wrapper around a type_info reference for use as a key.
+ */
+class type_index {
+    const type_info* __t; ///< Wrapped type descriptor.
+
+public:
+    /**
+     * @brief Construct a type_index from a type_info.
+     * @param t Type descriptor to wrap.
+     */
+    type_index(const type_info& t) noexcept
+        : __t(&t)
+    {
+    }
+
+    /**
+     * @brief Equality comparison of two type_index objects.
+     * @param rhs Right-hand type_index.
+     * @return True when both wrap equal type_info objects.
+     */
+    bool operator==(const type_index& rhs) const noexcept { return *__t == *rhs.__t; }
+
+#if !defined(__POSIXCC__)
+    /**
+     * @brief Three-way comparison of the wrapped type names.
+     * @param rhs Right-hand type_index.
+     * @return Ordering of the wrapped type_info objects.
+     */
+    auto operator<=>(const type_index& rhs) const noexcept { return *__t <=> *rhs.__t; }
+#endif
+
+    /**
+     * @brief Return the mangled name of the wrapped type.
+     * @return Null-terminated name string.
+     */
+    const char* name() const noexcept { return __t->name(); }
+
+    /**
+     * @brief Return a hash of the wrapped type name (FNV-1a over the bytes).
+     * @return Hash code usable as a map key hash.
+     */
+    size_t hash_code() const noexcept
+    {
+        const char* s = __t->name();
+        size_t n = 0;
+        while (s[n] != '\0') {
+            ++n;
+        }
+        return __detail::__fnv1a(s, n);
+    }
+};
+
+/**
+ * @brief Hash specialization for std::type_index.
+ */
+template <>
+struct hash<type_index> {
+    /**
+     * @brief Hash a type_index key.
+     * @param t Key value.
+     * @return hash_code() of the wrapped type_info.
+     */
+    size_t operator()(const type_index& t) const noexcept { return t.hash_code(); }
+};
+
+} // namespace std

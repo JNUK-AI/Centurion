@@ -1,0 +1,240 @@
+/**
+ * @file stacktrace
+ * @brief Sovereign C++23 std::stacktrace_entry and std::basic_stacktrace (Phase 5.1d, reduced capture).
+ */
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <version>
+
+// [ISO/IEC 14882:2024 §19.6] Stacktrace library.
+
+namespace std {
+
+/**
+ * @brief One captured stack frame [ISO/IEC 14882:2024 §19.6.2].
+ */
+class stacktrace_entry {
+    uintptr_t __addr = 0; ///< Frame address (0 when unknown).
+    string __desc; ///< Symbolized description (empty when unknown).
+    string __file; ///< Source file (empty when unknown).
+    uint32_t __line = 0; ///< Source line (0 when unknown).
+
+public:
+    /**
+     * @brief Construct an empty (null) entry.
+     */
+    constexpr stacktrace_entry() noexcept = default;
+
+    /**
+     * @brief Construct from a raw address.
+     * @param addr Frame address.
+     */
+    explicit stacktrace_entry(uintptr_t addr) noexcept
+        : __addr(addr)
+    {
+    }
+
+    /**
+     * @brief Return the raw frame address.
+     * @return Frame address.
+     */
+    constexpr uintptr_t native_handle() const noexcept { return __addr; }
+
+    /**
+     * @brief Return the symbolized description.
+     * @return Description string (possibly empty).
+     */
+    string description() const { return __desc; }
+
+    /**
+     * @brief Return the source file.
+     * @return Source file string (possibly empty).
+     */
+    string source_file() const { return __file; }
+
+    /**
+     * @brief Return the source line.
+     * @return Source line number (0 when unknown).
+     */
+    constexpr uint32_t source_line() const noexcept { return __line; }
+
+    /**
+     * @brief Equality comparison.
+     * @param rhs Right-hand entry.
+     * @return True when both entries describe the same frame.
+     */
+    bool operator==(const stacktrace_entry& rhs) const noexcept
+    {
+        return __addr == rhs.__addr && __line == rhs.__line;
+    }
+
+    /**
+     * @brief Hash code of the frame address.
+     * @return Hash of native_handle().
+     */
+    size_t hash_code() const noexcept { return __detail::__fnv1a(&__addr, sizeof(__addr)); }
+};
+
+/**
+ * @brief Hash specialization for stacktrace_entry.
+ */
+template <>
+struct hash<stacktrace_entry> {
+    /**
+     * @brief Hash a stacktrace_entry.
+     * @param e Entry to hash.
+     * @return hash_code() of the entry.
+     */
+    size_t operator()(const stacktrace_entry& e) const noexcept { return e.hash_code(); }
+};
+
+/**
+ * @brief Fixed-size captured stack trace [ISO/IEC 14882:2024 §19.6.3].
+ * @tparam Alloc Allocator for the entry array.
+ */
+template <typename Alloc>
+class basic_stacktrace {
+public:
+    using allocator_type = Alloc; ///< Allocator type.
+    using value_type = stacktrace_entry; ///< Entry type.
+    using const_iterator = const stacktrace_entry*; ///< Iterator type.
+
+private:
+    stacktrace_entry* __data = nullptr; ///< Captured entries.
+    size_t __size = 0; ///< Entry count.
+
+public:
+    /**
+     * @brief Construct an empty stacktrace.
+     */
+    basic_stacktrace() noexcept = default;
+
+    /**
+     * @brief Capture the current stack trace.
+     * @param alloc Allocator instance.
+     * @param skip Frames to skip (always 1 here: the capture itself).
+     */
+    explicit basic_stacktrace(const Alloc& alloc)
+    {
+        constexpr size_t max_depth = 64;
+        Alloc a = alloc;
+        __data = a.allocate(max_depth);
+        // [G5-024] posixcc: capture inlined in the member body; qualified
+        // helper calls from member bodies are unreliable in the current parser.
+        __size = 0;
+        if (max_depth != 0) {
+#if !defined(__POSIXCC__)
+            // [gap G5-004] posixcc lacks the frame builtins; reduced path captures none.
+            __data[0] = stacktrace_entry(reinterpret_cast<uintptr_t>(__builtin_return_address(0)));
+            __size = 1;
+#else
+            (void)__data;
+#endif
+        }
+    }
+
+    basic_stacktrace(const basic_stacktrace&) = delete;
+    basic_stacktrace& operator=(const basic_stacktrace&) = delete;
+
+    /**
+     * @brief Capture the current stack trace at call site.
+     * @return New basic_stacktrace with captured frames.
+     */
+    static basic_stacktrace current() { return basic_stacktrace(Alloc()); }
+    static basic_stacktrace current(size_t skip)
+    {
+        // [G5-024] posixcc: no sibling member call (no complete-class context).
+        (void)skip;
+        return basic_stacktrace(Alloc());
+    }
+
+    /**
+     * @brief Return the first entry iterator.
+     * @return Iterator to the first entry.
+     */
+    const_iterator begin() const noexcept { return __data; }
+
+    /**
+     * @brief Return the past-the-end iterator.
+     * @return Iterator past the last entry.
+     */
+    const_iterator end() const noexcept { return __data + __size; }
+
+    /**
+     * @brief Return the entry count.
+     * @return Number of captured entries.
+     */
+    size_t size() const noexcept { return __size; }
+
+    /**
+     * @brief Test whether the trace is empty.
+     * @return True when no frames were captured.
+     */
+    bool empty() const noexcept { return __size == 0; }
+
+    /**
+     * @brief Subscript access to an entry.
+     * @param i Index.
+     * @return Entry at index i.
+     */
+    stacktrace_entry operator[](size_t i) const { return __data[i]; }
+};
+
+/// Default stacktrace type using std::allocator.
+using stacktrace = basic_stacktrace<allocator<stacktrace_entry>>;
+
+/**
+ * @brief Render a stacktrace as a human-readable string.
+ * @param st Stacktrace to render.
+ * @return Multi-line description string.
+ */
+inline string to_string(const stacktrace& st)
+{
+    static const char hex[] = "0123456789abcdef";
+    // [G5-024] posixcc: subscript via pointer, not array decay.
+    const char* hexp = hex;
+    string r;
+    // [G5-024] posixcc: index loop over begin() pointer instead of range-for.
+    const stacktrace_entry* p = st.begin();
+    for (size_t i = 0; i < st.size(); ++i) {
+        uintptr_t a = p[i].native_handle();
+        r += "0x";
+        for (int shift = 60; shift >= 0; shift -= 4) {
+            r += hexp[static_cast<size_t>((a >> shift) & 0xF)];
+        }
+        r += "\n";
+    }
+    return r;
+}
+
+/**
+ * @brief Hash specialization for basic_stacktrace.
+ * @tparam Alloc Allocator type.
+ */
+template <typename Alloc>
+struct hash<basic_stacktrace<Alloc>> {
+    /**
+     * @brief Hash a stacktrace.
+     * @param st Stacktrace to hash.
+     * @return Combined FNV-1a of the entry hashes.
+     */
+    size_t operator()(const basic_stacktrace<Alloc>& st) const noexcept
+    {
+        size_t h = 14695981039346656037ull;
+        // [G5-024] posixcc: index loop over begin() pointer instead of range-for.
+        const stacktrace_entry* p = st.begin();
+        for (size_t i = 0; i < st.size(); ++i) {
+            size_t eh = p[i].hash_code();
+            h ^= eh;
+            h *= 1099511628211ull;
+        }
+        return h;
+    }
+};
+
+} // namespace std

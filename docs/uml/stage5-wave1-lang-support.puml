@@ -1,0 +1,60 @@
+@startuml stage5-wave1-lang-support
+title Phase 5.1d: <limits>, <new>, <exception>, <stdexcept>, <typeinfo>, <typeindex>, <system_error>, <stacktrace>
+
+package "stdlib (namespace std)" {
+    class "<limits>" as Limits {
+        +float_round_style {round_indeterminate, round_toward_zero, round_to_nearest, round_downward, round_upward}
+        +float_denorm_style {denorm_indeterminate, denorm_absent, denorm_present}
+        +numeric_limits<T>: full member set (is_specialized..tinyness_before)
+        +specializations: bool, char, schar, uchar, wchar_t, char8/16/32_t,
+          short..ullong (via __detail::__int_limits base), float/double/long double
+          (via __detail::__float_limits base, cfloat macros)
+    }
+    class "<new>" as New {
+        +nothrow_t/nothrow, align_val_t, destroying_delete_t/destroying_delete
+        +hardware_{constructive,destructive}_interference_size = 64
+        +launder
+        +operator new/delete: plain, array, sized, nothrow, aligned, aligned-sized,
+          aligned-nothrow, destroying-delete, placement (posixcc: inline)
+        +bad_alloc
+    }
+    class "<exception>" as Exc {
+        +exception/bad_exception, terminate/set_terminate/get_terminate
+        +exception_ptr, current_exception, rethrow_exception, make_exception_ptr
+        +uncaught_exceptions
+        +nested_exception (captures current_exception), throw_with_nested, rethrow_if_nested
+        +__cxa/__posixcc runtime hooks (runtime/cxxabi_runtime.cpp)
+    }
+    class "<stdexcept>" as Stdexcept {
+        +logic_error/domain_error/invalid_argument/length_error/out_of_range
+        +runtime_error/range_error/overflow_error/underflow_error (what() storage)
+    }
+    class "<typeinfo>" as Typeinfo {
+        +type_info (ABI layout: vptr + name ptr; name/==/!=/<=>, host-only <=>)
+        +bad_cast, bad_typeid
+    }
+    class "<typeindex>" as Typeindex {
+        +type_index: wraps const type_info*, ==/<=>, name(), hash_code() (FNV over name)
+        +hash<type_index> specialization (functional stub)
+    }
+    class "<system_error>" as Syserr {
+        +errc enum class (full C++23 list)
+        +error_category (virtual name/message/default_error_condition/equivalent)
+        +generic_category()/system_category() (inline static locals)
+        +error_code/error_condition (value+category, message(), default_error_condition)
+        +system_error : runtime_error
+        +is_error_code_enum/is_error_condition_enum (+ errc specializations)
+    }
+    class "<stacktrace>" as Stacktrace {
+        +stacktrace_entry (addr/description/source_file/source_line, hash_code)
+        +basic_stacktrace<Alloc> (current() captures via __builtin_return_address host-only,
+          empty on posixcc), stacktrace alias, to_string, hash specializations
+    }
+}
+
+Exc --> Stdexcept
+Typeinfo --> Exc
+Typeinfo --> Typeindex
+Stdexcept --> Syserr
+New --> Exc
+@enduml

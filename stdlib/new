@@ -5,9 +5,9 @@
 #pragma once
 
 #include <cstddef>
-#include <version>
 #include <cstdlib>
 #include <exception>
+#include <version>
 
 // [ISO/IEC 14882:2024 §17.6] Dynamic memory management support library.
 
@@ -32,6 +32,25 @@ inline constexpr nothrow_t nothrow = nothrow_t();
 enum class align_val_t : size_t {
     default_align = 16UL
 };
+
+/**
+ * @brief Tag type selecting the destroying-delete operator overload.
+ */
+struct destroying_delete_t {
+    /**
+     * @brief Explicit default constructor per ISO C++23 destroying_delete_t contract.
+     */
+    explicit destroying_delete_t() = default;
+};
+
+/// Global tag instance selecting destroying delete.
+inline constexpr destroying_delete_t destroying_delete { };
+
+/// False sharing avoidance constant: guaranteed destructive interference size.
+inline constexpr size_t hardware_destructive_interference_size = 64;
+
+/// False sharing avoidance constant: guaranteed constructive interference size.
+inline constexpr size_t hardware_constructive_interference_size = 64;
 
 /**
  * @brief Exception object representing a failed dynamic storage allocation request.
@@ -84,12 +103,27 @@ constexpr T* launder(T* ptr) noexcept
 
 __POSIXCC_NODISCARD void* operator new(std::size_t size);
 __POSIXCC_NODISCARD void* operator new[](std::size_t size);
+__POSIXCC_NODISCARD void* operator new(std::size_t size, const std::nothrow_t&) noexcept;
+__POSIXCC_NODISCARD void* operator new[](std::size_t size, const std::nothrow_t&) noexcept;
+__POSIXCC_NODISCARD void* operator new(std::size_t size, std::align_val_t alignment);
+__POSIXCC_NODISCARD void* operator new[](std::size_t size, std::align_val_t alignment);
+__POSIXCC_NODISCARD void* operator new(std::size_t size, std::align_val_t alignment, const std::nothrow_t&) noexcept;
+__POSIXCC_NODISCARD void* operator new[](std::size_t size, std::align_val_t alignment, const std::nothrow_t&) noexcept;
 void operator delete(void* ptr) noexcept;
 void operator delete[](void* ptr) noexcept;
 void operator delete(void* ptr, std::size_t size) noexcept;
 void operator delete[](void* ptr, std::size_t size) noexcept;
+void operator delete(void* ptr, const std::nothrow_t&) noexcept;
+void operator delete[](void* ptr, const std::nothrow_t&) noexcept;
+void operator delete(void* ptr, std::align_val_t alignment) noexcept;
+void operator delete[](void* ptr, std::align_val_t alignment) noexcept;
+void operator delete(void* ptr, std::size_t size, std::align_val_t alignment) noexcept;
+void operator delete[](void* ptr, std::size_t size, std::align_val_t alignment) noexcept;
+void operator delete(void* ptr, std::align_val_t alignment, const std::nothrow_t&) noexcept;
+void operator delete[](void* ptr, std::align_val_t alignment, const std::nothrow_t&) noexcept;
 
 #ifdef __POSIXCC__
+// [gap G5-021] posixcc path defines placement forms inline.
 __POSIXCC_NODISCARD inline void* operator new(std::size_t, void* ptr) noexcept
 {
     return ptr;
@@ -98,6 +132,14 @@ __POSIXCC_NODISCARD inline void* operator new(std::size_t, void* ptr) noexcept
 __POSIXCC_NODISCARD inline void* operator new[](std::size_t, void* ptr) noexcept
 {
     return ptr;
+}
+
+inline void operator delete(void*, void*) noexcept
+{
+}
+
+inline void operator delete[](void*, void*) noexcept
+{
 }
 #endif
 

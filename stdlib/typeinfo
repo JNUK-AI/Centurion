@@ -4,6 +4,9 @@
  */
 #pragma once
 
+#include <exception>
+#include <version>
+
 // [ISO/IEC 14882:2024 §17.7.3] Class std::type_info per Itanium C++ ABI §2.9.5.
 
 namespace std {
@@ -42,6 +45,83 @@ struct type_info {
     bool operator!=(const type_info& other) const noexcept
     {
         return __name != other.__name;
+    }
+
+#if !defined(__POSIXCC__)
+    // [gap G5-013] posixcc <compare> path has no operator<=> support here.
+    /**
+     * @brief Three-way comparison of type names [ISO/IEC 14882:2024 §17.7.3].
+     * @param other Right-hand type_info descriptor.
+     * @return Ordering of the mangled name strings.
+     */
+    auto operator<=>(const type_info& other) const noexcept
+    {
+        const char* a = __name;
+        const char* b = other.__name;
+        while (*a != '\0' && *b != '\0' && *a == *b) {
+            ++a;
+            ++b;
+        }
+        return static_cast<unsigned char>(*a) <=> static_cast<unsigned char>(*b);
+    }
+#endif
+};
+
+/**
+ * @brief Exception thrown when a dynamic_cast to a reference type fails.
+ */
+class bad_cast : public exception {
+public:
+    /**
+     * @brief Construct a bad_cast exception object.
+     */
+    bad_cast() noexcept
+    {
+    }
+
+    /**
+     * @brief Destroy a bad_cast exception object.
+     */
+    ~bad_cast() noexcept override
+    {
+    }
+
+    /**
+     * @brief Return an explanatory message.
+     * @return Null-terminated static error string.
+     */
+    const char* what() const noexcept override
+    {
+        return "std::bad_cast";
+    }
+};
+
+/**
+ * @brief Exception thrown when typeid is applied to a null pointer.
+ */
+class bad_typeid : public exception {
+public:
+    /**
+     * @brief Construct a bad_typeid exception object.
+     */
+    bad_typeid() noexcept
+    {
+    }
+
+    /**
+     * @brief Destroy a bad_typeid exception object.
+     */
+    ~bad_typeid() noexcept override
+    {
+    }
+
+    /**
+     * @brief Return an explanatory message.
+     * @return Null-terminated static error string.
+     */
+    const char* what() const noexcept override
+    {
+        return "std::bad_typeid";
     }
 };
 

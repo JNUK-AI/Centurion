@@ -4,6 +4,9 @@
  */
 #pragma once
 
+#include <cstddef>
+#include <type_traits>
+
 // [ISO/IEC 14882:2024 §22.10] Function objects library.
 
 namespace std {
@@ -331,5 +334,96 @@ void ref(const T&&) = delete;
  */
 template <typename T>
 void cref(const T&&) = delete;
+
+namespace __detail {
+
+    /**
+     * @brief FNV-1a hash of a byte range [ISO/IEC 14882:2024 §20.14].
+     * @tparam T Unused.
+     * @param p First byte.
+     * @param n Byte count.
+     * @return 64-bit FNV-1a digest.
+     */
+    inline size_t __fnv1a(const void* p, size_t n) noexcept
+    {
+        const unsigned char* b = static_cast<const unsigned char*>(p);
+        size_t h = 14695981039346656037ull;
+        for (size_t i = 0; i < n; ++i) {
+            h ^= b[i];
+            h *= 1099511628211ull;
+        }
+        return h;
+    }
+
+} // namespace __detail
+
+/**
+ * @brief Primary hash template: disabled unless specialized.
+ * @tparam T Key type.
+ */
+template <typename T, typename = void>
+struct hash;
+
+/**
+ * @brief Hash functor for integral types (identity on the value).
+ * @tparam T Integral type.
+ */
+template <typename T>
+struct hash<T, enable_if_t<is_integral_v<T>>> {
+    /**
+     * @brief Hash an integral key.
+     * @param k Key value.
+     * @return Key value as size_t.
+     */
+    size_t operator()(T k) const noexcept { return static_cast<size_t>(k); }
+};
+
+/**
+ * @brief Hash functor for pointer types (identity on the address).
+ * @tparam T Pointer type.
+ */
+template <typename T>
+struct hash<T*> {
+    /**
+     * @brief Hash a pointer key.
+     * @param p Pointer value.
+     * @return Address as size_t.
+     */
+    size_t operator()(T* p) const noexcept { return reinterpret_cast<size_t>(p); }
+};
+
+/**
+ * @brief Hash functor for enumeration types.
+ * @tparam T Enum type.
+ */
+template <typename T>
+struct hash<T, enable_if_t<is_enum_v<T>>> {
+    /**
+     * @brief Hash an enum key via its underlying value.
+     * @param k Key value.
+     * @return Underlying value as size_t.
+     */
+    size_t operator()(T k) const noexcept { return static_cast<size_t>(k); }
+};
+
+/**
+ * @brief Hash functor for C strings via FNV-1a over the bytes.
+ */
+template <>
+struct hash<const char*> {
+    /**
+     * @brief Hash a C string key.
+     * @param s Null-terminated string.
+     * @return FNV-1a digest of the string bytes.
+     */
+    size_t operator()(const char* s) const noexcept
+    {
+        size_t n = 0;
+        while (s[n] != '\0') {
+            ++n;
+        }
+        return __detail::__fnv1a(s, n);
+    }
+};
 
 } // namespace std

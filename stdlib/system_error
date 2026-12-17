@@ -1,0 +1,665 @@
+/**
+ * @file system_error
+ * @brief Sovereign C++23 std::errc, error_category, error_code, error_condition, system_error.
+ */
+#pragma once
+
+#include <cstddef>
+#include <exception>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <version>
+
+// [ISO/IEC 14882:2024 §19.5] Error reporting library.
+
+namespace std {
+
+/**
+ * @brief Portable error condition enumeration [ISO/IEC 14882:2024 §19.5.2].
+ */
+enum class errc {
+    address_family_not_supported = 97, ///< EAFNOSUPPORT.
+    address_in_use = 98, ///< EADDRINUSE.
+    address_not_available = 99, ///< EADDRNOTAVAIL.
+    already_connected = 106, ///< EISCONN.
+    argument_list_too_long = 7, ///< E2BIG.
+    argument_out_of_domain = 33, ///< EDOM.
+    bad_address = 14, ///< EFAULT.
+    bad_file_descriptor = 9, ///< EBADF.
+    bad_message = 74, ///< EBADMSG.
+    broken_pipe = 32, ///< EPIPE.
+    connection_aborted = 103, ///< ECONNABORTED.
+    connection_already_in_progress = 114, ///< EALREADY.
+    connection_refused = 111, ///< ECONNREFUSED.
+    connection_reset = 104, ///< ECONNRESET.
+    cross_device_link = 18, ///< EXDEV.
+    destination_address_required = 89, ///< EDESTADDRREQ.
+    device_or_resource_busy = 16, ///< EBUSY.
+    directory_not_empty = 39, ///< ENOTEMPTY.
+    executable_format_error = 8, ///< ENOEXEC.
+    file_exists = 17, ///< EEXIST.
+    file_too_large = 27, ///< EFBIG.
+    filename_too_long = 36, ///< ENAMETOOLONG.
+    function_not_supported = 38, ///< ENOSYS.
+    host_unreachable = 113, ///< EHOSTUNREACH.
+    identifier_removed = 43, ///< EIDRM.
+    illegal_byte_sequence = 84, ///< EILSEQ.
+    inappropriate_io_control_operation = 25, ///< ENOTTY.
+    interrupted = 4, ///< EINTR.
+    invalid_argument = 22, ///< EINVAL.
+    invalid_seek = 29, ///< ESPIPE.
+    io_error = 5, ///< EIO.
+    is_a_directory = 21, ///< EISDIR.
+    message_size = 90, ///< EMSGSIZE.
+    network_down = 100, ///< ENETDOWN.
+    network_reset = 102, ///< ENETRESET.
+    network_unreachable = 101, ///< ENETUNREACH.
+    no_buffer_space = 105, ///< ENOBUFS.
+    no_child_process = 10, ///< ECHILD.
+    no_link = 67, ///< ENOLCK.
+    no_lock_available = 37, ///< ENOLCK.
+    no_message = 42, ///< ENOMSG.
+    no_protocol_option = 92, ///< ENOPROTOOPT.
+    no_space_on_device = 28, ///< ENOSPC.
+    no_stream_resources = 63, ///< ENOSR.
+    no_such_device = 19, ///< ENODEV.
+    no_such_device_or_address = 6, ///< ENXIO.
+    no_such_file_or_directory = 2, ///< ENOENT.
+    no_such_process = 3, ///< ESRCH.
+    not_a_directory = 20, ///< ENOTDIR.
+    not_a_socket = 88, ///< ENOTSOCK.
+    not_a_stream = 60, ///< ENOSTR.
+    not_connected = 107, ///< ENOTCONN.
+    not_enough_memory = 12, ///< ENOMEM.
+    not_supported = 95, ///< EOPNOTSUPP.
+    operation_canceled = 125, ///< ECANCELED.
+    operation_in_progress = 115, ///< EINPROGRESS.
+    operation_not_permitted = 1, ///< EPERM.
+    operation_would_block = 11, ///< EWOULDBLOCK.
+    owner_dead = 130, ///< EOWNERDEAD.
+    permission_denied = 13, ///< EACCES.
+    protocol_error = 71, ///< EPROTO.
+    protocol_not_supported = 93, ///< EPROTONOSUPPORT.
+    read_only_file_system = 30, ///< EROFS.
+    resource_deadlock_would_occur = 35, ///< EDEADLK.
+    result_out_of_range = 34, ///< ERANGE.
+    state_not_recoverable = 131, ///< ENOTRECOVERABLE.
+    stream_timeout = 62, ///< ETIME.
+    text_file_busy = 26, ///< ETXTBSY.
+    timed_out = 110, ///< ETIMEDOUT.
+    too_many_files_open = 24, ///< EMFILE.
+    too_many_files_open_in_system = 23, ///< ENFILE.
+    too_many_links = 31, ///< EMLINK.
+    too_many_symbolic_link_levels = 40, ///< ELOOP.
+    value_too_large = 75, ///< EOVERFLOW.
+    wrong_protocol_type = 91 ///< EPROTOTYPE.
+};
+
+class error_category;
+class error_code;
+class error_condition;
+
+// Forward declarations so the error_code/error_condition default constructors
+// can reference the category singletons before their definitions.
+const error_category& generic_category() noexcept;
+const error_category& system_category() noexcept;
+
+/**
+ * @brief Trait: whether T is an error-code enum [ISO/IEC 14882:2024 §19.5.6].
+ * @tparam T Candidate enum type.
+ */
+template <typename T>
+struct is_error_code_enum : false_type {
+    static constexpr bool value = false; ///< Direct value member (gap G5-007).
+};
+
+/**
+ * @brief Trait: whether T is an error-condition enum.
+ * @tparam T Candidate enum type.
+ */
+template <typename T>
+struct is_error_condition_enum : false_type {
+    static constexpr bool value = false; ///< Direct value member (gap G5-007).
+};
+
+/**
+ * @brief errc is an error-code enum.
+ */
+template <>
+struct is_error_code_enum<errc> : true_type {
+    static constexpr bool value = true; ///< Direct value member (gap G5-007).
+};
+
+/**
+ * @brief errc is an error-condition enum.
+ */
+template <>
+struct is_error_condition_enum<errc> : true_type {
+    static constexpr bool value = true; ///< Direct value member (gap G5-007).
+};
+
+/// Alias helper for is_error_code_enum.
+template <typename T>
+inline constexpr bool is_error_code_enum_v = is_error_code_enum<T>::value;
+
+/// Alias helper for is_error_condition_enum.
+template <typename T>
+inline constexpr bool is_error_condition_enum_v = is_error_condition_enum<T>::value;
+
+/**
+ * @brief Abstract base class for error categories [ISO/IEC 14882:2024 §19.5.3].
+ */
+class error_condition {
+    int __val; ///< Condition value.
+    const error_category* __cat; ///< Owning category.
+
+public:
+    /**
+     * @brief Construct a zero condition in the generic category.
+     */
+    constexpr error_condition() noexcept
+        : __val(0)
+        , __cat(&generic_category())
+    {
+    }
+
+    /**
+     * @brief Construct from a value and category.
+     * @param v Condition value.
+     * @param c Category.
+     */
+    constexpr error_condition(int v, const error_category& c) noexcept
+        : __val(v)
+        , __cat(&c)
+    {
+    }
+
+    /**
+     * @brief Assign a portable condition enum value.
+     * @tparam ErrorConditionEnum Enum type enabled by is_error_condition_enum.
+     * @param e Condition value.
+     */
+    template <typename ErrorConditionEnum>
+        requires is_error_condition_enum<ErrorConditionEnum>::value
+    error_condition& operator=(ErrorConditionEnum e) noexcept
+    {
+        *this = make_error_condition(e);
+        return *this;
+    }
+
+    /**
+     * @brief Assign a value and category.
+     * @param v Condition value.
+     * @param c Category.
+     */
+    constexpr void assign(int v, const error_category& c) noexcept
+    {
+        __val = v;
+        __cat = &c;
+    }
+
+    /**
+     * @brief Reset to zero in the generic category.
+     */
+    // [G5-024] posixcc: direct member writes instead of calling assign() here.
+    constexpr void clear() noexcept
+    {
+        __val = 0;
+        __cat = &generic_category();
+    }
+
+    /**
+     * @brief Return the condition value.
+     * @return Numeric condition value.
+     */
+    constexpr int value() const noexcept { return __val; }
+
+    /**
+     * @brief Return the condition category.
+     * @return Category reference.
+     */
+    constexpr const error_category& category() const noexcept { return *__cat; }
+
+    /**
+     * @brief Return the message string for this condition.
+     * @return Human-readable message.
+     */
+#if !defined(__POSIXCC__)
+    string message() const;
+#else
+    string message() const { return string(); }
+#endif
+
+    /**
+     * @brief Explicit truth test: true when the value is non-zero.
+     * @return Whether this condition represents an error.
+     */
+    constexpr explicit operator bool() const noexcept { return __val != 0; }
+
+    constexpr bool operator==(const error_condition& rhs) const noexcept { return __val == rhs.__val && __cat == rhs.__cat; }
+    constexpr bool operator!=(const error_condition& rhs) const noexcept { return !(*this == rhs); }
+    constexpr bool operator<(const error_condition& rhs) const noexcept
+    {
+        return __cat < rhs.__cat || (__cat == rhs.__cat && __val < rhs.__val);
+    }
+};
+
+class error_category {
+public:
+    /**
+     * @brief Destructor (virtual).
+     */
+    virtual ~error_category() noexcept = default;
+
+    /**
+     * @brief Return the category name.
+     * @return Null-terminated category name.
+     */
+    virtual const char* name() const noexcept = 0;
+
+    /**
+     * @brief Return a message describing the error value.
+     * @param ev Error value in this category.
+     * @return Human-readable message string.
+     */
+    virtual string message(int ev) const = 0;
+
+    /**
+     * @brief Map an error code in this category to a portable condition.
+     * @param code Error code value.
+     * @return Default error_condition for the value.
+     */
+    virtual error_condition default_error_condition(int code) const noexcept
+    {
+        return error_condition(code, *this);
+    }
+    virtual bool equivalent(int, const error_condition&) const noexcept { return false; }
+    virtual bool equivalent(const error_code&, int) const noexcept { return false; }
+
+    /**
+     * @brief Category equality comparison.
+     * @param rhs Right-hand category.
+     * @return True when both categories are the same object.
+     */
+    constexpr bool operator==(const error_category& rhs) const noexcept { return this == &rhs; }
+    constexpr bool operator!=(const error_category& rhs) const noexcept { return this != &rhs; }
+};
+
+class error_code {
+    int __val; ///< Error value.
+    const error_category* __cat; ///< Owning category.
+
+public:
+    /**
+     * @brief Construct a zero code in the system category.
+     */
+    constexpr error_code() noexcept
+        : __val(0)
+        , __cat(&system_category())
+    {
+    }
+
+    /**
+     * @brief Construct from a value and category.
+     * @param v Error value.
+     * @param c Error category.
+     */
+    constexpr error_code(int v, const error_category& c) noexcept
+        : __val(v)
+        , __cat(&c)
+    {
+    }
+
+    /**
+     * @brief Assign a portable error condition enum value.
+     * @tparam ErrorConditionEnum Enum type enabled by is_error_code_enum.
+     * @param e Condition value.
+     * @return Reference to this code.
+     */
+    template <typename ErrorConditionEnum>
+        requires is_error_code_enum<ErrorConditionEnum>::value
+    error_code& operator=(ErrorConditionEnum e) noexcept
+    {
+        *this = make_error_code(e);
+        return *this;
+    }
+
+    /**
+     * @brief Assign a value and category.
+     * @param v Error value.
+     * @param c Error category.
+     */
+    constexpr void assign(int v, const error_category& c) noexcept
+    {
+        __val = v;
+        __cat = &c;
+    }
+
+    /**
+     * @brief Reset to zero in the system category.
+     */
+    // [G5-024] posixcc: direct member writes instead of calling assign() here.
+    constexpr void clear() noexcept
+    {
+        __val = 0;
+        __cat = &system_category();
+    }
+
+    /**
+     * @brief Return the error value.
+     * @return Numeric error value.
+     */
+    constexpr int value() const noexcept { return __val; }
+
+    /**
+     * @brief Return the error category.
+     * @return Category reference.
+     */
+    constexpr const error_category& category() const noexcept { return *__cat; }
+
+    /**
+     * @brief Return the default portable condition for this code.
+     * @return error_condition.
+     */
+    error_condition default_error_condition() const noexcept { return __cat->default_error_condition(__val); }
+
+    /**
+     * @brief Return the message string for this code.
+     * @return Human-readable message.
+     */
+    string message() const { return __cat->message(__val); }
+
+    /**
+     * @brief Explicit truth test: true when the value is non-zero.
+     * @return Whether this code represents an error.
+     */
+    constexpr explicit operator bool() const noexcept { return __val != 0; }
+
+    constexpr bool operator==(const error_code& rhs) const noexcept { return __val == rhs.__val && __cat == rhs.__cat; }
+    constexpr bool operator!=(const error_code& rhs) const noexcept { return !(*this == rhs); }
+    constexpr bool operator<(const error_code& rhs) const noexcept
+    {
+        return __cat < rhs.__cat || (__cat == rhs.__cat && __val < rhs.__val);
+    }
+};
+
+namespace __detail {
+
+    /**
+     * @brief Join a message with a category message via ": ".
+     * @param a First message.
+     * @param b Second message.
+     * @return a + ": " + b.
+     */
+    inline string __join(const string& a, const string& b)
+    {
+        string r = a;
+        r += ": ";
+        r += b;
+        return r;
+    }
+
+    /**
+     * @brief Generic (POSIX errno) error category singleton.
+     */
+    class __generic_category : public error_category {
+    public:
+        const char* name() const noexcept override { return "generic"; }
+
+        string message(int ev) const override
+        {
+            switch (static_cast<errc>(ev)) {
+            case errc::no_such_file_or_directory:
+                return "No such file or directory";
+            case errc::permission_denied:
+                return "Permission denied";
+            case errc::invalid_argument:
+                return "Invalid argument";
+            case errc::no_such_process:
+                return "No such process";
+            case errc::interrupted:
+                return "Interrupted system call";
+            case errc::io_error:
+                return "I/O error";
+            case errc::bad_file_descriptor:
+                return "Bad file descriptor";
+            case errc::no_child_process:
+                return "No child processes";
+            case errc::operation_would_block:
+                return "Resource temporarily unavailable";
+            case errc::no_space_on_device:
+                return "No space left on device";
+            case errc::read_only_file_system:
+                return "Read-only file system";
+            case errc::broken_pipe:
+                return "Broken pipe";
+            case errc::argument_list_too_long:
+                return "Argument list too long";
+            case errc::executable_format_error:
+                return "Exec format error";
+            case errc::bad_address:
+                return "Bad address";
+            case errc::device_or_resource_busy:
+                return "Device or resource busy";
+            case errc::file_exists:
+                return "File exists";
+            case errc::cross_device_link:
+                return "Cross-device link";
+            case errc::no_such_device:
+                return "No such device";
+            case errc::not_a_directory:
+                return "Not a directory";
+            case errc::is_a_directory:
+                return "Is a directory";
+            case errc::invalid_seek:
+                return "Invalid seek";
+            case errc::too_many_files_open_in_system:
+                return "Too many open files in system";
+            case errc::too_many_files_open:
+                return "Too many open files";
+            case errc::inappropriate_io_control_operation:
+                return "Inappropriate ioctl for device";
+            case errc::text_file_busy:
+                return "Text file busy";
+            case errc::file_too_large:
+                return "File too large";
+            case errc::illegal_byte_sequence:
+                return "Illegal byte sequence";
+            case errc::argument_out_of_domain:
+                return "Argument out of domain";
+            case errc::result_out_of_range:
+                return "Result out of range";
+            case errc::resource_deadlock_would_occur:
+                return "Resource deadlock would occur";
+            case errc::filename_too_long:
+                return "File name too long";
+            case errc::no_lock_available:
+                return "No locks available";
+            case errc::function_not_supported:
+                return "Function not supported";
+            case errc::directory_not_empty:
+                return "Directory not empty";
+            case errc::too_many_links:
+                return "Too many links";
+            case errc::no_message:
+                return "No message of desired type";
+            case errc::identifier_removed:
+                return "Identifier removed";
+            case errc::value_too_large:
+                return "Value too large for defined data type";
+            case errc::operation_canceled:
+                return "Operation canceled";
+            default:
+                return "Unknown error";
+            }
+            return "Unknown error"; // unreachable; satisfies posixcc path analysis
+        }
+    };
+
+    /**
+     * @brief System (platform) error category singleton.
+     */
+    class __system_category : public error_category {
+    public:
+        const char* name() const noexcept override { return "system"; }
+
+        string message(int ev) const override
+        {
+            return __generic_category { }.message(ev);
+        }
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Return the generic error category singleton.
+ * @return Reference to the generic category.
+ */
+inline const error_category& generic_category() noexcept
+{
+    static __detail::__generic_category instance;
+    return instance;
+}
+
+/**
+ * @brief Return the system error category singleton.
+ * @return Reference to the system category.
+ */
+inline const error_category& system_category() noexcept
+{
+    static __detail::__system_category instance;
+    return instance;
+}
+
+#if !defined(__POSIXCC__)
+inline string error_condition::message() const { return __cat->message(__val); }
+#endif
+
+#if !defined(__POSIXCC__)
+#endif
+
+#if !defined(__POSIXCC__)
+#endif
+
+#if !defined(__POSIXCC__)
+#endif
+
+/**
+ * @brief Return the default portable condition for this code (defined after
+ * error_condition is complete).
+ * @return error_condition.
+ */
+#if !defined(__POSIXCC__)
+#endif
+
+/**
+ * @brief Make an error_code from an errc value.
+ * @param e errc value.
+ * @return error_code in the generic category.
+ */
+constexpr error_code make_error_code(errc e) noexcept
+{
+    return error_code(static_cast<int>(e), generic_category());
+}
+
+/**
+ * @brief Make an error_condition from an errc value.
+ * @param e errc value.
+ * @return error_condition in the generic category.
+ */
+constexpr error_condition make_error_condition(errc e) noexcept
+{
+    return error_condition(static_cast<int>(e), generic_category());
+}
+
+/**
+ * @brief Make an error_code from any error-code enum.
+ * @tparam ErrorCodeEnum Enum type enabled by is_error_code_enum.
+ * @param e Enum value.
+ * @return error_code.
+ */
+template <typename ErrorCodeEnum>
+    requires is_error_code_enum<ErrorCodeEnum>::value
+constexpr error_code make_error_code(ErrorCodeEnum e) noexcept
+{
+    return error_code(static_cast<int>(e), generic_category());
+}
+
+/**
+ * @brief Make an error_condition from any error-condition enum.
+ * @tparam ErrorConditionEnum Enum type enabled by is_error_condition_enum.
+ * @param e Enum value.
+ * @return error_condition.
+ */
+template <typename ErrorConditionEnum>
+    requires is_error_condition_enum<ErrorConditionEnum>::value
+constexpr error_condition make_error_condition(ErrorConditionEnum e) noexcept
+{
+    return error_condition(static_cast<int>(e), generic_category());
+}
+
+/**
+ * @brief Exception thrown to report a system error [ISO/IEC 14882:2024 §19.5.7].
+ */
+class system_error : public runtime_error {
+    error_code __code; ///< Stored error code.
+
+public:
+    /**
+     * @brief Construct from an error code.
+     * @param ec Error code to report.
+     */
+    explicit system_error(error_code ec)
+        : runtime_error(ec.message())
+        , __code(ec)
+    {
+    }
+
+    /**
+     * @brief Construct from an error code and message.
+     * @param ec Error code to report.
+     * @param what_arg Explanatory message.
+     */
+    system_error(error_code ec, const string& what_arg)
+        : runtime_error(__detail::__join(what_arg, ec.message()))
+        , __code(ec)
+    {
+    }
+
+    /**
+     * @brief Construct from a value, category, and message.
+     * @param v Error value.
+     * @param c Error category.
+     * @param what_arg Explanatory message.
+     */
+    system_error(int v, const error_category& c, const string& what_arg)
+        : runtime_error(__detail::__join(what_arg, c.message(v)))
+        , __code(v, c)
+    {
+    }
+
+    /**
+     * @brief Return the stored error code.
+     * @return Error code.
+     */
+    const error_code& code() const noexcept { return __code; }
+};
+
+/**
+ * @brief Compare an error_code with an errc condition.
+ * @param lhs Error code.
+ * @param rhs errc value.
+ * @return True when equivalent.
+ */
+constexpr bool operator==(const error_code& lhs, errc rhs) noexcept
+{
+    return lhs == make_error_code(rhs);
+}
+
+constexpr bool operator==(const error_condition& lhs, errc rhs) noexcept
+{
+    return lhs == make_error_condition(rhs);
+}
+
+} // namespace std

@@ -6,8 +6,16 @@
 
 #include <cstddef>
 #include <cstdlib>
+#include <type_traits>
 
 // [ISO/IEC 14882:2024 §17.9] Exception handling support library.
+
+#if defined(__POSIXCC__)
+// [gap G5-023] posixcc rejects attributes on template declarations.
+#define __EXC_NORETURN
+#else
+#define __EXC_NORETURN [[noreturn]]
+#endif
 
 #if !defined(__clang__) && !defined(__GNUC__)
 extern "C" {
@@ -19,6 +27,15 @@ void* __posixcc_get_terminate();
 void __posixcc_terminate();
 void* __posixcc_current_exception_object();
 void __posixcc_rethrow_exception(void* thrownObj);
+}
+#else
+// Host (clang/gcc) path: libstdc++ does not export the libc++abi primary
+// exception hooks, so current_exception() is a null stub on the host path;
+// the posixcc path uses the sovereign runtime hooks above.
+extern "C" {
+void __cxa_increment_exception_refcount(void* thrownObj);
+void __cxa_decrement_exception_refcount(void* thrownObj);
+int __cxa_uncaught_exceptions();
 }
 #endif
 
@@ -321,6 +338,8 @@ inline exception_ptr current_exception() noexcept
     }
     return exception_ptr::__from_raw(obj);
 #else
+    // Host path: null stub (see hook declarations above); posixcc runtime
+    // provides the real object.
     return exception_ptr();
 #endif
 }
@@ -333,10 +352,12 @@ inline void rethrow_exception(exception_ptr p)
 {
 #if !defined(__clang__) && !defined(__GNUC__)
     __posixcc_rethrow_exception(p.__raw());
-#else
-    (void)p;
-#endif
     std::abort();
+#else
+    // Host path: no portable primary-exception rethrow on libstdc++.
+    (void)p;
+    std::abort();
+#endif
 }
 
 /**
@@ -354,6 +375,110 @@ exception_ptr make_exception_ptr(E e)
         return current_exception();
     }
     return exception_ptr();
+}
+
+/**
+ * @brief Mixin carrying a nested exception_ptr [ISO/IEC 14882:2024 §17.9.4].
+ */
+class nested_exception {
+    exception_ptr __nested; ///< Captured nested exception.
+
+public:
+    /**
+     * @brief Capture the currently handled exception, if any.
+     */
+    nested_exception() noexcept
+        : __nested(current_exception())
+    {
+    }
+
+    /**
+     * @brief Copy constructor (defaulted).
+     */
+    nested_exception(const nested_exception&) noexcept = default;
+
+    /**
+     * @brief Copy assignment (defaulted).
+     */
+    nested_exception& operator=(const nested_exception& rhs) noexcept
+    {
+        __nested = rhs.__nested;
+        return *this;
+    }
+
+    /**
+     * @brief Destructor (defaulted).
+     */
+    ~nested_exception() noexcept = default;
+
+    /**
+     * @brief Rethrow the nested exception, or rethrow the current one.
+     */
+    [[noreturn]] void rethrow_nested() const
+    {
+        if (__nested) {
+            rethrow_exception(__nested);
+        }
+        throw;
+    }
+
+    /**
+     * @brief Return the captured nested exception pointer.
+     * @return Nested exception_ptr (possibly null).
+     */
+    exception_ptr nested_ptr() const noexcept { return __nested; }
+};
+
+namespace __detail {
+
+    /**
+     * @brief Combined exception type deriving from both E and nested_exception.
+     * @tparam E User exception type.
+     */
+    template <typename E>
+    struct __nested_combined : E, nested_exception {
+        /**
+         * @brief Construct from an E value, capturing the current exception.
+         * @param e User exception value.
+         */
+        explicit __nested_combined(E&& e)
+            : E(static_cast<E&&>(e))
+            , nested_exception()
+        {
+        }
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Throw e with the currently handled exception nested inside.
+ * @tparam E Exception type.
+ * @param e Exception value to throw.
+ */
+template <typename E>
+__EXC_NORETURN void throw_with_nested(E&& e)
+{
+    if constexpr (is_base_of_v<nested_exception, remove_cvref_t<E>>) {
+        throw static_cast<E&&>(e);
+    } else {
+        throw __detail::__nested_combined<remove_cvref_t<E>>(static_cast<E&&>(e));
+    }
+}
+
+/**
+ * @brief Rethrow e's nested exception if e derives from nested_exception.
+ * @tparam E Exception type.
+ * @param e Exception object to inspect.
+ */
+template <typename E>
+void rethrow_if_nested(const E& e)
+{
+    if constexpr (is_base_of_v<nested_exception, E>) {
+        exception_ptr p = e.nested_ptr();
+        if (p) {
+            rethrow_exception(p);
+        }
+    }
 }
 
 } // namespace std
