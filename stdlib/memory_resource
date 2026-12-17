@@ -1,0 +1,446 @@
+/**
+ * @file memory_resource
+ * @brief Sovereign C++23 <memory_resource>: memory_resource, polymorphic_allocator, pool resources (Phase 5.2c).
+ */
+#pragma once
+
+#include <cstddef>
+#include <cstdlib>
+#include <memory>
+#include <new>
+#include <version>
+
+// [ISO/IEC 14882:2024 §20.13] Polymorphic allocators and memory resources.
+
+namespace std {
+
+/**
+ * @brief Abstract resource for allocating and deallocating memory blocks.
+ */
+class memory_resource {
+protected:
+    /**
+     * @brief Allocate implementation.
+     * @param bytes Byte count.
+     * @param alignment Alignment.
+     * @return Storage pointer.
+     */
+    virtual void* do_allocate(size_t bytes, size_t alignment) = 0;
+
+    /**
+     * @brief Deallocate implementation.
+     * @param p Storage pointer.
+     * @param bytes Byte count.
+     * @param alignment Alignment.
+     */
+    virtual void do_deallocate(void* p, size_t bytes, size_t alignment) = 0;
+
+    /**
+     * @brief Equality implementation.
+     * @param other Other resource.
+     * @return True when equal.
+     */
+    virtual bool do_is_equal(const memory_resource& other) const noexcept = 0;
+
+public:
+    /**
+     * @brief Destroy the resource.
+     */
+    virtual ~memory_resource() = default;
+
+    /**
+     * @brief Allocate bytes with the given alignment.
+     * @param bytes Byte count.
+     * @param alignment Alignment requirement.
+     * @return Pointer to allocated storage.
+     * @throws std::bad_alloc On failure.
+     */
+    void* allocate(size_t bytes, size_t alignment = alignof(max_align_t))
+    {
+        return this->do_allocate(bytes, alignment);
+    }
+
+    /**
+     * @brief Deallocate a block previously returned by allocate.
+     * @param p Storage pointer.
+     * @param bytes Byte count used at allocation.
+     * @param alignment Alignment used at allocation.
+     */
+    void deallocate(void* p, size_t bytes, size_t alignment = alignof(max_align_t))
+    {
+        this->do_deallocate(p, bytes, alignment);
+    }
+
+    /**
+     * @brief Test whether this resource equals another.
+     * @param other Other resource.
+     * @return True when both can deallocate each other's blocks.
+     */
+    bool is_equal(const memory_resource& other) const noexcept
+    {
+        return this->do_is_equal(other);
+    }
+};
+
+namespace __detail {
+
+    /**
+     * @brief Resource allocating via std::malloc/free (the new/delete resource).
+     */
+    class __new_delete_res : public memory_resource {
+    public:
+        void* do_allocate(size_t bytes, size_t alignment) override
+        {
+            (void)alignment; // malloc provides max_align_t alignment
+            void* p = std::malloc(bytes == 0 ? 1 : bytes);
+            if (p == nullptr) {
+                throw bad_alloc();
+            }
+            return p;
+        }
+
+        void do_deallocate(void* p, size_t bytes, size_t alignment) override
+        {
+            (void)bytes;
+            (void)alignment;
+            std::free(p);
+        }
+
+        bool do_is_equal(const memory_resource& other) const noexcept override
+        {
+            return dynamic_cast<const __new_delete_res*>(&other) != nullptr;
+        }
+    };
+
+    /**
+     * @brief Resource that always fails allocation.
+     */
+    class __null_res : public memory_resource {
+    public:
+        void* do_allocate(size_t bytes, size_t alignment) override
+        {
+            (void)bytes;
+            (void)alignment;
+            throw bad_alloc();
+        }
+
+        void do_deallocate(void* p, size_t bytes, size_t alignment) override
+        {
+            (void)p;
+            (void)bytes;
+            (void)alignment;
+        }
+
+        bool do_is_equal(const memory_resource& other) const noexcept override
+        {
+            return dynamic_cast<const __null_res*>(&other) != nullptr;
+        }
+    };
+
+    /// Default resource slot (nullptr means: use new_delete_resource()).
+    inline memory_resource* __default_res = nullptr;
+
+} // namespace __detail
+
+/**
+ * @brief Return the global new/delete resource singleton.
+ * @return Pointer to the new/delete resource.
+ */
+inline memory_resource* new_delete_resource() noexcept
+{
+    static __detail::__new_delete_res res;
+    return &res;
+}
+
+/**
+ * @brief Return a resource that always throws bad_alloc on allocate.
+ * @return Pointer to the null resource singleton.
+ */
+inline memory_resource* null_memory_resource() noexcept
+{
+    static __detail::__null_res res;
+    return &res;
+}
+
+/**
+ * @brief Return the current default resource.
+ * @return Default resource (new_delete_resource() when unset).
+ */
+inline memory_resource* get_default_resource() noexcept
+{
+    if (__detail::__default_res != nullptr) {
+        return __detail::__default_res;
+    }
+    return new_delete_resource();
+}
+
+/**
+ * @brief Set the default resource, returning the previous one.
+ * @param r New default resource.
+ * @return Previous default resource.
+ */
+inline memory_resource* set_default_resource(memory_resource* r) noexcept
+{
+    memory_resource* old = get_default_resource();
+    __detail::__default_res = r;
+    return old;
+}
+
+/**
+ * @brief Options for pool resources (reduced: stored, not enforced).
+ */
+struct pool_options {
+    size_t max_blocks_per_chunk = 0; ///< Maximum blocks per chunk (0 = unlimited).
+    size_t largest_required_pool_block = 0; ///< Largest required pool block.
+};
+
+/**
+ * @brief Monotonic bump allocator over an initial buffer, falling back to an upstream resource.
+ */
+class monotonic_buffer_resource : public memory_resource {
+    void* buf_; ///< Initial buffer.
+    size_t size_; ///< Initial buffer size.
+    size_t used_ = 0; ///< Bytes used in the initial buffer.
+    memory_resource* upstream_; ///< Upstream resource for overflow chunks.
+    void* chunks_ = nullptr; ///< Linked list of overflow chunks.
+
+    /**
+     * @brief Overflow chunk header.
+     */
+    struct __chunk {
+        __chunk* next_; ///< Next chunk.
+    };
+
+public:
+    /**
+     * @brief Construct over an initial buffer with an upstream fallback.
+     * @param buffer Initial buffer (may be nullptr).
+     * @param buffer_size Buffer size in bytes.
+     * @param upstream Upstream resource for overflow.
+     */
+    explicit monotonic_buffer_resource(void* buffer, size_t buffer_size, memory_resource* upstream = get_default_resource())
+        : buf_(buffer)
+        , size_(buffer_size)
+        , upstream_(upstream)
+    {
+    }
+
+    /**
+     * @brief Release all overflow chunks.
+     */
+    ~monotonic_buffer_resource() override
+    {
+        // [gap G5-026] posixcc: while-form loop; the two-local form is rejected.
+        while (this->chunks_ != nullptr) {
+            __chunk* c = static_cast<__chunk*>(this->chunks_);
+            this->chunks_ = c->next_;
+            this->upstream_->deallocate(c, 0, 0);
+        }
+    }
+
+protected:
+    void* do_allocate(size_t bytes, size_t alignment) override
+    {
+        // [reduced] alignment rounded up to 16 bytes.
+        size_t align = alignment > 16 ? alignment : 16;
+        size_t padded = (bytes + align - 1) / align * align;
+        if (this->buf_ != nullptr && this->used_ + padded <= this->size_) {
+            void* p = static_cast<unsigned char*>(this->buf_) + this->used_;
+            this->used_ += padded;
+            return p;
+        }
+        // Overflow: allocate a chunk from upstream (header + storage).
+        size_t total = sizeof(__chunk) + padded;
+        __chunk* c = static_cast<__chunk*>(this->upstream_->allocate(total, align));
+        c->next_ = static_cast<__chunk*>(this->chunks_);
+        this->chunks_ = c;
+        return c + 1;
+    }
+
+    void do_deallocate(void* p, size_t bytes, size_t alignment) override
+    {
+        // [reduced] monotonic: individual deallocation is a no-op.
+        (void)p;
+        (void)bytes;
+        (void)alignment;
+    }
+
+    bool do_is_equal(const memory_resource& other) const noexcept override
+    {
+        return this == &other;
+    }
+};
+
+/**
+ * @brief Pool resource forwarding to the default resource (reduced: no pooling).
+ */
+class synchronized_pool_resource : public memory_resource {
+    memory_resource* upstream_; ///< Upstream resource.
+
+public:
+    /**
+     * @brief Construct with pool options and upstream.
+     * @param options Pool options (stored, not enforced).
+     * @param upstream Upstream resource.
+     */
+    explicit synchronized_pool_resource(pool_options options, memory_resource* upstream = get_default_resource())
+        : upstream_(upstream)
+    {
+        (void)options;
+    }
+
+protected:
+    void* do_allocate(size_t bytes, size_t alignment) override
+    {
+        return this->upstream_->allocate(bytes, alignment);
+    }
+
+    void do_deallocate(void* p, size_t bytes, size_t alignment) override
+    {
+        this->upstream_->deallocate(p, bytes, alignment);
+    }
+
+    bool do_is_equal(const memory_resource& other) const noexcept override
+    {
+        return this == &other;
+    }
+};
+
+/**
+ * @brief Unsynchronized pool resource forwarding to the default resource (reduced: no pooling).
+ */
+class unsynchronized_pool_resource : public memory_resource {
+    memory_resource* upstream_; ///< Upstream resource.
+
+public:
+    /**
+     * @brief Construct with pool options and upstream.
+     * @param options Pool options (stored, not enforced).
+     * @param upstream Upstream resource.
+     */
+    explicit unsynchronized_pool_resource(pool_options options, memory_resource* upstream = get_default_resource())
+        : upstream_(upstream)
+    {
+        (void)options;
+    }
+
+protected:
+    void* do_allocate(size_t bytes, size_t alignment) override
+    {
+        return this->upstream_->allocate(bytes, alignment);
+    }
+
+    void do_deallocate(void* p, size_t bytes, size_t alignment) override
+    {
+        this->upstream_->deallocate(p, bytes, alignment);
+    }
+
+    bool do_is_equal(const memory_resource& other) const noexcept override
+    {
+        return this == &other;
+    }
+};
+
+/**
+ * @brief Allocator using a memory_resource for storage [ISO/IEC 14882:2024 §20.13.3].
+ * @tparam T Element type.
+ */
+template <typename T>
+class polymorphic_allocator {
+    memory_resource* res_; ///< Backing resource.
+
+public:
+    using value_type = T; ///< Element type.
+    using resource_type = memory_resource*; ///< Resource type.
+
+    /**
+     * @brief Rebind to another element type.
+     * @tparam U New element type.
+     */
+    template <typename U>
+    using rebind = polymorphic_allocator<U>;
+
+    /**
+     * @brief Construct using the default resource.
+     */
+    polymorphic_allocator() noexcept
+        : res_(get_default_resource())
+    {
+    }
+
+    /**
+     * @brief Construct using a specific resource.
+     * @param r Resource to use.
+     */
+    explicit polymorphic_allocator(memory_resource* r) noexcept
+        : res_(r)
+    {
+    }
+
+    /**
+     * @brief Allocate n elements from the resource.
+     * @param n Element count.
+     * @return Pointer to storage.
+     */
+    T* allocate(size_t n)
+    {
+        if (n == 0) {
+            return nullptr;
+        }
+        return static_cast<T*>(this->res_->allocate(n * sizeof(T), alignof(T)));
+    }
+
+    /**
+     * @brief Deallocate storage from the resource.
+     * @param p Storage pointer.
+     * @param n Element count.
+     */
+    void deallocate(T* p, size_t n)
+    {
+        this->res_->deallocate(p, n * sizeof(T), alignof(T));
+    }
+
+    /**
+     * @brief Construct an object at p (allocator-aware reduced: plain construct).
+     * @tparam U Object type.
+     * @tparam Args Argument types.
+     * @param p Storage address.
+     * @param args Constructor arguments.
+     */
+    template <typename U, typename... Args>
+    void construct(U* p, Args&&... args)
+    {
+        std::construct_at(p, static_cast<Args&&>(args)...);
+    }
+
+    /**
+     * @brief Destroy the object at p.
+     * @tparam U Object type.
+     * @param p Object address.
+     */
+    template <typename U>
+    void destroy(U* p)
+    {
+        std::destroy_at(p);
+    }
+
+    /**
+     * @brief Return the backing resource.
+     * @return Resource pointer.
+     */
+    memory_resource* resource() const noexcept
+    {
+        return this->res_;
+    }
+
+    /**
+     * @brief Select the allocator on container copy construction.
+     * @return Copy of this allocator.
+     */
+    polymorphic_allocator select_on_container_copy_construction() const
+    {
+        return *this;
+    }
+};
+
+} // namespace std

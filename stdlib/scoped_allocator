@@ -1,0 +1,215 @@
+/**
+ * @file scoped_allocator
+ * @brief Sovereign C++23 <scoped_allocator>: scoped_allocator_adaptor (Phase 5.2c).
+ */
+#pragma once
+
+#include <cstddef>
+#include <memory>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <version>
+
+// [ISO/IEC 14882:2024 §20.2.10] Scoped allocator adaptor.
+
+namespace std {
+
+/**
+ * @brief Forward declaration of scoped_allocator_adaptor.
+ * @tparam Outer Outermost allocator type.
+ * @tparam Inner Inner allocator types.
+ */
+template <typename Outer = allocator<void>, typename... Inner>
+class scoped_allocator_adaptor;
+
+namespace __detail {
+
+    /**
+     * @brief Compute the inner allocator type of a scoped_allocator_adaptor.
+     * @tparam Inner Inner allocator types.
+     */
+    template <typename... Inner>
+    struct __inner_alloc {
+        using type = scoped_allocator_adaptor<Inner...>; ///< Nested adaptor type.
+    };
+
+    /**
+     * @brief Single-inner specialization: the inner type itself.
+     * @tparam Inner Single inner allocator type.
+     */
+    template <typename Inner>
+    struct __inner_alloc<Inner> {
+        using type = Inner; ///< The single inner allocator.
+    };
+
+    /**
+     * @brief Detect whether T has a member allocator_type (for propagation decisions).
+     * @tparam T Candidate type.
+     */
+    template <typename T, typename = void>
+    struct __has_allocator_type : false_type {
+    };
+
+    /**
+     * @brief allocator_type detection specialization.
+     * @tparam T Type with allocator_type member.
+     */
+    template <typename T>
+    struct __has_allocator_type<T, void_t<typename T::allocator_type>> : true_type {
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Adaptor nesting allocators so inner allocators are derived from the outer one.
+ * @tparam Outer Outermost allocator type.
+ * @tparam Inner Inner allocator types.
+ */
+template <typename Outer, typename... Inner>
+class scoped_allocator_adaptor {
+    tuple<Outer, Inner...> allocs_; ///< Stored allocators.
+
+public:
+    /**
+     * @brief Construct a default adaptor with default-constructed allocators.
+     */
+    scoped_allocator_adaptor() = default;
+
+    using outer_allocator_type = Outer; ///< Outermost allocator type.
+    using inner_allocator_type = typename __detail::__inner_alloc<Inner...>::type; ///< Inner allocator type.
+    using value_type = typename Outer::value_type; ///< Element type.
+
+    /**
+     * @brief Construct from the outer allocator and inner allocators.
+     * @param outer Outermost allocator.
+     * @param inner Inner allocators.
+     */
+    scoped_allocator_adaptor(Outer outer, Inner... inner)
+        : allocs_()
+    {
+        // [gap G5-021] posixcc: no pack expansion in a ctor init list.
+        this->allocs_ = tuple<Outer, Inner...>(static_cast<Outer&&>(outer), static_cast<Inner&&>(inner)...);
+    }
+
+    /**
+     * @brief Copy constructor.
+     * @param other Source adaptor.
+     */
+    scoped_allocator_adaptor(const scoped_allocator_adaptor& other) = default;
+
+    /**
+     * @brief Return the outer allocator.
+     * @return Reference to the outer allocator.
+     */
+    Outer& outer_allocator() noexcept
+    {
+        return std::get<0>(this->allocs_);
+    }
+
+    /**
+     * @brief Return the outer allocator (const).
+     * @return Const reference to the outer allocator.
+     */
+    const Outer& outer_allocator() const noexcept
+    {
+        return std::get<0>(this->allocs_);
+    }
+
+    /**
+     * @brief Return the inner allocator adaptor.
+     * @return Reference to the inner adaptor.
+     */
+    inner_allocator_type& inner_allocator() noexcept
+    {
+        return this->__inner();
+    }
+
+    /**
+     * @brief Return the inner allocator adaptor (const).
+     * @return Const reference to the inner adaptor.
+     */
+    const inner_allocator_type& inner_allocator() const noexcept
+    {
+        return this->__inner();
+    }
+
+    /**
+     * @brief Allocate n elements via the outer allocator.
+     * @param n Element count.
+     * @return Pointer to storage.
+     */
+    value_type* allocate(size_t n)
+    {
+        return std::get<0>(this->allocs_).allocate(n);
+    }
+
+    /**
+     * @brief Deallocate storage via the outer allocator.
+     * @param p Storage pointer.
+     * @param n Element count.
+     */
+    void deallocate(value_type* p, size_t n)
+    {
+        std::get<0>(this->allocs_).deallocate(p, n);
+    }
+
+    /**
+     * @brief Construct an object at p (reduced: no allocator propagation into args).
+     * @tparam T Object type.
+     * @tparam Args Argument types.
+     * @param p Storage address.
+     * @param args Constructor arguments.
+     */
+    template <typename T, typename... Args>
+    void construct(T* p, Args&&... args)
+    {
+        std::construct_at(p, static_cast<Args&&>(args)...);
+    }
+
+    /**
+     * @brief Destroy the object at p.
+     * @tparam T Object type.
+     * @param p Object address.
+     */
+    template <typename T>
+    void destroy(T* p)
+    {
+        std::destroy_at(p);
+    }
+
+    /**
+     * @brief Maximum allocation size via the outer allocator.
+     * @return Maximum element count.
+     */
+    size_t max_size() const noexcept
+    {
+        return static_cast<size_t>(-1) / sizeof(value_type);
+    }
+
+private:
+    /**
+     * @brief Return the inner allocator view (single inner stored directly).
+     * @return Reference to the inner allocator.
+     */
+    inner_allocator_type& __inner() noexcept
+    {
+        return *reinterpret_cast<inner_allocator_type*>(&std::get<1>(this->allocs_));
+    }
+
+    /**
+     * @brief Return the inner allocator view (const).
+     * @return Const reference to the inner allocator.
+     */
+    const inner_allocator_type& __inner() const noexcept
+    {
+        return *reinterpret_cast<const inner_allocator_type*>(&std::get<1>(this->allocs_));
+    }
+};
+
+/**
+ * @brief Default scoped_allocator_adaptor (uses std::allocator).
+ */
+using scoped_allocator = scoped_allocator_adaptor<allocator<void>>;
+
+} // namespace std

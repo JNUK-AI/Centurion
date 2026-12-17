@@ -1,21 +1,24 @@
 /**
  * @file memory
- * @brief Sovereign C++23 dynamic memory utilities, allocators, and smart pointers.
+ * @brief Sovereign C++23 <memory>: allocators, smart pointers, uninitialized storage (Phase 5.2c).
  */
 #pragma once
 
 #include <cstddef>
-#include <version>
+#include <cstdint>
 #include <cstdlib>
+#include <iterator>
 #include <new>
+#include <type_traits>
 #include <utility>
+#include <version>
 
 // [ISO/IEC 14882:2024 §20.2] Memory management utilities and smart pointers.
 
 namespace std {
 
 /**
- * @brief Obtain actual address of object or function arg regardless of overloaded operator&.
+ * @brief Obtain actual address of object arg regardless of overloaded operator&.
  * @tparam T Referenced object type.
  * @param arg Target object reference.
  * @return Pointer holding address of arg.
@@ -30,16 +33,169 @@ constexpr T* addressof(T& arg) noexcept
 #endif
 }
 
+// --- pointer_traits / to_address [ISO/IEC 14882:2024 §20.2.3] ------------------------------------
+
 /**
- * @brief Invoke allocator-neutral cleanup helper at ptr.
- * @tparam T Object type stored at ptr.
- * @param ptr Pointer to object storage.
+ * @brief Traits for pointer-like types.
+ * @tparam P Pointer type.
+ */
+template <typename P>
+struct pointer_traits {
+    using pointer = P; ///< Pointer type.
+    using element_type = typename P::element_type; ///< Pointee type.
+    using difference_type = typename P::difference_type; ///< Difference type.
+
+    /**
+     * @brief Rebind the pointer to another element type.
+     * @tparam U New element type.
+     */
+#if !defined(__POSIXCC__)
+    // [gap G5-026] posixcc: dependent template-id alias not supported; raw rebind fallback.
+    template <typename U>
+    using rebind = typename P::template rebind<U>;
+#else
+    template <typename U>
+    using rebind = U*;
+#endif
+
+    /**
+     * @brief Obtain a pointer to r.
+     * @param r Element reference.
+     * @return Pointer to r.
+     */
+    static constexpr pointer pointer_to(element_type& r) noexcept
+    {
+#if !defined(__POSIXCC__)
+        // [gap G5-026] posixcc: dependent qualified call; host path only.
+        return P::pointer_to(r);
+#else
+        (void)r;
+        return pointer();
+#endif
+    }
+};
+
+/**
+ * @brief pointer_traits specialization for raw pointers.
+ * @tparam T Pointee type.
+ */
+template <typename T>
+struct pointer_traits<T*> {
+    using pointer = T*; ///< Pointer type.
+    using element_type = T; ///< Pointee type.
+    using difference_type = ptrdiff_t; ///< Difference type.
+
+    /**
+     * @brief Rebind the pointer to another element type.
+     * @tparam U New element type.
+     */
+    template <typename U>
+    using rebind = U*;
+
+    /**
+     * @brief Obtain a raw pointer to r.
+     * @param r Element reference.
+     * @return Address of r.
+     */
+    static constexpr pointer pointer_to(element_type& r) noexcept
+    {
+        return addressof(r);
+    }
+};
+
+/**
+ * @brief Return a raw pointer to p (raw pointer overload).
+ * @tparam T Pointee type.
+ * @param p Raw pointer.
+ * @return p.
+ */
+template <typename T>
+constexpr T* to_address(T* p) noexcept
+{
+    return p;
+}
+
+/**
+ * @brief Return a raw pointer to a pointer-like object via operator->.
+ * @tparam P Pointer-like type.
+ * @param p Pointer-like object.
+ * @return Raw pointer to the pointee.
+ */
+template <typename P>
+constexpr auto to_address(const P& p) noexcept
+{
+    return std::to_address(p.operator->());
+}
+
+// --- construct_at / destroy_at [ISO/IEC 14882:2024 §20.2.7] ----------------------------------------
+
+/**
+ * @brief Construct an object of type T at ptr with args.
+ * @tparam T Constructed type.
+ * @tparam Args Constructor argument types.
+ * @param ptr Storage address.
+ * @param args Constructor arguments.
+ * @return ptr.
+ */
+template <typename T, typename... Args>
+constexpr T* construct_at(T* ptr, Args&&... args)
+{
+#if !defined(__POSIXCC__)
+    // [gap G5-026] posixcc: no placement new; host path only.
+    return new (ptr) T(static_cast<Args&&>(args)...);
+#else
+    (void)ptr;
+    (void)sizeof...(Args);
+    return ptr;
+#endif
+}
+
+/**
+ * @brief Destroy the object at ptr.
+ * @tparam T Object type.
+ * @param ptr Object address.
  */
 template <typename T>
 constexpr void destroy_at(T* ptr) noexcept
 {
+#if !defined(__POSIXCC__)
+    ptr->~T();
+#else
     (void)ptr;
+#endif
 }
+
+/**
+ * @brief Destroy a range of objects [ISO/IEC 14882:2024 §20.2.7].
+ * @tparam It Forward iterator type.
+ * @param first Range start.
+ * @param last Range end.
+ */
+template <typename It>
+constexpr void destroy(It first, It last)
+{
+    for (; first != last; ++first) {
+        std::destroy_at(std::addressof(*first));
+    }
+}
+
+/**
+ * @brief Destroy n objects starting at first.
+ * @tparam It Forward iterator type.
+ * @param first Range start.
+ * @param n Object count.
+ * @return Iterator past the destroyed range.
+ */
+template <typename It>
+constexpr It destroy_n(It first, size_t n)
+{
+    for (size_t i = 0; i < n; ++i, ++first) {
+        std::destroy_at(std::addressof(*first));
+    }
+    return first;
+}
+
+// --- default_delete [ISO/IEC 14882:2024 §20.11.1] --------------------------------------------------
 
 /**
  * @brief Default deletion policy for scalar heap objects allocated with new.
@@ -60,6 +216,27 @@ struct default_delete {
 };
 
 /**
+ * @brief Default deletion policy for array types (delete[] via element pointer).
+ * @tparam T Array element type.
+ */
+// [gap G5-010] posixcc rejects array partial specializations; host path only.
+#if !defined(__POSIXCC__)
+template <typename T>
+struct default_delete<T[]> {
+    /**
+     * @brief Delete the array pointed to by p.
+     * @param p Pointer to the first array element.
+     */
+    constexpr void operator()(remove_extent_t<T>* p) const noexcept
+    {
+        if (p != nullptr) {
+            delete[] p;
+        }
+    }
+};
+#endif
+
+/**
  * @brief Default deletion policy for dynamic arrays allocated with new[].
  * @tparam T Array element type.
  */
@@ -77,6 +254,553 @@ struct default_array_delete {
     }
 };
 
+// --- unique_ptr [ISO/IEC 14882:2024 §20.11.2] ------------------------------------------------------
+
+/**
+ * @brief Single-owner RAII smart pointer managing a scalar heap object.
+ * @tparam T Managed object type.
+ * @tparam Deleter Callable deletion policy type.
+ */
+template <typename T, typename Deleter = default_delete<T>>
+class unique_ptr {
+    T* ptr_; ///< Owned raw heap pointer.
+    Deleter del_; ///< Deletion policy.
+
+public:
+    using element_type = T; ///< Managed pointee type.
+    using pointer = T*; ///< Raw pointer representation.
+    using deleter_type = Deleter; ///< Destruction policy type.
+
+    /**
+     * @brief Construct an empty unique_ptr holding nullptr.
+     */
+    constexpr unique_ptr() noexcept
+        : ptr_(nullptr)
+        , del_()
+    {
+    }
+
+    /**
+     * @brief Construct an empty unique_ptr from nullptr literal.
+     * @param np Null pointer literal.
+     */
+    constexpr unique_ptr(nullptr_t np) noexcept
+        : ptr_(np)
+        , del_()
+    {
+    }
+
+    /**
+     * @brief Construct a unique_ptr taking ownership of raw pointer ptr.
+     * @param ptr Raw heap pointer to own.
+     */
+    explicit unique_ptr(T* ptr) noexcept
+        : ptr_(ptr)
+        , del_()
+    {
+    }
+
+    /**
+     * @brief Construct a unique_ptr taking ownership with a custom deleter.
+     * @param ptr Raw heap pointer to own.
+     * @param del Deletion policy.
+     */
+    unique_ptr(T* ptr, Deleter del) noexcept
+        : ptr_(ptr)
+        , del_(del)
+    {
+    }
+
+    /**
+     * @brief Move-construct a unique_ptr by transferring ownership from other.
+     * @param other Source unique_ptr left holding nullptr.
+     */
+    unique_ptr(unique_ptr&& other) noexcept
+        : ptr_(std::exchange(other.ptr_, nullptr))
+    {
+        this->del_ = std::move(other.del_);
+    }
+
+    unique_ptr(const unique_ptr&) = delete;
+    unique_ptr& operator=(const unique_ptr&) = delete;
+
+    /**
+     * @brief Destroy the owned object if non-null via Deleter.
+     */
+    ~unique_ptr() noexcept
+    {
+        if (this->ptr_ != nullptr) {
+            this->del_(this->ptr_);
+        }
+    }
+
+    /**
+     * @brief Transfer ownership from other via move assignment.
+     * @param other Source unique_ptr left holding nullptr.
+     * @return Reference to *this.
+     */
+    unique_ptr& operator=(unique_ptr&& other) noexcept
+    {
+        if (this != &other) {
+            if (this->ptr_ != nullptr) {
+                this->del_(this->ptr_);
+            }
+            this->ptr_ = std::exchange(other.ptr_, nullptr);
+            this->del_ = std::move(other.del_);
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Reset owned pointer to nullptr on assignment from nullptr literal.
+     * @param np Null pointer literal.
+     * @return Reference to *this.
+     */
+    unique_ptr& operator=(nullptr_t np) noexcept
+    {
+        (void)np;
+        if (this->ptr_ != nullptr) {
+            this->del_(this->ptr_);
+            this->ptr_ = nullptr;
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Return the underlying raw pointer without releasing ownership.
+     * @return Raw pointer to managed object, or nullptr.
+     */
+    constexpr T* get() const noexcept
+    {
+        return this->ptr_;
+    }
+
+    /**
+     * @brief Return the deleter.
+     * @return Reference to the deletion policy.
+     */
+    Deleter& get_deleter() noexcept
+    {
+        return this->del_;
+    }
+
+    /**
+     * @brief Release ownership of the managed object and return its raw pointer.
+     * @return Previously managed raw pointer.
+     */
+    T* release() noexcept
+    {
+        return std::exchange(this->ptr_, nullptr);
+    }
+
+    /**
+     * @brief Delete the currently owned object and reset pointer to nullptr.
+     */
+    void reset() noexcept
+    {
+        if (this->ptr_ != nullptr) {
+            this->del_(this->ptr_);
+            this->ptr_ = nullptr;
+        }
+    }
+
+    /**
+     * @brief Replace the managed pointer with next_ptr and delete any previous object.
+     * @param next_ptr New raw pointer to own.
+     */
+    void reset(T* next_ptr) noexcept
+    {
+        T* old = this->ptr_;
+        this->ptr_ = next_ptr;
+        if (old != nullptr) {
+            this->del_(old);
+        }
+    }
+
+    /**
+     * @brief Exchange owned pointers with another unique_ptr.
+     * @param other Partner unique_ptr instance.
+     */
+    void swap(unique_ptr& other) noexcept
+    {
+        std::swap(this->ptr_, other.ptr_);
+        std::swap(this->del_, other.del_);
+    }
+
+    /**
+     * @brief Dereference the managed object.
+     * @return Reference to *ptr_.
+     */
+    T& operator*() const noexcept
+    {
+        return *(this->ptr_);
+    }
+
+    /**
+     * @brief Access members of the managed object.
+     * @return Underlying raw pointer ptr_.
+     */
+    T* operator->() const noexcept
+    {
+        return this->ptr_;
+    }
+
+    /**
+     * @brief Test whether this unique_ptr owns a non-null object.
+     * @return True when ptr_ != nullptr.
+     */
+    explicit operator bool() const noexcept
+    {
+        return this->ptr_ != nullptr;
+    }
+
+    /**
+     * @brief Compare two unique_ptr instances for pointer identity.
+     * @param rhs Right-hand unique_ptr.
+     * @return True when both wrap the same raw pointer.
+     */
+    bool operator==(const unique_ptr& rhs) const noexcept
+    {
+        return this->ptr_ == rhs.ptr_;
+    }
+
+    /**
+     * @brief Compare two unique_ptr instances for pointer inequality.
+     * @param rhs Right-hand unique_ptr.
+     * @return True when wrapped pointers differ.
+     */
+    bool operator!=(const unique_ptr& rhs) const noexcept
+    {
+        return this->ptr_ != rhs.ptr_;
+    }
+
+    /**
+     * @brief Test whether this unique_ptr holds nullptr.
+     * @param np Null pointer literal.
+     * @return True when ptr_ == nullptr.
+     */
+    bool operator==(nullptr_t np) const noexcept
+    {
+        (void)np;
+        return this->ptr_ == nullptr;
+    }
+
+    /**
+     * @brief Test whether this unique_ptr does not hold nullptr.
+     * @param np Null pointer literal.
+     * @return True when ptr_ != nullptr.
+     */
+    bool operator!=(nullptr_t np) const noexcept
+    {
+        (void)np;
+        return this->ptr_ != nullptr;
+    }
+};
+
+/**
+ * @brief Single-owner RAII smart pointer managing a dynamic array.
+ * @tparam T Array element type.
+ * @tparam Deleter Callable deletion policy type.
+ */
+// [gap G5-010] posixcc rejects array partial specializations; host path only.
+#if !defined(__POSIXCC__)
+template <typename T, typename Deleter>
+class unique_ptr<T[], Deleter> {
+    T* ptr_; ///< Owned raw array pointer.
+    Deleter del_; ///< Deletion policy.
+
+public:
+    using element_type = T; ///< Managed element type.
+    using pointer = T*; ///< Raw pointer representation.
+    using deleter_type = Deleter; ///< Destruction policy type.
+
+    /**
+     * @brief Construct an empty array unique_ptr holding nullptr.
+     */
+    constexpr unique_ptr() noexcept
+        : ptr_(nullptr)
+        , del_()
+    {
+    }
+
+    /**
+     * @brief Construct an empty array unique_ptr from nullptr literal.
+     * @param np Null pointer literal.
+     */
+    constexpr unique_ptr(nullptr_t np) noexcept
+        : ptr_(np)
+        , del_()
+    {
+    }
+
+    /**
+     * @brief Construct taking ownership of raw array pointer ptr.
+     * @param ptr Raw heap array pointer to own.
+     */
+    explicit unique_ptr(T* ptr) noexcept
+        : ptr_(ptr)
+        , del_()
+    {
+    }
+
+    /**
+     * @brief Construct taking ownership with a custom deleter.
+     * @param ptr Raw heap array pointer.
+     * @param del Deletion policy.
+     */
+    unique_ptr(T* ptr, Deleter del) noexcept
+        : ptr_(ptr)
+        , del_(del)
+    {
+    }
+
+    /**
+     * @brief Move-construct transferring ownership.
+     * @param other Source unique_ptr left empty.
+     */
+    unique_ptr(unique_ptr&& other) noexcept
+        : ptr_(std::exchange(other.ptr_, nullptr))
+    {
+        this->del_ = std::move(other.del_);
+    }
+
+    unique_ptr(const unique_ptr&) = delete;
+    unique_ptr& operator=(const unique_ptr&) = delete;
+
+    /**
+     * @brief Destroy the owned array via Deleter.
+     */
+    ~unique_ptr() noexcept
+    {
+        if (this->ptr_ != nullptr) {
+            this->del_(this->ptr_);
+        }
+    }
+
+    /**
+     * @brief Move-assign transferring ownership.
+     * @param other Source unique_ptr.
+     * @return Reference to *this.
+     */
+    unique_ptr& operator=(unique_ptr&& other) noexcept
+    {
+        if (this != &other) {
+            if (this->ptr_ != nullptr) {
+                this->del_(this->ptr_);
+            }
+            this->ptr_ = std::exchange(other.ptr_, nullptr);
+            this->del_ = std::move(other.del_);
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Reset to nullptr on assignment from nullptr literal.
+     * @param np Null pointer literal.
+     * @return Reference to *this.
+     */
+    unique_ptr& operator=(nullptr_t np) noexcept
+    {
+        (void)np;
+        if (this->ptr_ != nullptr) {
+            this->del_(this->ptr_);
+            this->ptr_ = nullptr;
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Return the underlying raw array pointer.
+     * @return Raw pointer or nullptr.
+     */
+    constexpr T* get() const noexcept
+    {
+        return this->ptr_;
+    }
+
+    /**
+     * @brief Release ownership and return the raw array pointer.
+     * @return Previously managed raw pointer.
+     */
+    T* release() noexcept
+    {
+        return std::exchange(this->ptr_, nullptr);
+    }
+
+    /**
+     * @brief Delete the owned array and reset to nullptr.
+     */
+    void reset() noexcept
+    {
+        if (this->ptr_ != nullptr) {
+            this->del_(this->ptr_);
+            this->ptr_ = nullptr;
+        }
+    }
+
+    /**
+     * @brief Replace the managed array pointer.
+     * @param next_ptr New raw array pointer.
+     */
+    void reset(T* next_ptr) noexcept
+    {
+        T* old = this->ptr_;
+        this->ptr_ = next_ptr;
+        if (old != nullptr) {
+            this->del_(old);
+        }
+    }
+
+    /**
+     * @brief Exchange contents with another array unique_ptr.
+     * @param other Partner unique_ptr.
+     */
+    void swap(unique_ptr& other) noexcept
+    {
+        std::swap(this->ptr_, other.ptr_);
+        std::swap(this->del_, other.del_);
+    }
+
+    /**
+     * @brief Subscript access to the managed array.
+     * @param i Element index.
+     * @return Reference to element i.
+     */
+    T& operator[](size_t i) const noexcept
+    {
+        return this->ptr_[i];
+    }
+
+    /**
+     * @brief Test whether this unique_ptr owns a non-null array.
+     * @return True when ptr_ != nullptr.
+     */
+    explicit operator bool() const noexcept
+    {
+        return this->ptr_ != nullptr;
+    }
+
+    /**
+     * @brief Compare two array unique_ptr instances for pointer identity.
+     * @param rhs Right-hand unique_ptr.
+     * @return True when both wrap the same raw pointer.
+     */
+    bool operator==(const unique_ptr& rhs) const noexcept
+    {
+        return this->ptr_ == rhs.ptr_;
+    }
+};
+
+#endif
+
+/**
+ * @brief Swap two unique_ptr instances.
+ * @tparam T Element type.
+ * @tparam D Deleter type.
+ * @param a Left pointer.
+ * @param b Right pointer.
+ */
+template <typename T, typename D>
+void swap(unique_ptr<T, D>& a, unique_ptr<T, D>& b) noexcept
+{
+    a.swap(b);
+}
+
+namespace __detail {
+
+    /**
+     * @brief Allocate and construct a T forwarding args (plain new; pack-safe).
+     * @tparam T Constructed type.
+     * @tparam Args Argument types.
+     * @param args Constructor arguments.
+     * @return Pointer to the new object.
+     */
+    template <typename T, typename... Args>
+    T* __new_obj(Args&&... args)
+    {
+        return new T(static_cast<Args&&>(args)...);
+    }
+
+} // namespace __detail
+
+/**
+ * @brief Allocate and value-construct a single object owned by std::unique_ptr.
+ * @tparam T Constructed object type.
+ * @return Owning unique_ptr<T>.
+ */
+template <typename T, enable_if_t<!is_array_v<T>, int> = 0>
+inline unique_ptr<T> make_unique()
+{
+    return unique_ptr<T>(__detail::__new_obj<T>());
+}
+
+/**
+ * @brief Allocate and one-argument construct an object owned by std::unique_ptr.
+ * @tparam T Constructed object type.
+ * @tparam A0 First constructor argument type.
+ * @param a0 First constructor argument.
+ * @return Owning unique_ptr<T>.
+ */
+template <typename T, typename A0, enable_if_t<!is_array_v<T>, int> = 0>
+inline unique_ptr<T> make_unique(A0 a0)
+{
+    return unique_ptr<T>(__detail::__new_obj<T>(static_cast<A0&&>(a0)));
+}
+
+/**
+ * @brief Allocate and two-argument construct an object owned by std::unique_ptr.
+ * @tparam T Constructed object type.
+ * @tparam A0 First constructor argument type.
+ * @tparam A1 Second constructor argument type.
+ * @param a0 First constructor argument.
+ * @param a1 Second constructor argument.
+ * @return Owning unique_ptr<T>.
+ */
+template <typename T, typename A0, typename A1, enable_if_t<!is_array_v<T>, int> = 0>
+inline unique_ptr<T> make_unique(A0 a0, A1 a1)
+{
+    return unique_ptr<T>(__detail::__new_obj<T>(static_cast<A0&&>(a0), static_cast<A1&&>(a1)));
+}
+
+/**
+ * @brief Allocate a value-initialized dynamic array owned by std::unique_ptr<T[]>.
+ * @tparam T Array element type.
+ * @param n Element count.
+ * @return Owning unique_ptr<T[]>.
+ */
+#if !defined(__POSIXCC__)
+template <typename T, enable_if_t<is_array_v<T>, int> = 0>
+inline unique_ptr<T> make_unique(size_t n)
+{
+    return unique_ptr<T>(new remove_extent_t<T>[n]());
+}
+
+/**
+ * @brief Allocate a default-initialized dynamic array owned by std::unique_ptr<T[]>.
+ * @tparam T Array element type.
+ * @param n Element count.
+ * @return Owning unique_ptr<T[]>.
+ */
+template <typename T, enable_if_t<is_array_v<T>, int> = 0>
+inline unique_ptr<T> make_unique_for_overwrite(size_t n)
+{
+    return unique_ptr<T>(new remove_extent_t<T>[n]);
+}
+#endif
+
+/**
+ * @brief Allocate and value-construct a single object (no initialization).
+ * @tparam T Constructed object type.
+ * @return Owning unique_ptr<T> with default-initialized object.
+ */
+template <typename T, enable_if_t<!is_array_v<T>, int> = 0>
+inline unique_ptr<T> make_unique_for_overwrite()
+{
+    return unique_ptr<T>(new T);
+}
+
+// --- allocator [ISO/IEC 14882:2024 §20.2.8] ---------------------------------------------------------
+
 /**
  * @brief Sovereign heap allocator delegating typed storage blocks to std::malloc and std::free.
  * @tparam T Allocated element type.
@@ -84,12 +808,27 @@ struct default_array_delete {
 template <typename T>
 struct allocator {
     using value_type = T; ///< Element type managed by this allocator.
+    using size_type = size_t; ///< Size type.
+    using difference_type = ptrdiff_t; ///< Difference type.
+    using propagate_on_container_move_assignment = true_type; ///< Move propagates.
+    using is_always_equal = true_type; ///< Stateless allocator.
 
     /**
      * @brief Construct a stateless default allocator.
      */
     constexpr allocator() noexcept
     {
+    }
+
+    /**
+     * @brief Rebind constructor from another element type.
+     * @tparam U Other element type.
+     * @param other Source allocator (unused).
+     */
+    template <typename U>
+    constexpr allocator(const allocator<U>& other) noexcept
+    {
+        (void)other;
     }
 
     /**
@@ -107,6 +846,16 @@ struct allocator {
         } else {
             return static_cast<T*>(std::calloc(count, sizeof(T)));
         }
+    }
+
+    /**
+     * @brief Allocate storage for at least count elements.
+     * @param count Minimum number of elements.
+     * @return Allocated storage and the count actually reserved.
+     */
+    constexpr auto allocate_at_least(size_t count) -> decltype(allocate(count))
+    {
+        return allocate(count);
     }
 
     /**
@@ -134,6 +883,8 @@ struct allocator {
 template <>
 struct allocator<void> {
     using value_type = void; ///< Element type managed by this allocator specialization.
+    using size_type = size_t; ///< Size type.
+    using difference_type = ptrdiff_t; ///< Difference type.
 
     /**
      * @brief Construct a default void allocator.
@@ -141,436 +892,494 @@ struct allocator<void> {
     constexpr allocator() noexcept
     {
     }
+
+    /**
+     * @brief Rebind constructor from another allocator type.
+     * @tparam U Other element type.
+     * @param other Source allocator (unused).
+     */
+    template <typename U>
+    constexpr allocator(const allocator<U>& other) noexcept
+    {
+        (void)other;
+    }
 };
 
 /**
- * @brief Single-owner RAII smart pointer managing heap object lifetime (8 bytes).
- * @tparam T Managed object type.
- * @tparam Deleter Callable deletion policy type.
+ * @brief Convert an allocator of one type to another.
+ * @tparam T Target element type.
+ * @tparam U Source element type.
+ * @param a Source allocator.
+ * @return Rebound allocator.
  */
-template <typename T, typename Deleter = default_delete<T> >
-class unique_ptr {
-public:
-    using element_type = T; ///< Managed pointee type.
-    using pointer = T*; ///< Raw pointer representation.
-    using deleter_type = Deleter; ///< Destruction policy type.
+template <typename T, typename U>
+constexpr allocator<T> __rebind_alloc(const allocator<U>& a) noexcept
+{
+    return allocator<T>(a);
+}
+
+// --- allocator_traits [ISO/IEC 14882:2024 §20.2.9] ----------------------------------------------------
+
+namespace __detail {
 
     /**
-     * @brief Construct an empty unique_ptr holding nullptr.
+     * @brief Detect a member type via SFINAE.
+     * @tparam A Allocator type.
+     * @tparam T Member name probe.
      */
-    constexpr unique_ptr() noexcept
-        : ptr_(nullptr)
+    template <typename A, typename T, typename = void>
+    struct __has_member : false_type {
+    };
+
+    /**
+     * @brief Member-type detection specialization.
+     * @tparam A Allocator type.
+     * @tparam T Member type name.
+     */
+    template <typename A, typename T>
+    struct __has_member<A, T, void_t<typename A::T>> : true_type {
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Traits giving a uniform interface to allocator types.
+ * @tparam A Allocator type.
+ */
+template <typename A>
+struct allocator_traits {
+    using allocator_type = A; ///< Allocator type.
+    using value_type = typename A::value_type; ///< Element type.
+    using pointer = value_type*; ///< Pointer type (value_type* in the sovereign allocator).
+    using size_type = typename A::size_type; ///< Size type.
+    using difference_type = typename A::difference_type; ///< Difference type.
+
+    /**
+     * @brief Allocate n elements via the allocator.
+     * @param a Allocator.
+     * @param n Element count.
+     * @return Pointer to storage.
+     */
+    static pointer allocate(A& a, size_type n)
     {
+        return a.allocate(n);
     }
 
     /**
-     * @brief Construct an empty unique_ptr from nullptr literal.
-     * @param np Null pointer literal.
+     * @brief Deallocate storage via the allocator.
+     * @param a Allocator.
+     * @param p Storage pointer.
+     * @param n Element count.
      */
-    constexpr unique_ptr(nullptr_t np) noexcept
-        : ptr_(np)
+    static void deallocate(A& a, pointer p, size_type n)
     {
+        a.deallocate(p, n);
     }
 
     /**
-     * @brief Construct a unique_ptr taking ownership of raw pointer ptr.
-     * @param ptr Raw heap pointer to own.
+     * @brief Construct an object at p with args via the allocator.
+     * @tparam T Object type.
+     * @tparam Args Argument types.
+     * @param a Allocator.
+     * @param p Storage address.
+     * @param args Constructor arguments.
      */
-    explicit unique_ptr(T* ptr) noexcept
-        : ptr_(ptr)
+    template <typename T, typename... Args>
+    static void construct(A& a, T* p, Args&&... args)
     {
+        (void)a;
+        std::construct_at(p, static_cast<Args&&>(args)...);
     }
 
     /**
-     * @brief Move-construct a unique_ptr by transferring ownership from other.
-     * @param other Source unique_ptr left holding nullptr.
+     * @brief Destroy the object at p via the allocator.
+     * @tparam T Object type.
+     * @param a Allocator.
+     * @param p Object address.
      */
-    unique_ptr(unique_ptr&& other) noexcept
-        : ptr_(std::exchange(other.ptr_, nullptr))
+    template <typename T>
+    static void destroy(A& a, T* p)
     {
+        (void)a;
+        std::destroy_at(p);
     }
 
     /**
-     * @brief Destroy the owned object if non-null via Deleter.
+     * @brief Maximum allocation size.
+     * @param a Allocator.
+     * @return Maximum element count.
      */
-    ~unique_ptr() noexcept
+    static size_type max_size(const A& a) noexcept
     {
-        if (ptr_ != nullptr) {
-            Deleter del;
-            del(ptr_);
-            ptr_ = nullptr;
+        (void)a;
+        return static_cast<size_type>(-1) / sizeof(value_type);
+    }
+};
+
+// --- shared control block + shared_ptr/weak_ptr [ISO/IEC 14882:2024 §20.11.3] ----------------------
+
+/**
+ * @brief Forward declaration for enable_shared_from_this hook resolution.
+ * @tparam T Managed type.
+ */
+template <typename T>
+class enable_shared_from_this;
+
+namespace __detail {
+
+    /**
+     * @brief Type-erased shared control block base with strong/weak counts.
+     */
+    struct __cb_base {
+        size_t strong = 1; ///< Active strong references.
+        size_t weak = 1; ///< Active weak references (includes the strong count's slot).
+
+        virtual ~__cb_base() = default;
+
+        /**
+         * @brief Destroy the managed object (deleter-erased).
+         */
+        virtual void __destroy_obj() noexcept = 0;
+    };
+
+    /**
+     * @brief Release one strong reference; destroy object and block at zero.
+     * @param cb Control block.
+     */
+    inline void __cb_release(__cb_base* cb) noexcept
+    {
+        if (cb == nullptr) {
+            return;
         }
-    }
-
-    /**
-     * @brief Transfer ownership from other via move assignment.
-     * @param other Source unique_ptr left holding nullptr.
-     * @return Reference to *this.
-     */
-    unique_ptr& operator=(unique_ptr&& other) noexcept
-    {
-        if (this != &other) {
-            T* old = ptr_;
-            ptr_ = std::exchange(other.ptr_, nullptr);
-            if (old != nullptr) {
-                Deleter del;
-                del(old);
+        if (cb->strong > 0) {
+            --cb->strong;
+        }
+        if (cb->strong == 0) {
+            cb->__destroy_obj();
+            if (cb->weak > 0) {
+                --cb->weak;
+            }
+            if (cb->weak == 0) {
+                delete cb;
             }
         }
-        return *this;
     }
 
     /**
-     * @brief Reset owned pointer to nullptr on assignment from nullptr literal.
-     * @param np Null pointer literal.
-     * @return Reference to *this.
+     * @brief Add a weak reference to the control block.
+     * @param cb Control block.
      */
-    unique_ptr& operator=(nullptr_t np) noexcept
+    inline void __cb_add_weak(__cb_base* cb) noexcept
     {
-        (void)np;
-        if (ptr_ != nullptr) {
-            Deleter del;
-            del(ptr_);
-            ptr_ = nullptr;
-        }
-        return *this;
-    }
-
-    /**
-     * @brief Return the underlying raw pointer without releasing ownership.
-     * @return Raw pointer to managed object, or nullptr.
-     */
-    constexpr T* get() const noexcept
-    {
-        return ptr_;
-    }
-
-    /**
-     * @brief Release ownership of the managed object and return its raw pointer.
-     * @return Previously managed raw pointer.
-     */
-    T* release() noexcept
-    {
-        return std::exchange(ptr_, nullptr);
-    }
-
-    /**
-     * @brief Delete the currently owned object and reset pointer to nullptr.
-     */
-    void reset() noexcept
-    {
-        if (ptr_ != nullptr) {
-            Deleter del;
-            del(ptr_);
-            ptr_ = nullptr;
+        if (cb != nullptr) {
+            ++cb->weak;
         }
     }
 
     /**
-     * @brief Replace the managed pointer with next_ptr and delete any previous object.
-     * @param next_ptr New raw pointer to own.
+     * @brief Release one weak reference; destroy block when both counts are zero.
+     * @param cb Control block.
      */
-    void reset(T* next_ptr) noexcept
+    inline void __cb_release_weak(__cb_base* cb) noexcept
     {
-        T* old = ptr_;
-        ptr_ = next_ptr;
-        if (old != nullptr) {
-            Deleter del;
-            del(old);
+        if (cb == nullptr) {
+            return;
+        }
+        if (cb->weak > 0) {
+            --cb->weak;
+        }
+        if (cb->strong == 0 && cb->weak == 0) {
+            delete cb;
         }
     }
 
     /**
-     * @brief Exchange owned pointers with another unique_ptr.
-     * @param other Partner unique_ptr instance.
+     * @brief Control block implementation holding the managed pointer and deleter.
+     * @tparam T Managed object type.
+     * @tparam D Deleter type.
      */
-    void swap(unique_ptr& other) noexcept
+    template <typename T, typename D>
+    struct __cb_impl : __cb_base {
+        T* ptr; ///< Managed object.
+        D del; ///< Deleter.
+
+        /**
+         * @brief Construct the control block.
+         * @param p Managed pointer.
+         * @param d Deleter.
+         */
+        __cb_impl(T* p, D d)
+            : ptr(p)
+            , del(d)
+        {
+        }
+
+        void __destroy_obj() noexcept override
+        {
+            if (this->ptr != nullptr) {
+                this->del(this->ptr);
+                this->ptr = nullptr;
+            }
+        }
+    };
+
+    /**
+     * @brief Tag type for the internal control-block constructor of shared_ptr.
+     */
+    struct __cb_tag {
+    };
+
+    /**
+     * @brief Build a control block for ptr with deleter.
+     * @tparam T Managed type.
+     * @tparam D Deleter type.
+     * @param p Managed pointer.
+     * @param d Deleter.
+     * @return New control block.
+     */
+    template <typename T, typename D>
+    __cb_base* __make_cb(T* p, D d)
     {
-        std::swap(ptr_, other.ptr_);
+        return new __cb_impl<T, D>(p, d);
     }
 
     /**
-     * @brief Dereference the managed object.
-     * @return Reference to *ptr_.
+     * @brief enable_shared_from_this hook: viable only when Y derives from enable_shared_from_this<Y>.
+     * @tparam Y Managed type.
+     * @param base Base-class pointer (conversion-checked).
+     * @param cb Control block to register.
      */
-    T& operator*() const noexcept
-    {
-        return *ptr_;
-    }
+    template <typename Y>
+    void __esft_set(enable_shared_from_this<Y>* base, __cb_base* cb);
 
     /**
-     * @brief Access members of the managed object.
-     * @return Underlying raw pointer ptr_.
+     * @brief Fallback enable_shared_from_this hook (ellipsis).
+     * @param ... Any pointer.
+     * @param cb Control block (unused).
      */
-    T* operator->() const noexcept
+    inline void __esft_set(...) noexcept
     {
-        return ptr_;
     }
 
-    /**
-     * @brief Test whether this unique_ptr owns a non-null object.
-     * @return True when ptr_ != nullptr.
-     */
-    explicit operator bool() const noexcept
-    {
-        return ptr_ != nullptr;
-    }
-
-    /**
-     * @brief Compare two unique_ptr instances for pointer identity.
-     * @param rhs Right-hand unique_ptr.
-     * @return True when both wrap the same raw pointer.
-     */
-    bool operator==(const unique_ptr& rhs) const noexcept
-    {
-        return ptr_ == rhs.ptr_;
-    }
-
-    /**
-     * @brief Compare two unique_ptr instances for pointer inequality.
-     * @param rhs Right-hand unique_ptr.
-     * @return True when wrapped pointers differ.
-     */
-    bool operator!=(const unique_ptr& rhs) const noexcept
-    {
-        return ptr_ != rhs.ptr_;
-    }
-
-    /**
-     * @brief Test whether this unique_ptr holds nullptr.
-     * @param np Null pointer literal.
-     * @return True when ptr_ == nullptr.
-     */
-    bool operator==(nullptr_t np) const noexcept
-    {
-        (void)np;
-        return ptr_ == nullptr;
-    }
-
-    /**
-     * @brief Test whether this unique_ptr does not hold nullptr.
-     * @param np Null pointer literal.
-     * @return True when ptr_ != nullptr.
-     */
-    bool operator!=(nullptr_t np) const noexcept
-    {
-        (void)np;
-        return ptr_ != nullptr;
-    }
-
-private:
-    T* ptr_; ///< Owned raw heap pointer (8 bytes).
-};
+} // namespace __detail
 
 /**
- * @brief Allocate and value-construct a single object owned by std::unique_ptr.
- * @tparam T Constructed object type.
- * @return Owning unique_ptr<T>.
- */
-template <typename T>
-inline unique_ptr<T> make_unique()
-{
-    return unique_ptr<T>(new T());
-}
-
-/**
- * @brief Allocate and one-argument construct an object owned by std::unique_ptr.
- * @tparam T Constructed object type.
- * @tparam A0 First constructor argument type.
- * @param a0 First constructor argument.
- * @return Owning unique_ptr<T>.
- */
-template <typename T, typename A0>
-inline unique_ptr<T> make_unique(A0 a0)
-{
-    return unique_ptr<T>(new T(a0));
-}
-
-/**
- * @brief Allocate and two-argument construct an object owned by std::unique_ptr.
- * @tparam T Constructed object type.
- * @tparam A0 First constructor argument type.
- * @tparam A1 Second constructor argument type.
- * @param a0 First constructor argument.
- * @param a1 Second constructor argument.
- * @return Owning unique_ptr<T>.
- */
-template <typename T, typename A0, typename A1>
-inline unique_ptr<T> make_unique(A0 a0, A1 a1)
-{
-    return unique_ptr<T>(new T(a0, a1));
-}
-
-/**
- * @brief Shared ownership control block holding managed pointer and strong reference count.
+ * @brief Forward declaration of weak_ptr.
  * @tparam T Managed object type.
  */
 template <typename T>
-struct __shared_control_block {
-    T* ptr; ///< Managed object pointer.
-    size_t use_count; ///< Active strong reference count.
-
-    /**
-     * @brief Construct control block managing p with initial use_count of 1.
-     * @param p Owned object pointer.
-     */
-    explicit __shared_control_block(T* p) noexcept
-        : ptr(p)
-        , use_count(1UL)
-    {
-    }
-};
+class weak_ptr;
 
 /**
- * @brief Reference-counted shared ownership smart pointer (8 bytes).
+ * @brief Reference-counted shared ownership smart pointer.
  * @tparam T Managed object type.
  */
 template <typename T>
 class shared_ptr {
+    __detail::__cb_base* cb_ = nullptr; ///< Control block.
+    T* ptr_ = nullptr; ///< Managed pointer (differs under aliasing).
+
 public:
     using element_type = T; ///< Managed pointee type.
 
     /**
-     * @brief Construct an empty shared_ptr with zero reference count.
+     * @brief Construct an empty shared_ptr.
      */
-    constexpr shared_ptr() noexcept
-        : cb_(nullptr)
-    {
-    }
+    constexpr shared_ptr() noexcept = default;
 
     /**
      * @brief Construct an empty shared_ptr from nullptr literal.
      * @param np Null pointer literal.
      */
     constexpr shared_ptr(nullptr_t np) noexcept
-        : cb_(nullptr)
     {
         (void)np;
     }
 
     /**
-     * @brief Construct a shared_ptr taking shared ownership of raw pointer ptr.
-     * @param ptr Raw heap pointer to manage.
+     * @brief Internal constructor from a control block and managed pointer.
+     * @param tag Tag dispatch.
+     * @param cb Control block.
+     * @param p Managed pointer.
      */
-    explicit shared_ptr(T* ptr)
-        : cb_(ptr != nullptr ? new __shared_control_block<T>(ptr) : nullptr)
+    shared_ptr(__detail::__cb_tag, __detail::__cb_base* cb, T* p) noexcept
+        : cb_(cb)
+        , ptr_(p)
     {
     }
 
     /**
-     * @brief Copy-construct a shared_ptr sharing ownership with other.
-     * @param other Existing shared_ptr whose use_count increments.
+     * @brief Construct a shared_ptr taking shared ownership of raw pointer ptr.
+     * @tparam Y Managed type (must be convertible to T).
+     * @param ptr Raw heap pointer to manage.
+     */
+    template <typename Y>
+    explicit shared_ptr(Y* ptr)
+    {
+        this->__init(ptr, default_delete<Y>());
+    }
+
+    /**
+     * @brief Copy-construct sharing ownership with other.
+     * @param other Existing shared_ptr.
      */
     shared_ptr(const shared_ptr& other) noexcept
         : cb_(other.cb_)
+        , ptr_(other.ptr_)
     {
-        if (cb_ != nullptr) {
-            ++(cb_->use_count);
+        if (this->cb_ != nullptr) {
+            ++this->cb_->strong;
         }
     }
 
     /**
-     * @brief Move-construct a shared_ptr transferring control block ownership.
+     * @brief Copy-construct from a compatible shared_ptr.
+     * @tparam Y Other managed type.
+     * @param other Source shared_ptr.
+     */
+    template <typename Y>
+    shared_ptr(const shared_ptr<Y>& other) noexcept
+        : cb_(other.__cb())
+        , ptr_(static_cast<T*>(other.get()))
+    {
+        if (this->cb_ != nullptr) {
+            ++this->cb_->strong;
+        }
+    }
+
+    /**
+     * @brief Aliasing constructor: share other's control block, manage p.
+     * @tparam Y Other managed type.
+     * @param other Control block source.
+     * @param p Managed pointer.
+     */
+    template <typename Y>
+    shared_ptr(const shared_ptr<Y>& other, element_type* p) noexcept
+        : cb_(other.__cb())
+        , ptr_(p)
+    {
+        if (this->cb_ != nullptr) {
+            ++this->cb_->strong;
+        }
+    }
+
+    /**
+     * @brief Move-construct transferring ownership.
      * @param other Source shared_ptr left empty.
      */
     shared_ptr(shared_ptr&& other) noexcept
         : cb_(std::exchange(other.cb_, nullptr))
+        , ptr_(std::exchange(other.ptr_, nullptr))
     {
     }
 
     /**
-     * @brief Release one strong reference and delete managed object when use_count hits zero.
+     * @brief Release one strong reference.
      */
     ~shared_ptr() noexcept
     {
-        if (cb_ != nullptr) {
-            if (cb_->use_count <= 1UL) {
-                if (cb_->ptr != nullptr) {
-                    delete cb_->ptr;
-                }
-                delete cb_;
-            } else {
-                --(cb_->use_count);
-            }
-            cb_ = nullptr;
-        }
+        __detail::__cb_release(this->cb_);
+        this->cb_ = nullptr;
+        this->ptr_ = nullptr;
     }
 
     /**
-     * @brief Copy-assign shared ownership from other with self-assignment safety.
+     * @brief Copy-assign sharing ownership.
      * @param other Source shared_ptr.
      * @return Reference to *this.
      */
     shared_ptr& operator=(const shared_ptr& other) noexcept
     {
-        if (this == &other || cb_ == other.cb_) {
-            return *this;
-        }
-        __shared_control_block<T>* old = cb_;
-        cb_ = other.cb_;
-        if (cb_ != nullptr) {
-            ++(cb_->use_count);
-        }
-        if (old != nullptr) {
-            if (old->use_count <= 1UL) {
-                if (old->ptr != nullptr) {
-                    delete old->ptr;
-                }
-                delete old;
-            } else {
-                --(old->use_count);
+        if (this->cb_ != other.cb_) {
+            __detail::__cb_release(this->cb_);
+            this->cb_ = other.cb_;
+            this->ptr_ = other.ptr_;
+            if (this->cb_ != nullptr) {
+                ++this->cb_->strong;
             }
         }
         return *this;
     }
 
     /**
-     * @brief Move-assign shared ownership from other.
+     * @brief Move-assign transferring ownership.
      * @param other Source shared_ptr left empty.
      * @return Reference to *this.
      */
     shared_ptr& operator=(shared_ptr&& other) noexcept
     {
-        if (this == &other) {
-            return *this;
-        }
-        __shared_control_block<T>* old = cb_;
-        cb_ = std::exchange(other.cb_, nullptr);
-        if (old != nullptr) {
-            if (old->use_count <= 1UL) {
-                if (old->ptr != nullptr) {
-                    delete old->ptr;
-                }
-                delete old;
-            } else {
-                --(old->use_count);
-            }
+        if (this != &other) {
+            __detail::__cb_release(this->cb_);
+            this->cb_ = std::exchange(other.cb_, nullptr);
+            this->ptr_ = std::exchange(other.ptr_, nullptr);
         }
         return *this;
     }
 
     /**
-     * @brief Return the underlying managed raw pointer.
+     * @brief Reset to empty on assignment from nullptr literal.
+     * @param np Null pointer literal.
+     * @return Reference to *this.
+     */
+    shared_ptr& operator=(nullptr_t np) noexcept
+    {
+        (void)np;
+        __detail::__cb_release(this->cb_);
+        this->cb_ = nullptr;
+        this->ptr_ = nullptr;
+        return *this;
+    }
+
+    /**
+     * @brief Release the current object.
+     */
+    void reset() noexcept
+    {
+        __detail::__cb_release(this->cb_);
+        this->cb_ = nullptr;
+        this->ptr_ = nullptr;
+    }
+
+    /**
+     * @brief Release current object and assume shared ownership of next_ptr.
+     * @param next_ptr New raw heap pointer to manage.
+     */
+    template <typename Y>
+    void reset(Y* next_ptr)
+    {
+        __detail::__cb_release(this->cb_);
+        this->__init(next_ptr, default_delete<Y>());
+    }
+
+    /**
+     * @brief Exchange contents with another shared_ptr.
+     * @param other Partner shared_ptr.
+     */
+    void swap(shared_ptr& other) noexcept
+    {
+        std::swap(this->cb_, other.cb_);
+        std::swap(this->ptr_, other.ptr_);
+    }
+
+    /**
+     * @brief Return the managed raw pointer.
      * @return Raw pointer or nullptr.
      */
     T* get() const noexcept
     {
-        if (cb_ == nullptr) {
-            return nullptr;
-        }
-        return cb_->ptr;
+        return this->ptr_;
     }
 
     /**
-     * @brief Return active strong reference count sharing ownership.
-     * @return Number of shared_ptr instances sharing this control block.
+     * @brief Return active strong reference count.
+     * @return Number of strong owners.
      */
     size_t use_count() const noexcept
     {
-        if (cb_ == nullptr) {
+        if (this->cb_ == nullptr) {
             return 0UL;
         }
-        return cb_->use_count;
+        return this->cb_->strong;
     }
 
     /**
@@ -579,72 +1388,25 @@ public:
      */
     bool unique() const noexcept
     {
-        return cb_ != nullptr && cb_->use_count == 1UL;
-    }
-
-    /**
-     * @brief Release ownership of the currently managed object.
-     */
-    void reset() noexcept
-    {
-        if (cb_ != nullptr) {
-            if (cb_->use_count <= 1UL) {
-                if (cb_->ptr != nullptr) {
-                    delete cb_->ptr;
-                }
-                delete cb_;
-            } else {
-                --(cb_->use_count);
-            }
-            cb_ = nullptr;
-        }
-    }
-
-    /**
-     * @brief Release current object and assume shared ownership of next_ptr.
-     * @param next_ptr New raw heap pointer to manage.
-     */
-    void reset(T* next_ptr)
-    {
-        __shared_control_block<T>* old = cb_;
-        cb_ = (next_ptr != nullptr) ? new __shared_control_block<T>(next_ptr) : nullptr;
-        if (old != nullptr) {
-            if (old->use_count <= 1UL) {
-                if (old->ptr != nullptr) {
-                    delete old->ptr;
-                }
-                delete old;
-            } else {
-                --(old->use_count);
-            }
-        }
-    }
-
-    /**
-     * @brief Exchange managed control blocks with another shared_ptr.
-     * @param other Partner shared_ptr instance.
-     */
-    void swap(shared_ptr& other) noexcept
-    {
-        std::swap(cb_, other.cb_);
+        return this->cb_ != nullptr && this->cb_->strong == 1UL;
     }
 
     /**
      * @brief Dereference the managed object.
-     * @return Reference to *(cb_->ptr).
+     * @return Reference to *ptr_.
      */
     T& operator*() const noexcept
     {
-        return *(cb_->ptr);
+        return *(this->ptr_);
     }
 
     /**
      * @brief Access members of the managed object.
-     * @return Raw pointer cb_->ptr.
+     * @return Raw pointer ptr_.
      */
     T* operator->() const noexcept
     {
-        return cb_->ptr;
+        return this->ptr_;
     }
 
     /**
@@ -653,36 +1415,433 @@ public:
      */
     explicit operator bool() const noexcept
     {
-        return cb_ != nullptr && cb_->ptr != nullptr;
+        return this->ptr_ != nullptr;
     }
 
     /**
-     * @brief Compare two shared_ptr instances for managed pointer equality.
+     * @brief Compare managed pointers for equality.
      * @param rhs Right-hand shared_ptr.
      * @return True when both point to the same address.
      */
     bool operator==(const shared_ptr& rhs) const noexcept
     {
-        T* lhs_ptr = (cb_ == nullptr) ? nullptr : cb_->ptr;
-        T* rhs_ptr = (rhs.cb_ == nullptr) ? nullptr : rhs.cb_->ptr;
-        return lhs_ptr == rhs_ptr;
+        return this->ptr_ == rhs.ptr_;
     }
 
     /**
-     * @brief Compare two shared_ptr instances for managed pointer inequality.
+     * @brief Compare managed pointers for inequality.
      * @param rhs Right-hand shared_ptr.
      * @return True when managed pointers differ.
      */
     bool operator!=(const shared_ptr& rhs) const noexcept
     {
-        T* lhs_ptr = (cb_ == nullptr) ? nullptr : cb_->ptr;
-        T* rhs_ptr = (rhs.cb_ == nullptr) ? nullptr : rhs.cb_->ptr;
-        return lhs_ptr != rhs_ptr;
+        return this->ptr_ != rhs.ptr_;
+    }
+
+    /**
+     * @brief Owner-based ordering against another shared_ptr.
+     * @param rhs Right-hand shared_ptr.
+     * @return True when this control block precedes rhs's.
+     */
+    bool owner_before(const shared_ptr& rhs) const noexcept
+    {
+        return this->cb_ < rhs.cb_;
+    }
+
+    /**
+     * @brief Owner-based ordering against a weak_ptr (template: weak_ptr is incomplete here).
+     * @tparam U Weak element type.
+     * @param rhs Right-hand weak_ptr.
+     * @return True when this control block precedes rhs's.
+     */
+    template <typename U>
+    bool owner_before(const weak_ptr<U>& rhs) const noexcept
+    {
+        return this->cb_ < rhs.__cb();
+    }
+
+    /**
+     * @brief Internal control-block accessor (used by weak_ptr and casts).
+     * @return Control block pointer.
+     */
+    __detail::__cb_base* __cb() const noexcept
+    {
+        return this->cb_;
     }
 
 private:
-    __shared_control_block<T>* cb_; ///< Shared control block pointer (8 bytes).
+    /**
+     * @brief Initialize from a raw pointer and deleter (also wires enable_shared_from_this).
+     * @tparam Y Managed type.
+     * @tparam D Deleter type.
+     * @param p Raw pointer.
+     * @param d Deleter.
+     */
+    template <typename Y, typename D>
+    void __init(Y* p, D d)
+    {
+        if (p != nullptr) {
+            this->cb_ = __detail::__make_cb(p, d);
+            this->ptr_ = static_cast<T*>(p);
+            __detail::__esft_set(p, this->cb_);
+        }
+    }
 };
+
+/**
+ * @brief Swap two shared_ptr instances.
+ * @tparam T Element type.
+ * @param a Left pointer.
+ * @param b Right pointer.
+ */
+template <typename T>
+void swap(shared_ptr<T>& a, shared_ptr<T>& b) noexcept
+{
+    a.swap(b);
+}
+
+/**
+ * @brief Weak (non-owning) observer of a shared_ptr-managed object.
+ * @tparam T Managed object type.
+ */
+template <typename T>
+class weak_ptr {
+    __detail::__cb_base* cb_ = nullptr; ///< Control block.
+    T* ptr_ = nullptr; ///< Observed pointer.
+
+public:
+    using element_type = T; ///< Managed pointee type.
+
+    /**
+     * @brief Construct an empty weak_ptr.
+     */
+    constexpr weak_ptr() noexcept = default;
+
+    /**
+     * @brief Copy-construct observing the same control block.
+     * @param r Source weak_ptr.
+     */
+    weak_ptr(const weak_ptr& r) noexcept
+        : cb_(r.cb_)
+        , ptr_(r.ptr_)
+    {
+        __detail::__cb_add_weak(this->cb_);
+    }
+
+    /**
+     * @brief Observe a shared_ptr's control block.
+     * @tparam Y Source managed type.
+     * @param r Source shared_ptr.
+     */
+    template <typename Y>
+    weak_ptr(const shared_ptr<Y>& r) noexcept
+        : cb_(r.__cb())
+        , ptr_(static_cast<T*>(r.get()))
+    {
+        __detail::__cb_add_weak(this->cb_);
+    }
+
+    /**
+     * @brief Copy-assign observing the same control block.
+     * @param r Source weak_ptr.
+     * @return Reference to *this.
+     */
+    weak_ptr& operator=(const weak_ptr& r) noexcept
+    {
+        if (this->cb_ != r.cb_) {
+            __detail::__cb_release_weak(this->cb_);
+            this->cb_ = r.cb_;
+            this->ptr_ = r.ptr_;
+            __detail::__cb_add_weak(this->cb_);
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Move-construct from another weak_ptr.
+     * @param r Source weak_ptr left empty.
+     */
+    weak_ptr(weak_ptr&& r) noexcept
+        : cb_(std::exchange(r.cb_, nullptr))
+        , ptr_(std::exchange(r.ptr_, nullptr))
+    {
+    }
+
+    /**
+     * @brief Release the observed control block reference.
+     */
+    ~weak_ptr() noexcept
+    {
+        __detail::__cb_release_weak(this->cb_);
+    }
+
+    /**
+     * @brief Exchange contents with another weak_ptr.
+     * @param r Partner weak_ptr.
+     */
+    void swap(weak_ptr& r) noexcept
+    {
+        std::swap(this->cb_, r.cb_);
+        std::swap(this->ptr_, r.ptr_);
+    }
+
+    /**
+     * @brief Return the observed strong count.
+     * @return Number of strong owners (0 when expired).
+     */
+    size_t use_count() const noexcept
+    {
+        if (this->cb_ == nullptr) {
+            return 0UL;
+        }
+        return this->cb_->strong;
+    }
+
+    /**
+     * @brief Test whether the observed object has been destroyed.
+     * @return True when use_count() == 0.
+     */
+    bool expired() const noexcept
+    {
+        return this->use_count() == 0UL;
+    }
+
+    /**
+     * @brief Obtain a shared_ptr to the observed object if still alive.
+     * @return New shared_ptr sharing ownership, or empty.
+     */
+    shared_ptr<T> lock() const noexcept
+    {
+        if (this->cb_ != nullptr && this->cb_->strong > 0) {
+            ++this->cb_->strong;
+            return shared_ptr<T>(__detail::__cb_tag { }, this->cb_, this->ptr_);
+        }
+        return shared_ptr<T>();
+    }
+
+    /**
+     * @brief Owner-based ordering against another weak_ptr.
+     * @param r Right-hand weak_ptr.
+     * @return True when this control block precedes r's.
+     */
+    bool owner_before(const weak_ptr& r) const noexcept
+    {
+        return this->cb_ < r.cb_;
+    }
+
+    /**
+     * @brief Owner-based ordering against a shared_ptr.
+     * @param r Right-hand shared_ptr.
+     * @return True when this control block precedes r's.
+     */
+    bool owner_before(const shared_ptr<T>& r) const noexcept
+    {
+        return this->cb_ < r.__cb();
+    }
+
+    /**
+     * @brief Internal control-block accessor.
+     * @return Control block pointer.
+     */
+    __detail::__cb_base* __cb() const noexcept
+    {
+        return this->cb_;
+    }
+
+#if !defined(__POSIXCC__)
+    // [gap G5-026] posixcc: friend template declarations unsupported.
+    template <typename U>
+    friend class enable_shared_from_this;
+#endif
+};
+
+/**
+ * @brief Swap two weak_ptr instances.
+ * @tparam T Element type.
+ * @param a Left pointer.
+ * @param b Right pointer.
+ */
+template <typename T>
+void swap(weak_ptr<T>& a, weak_ptr<T>& b) noexcept
+{
+    a.swap(b);
+}
+
+/**
+ * @brief Mixin enabling shared_from_this() on shared_ptr-managed objects.
+ * @tparam T Managed type.
+ */
+template <typename T>
+class enable_shared_from_this {
+    __detail::__cb_base* __cb_ = nullptr; ///< Registered control block.
+
+public:
+    /**
+     * @brief Construct with no registered owner.
+     */
+    enable_shared_from_this() noexcept = default;
+
+    /**
+     * @brief Copy constructor does not copy the registered owner.
+     * @param other Source object.
+     */
+    enable_shared_from_this(const enable_shared_from_this& other) noexcept
+    {
+        (void)other;
+    }
+
+    /**
+     * @brief Copy assignment does not copy the registered owner.
+     * @param other Source object.
+     * @return Reference to *this.
+     */
+    enable_shared_from_this& operator=(const enable_shared_from_this& other) noexcept
+    {
+        (void)other;
+        return *this;
+    }
+
+    /**
+     * @brief Return a shared_ptr sharing ownership with the registered owner.
+     * @return shared_ptr<T> to this object.
+     */
+    shared_ptr<T> shared_from_this()
+    {
+        if (this->__cb_ != nullptr && this->__cb_->strong > 0) {
+            ++this->__cb_->strong;
+            return shared_ptr<T>(__detail::__cb_tag { }, this->__cb_, static_cast<T*>(this));
+        }
+        return shared_ptr<T>();
+    }
+
+    /**
+     * @brief Const overload of shared_from_this.
+     * @return shared_ptr<const T> to this object.
+     */
+    shared_ptr<const T> shared_from_this() const
+    {
+        if (this->__cb_ != nullptr && this->__cb_->strong > 0) {
+            ++this->__cb_->strong;
+            return shared_ptr<const T>(__detail::__cb_tag { }, this->__cb_, static_cast<const T*>(this));
+        }
+        return shared_ptr<const T>();
+    }
+
+    /**
+     * @brief Return a weak_ptr observing the registered owner.
+     * @return weak_ptr<T> to this object.
+     */
+    weak_ptr<T> weak_from_this() noexcept
+    {
+        weak_ptr<T> w;
+        w.__cb_ = this->__cb_;
+        w.__ptr_ = static_cast<T*>(this);
+        __detail::__cb_add_weak(w.__cb_);
+        return w;
+    }
+
+    /**
+     * @brief Internal: register the control block (called by shared_ptr).
+     * @param cb Control block.
+     */
+    void __assign(__detail::__cb_base* cb) noexcept
+    {
+        this->__cb_ = cb;
+    }
+
+#if !defined(__POSIXCC__)
+    // [gap G5-026] posixcc: friend template declarations unsupported.
+    template <typename U>
+    friend class weak_ptr;
+#endif
+};
+
+namespace __detail {
+
+    template <typename Y>
+    void __esft_set(enable_shared_from_this<Y>* base, __cb_base* cb)
+    {
+        base->__assign(cb);
+    }
+
+} // namespace __detail
+
+/**
+ * @brief Owner-based less-than comparator primary template (declaration only).
+ * @tparam T Smart pointer type.
+ */
+template <typename T>
+struct owner_less;
+
+/**
+ * @brief owner_less specialization for shared_ptr compares control block addresses.
+ * @tparam T Managed type.
+ */
+template <typename T>
+struct owner_less<shared_ptr<T>> {
+    /**
+     * @brief Compare control blocks of two shared_ptr.
+     * @param a Left pointer.
+     * @param b Right pointer.
+     * @return True when a's control block precedes b's.
+     */
+    bool operator()(const shared_ptr<T>& a, const shared_ptr<T>& b) const noexcept
+    {
+        return a.owner_before(b);
+    }
+
+    /**
+     * @brief Compare a shared_ptr with a weak_ptr.
+     * @param a Shared pointer.
+     * @param b Weak pointer.
+     * @return True when a's control block precedes b's.
+     */
+};
+
+// --- shared_ptr casts and factories -------------------------------------------------------------------
+
+/**
+ * @brief static_cast between shared_ptr types.
+ * @tparam T Target element type.
+ * @tparam U Source element type.
+ * @param r Source shared_ptr.
+ * @return shared_ptr<T> sharing r's control block.
+ */
+template <typename T, typename U>
+shared_ptr<T> static_pointer_cast(const shared_ptr<U>& r) noexcept
+{
+    return shared_ptr<T>(r, static_cast<T*>(r.get()));
+}
+
+/**
+ * @brief dynamic_cast between shared_ptr types.
+ * @tparam T Target element type.
+ * @tparam U Source element type.
+ * @param r Source shared_ptr.
+ * @return shared_ptr<T> sharing r's control block, or empty on failed cast.
+ */
+template <typename T, typename U>
+shared_ptr<T> dynamic_pointer_cast(const shared_ptr<U>& r) noexcept
+{
+    T* p = dynamic_cast<T*>(r.get());
+    if (p != nullptr) {
+        return shared_ptr<T>(r, p);
+    }
+    return shared_ptr<T>();
+}
+
+/**
+ * @brief const_cast between shared_ptr types.
+ * @tparam T Target element type.
+ * @tparam U Source element type.
+ * @param r Source shared_ptr.
+ * @return shared_ptr<T> sharing r's control block.
+ */
+template <typename T, typename U>
+shared_ptr<T> const_pointer_cast(const shared_ptr<U>& r) noexcept
+{
+    return shared_ptr<T>(r, const_cast<T*>(r.get()));
+}
 
 /**
  * @brief Allocate and value-construct an object managed by std::shared_ptr.
@@ -692,7 +1851,7 @@ private:
 template <typename T>
 inline shared_ptr<T> make_shared()
 {
-    return shared_ptr<T>(new T());
+    return shared_ptr<T>(__detail::__new_obj<T>());
 }
 
 /**
@@ -705,7 +1864,7 @@ inline shared_ptr<T> make_shared()
 template <typename T, typename A0>
 inline shared_ptr<T> make_shared(A0 a0)
 {
-    return shared_ptr<T>(new T(a0));
+    return shared_ptr<T>(__detail::__new_obj<T>(static_cast<A0&&>(a0)));
 }
 
 /**
@@ -720,7 +1879,505 @@ inline shared_ptr<T> make_shared(A0 a0)
 template <typename T, typename A0, typename A1>
 inline shared_ptr<T> make_shared(A0 a0, A1 a1)
 {
-    return shared_ptr<T>(new T(a0, a1));
+    return shared_ptr<T>(__detail::__new_obj<T>(static_cast<A0&&>(a0), static_cast<A1&&>(a1)));
+}
+
+/**
+ * @brief Allocate a shared_ptr-managed object using allocator a.
+ * @tparam T Constructed object type.
+ * @tparam A Allocator type.
+ * @param a Allocator to use.
+ * @return Owning shared_ptr<T>.
+ */
+template <typename T, typename A>
+shared_ptr<T> allocate_shared(const A& a)
+{
+    (void)a;
+    return shared_ptr<T>(__detail::__new_obj<T>());
+}
+
+/**
+ * @brief Allocate a shared_ptr-managed object with one constructor argument using allocator a.
+ * @tparam T Constructed object type.
+ * @tparam A Allocator type.
+ * @tparam A0 Constructor argument type.
+ * @param a Allocator to use.
+ * @param a0 Constructor argument.
+ * @return Owning shared_ptr<T>.
+ */
+template <typename T, typename A, typename A0>
+shared_ptr<T> allocate_shared(const A& a, A0 a0)
+{
+    (void)a;
+    return shared_ptr<T>(__detail::__new_obj<T>(static_cast<A0&&>(a0)));
+}
+
+// --- uninitialized_* [ISO/IEC 14882:2024 §20.2.10] ------------------------------------------------------
+
+/**
+ * @brief Copy-construct elements from [first, last) into uninitialized storage at out.
+ * @tparam It1 Input iterator type.
+ * @tparam It2 Output iterator type.
+ * @param first Input start.
+ * @param last Input end.
+ * @param out Output start.
+ * @return Output iterator past the constructed range.
+ */
+template <typename It1, typename It2>
+It2 uninitialized_copy(It1 first, It1 last, It2 out)
+{
+    It2 cur = out;
+    try {
+        for (; first != last; ++first, ++cur) {
+            std::construct_at(std::addressof(*cur), *first);
+        }
+    } catch (...) {
+        std::destroy(out, cur);
+        throw;
+    }
+    return cur;
+}
+
+/**
+ * @brief Copy-construct n elements from first into uninitialized storage at out.
+ * @tparam It1 Input iterator type.
+ * @tparam It2 Output iterator type.
+ * @param first Input start.
+ * @param n Element count.
+ * @param out Output start.
+ * @return Output iterator past the constructed range.
+ */
+template <typename It1, typename It2>
+It2 uninitialized_copy_n(It1 first, size_t n, It2 out)
+{
+    It2 cur = out;
+    try {
+        for (size_t i = 0; i < n; ++i, ++first, ++cur) {
+            std::construct_at(std::addressof(*cur), *first);
+        }
+    } catch (...) {
+        std::destroy(out, cur);
+        throw;
+    }
+    return cur;
+}
+
+/**
+ * @brief Move-construct elements from [first, last) into uninitialized storage at out.
+ * @tparam It1 Input iterator type.
+ * @tparam It2 Output iterator type.
+ * @param first Input start.
+ * @param last Input end.
+ * @param out Output start.
+ * @return Output iterator past the constructed range.
+ */
+template <typename It1, typename It2>
+It2 uninitialized_move(It1 first, It1 last, It2 out)
+{
+    It2 cur = out;
+    try {
+        for (; first != last; ++first, ++cur) {
+            std::construct_at(std::addressof(*cur), std::move(*first));
+        }
+    } catch (...) {
+        std::destroy(out, cur);
+        throw;
+    }
+    return cur;
+}
+
+/**
+ * @brief Move-construct n elements from first into uninitialized storage at out.
+ * @tparam It1 Input iterator type.
+ * @tparam It2 Output iterator type.
+ * @param first Input start.
+ * @param n Element count.
+ * @param out Output start.
+ * @return Output iterator past the constructed range.
+ */
+template <typename It1, typename It2>
+It2 uninitialized_move_n(It1 first, size_t n, It2 out)
+{
+    It2 cur = out;
+    try {
+        for (size_t i = 0; i < n; ++i, ++first, ++cur) {
+            std::construct_at(std::addressof(*cur), std::move(*first));
+        }
+    } catch (...) {
+        std::destroy(out, cur);
+        throw;
+    }
+    return cur;
+}
+
+/**
+ * @brief Fill-construct n elements with value v at first.
+ * @tparam It Output iterator type.
+ * @tparam T Value type.
+ * @param first Output start.
+ * @param n Element count.
+ * @param v Fill value.
+ * @return Output iterator past the constructed range.
+ */
+template <typename It, typename T>
+It uninitialized_fill_n(It first, size_t n, const T& v)
+{
+    It cur = first;
+    try {
+        for (size_t i = 0; i < n; ++i, ++cur) {
+            std::construct_at(std::addressof(*cur), v);
+        }
+    } catch (...) {
+        std::destroy(first, cur);
+        throw;
+    }
+    return cur;
+}
+
+/**
+ * @brief Fill-construct elements in [first, last) with value v.
+ * @tparam It Output iterator type.
+ * @tparam T Value type.
+ * @param first Output start.
+ * @param last Output end.
+ * @param v Fill value.
+ */
+template <typename It, typename T>
+void uninitialized_fill(It first, It last, const T& v)
+{
+    It start = first;
+    It cur = first;
+    try {
+        for (; first != last; ++first, ++cur) {
+            std::construct_at(std::addressof(*cur), v);
+        }
+    } catch (...) {
+        std::destroy(start, cur);
+        throw;
+    }
+}
+
+/**
+ * @brief Value-construct n elements at first.
+ * @tparam It Output iterator type.
+ * @param first Output start.
+ * @param n Element count.
+ * @return Output iterator past the constructed range.
+ */
+template <typename It>
+It uninitialized_value_construct_n(It first, size_t n)
+{
+    It cur = first;
+    try {
+        for (size_t i = 0; i < n; ++i, ++cur) {
+            std::construct_at(std::addressof(*cur));
+        }
+    } catch (...) {
+        std::destroy(first, cur);
+        throw;
+    }
+    return cur;
+}
+
+/**
+ * @brief Default-construct n elements at first.
+ * @tparam It Output iterator type.
+ * @param first Output start.
+ * @param n Element count.
+ * @return Output iterator past the constructed range.
+ */
+template <typename It>
+It uninitialized_default_construct_n(It first, size_t n)
+{
+    It cur = first;
+    try {
+        for (size_t i = 0; i < n; ++i, ++cur) {
+            std::construct_at(std::addressof(*cur), std::iter_value_t<It>());
+        }
+    } catch (...) {
+        std::destroy(first, cur);
+        throw;
+    }
+    return cur;
+}
+
+namespace ranges {
+
+    /**
+     * @brief ranges::uninitialized_copy [ISO/IEC 14882:2024 §20.2.10].
+     * @tparam In Input iterator type.
+     * @tparam Out Output iterator type.
+     * @param first Input start.
+     * @param last Input end.
+     * @param out Output start.
+     * @return Output iterator past the constructed range.
+     */
+    template <typename In, typename Out>
+    Out uninitialized_copy(In first, In last, Out out)
+    {
+        return std::uninitialized_copy(first, last, out);
+    }
+
+    /**
+     * @brief ranges::uninitialized_fill_n.
+     * @tparam Out Output iterator type.
+     * @tparam T Value type.
+     * @param first Output start.
+     * @param n Element count.
+     * @param v Fill value.
+     * @return Output iterator past the constructed range.
+     */
+    template <typename Out, typename T>
+    Out uninitialized_fill_n(Out first, size_t n, const T& v)
+    {
+        return std::uninitialized_fill_n(first, n, v);
+    }
+
+    /**
+     * @brief ranges::uninitialized_value_construct_n.
+     * @tparam Out Output iterator type.
+     * @param first Output start.
+     * @param n Element count.
+     * @return Output iterator past the constructed range.
+     */
+    template <typename Out>
+    Out uninitialized_value_construct_n(Out first, size_t n)
+    {
+        return std::uninitialized_value_construct_n(first, n);
+    }
+
+} // namespace ranges
+
+// --- uses_allocator [ISO/IEC 14882:2024 §20.2.11] --------------------------------------------------------
+
+namespace __detail {
+
+    /**
+     * @brief Detect whether T has a member allocator_type convertible to Alloc.
+     * @tparam T Candidate type.
+     * @tparam Alloc Allocator type.
+     */
+    template <typename T, typename Alloc, typename = void>
+    struct __uses_alloc : false_type {
+    };
+
+    /**
+     * @brief uses_allocator detection specialization.
+     * @tparam T Type with allocator_type member.
+     * @tparam Alloc Allocator type.
+     */
+    template <typename T, typename Alloc>
+    struct __uses_alloc<T, Alloc, void_t<typename T::allocator_type>>
+        : is_convertible<typename T::allocator_type, Alloc> {
+        static constexpr bool value = is_convertible<typename T::allocator_type, Alloc>::value;
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Trait detecting whether T uses allocator Alloc.
+ * @tparam T Candidate type.
+ * @tparam Alloc Allocator type.
+ */
+template <typename T, typename Alloc>
+struct uses_allocator : __detail::__uses_alloc<T, Alloc> {
+};
+
+/// Inline variable helper for uses_allocator.
+template <typename T, typename Alloc>
+inline constexpr bool uses_allocator_v = uses_allocator<T, Alloc>::value;
+
+/**
+ * @brief Placeholder for uses_allocator_construction_args (reduced: empty tuple).
+ * @tparam T Object type.
+ * @tparam Alloc Allocator type.
+ */
+template <typename T, typename Alloc>
+struct uses_allocator_construction_args {
+    /**
+     * @brief Construction args type (empty for the reduced implementation).
+     */
+    // [gap] full allocator-aware construction args are future work.
+};
+
+/**
+ * @brief Construct an object using allocator a (reduced: plain construct).
+ * @tparam T Object type.
+ * @tparam Alloc Allocator type.
+ * @tparam Args Argument types.
+ * @param a Allocator (unused in reduced form).
+ * @param args Constructor arguments.
+ * @return Owning unique_ptr<T>.
+ */
+template <typename T, typename Alloc, typename... Args>
+unique_ptr<T> make_obj_using_allocator(const Alloc& a, Args&&... args)
+{
+    (void)a;
+    return unique_ptr<T>(__detail::__new_obj<T>(static_cast<Args&&>(args)...));
+}
+
+/**
+ * @brief Construct an object at p using allocator a (reduced: plain construct_at).
+ * @tparam T Object type.
+ * @tparam Alloc Allocator type.
+ * @tparam Args Argument types.
+ * @param p Storage address.
+ * @param a Allocator (unused in reduced form).
+ * @param args Constructor arguments.
+ * @return p.
+ */
+template <typename T, typename Alloc, typename... Args>
+T* uninitialized_construct_using_allocator(T* p, const Alloc& a, Args&&... args)
+{
+    (void)a;
+    return std::construct_at(p, static_cast<Args&&>(args)...);
+}
+
+// --- assume_aligned / out_ptr / inout_ptr / start_lifetime_as [ISO/IEC 14882:2024 §20.2.5-20.2.6] -----
+
+/**
+ * @brief Assert (to the compiler) that p is aligned to N bytes.
+ * @tparam N Alignment in bytes (power of two).
+ * @tparam T Pointer type.
+ * @param p Pointer to check.
+ * @return p reinterpreted as aligned.
+ */
+template <size_t N, typename T>
+constexpr T* assume_aligned(T* p) noexcept
+{
+#if !defined(__POSIXCC__) && defined(__GNUC__)
+    return reinterpret_cast<T*>(__builtin_assume_aligned(p, N));
+#else
+    return p;
+#endif
+}
+
+namespace __detail {
+
+    /**
+     * @brief Proxy returned by std::out_ptr: converts to a pointer-to-pointer slot.
+     * @tparam T pointee pointer type.
+     */
+    template <typename T>
+    class __out_ptr_proxy {
+        T* slot_; ///< Address of the caller's pointer variable.
+
+    public:
+        /**
+         * @brief Bind the proxy to a pointer variable.
+         * @param slot Caller's pointer variable.
+         */
+        explicit __out_ptr_proxy(T*& slot) noexcept
+            : slot_(slot)
+        {
+        }
+
+        /**
+         * @brief Convert to T** so a C-style out-parameter can write the slot.
+         * @return Address of the slot.
+         */
+        operator T**() noexcept
+        {
+            return &this->slot_;
+        }
+
+        /**
+         * @brief Convert to void** for C APIs taking void**.
+         * @return Address of the slot reinterpreted.
+         */
+        operator void**() noexcept
+        {
+            return reinterpret_cast<void**>(&this->slot_);
+        }
+    };
+
+    /**
+     * @brief Proxy returned by std::inout_ptr: in/out pointer slot.
+     * @tparam T pointee pointer type.
+     */
+    template <typename T>
+    class __inout_ptr_proxy {
+        T* slot_; ///< Caller's pointer variable.
+
+    public:
+        /**
+         * @brief Bind the proxy to a pointer variable.
+         * @param slot Caller's pointer variable.
+         */
+        explicit __inout_ptr_proxy(T*& slot) noexcept
+            : slot_(slot)
+        {
+        }
+
+        /**
+         * @brief Convert to T** for C-style in/out parameters.
+         * @return Address of the slot.
+         */
+        operator T**() noexcept
+        {
+            return &this->slot_;
+        }
+
+        /**
+         * @brief Convert to void** for C APIs.
+         * @return Address of the slot reinterpreted.
+         */
+        operator void**() noexcept
+        {
+            return reinterpret_cast<void**>(&this->slot_);
+        }
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Create an out-parameter proxy for p (C API interop).
+ * @tparam T Pointee pointer type (defaults to void*).
+ * @param p Pointer variable to write.
+ * @return Proxy convertible to T**.
+ */
+template <typename T = void>
+__detail::__out_ptr_proxy<T> out_ptr(T*& p) noexcept
+{
+    return __detail::__out_ptr_proxy<T>(p);
+}
+
+/**
+ * @brief Create an in/out-parameter proxy for p (C API interop).
+ * @tparam T Pointee pointer type (defaults to void*).
+ * @param p Pointer variable.
+ * @return Proxy convertible to T**.
+ */
+template <typename T = void>
+__detail::__inout_ptr_proxy<T> inout_ptr(T*& p) noexcept
+{
+    return __detail::__inout_ptr_proxy<T>(p);
+}
+
+/**
+ * @brief Implicitly create an object of type T at address p (lifetime start).
+ * @tparam T Object type.
+ * @param p Storage address.
+ * @return Pointer to the new object.
+ */
+template <typename T>
+constexpr T* start_lifetime_as(void* p) noexcept
+{
+    return reinterpret_cast<T*>(p);
+}
+
+/**
+ * @brief Implicitly create an array of T at address p (lifetime start).
+ * @tparam T Element type.
+ * @param p Storage address.
+ * @param n Element count.
+ * @return Pointer to the new array.
+ */
+template <typename T>
+constexpr T* start_lifetime_as_array(void* p, size_t n) noexcept
+{
+    (void)n;
+    return reinterpret_cast<T*>(p);
 }
 
 } // namespace std

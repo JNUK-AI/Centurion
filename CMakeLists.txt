@@ -257,6 +257,12 @@ add_executable(test_stage5_functional tests/unit/test_stage5_functional.cpp)
 target_compile_options(test_stage5_functional PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
 add_test(NAME unit.stage5_functional COMMAND test_stage5_functional)
 
+add_executable(test_stage5_memory tests/unit/test_stage5_memory.cpp)
+# Compiled against the sovereign stdlib only so std:: definitions never
+# collide with the host C++ library pulled in by other unit tests.
+target_compile_options(test_stage5_memory PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
+add_test(NAME unit.stage5_memory COMMAND test_stage5_memory)
+
 add_executable(test_coverage_boost tests/unit/test_coverage_boost.cpp)
 target_link_libraries(test_coverage_boost PRIVATE compiler_driver)
 add_test(NAME unit.coverage_boost COMMAND test_coverage_boost)
