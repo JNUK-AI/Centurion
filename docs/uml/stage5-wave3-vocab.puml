@@ -1,0 +1,120 @@
+@startuml stage5-wave3-vocab
+title Phase 5.3a: Vocabulary Types (<optional>, <expected>, <variant>, <any>, <bitset>)
+
+package "<optional>" {
+    class "nullopt_t / nullopt" as NullOpt {
+        +explicit nullopt_t()
+        +inline constexpr nullopt
+    }
+    class "in_place_t / in_place" as InPlace {
+        +explicit in_place_t()
+        +inline constexpr in_place
+    }
+    class "bad_optional_access" as BadOpt {
+        +what() noexcept override
+    }
+    class "optional<T>" as Opt {
+        -union storage: char dummy_ / T value_
+        -bool has_value_
+        +ctors: default, nullopt, copy/move, U&& converting, in_place_t+args
+        +operator=: nullopt, T&&/const T&, optional copy/move
+        +has_value, operator bool, operator*, operator->, value (throws), value_or
+        +reset, emplace(args...), swap
+        +monadic (C++23): and_then, transform, or_else
+        +operator==/!= with optional and nullopt; relational + <=> (host-only)
+        +constexpr throughout (construct_at/destroy_at)
+    }
+    class "make_optional / hash" as OptFree {
+        +make_optional<T>(args...), make_optional(val)
+        +hash<optional<T>> (host-only)
+    }
+}
+
+package "<expected>" {
+    class "unexpected<E>" as Unexp {
+        +error() &/const&, operator==/!=
+    }
+    class "unexpect_t / unexpect" as UnExpect {
+        +explicit unexpect_t()
+        +inline constexpr unexpect
+    }
+    class "bad_expected_access<E>" as BadExp {
+        +error() &/const&, what() noexcept override
+    }
+    class "expected<T,E>" as Exp {
+        -union storage: char dummy_ / T value_ / E error_
+        -bool has_value_
+        +ctors: default, copy/move, T/U&&, unexpected<E>, in_place, unexpect_t+args
+        +operator=: T&&, unexpected, expected copy/move
+        +has_value, operator bool, operator*, operator->, value (throws), error
+        +emplace(args...), emplace error via unexpect, swap
+        +monadic (C++23): and_then, or_else, transform, transform_error
+        +operator== (expected and unexpected)
+    }
+    class "expected<void,E>" as ExpVoid {
+        -union: char dummy_ / E error_
+        +same API with void value; value() throws when error
+    }
+}
+
+package "<variant>" {
+    class "monostate" as Mono {
+        +constexpr default ctor, ==/<=>
+    }
+    class "bad_variant_access" as BadVar {
+        +what() noexcept override
+    }
+    class "variant<Types...>" as Var {
+        -recursive union storage over Types...
+        -size_t index_
+        +ctors: default (first alt), T converting, in_place_index/in_place_type, copy/move
+        +index, valueless_by_exception, emplace<I>/emplace<T>, swap, operator=
+        +operator==/!=, relational (host-only <=>)
+        +constexpr visit: single-variant jump table; multi-variant recursive dispatch
+    }
+    class "variant free functions" as VarFree {
+        +holds_alternative<T>, get<I>/get<T> (throw bad_variant_access), get_if<I>/get_if<T>
+        +visit / visit<R>(visitor, variants...)
+        +variant_size, variant_size_v, variant_alternative, variant_alternative_t
+        +monostate, hash<variant> (host-only)
+    }
+}
+
+package "<any>" {
+    class "bad_any_cast" as BadAny {
+        +what() noexcept override
+    }
+    class "any" as Any {
+        -SBO buffer (small-object storage) + heap fallback
+        -manager ops: copy/move/destroy/type
+        +ctors: default, T&&/const T& converting, in_place_t+args, copy/move
+        +operator=, emplace(args...), reset, has_value, type
+        +swap
+    }
+    class "any free functions" as AnyFree {
+        +any_cast<T>(any&) variants (throw bad_any_cast), any_cast<T>(any&&), any_cast<T>(const any*)
+        +make_any<T>(args...)
+    }
+}
+
+package "<bitset>" {
+    class "bitset<N>" as BS {
+        -unsigned long long words_[(N+63)/64]
+        +all ctors constexpr: default, unsigned long long, string/char ptr (+pos/len)
+        +set/reset/flip (all + single pos), test, count, all/any/none, size
+        +operator[] (reference proxy for mutable), bit operators &= |= ^= << >> == !=
+        +to_string/to_ulong/to_ullong
+        +constexpr throughout (C++23)
+    }
+    class "hash" as BSHash {
+        +hash<bitset<N>> (host-only)
+    }
+}
+
+note right of Opt
+  posixcc: constexpr storage writes go through
+  std::construct_at / destroy_at; dependent
+  template-id default args, UDLs and operator<=>
+  are host-only (G5-039/G5-043 pattern).
+end note
+@enduml

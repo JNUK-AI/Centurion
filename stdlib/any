@@ -1,0 +1,536 @@
+/**
+ * @file any
+ * @brief Sovereign C++23 type-erased container std::any, std::any_cast, std::bad_any_cast.
+ */
+#pragma once
+
+#include <exception>
+#include <memory>
+#include <new>
+#include <type_traits>
+#include <typeinfo>
+#include <utility>
+#include <version>
+
+// [ISO/IEC 14882:2024 §22.7] Any library.
+
+namespace std {
+
+/**
+ * @brief Exception thrown when a std::any_cast targets the wrong type.
+ */
+class bad_any_cast : public exception {
+public:
+    /**
+     * @brief Construct a bad_any_cast exception.
+     */
+    bad_any_cast() noexcept = default;
+
+    /**
+     * @brief Return the explanatory message.
+     * @return Null-terminated error string.
+     */
+    const char* what() const noexcept override
+    {
+        return "bad_any_cast";
+    }
+};
+
+namespace __detail {
+
+    /**
+     * @brief SBO capacity of std::any (bytes).
+     */
+    inline constexpr size_t any_sbo_size = 3 * sizeof(void*);
+
+    /**
+     * @brief Abstract type-erasure operations for the contained type of std::any.
+     * @note [gap G5-049] posixcc cannot take the address of a free function, so
+     * any uses a virtual ops table instead of a manager function pointer.
+     */
+    struct any_ops_base {
+        /**
+         * @brief Destroy the ops object.
+         */
+        virtual ~any_ops_base() = default;
+        /**
+         * @brief Copy-construct the contained object into dst.
+         * @param dst Destination object pointer.
+         * @param src Source object pointer.
+         * @return dst.
+         */
+        virtual void* copy(void* dst, const void* src) const = 0;
+        /**
+         * @brief Move-construct the contained object into dst.
+         * @param dst Destination object pointer.
+         * @param src Source object pointer.
+         * @return dst.
+         */
+        virtual void* move(void* dst, void* src) const = 0;
+        /**
+         * @brief Destroy the contained object.
+         * @param p Object pointer.
+         */
+        virtual void destroy(void* p) const = 0;
+        /**
+         * @brief Allocate heap storage for the contained object.
+         * @return Pointer to raw storage.
+         */
+        virtual void* alloc() const = 0;
+        /**
+         * @brief Return the type_info of the contained type.
+         * @return Reference to the type_info.
+         */
+        virtual const type_info& type() const noexcept = 0;
+    };
+
+    /**
+     * @brief Concrete ops table for contained type T.
+     * @tparam T Contained type.
+     */
+    template <typename T>
+    struct any_ops : any_ops_base {
+        /**
+         * @brief Return the shared ops instance.
+         * @return Reference to the static ops instance.
+         */
+        static const any_ops& instance()
+        {
+            static const any_ops inst;
+            return inst;
+        }
+
+        void* copy(void* dst, const void* src) const override
+        {
+            construct_at(static_cast<T*>(dst), *static_cast<const T*>(src));
+            return dst;
+        }
+
+        void* move(void* dst, void* src) const override
+        {
+            construct_at(static_cast<T*>(dst), static_cast<T&&>(*static_cast<T*>(src)));
+            return dst;
+        }
+
+        void destroy(void* p) const override
+        {
+            destroy_at(static_cast<T*>(p));
+        }
+
+        void* alloc() const override
+        {
+            return new char[sizeof(T)];
+        }
+
+        const type_info& type() const noexcept override
+        {
+            return typeid(T);
+        }
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Type-erased container holding a value of any copy-constructible type.
+ */
+class any {
+    // [gap G5-024] posixcc requires data members to be declared before use.
+    union storage_u {
+        // Construct placeholder storage.
+        storage_u() { }
+        // Destroy placeholder storage; the contained object is destroyed by any.
+        ~storage_u() { }
+        unsigned char sbo[__detail::any_sbo_size]; ///< Small-object buffer.
+        void* heap; ///< Heap storage pointer.
+    };
+    storage_u storage_; ///< Value storage.
+    const __detail::any_ops_base* ops_; ///< Type-erased ops table (nullptr when empty).
+    bool has_value_; ///< True when holding a value.
+    bool small_; ///< True when the value lives in the SBO buffer.
+
+public:
+    /**
+     * @brief Construct an empty any.
+     */
+    any() noexcept
+        : storage_()
+        , ops_(nullptr)
+        , has_value_(false)
+        , small_(false)
+    {
+    }
+
+    /**
+     * @brief Copy-construct from other.
+     * @param other Source any.
+     */
+    any(const any& other)
+        : storage_()
+        , ops_(other.ops_)
+        , has_value_(other.has_value_)
+        , small_(other.small_)
+    {
+        if (this->has_value_) {
+            const __detail::any_ops_base* o = this->ops_;
+            if (other.small_) {
+                o->copy(static_cast<void*>(this->storage_.sbo), static_cast<const void*>(other.storage_.sbo));
+            } else {
+                this->storage_.heap = o->alloc();
+                o->copy(this->storage_.heap, static_cast<const void*>(other.storage_.heap));
+            }
+        }
+    }
+
+    /**
+     * @brief Move-construct from other.
+     * @param other Source any.
+     */
+    any(any&& other) noexcept
+        : storage_()
+        , ops_(other.ops_)
+        , has_value_(other.has_value_)
+        , small_(other.small_)
+    {
+        if (this->has_value_) {
+            if (other.small_) {
+                this->ops_->move(static_cast<void*>(this->storage_.sbo), const_cast<void*>(static_cast<const void*>(other.storage_.sbo)));
+                this->ops_->destroy(const_cast<void*>(static_cast<const void*>(other.storage_.sbo)));
+            } else {
+                this->storage_.heap = other.storage_.heap;
+                other.storage_.heap = nullptr;
+            }
+            other.ops_ = nullptr;
+            other.has_value_ = false;
+        }
+    }
+
+    /**
+     * @brief Construct an any holding a decayed copy of val.
+     * @tparam T Value type.
+     * @param val Value to store.
+     */
+    template <typename T>
+        requires(!is_same_v<decay_t<T>, any>)
+    any(T&& val)
+        : ops_(&__detail::any_ops<decay_t<T>>::instance())
+        , has_value_(true)
+        , small_(false)
+    {
+        using U = decay_t<T>;
+        if constexpr (sizeof(U) <= __detail::any_sbo_size && alignof(U) <= alignof(void*)) {
+            construct_at(reinterpret_cast<U*>(static_cast<void*>(this->storage_.sbo)), static_cast<T&&>(val));
+            this->small_ = true;
+        } else {
+            this->storage_.heap = new char[sizeof(U)];
+            construct_at(static_cast<U*>(this->storage_.heap), static_cast<T&&>(val));
+        }
+    }
+
+    /**
+     * @brief Construct an any holding an in-place constructed value of type T.
+     * @tparam T Value type.
+     * @tparam Args Constructor argument types.
+     * @param ip In-place tag.
+     * @param args Constructor arguments.
+     */
+    template <typename T, typename... Args>
+    explicit any(in_place_t ip, Args&&... args)
+        : ops_(&__detail::any_ops<T>::instance())
+        , has_value_(true)
+        , small_(false)
+    {
+        (void)ip;
+        if constexpr (sizeof(T) <= __detail::any_sbo_size && alignof(T) <= alignof(void*)) {
+            construct_at(reinterpret_cast<T*>(static_cast<void*>(this->storage_.sbo)), static_cast<Args&&>(args)...);
+            this->small_ = true;
+        } else {
+            this->storage_.heap = new char[sizeof(T)];
+            construct_at(static_cast<T*>(this->storage_.heap), static_cast<Args&&>(args)...);
+        }
+    }
+
+    /**
+     * @brief Destroy the any, destroying the contained value when present.
+     */
+    ~any()
+    {
+        this->reset();
+    }
+
+    /**
+     * @brief Copy-assign from other.
+     * @param other Source any.
+     * @return Reference to *this.
+     */
+    any& operator=(const any& other)
+    {
+        if (this != &other) {
+            any tmp(other);
+            this->swap(tmp);
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Move-assign from other.
+     * @param other Source any.
+     * @return Reference to *this.
+     */
+    any& operator=(any&& other) noexcept
+    {
+        if (this != &other) {
+            this->reset();
+            this->ops_ = other.ops_;
+            this->has_value_ = other.has_value_;
+            this->small_ = other.small_;
+            if (this->has_value_) {
+                if (other.small_) {
+                    this->ops_->move(static_cast<void*>(this->storage_.sbo), const_cast<void*>(static_cast<const void*>(other.storage_.sbo)));
+                    this->ops_->destroy(const_cast<void*>(static_cast<const void*>(other.storage_.sbo)));
+                } else {
+                    this->storage_.heap = other.storage_.heap;
+                    other.storage_.heap = nullptr;
+                }
+            }
+            other.ops_ = nullptr;
+            other.has_value_ = false;
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Assign a decayed copy of val.
+     * @tparam T Value type.
+     * @param val Value to store.
+     * @return Reference to *this.
+     */
+    template <typename T>
+        requires(!is_same_v<decay_t<T>, any>)
+    any& operator=(T&& val)
+    {
+        any tmp(static_cast<T&&>(val));
+        this->swap(tmp);
+        return *this;
+    }
+
+    /**
+     * @brief Replace the contained value with an in-place constructed value of type T.
+     * @tparam T Value type.
+     * @tparam Args Constructor argument types.
+     * @param args Constructor arguments.
+     * @return Reference to the contained value.
+     */
+    template <typename T, typename... Args>
+    T& emplace(Args&&... args)
+    {
+        this->reset();
+        this->ops_ = &__detail::any_ops<T>::instance();
+        this->has_value_ = true;
+        this->small_ = false;
+        T* p;
+        if constexpr (sizeof(T) <= __detail::any_sbo_size && alignof(T) <= alignof(void*)) {
+            p = reinterpret_cast<T*>(static_cast<void*>(this->storage_.sbo));
+            this->small_ = true;
+        } else {
+            this->storage_.heap = new char[sizeof(T)];
+            p = static_cast<T*>(this->storage_.heap);
+        }
+        construct_at(p, static_cast<Args&&>(args)...);
+        return *p;
+    }
+
+    /**
+     * @brief Destroy the contained value, leaving the any empty.
+     */
+    void reset() noexcept
+    {
+        if (this->has_value_ && this->ops_ != nullptr) {
+            if (this->small_) {
+                this->ops_->destroy(static_cast<void*>(this->storage_.sbo));
+            } else {
+                this->ops_->destroy(this->storage_.heap);
+                delete[] static_cast<char*>(this->storage_.heap);
+            }
+        }
+        this->ops_ = nullptr;
+        this->has_value_ = false;
+        this->small_ = false;
+    }
+
+    /**
+     * @brief Check whether the any holds a value.
+     * @return True when holding a value.
+     */
+    bool has_value() const noexcept
+    {
+        return this->has_value_;
+    }
+
+    /**
+     * @brief Return the std::type_info of the contained value.
+     * @return Reference to the type_info of the contained type (typeid(void) when empty).
+     */
+    const type_info& type() const noexcept
+    {
+        if (this->has_value_ && this->ops_ != nullptr) {
+            return this->ops_->type();
+        }
+        // [gap G5-050] posixcc's verifier rejects a direct `return typeid(void);`.
+        const type_info& empty = typeid(void);
+        return empty;
+    }
+
+    /**
+     * @brief Swap contents with another any.
+     * @param other Other any.
+     */
+    void swap(any& other) noexcept
+    {
+        any tmp(static_cast<any&&>(*this));
+        *this = static_cast<any&&>(other);
+        other = static_cast<any&&>(tmp);
+    }
+
+    /**
+     * @brief Access the raw contained object pointer (internal).
+     * @return Pointer to the contained object, or nullptr when empty.
+     */
+    void* __ptr() noexcept
+    {
+        if (!this->has_value_) {
+            return nullptr;
+        }
+        return this->small_ ? static_cast<void*>(this->storage_.sbo) : this->storage_.heap;
+    }
+
+    /**
+     * @brief Access the raw contained object pointer (internal, const).
+     * @return Const pointer to the contained object, or nullptr when empty.
+     */
+    const void* __ptr() const noexcept
+    {
+        if (!this->has_value_) {
+            return nullptr;
+        }
+        return this->small_ ? static_cast<const void*>(this->storage_.sbo) : static_cast<const void*>(this->storage_.heap);
+    }
+};
+
+/**
+ * @brief Swap two any objects.
+ * @param lhs Left-hand any.
+ * @param rhs Right-hand any.
+ */
+inline void swap(any& lhs, any& rhs) noexcept
+{
+    lhs.swap(rhs);
+}
+
+/**
+ * @brief Construct an any holding an in-place constructed value of type T.
+ * @tparam T Value type.
+ * @tparam Args Constructor argument types.
+ * @param args Constructor arguments.
+ * @return An any holding the constructed value.
+ */
+template <typename T, typename... Args>
+any make_any(Args&&... args)
+{
+    return any(in_place_type<T>, static_cast<Args&&>(args)...);
+}
+
+/**
+ * @brief Cast an any to a value type.
+ * @tparam T Target type.
+ * @param operand Any to cast.
+ * @return Copy of the contained value.
+ * @throws bad_any_cast When the contained type differs.
+ */
+template <typename T>
+T any_cast(const any& operand)
+{
+    if (operand.type() != typeid(T)) {
+        throw bad_any_cast();
+    }
+    return *static_cast<const T*>(operand.__ptr());
+}
+
+/**
+ * @brief Cast an any to a value type (rvalue overload).
+ * @tparam T Target type.
+ * @param operand Any to cast.
+ * @return Moved contained value.
+ * @throws bad_any_cast When the contained type differs.
+ */
+template <typename T>
+T any_cast(any&& operand)
+{
+    if (operand.type() != typeid(T)) {
+        throw bad_any_cast();
+    }
+    return static_cast<T&&>(*static_cast<T*>(operand.__ptr()));
+}
+
+/**
+ * @brief Cast an any to a reference type.
+ * @tparam T Target type.
+ * @param operand Any to cast.
+ * @return Reference to the contained value.
+ * @throws bad_any_cast When the contained type differs.
+ */
+template <typename T>
+T& any_cast(any& operand)
+{
+    if (operand.type() != typeid(T)) {
+        throw bad_any_cast();
+    }
+    return *static_cast<T*>(operand.__ptr());
+}
+
+/**
+ * @brief Cast an any to a const reference type.
+ * @tparam T Target type.
+ * @param operand Any to cast.
+ * @return Const reference to the contained value.
+ * @throws bad_any_cast When the contained type differs.
+ */
+template <typename T>
+const T& any_cast(const any& operand) noexcept(false)
+{
+    if (operand.type() != typeid(T)) {
+        throw bad_any_cast();
+    }
+    return *static_cast<const T*>(operand.__ptr());
+}
+
+/**
+ * @brief Pointer cast of an any.
+ * @tparam T Target type.
+ * @param operand Pointer to any.
+ * @return Pointer to the contained value, or nullptr on type mismatch.
+ */
+template <typename T>
+const T* any_cast(const any* operand) noexcept
+{
+    if (operand == nullptr || operand->type() != typeid(T)) {
+        return nullptr;
+    }
+    return static_cast<const T*>(operand->__ptr());
+}
+
+/**
+ * @brief Pointer cast of an any (mutable).
+ * @tparam T Target type.
+ * @param operand Pointer to any.
+ * @return Pointer to the contained value, or nullptr on type mismatch.
+ */
+template <typename T>
+T* any_cast(any* operand) noexcept
+{
+    if (operand == nullptr || operand->type() != typeid(T)) {
+        return nullptr;
+    }
+    return static_cast<T*>(operand->__ptr());
+}
+
+} // namespace std

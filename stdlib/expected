@@ -4,6 +4,10 @@
  */
 #pragma once
 
+#include <exception>
+#include <functional>
+#include <memory>
+#include <type_traits>
 #include <utility>
 #include <version>
 
@@ -12,13 +16,27 @@
 namespace std {
 
 /**
+ * @brief Tag type selecting the error construction path of std::expected.
+ */
+struct unexpect_t {
+    /**
+     * @brief Construct unexpect tag.
+     */
+    explicit unexpect_t() = default;
+};
+
+/// Global tag selecting the error construction path of std::expected.
+inline constexpr unexpect_t unexpect = unexpect_t();
+
+/**
  * @brief Wrapper distinguishing an error value used to initialize std::expected.
  * @tparam E Error payload type.
  */
 template <typename E>
 class unexpected {
 public:
-    using error_type = E; ///< Stored error type.
+    /// Stored error type.
+    using error_type = E;
 
     /**
      * @brief Construct an unexpected wrapper carrying err.
@@ -30,21 +48,120 @@ public:
     }
 
     /**
+     * @brief Construct an unexpected wrapper carrying a moved error.
+     * @param err Error value to wrap.
+     */
+    constexpr explicit unexpected(E&& err)
+        : error_(static_cast<E&&>(err))
+    {
+    }
+
+    /**
      * @brief Access mutable reference to the wrapped error.
      * @return Mutable reference to error_.
      */
-    constexpr E& error() noexcept
+    constexpr E& error() & noexcept
     {
-        return error_;
+        return this->error_;
     }
 
     /**
      * @brief Access const reference to the wrapped error.
      * @return Const reference to error_.
      */
-    constexpr const E& error() const noexcept
+    constexpr const E& error() const& noexcept
     {
-        return error_;
+        return this->error_;
+    }
+
+    /**
+     * @brief Access moved reference to the wrapped error.
+     * @return Rvalue reference to error_.
+     */
+    constexpr E&& error() && noexcept
+    {
+        return static_cast<E&&>(this->error_);
+    }
+
+    /**
+     * @brief Compare two unexpected wrappers for equal errors.
+     * @param other Other wrapper.
+     * @return True when the wrapped errors compare equal.
+     */
+    constexpr bool operator==(const unexpected& other) const
+    {
+        return this->error_ == other.error_;
+    }
+
+private:
+    E error_; ///< Stored error payload.
+};
+
+template <typename E>
+class bad_expected_access;
+
+/**
+ * @brief Base exception thrown when accessing the value of an error-state std::expected.
+ */
+template <>
+class bad_expected_access<void> : public exception {
+public:
+    /**
+     * @brief Construct a bad_expected_access base exception.
+     */
+    bad_expected_access() noexcept = default;
+
+    /**
+     * @brief Return the explanatory message.
+     * @return Null-terminated error string.
+     */
+    const char* what() const noexcept override
+    {
+        return "bad_expected_access";
+    }
+};
+
+/**
+ * @brief Exception thrown when accessing the value of an error-state std::expected.
+ * @tparam E Error type carried by the exception.
+ */
+template <typename E>
+class bad_expected_access : public bad_expected_access<void> {
+public:
+    /**
+     * @brief Construct a bad_expected_access carrying err.
+     * @param err Error payload.
+     */
+    constexpr explicit bad_expected_access(const E& err)
+        : error_(err)
+    {
+    }
+
+    /**
+     * @brief Access const reference to the stored error.
+     * @return Const reference to error_.
+     */
+    constexpr const E& error() const& noexcept
+    {
+        return this->error_;
+    }
+
+    /**
+     * @brief Access the stored error.
+     * @return Reference to error_.
+     */
+    constexpr E& error() & noexcept
+    {
+        return this->error_;
+    }
+
+    /**
+     * @brief Return the explanatory message.
+     * @return Null-terminated error string.
+     */
+    const char* what() const noexcept override
+    {
+        return "bad_expected_access";
     }
 
 private:
@@ -58,18 +175,73 @@ private:
  */
 template <typename T, typename E>
 class expected {
+    // [gap G5-024] posixcc requires data members to be declared before use;
+    // named union so dependent-object member access works.
+    union storage_u {
+        /**
+         * @brief Construct placeholder storage.
+         */
+        constexpr storage_u()
+            : dummy_()
+        {
+        }
+        /**
+         * @brief Destroy placeholder storage; active member is destroyed by expected.
+         */
+        constexpr ~storage_u() { }
+        char dummy_; ///< Placeholder storage.
+        T value_; ///< Success value storage.
+        E error_; ///< Error value storage.
+    };
+    storage_u storage_; ///< Raw storage union.
+    bool has_value_; ///< True when storage_.value_ is active.
+
 public:
-    using value_type = T; ///< Expected value type.
-    using error_type = E; ///< Error type.
+    /// Expected value type.
+    using value_type = T;
+    /// Error type.
+    using error_type = E;
+    /// Unexpected wrapper type.
+    using unexpected_type = unexpected<E>;
 
     /**
      * @brief Construct an expected holding a default-initialized T value.
      */
     constexpr expected()
-        : value_(T())
-        , error_(E())
+        : storage_()
         , has_value_(true)
     {
+        construct_at(&this->storage_.value_);
+    }
+
+    /**
+     * @brief Copy-construct from other.
+     * @param other Source expected.
+     */
+    constexpr expected(const expected& other)
+        : storage_()
+        , has_value_(other.has_value_)
+    {
+        if (this->has_value_) {
+            construct_at(&this->storage_.value_, other.storage_.value_);
+        } else {
+            construct_at(&this->storage_.error_, other.storage_.error_);
+        }
+    }
+
+    /**
+     * @brief Move-construct from other.
+     * @param other Source expected.
+     */
+    constexpr expected(expected&& other) noexcept(is_nothrow_move_constructible_v<T> && is_nothrow_move_constructible_v<E>)
+        : storage_()
+        , has_value_(other.has_value_)
+    {
+        if (this->has_value_) {
+            construct_at(&this->storage_.value_, static_cast<T&&>(other.storage_.value_));
+        } else {
+            construct_at(&this->storage_.error_, static_cast<E&&>(other.storage_.error_));
+        }
     }
 
     /**
@@ -77,182 +249,725 @@ public:
      * @param val Expected value.
      */
     constexpr expected(const T& val)
-        : value_(val)
-        , error_(E())
+        : storage_()
         , has_value_(true)
     {
+        construct_at(&this->storage_.value_, val);
     }
 
     /**
-     * @brief Construct a failed expected from an unexpected error wrapper.
-     * @param unexp Unexpected error wrapper.
+     * @brief Construct an engaged expected initialized with a moved success value.
+     * @param val Expected value.
      */
-    constexpr expected(const unexpected<E>& unexp)
-        : value_(T())
-        , error_(unexp.error())
+    constexpr expected(T&& val) noexcept(is_nothrow_move_constructible_v<T>)
+        : storage_()
+        , has_value_(true)
+    {
+        construct_at(&this->storage_.value_, static_cast<T&&>(val));
+    }
+
+    /**
+     * @brief Construct an error-state expected from an unexpected wrapper.
+     * @param u Unexpected error wrapper.
+     */
+    constexpr expected(const unexpected<E>& u)
+        : storage_()
         , has_value_(false)
     {
+        construct_at(&this->storage_.error_, u.error());
     }
 
     /**
-     * @brief Copy-construct an expected preserving either value or error state.
-     * @param other Source expected object.
+     * @brief Construct an error-state expected from a moved unexpected wrapper.
+     * @param u Unexpected error wrapper.
      */
-    constexpr expected(const expected& other)
-        : value_(other.value_)
-        , error_(other.error_)
-        , has_value_(other.has_value_)
+    constexpr expected(unexpected<E>&& u) noexcept(is_nothrow_move_constructible_v<E>)
+        : storage_()
+        , has_value_(false)
     {
+        construct_at(&this->storage_.error_, static_cast<E&&>(u.error()));
     }
 
     /**
-     * @brief Move-construct an expected preserving either value or error state.
-     * @param other Source expected object.
+     * @brief Construct an engaged expected by in-place construction.
+     * @tparam Args Constructor argument types.
+     * @param ip In-place tag.
+     * @param args Constructor arguments.
      */
-    constexpr expected(expected&& other) noexcept
-        : value_(std::move(other.value_))
-        , error_(std::move(other.error_))
-        , has_value_(other.has_value_)
+    template <typename... Args>
+    constexpr explicit expected(in_place_t ip, Args&&... args)
+        : has_value_(true)
     {
+        (void)ip;
+        construct_at(&this->storage_.value_, static_cast<Args&&>(args)...);
     }
 
     /**
-     * @brief Copy-assign value or error state from other.
-     * @param other Source expected object.
+     * @brief Construct an error-state expected by in-place error construction.
+     * @tparam Args Constructor argument types.
+     * @param tag Un-expect tag.
+     * @param args Constructor arguments.
+     */
+    template <typename... Args>
+    constexpr explicit expected(unexpect_t tag, Args&&... args)
+        : has_value_(false)
+    {
+        (void)tag;
+        construct_at(&this->storage_.error_, static_cast<Args&&>(args)...);
+    }
+
+    /**
+     * @brief Destroy the expected, destroying the active member.
+     */
+    constexpr ~expected()
+    {
+        if (this->has_value_) {
+            destroy_at(&this->storage_.value_);
+        } else {
+            destroy_at(&this->storage_.error_);
+        }
+    }
+
+    /**
+     * @brief Copy-assign from other.
+     * @param other Source expected.
      * @return Reference to *this.
      */
     constexpr expected& operator=(const expected& other)
     {
         if (this != &other) {
-            has_value_ = other.has_value_;
-            value_ = other.value_;
-            error_ = other.error_;
+            if (other.has_value_) {
+                if (this->has_value_) {
+                    this->storage_.value_ = other.storage_.value_;
+                } else {
+                    destroy_at(&this->storage_.error_);
+                    construct_at(&this->storage_.value_, other.storage_.value_);
+                    this->has_value_ = true;
+                }
+            } else if (this->has_value_) {
+                destroy_at(&this->storage_.value_);
+                construct_at(&this->storage_.error_, other.storage_.error_);
+                this->has_value_ = false;
+            } else {
+                this->storage_.error_ = other.storage_.error_;
+            }
         }
         return *this;
     }
 
     /**
-     * @brief Move-assign value or error state from other.
-     * @param other Source expected object.
+     * @brief Move-assign from other.
+     * @param other Source expected.
      * @return Reference to *this.
      */
-    constexpr expected& operator=(expected&& other) noexcept
+    constexpr expected& operator=(expected&& other) noexcept(is_nothrow_move_assignable_v<T> && is_nothrow_move_assignable_v<E> && is_nothrow_move_constructible_v<T> && is_nothrow_move_constructible_v<E>)
     {
         if (this != &other) {
-            has_value_ = other.has_value_;
-            value_ = std::move(other.value_);
-            error_ = std::move(other.error_);
+            if (other.has_value_) {
+                if (this->has_value_) {
+                    this->storage_.value_ = static_cast<T&&>(other.storage_.value_);
+                } else {
+                    destroy_at(&this->storage_.error_);
+                    construct_at(&this->storage_.value_, static_cast<T&&>(other.storage_.value_));
+                    this->has_value_ = true;
+                }
+            } else if (this->has_value_) {
+                destroy_at(&this->storage_.value_);
+                construct_at(&this->storage_.error_, static_cast<E&&>(other.storage_.error_));
+                this->has_value_ = false;
+            } else {
+                this->storage_.error_ = static_cast<E&&>(other.storage_.error_);
+            }
         }
         return *this;
     }
 
     /**
-     * @brief Check whether this expected holds a valid value rather than an error.
-     * @return True when holding T.
+     * @brief Assign a success value.
+     * @param val New value.
+     * @return Reference to *this.
+     */
+    constexpr expected& operator=(const T& val)
+    {
+        if (this->has_value_) {
+            this->storage_.value_ = val;
+        } else {
+            destroy_at(&this->storage_.error_);
+            construct_at(&this->storage_.value_, val);
+            this->has_value_ = true;
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Assign an unexpected error.
+     * @param u Unexpected error wrapper.
+     * @return Reference to *this.
+     */
+    constexpr expected& operator=(const unexpected<E>& u)
+    {
+        if (this->has_value_) {
+            destroy_at(&this->storage_.value_);
+            construct_at(&this->storage_.error_, u.error());
+            this->has_value_ = false;
+        } else {
+            this->storage_.error_ = u.error();
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Check whether this expected holds a value.
+     * @return True when in the value state.
      */
     constexpr bool has_value() const noexcept
     {
-        return has_value_;
+        return this->has_value_;
     }
 
     /**
-     * @brief Convert contextually to bool indicating presence of a valid value.
-     * @return True when holding T.
+     * @brief Convert contextually to bool indicating the value state.
+     * @return True when in the value state.
      */
     constexpr explicit operator bool() const noexcept
     {
-        return has_value_;
+        return this->has_value_;
     }
 
     /**
-     * @brief Access mutable reference to the stored value.
-     * @return Mutable reference to value_.
+     * @brief Access mutable reference to the value.
+     * @return Reference to the value.
+     * @throws bad_expected_access<E> When in the error state.
      */
-    constexpr T& value() noexcept
+    constexpr T& value() &
     {
-        return value_;
-    }
-
-    /**
-     * @brief Access const reference to the stored value.
-     * @return Const reference to value_.
-     */
-    constexpr const T& value() const noexcept
-    {
-        return value_;
-    }
-
-    /**
-     * @brief Access mutable reference to the stored error.
-     * @return Mutable reference to error_.
-     */
-    constexpr E& error() noexcept
-    {
-        return error_;
-    }
-
-    /**
-     * @brief Access const reference to the stored error.
-     * @return Const reference to error_.
-     */
-    constexpr const E& error() const noexcept
-    {
-        return error_;
-    }
-
-    /**
-     * @brief Return contained value if present, or fallback default_value otherwise.
-     * @param default_value Fallback value when holding an error.
-     * @return Stored value or default_value.
-     */
-    constexpr T value_or(const T& default_value) const
-    {
-        if (has_value_) {
-            return value_;
+        if (!this->has_value_) {
+            throw bad_expected_access<E>(this->storage_.error_);
         }
-        return default_value;
+        return this->storage_.value_;
     }
 
     /**
-     * @brief Dereference mutable expected value.
-     * @return Mutable reference to value_.
+     * @brief Access const reference to the value.
+     * @return Const reference to the value.
+     * @throws bad_expected_access<E> When in the error state.
      */
-    constexpr T& operator*() noexcept
+    constexpr const T& value() const&
     {
-        return value_;
+        if (!this->has_value_) {
+            throw bad_expected_access<E>(this->storage_.error_);
+        }
+        return this->storage_.value_;
     }
 
     /**
-     * @brief Dereference const expected value.
-     * @return Const reference to value_.
+     * @brief Access mutable reference to the error.
+     * @return Reference to the error.
      */
-    constexpr const T& operator*() const noexcept
+    constexpr E& error() &
     {
-        return value_;
+        return this->storage_.error_;
     }
 
     /**
-     * @brief Access members of contained value.
-     * @return Pointer to value_.
+     * @brief Access const reference to the error.
+     * @return Const reference to the error.
+     */
+    constexpr const E& error() const&
+    {
+        return this->storage_.error_;
+    }
+
+    /**
+     * @brief Dereference the value.
+     * @return Mutable reference to the value.
+     */
+    constexpr T& operator*() & noexcept
+    {
+        return this->storage_.value_;
+    }
+
+    /**
+     * @brief Dereference the const value.
+     * @return Const reference to the value.
+     */
+    constexpr const T& operator*() const& noexcept
+    {
+        return this->storage_.value_;
+    }
+
+    /**
+     * @brief Access members of the value.
+     * @return Pointer to the value.
      */
     constexpr T* operator->() noexcept
     {
-        return &value_;
+        return &this->storage_.value_;
     }
 
     /**
-     * @brief Access const members of contained value.
-     * @return Const pointer to value_.
+     * @brief Access const members of the value.
+     * @return Const pointer to the value.
      */
     constexpr const T* operator->() const noexcept
     {
-        return &value_;
+        return &this->storage_.value_;
     }
 
-private:
-    T value_; ///< Success payload storage.
-    E error_; ///< Error payload storage.
-    bool has_value_; ///< Discriminator selecting value_ when true.
+    /**
+     * @brief Replace the value with an in-place constructed value.
+     * @tparam Args Constructor argument types.
+     * @param args Constructor arguments.
+     * @return Mutable reference to the value.
+     */
+    template <typename... Args>
+    constexpr T& emplace(Args&&... args)
+    {
+        if (!this->has_value_) {
+            destroy_at(&this->storage_.error_);
+        } else {
+            destroy_at(&this->storage_.value_);
+        }
+        construct_at(&this->storage_.value_, static_cast<Args&&>(args)...);
+        this->has_value_ = true;
+        return this->storage_.value_;
+    }
+
+    /**
+     * @brief Swap contents with another expected.
+     * @param other Other expected.
+     */
+    constexpr void swap(expected& other) noexcept(is_nothrow_move_constructible_v<T> && is_nothrow_move_constructible_v<E> && is_nothrow_swappable_v<T> && is_nothrow_swappable_v<E>)
+    {
+        if (this->has_value_ && other.has_value_) {
+            using std::swap;
+            swap(this->storage_.value_, other.storage_.value_);
+        } else if (!this->has_value_ && !other.has_value_) {
+            using std::swap;
+            swap(this->storage_.error_, other.storage_.error_);
+        } else if (this->has_value_) {
+            E tmp = static_cast<E&&>(other.storage_.error_);
+            std::destroy_at(&other.storage_.error_);
+            std::construct_at(&other.storage_.value_, static_cast<T&&>(this->storage_.value_));
+            other.has_value_ = true;
+            destroy_at(&this->storage_.value_);
+            construct_at(&this->storage_.error_, static_cast<E&&>(tmp));
+            this->has_value_ = false;
+        } else {
+            T tmp = static_cast<T&&>(other.storage_.value_);
+            std::destroy_at(&other.storage_.value_);
+            std::construct_at(&other.storage_.error_, static_cast<E&&>(this->storage_.error_));
+            other.has_value_ = false;
+            destroy_at(&this->storage_.error_);
+            construct_at(&this->storage_.value_, static_cast<T&&>(tmp));
+            this->has_value_ = true;
+        }
+    }
+
+    // --- C++23 monadic operations [ISO/IEC 14882:2024 §22.8.6] -----------------
+
+    /**
+     * @brief Monadic and_then: invoke f with the value when engaged.
+     * @tparam F Callable type.
+     * @param f Callable returning an expected.
+     * @return Result of f(value) when engaged, otherwise *this rebound to the result error type.
+     */
+    template <typename F>
+    constexpr auto and_then(F&& f) &
+    {
+        using U = remove_cvref_t<invoke_result_t<F&, T&>>;
+        if (this->has_value_) {
+            return invoke(static_cast<F&&>(f), this->storage_.value_);
+        }
+        return U(unexpect, this->storage_.error_);
+    }
+
+    /**
+     * @brief Monadic and_then (const overload).
+     * @tparam F Callable type.
+     * @param f Callable returning an expected.
+     * @return Result of f(value) when engaged, otherwise *this rebound to the result error type.
+     */
+    template <typename F>
+    constexpr auto and_then(F&& f) const&
+    {
+        using U = remove_cvref_t<invoke_result_t<F&, const T&>>;
+        if (this->has_value_) {
+            return invoke(static_cast<F&&>(f), this->storage_.value_);
+        }
+        return U(unexpect, this->storage_.error_);
+    }
+
+    /**
+     * @brief Monadic or_else: invoke f with the error when in the error state.
+     * @tparam F Callable type.
+     * @param f Callable returning an expected.
+     * @return *this when engaged, otherwise the result of f(error).
+     */
+    template <typename F>
+    constexpr auto or_else(F&& f) &
+    {
+        using U = remove_cvref_t<invoke_result_t<F&, E&>>;
+        if (this->has_value_) {
+            return U(in_place, this->storage_.value_);
+        }
+        return invoke(static_cast<F&&>(f), this->storage_.error_);
+    }
+
+    /**
+     * @brief Monadic or_else (const overload).
+     * @tparam F Callable type.
+     * @param f Callable returning an expected.
+     * @return *this when engaged, otherwise the result of f(error).
+     */
+    template <typename F>
+    constexpr auto or_else(F&& f) const&
+    {
+        using U = remove_cvref_t<invoke_result_t<F&, const E&>>;
+        if (this->has_value_) {
+            return U(in_place, this->storage_.value_);
+        }
+        return invoke(static_cast<F&&>(f), this->storage_.error_);
+    }
+
+    /**
+     * @brief Monadic transform: invoke f with the value when engaged.
+     * @tparam F Callable type.
+     * @param f Callable returning a value.
+     * @return An engaged expected of the result when engaged, otherwise *this rebound.
+     */
+    template <typename F>
+    constexpr auto transform(F&& f) &
+    {
+        using U = remove_cvref_t<invoke_result_t<F&, T&>>;
+        using R = expected<U, E>;
+        if (this->has_value_) {
+            return R(in_place, invoke(static_cast<F&&>(f), this->storage_.value_));
+        }
+        return R(unexpect, this->storage_.error_);
+    }
+
+    /**
+     * @brief Monadic transform (const overload).
+     * @tparam F Callable type.
+     * @param f Callable returning a value.
+     * @return An engaged expected of the result when engaged, otherwise *this rebound.
+     */
+    template <typename F>
+    constexpr auto transform(F&& f) const&
+    {
+        using U = remove_cvref_t<invoke_result_t<F&, const T&>>;
+        using R = expected<U, E>;
+        if (this->has_value_) {
+            return R(in_place, invoke(static_cast<F&&>(f), this->storage_.value_));
+        }
+        return R(unexpect, this->storage_.error_);
+    }
+
+    /**
+     * @brief Monadic transform_error: invoke f with the error when in the error state.
+     * @tparam F Callable type.
+     * @param f Callable returning an error value.
+     * @return *this when engaged, otherwise an expected with the transformed error.
+     */
+    template <typename F>
+    constexpr auto transform_error(F&& f) &
+    {
+        using G = remove_cv_t<invoke_result_t<F&, E&>>;
+        using R = expected<T, G>;
+        if (this->has_value_) {
+            return R(in_place, this->storage_.value_);
+        }
+        return R(unexpect, invoke(static_cast<F&&>(f), this->storage_.error_));
+    }
+
+    /**
+     * @brief Monadic transform_error (const overload).
+     * @tparam F Callable type.
+     * @param f Callable returning an error value.
+     * @return *this when engaged, otherwise an expected with the transformed error.
+     */
+    template <typename F>
+    constexpr auto transform_error(F&& f) const&
+    {
+        using G = remove_cv_t<invoke_result_t<F&, const E&>>;
+        using R = expected<T, G>;
+        if (this->has_value_) {
+            return R(in_place, this->storage_.value_);
+        }
+        return R(unexpect, invoke(static_cast<F&&>(f), this->storage_.error_));
+    }
+
+    /**
+     * @brief Compare two expected objects for equal state and payload.
+     * @param rhs Right-hand expected.
+     * @return True when both match.
+     */
+    constexpr bool operator==(const expected& rhs) const
+    {
+        if (this->has_value_ != rhs.has_value_) {
+            return false;
+        }
+        if (this->has_value_) {
+            return this->storage_.value_ == rhs.storage_.value_;
+        }
+        return this->storage_.error_ == rhs.storage_.error_;
+    }
+
+    /**
+     * @brief Compare an expected against an unexpected wrapper.
+     * @param rhs Right-hand unexpected wrapper.
+     * @return True when in the error state with equal error.
+     */
+    constexpr bool operator==(const unexpected<E>& rhs) const
+    {
+        return !this->has_value_ && this->storage_.error_ == rhs.error();
+    }
 };
+
+/**
+ * @brief Specialization of std::expected for a void success type.
+ * @tparam E Error type returned on failure.
+ */
+template <typename E>
+class expected<void, E> {
+    // [gap G5-024] posixcc requires data members to be declared before use.
+    union storage_uv {
+        /**
+         * @brief Construct placeholder storage.
+         */
+        constexpr storage_uv()
+            : dummy_()
+        {
+        }
+        /**
+         * @brief Destroy placeholder storage; the error is destroyed by expected.
+         */
+        constexpr ~storage_uv() { }
+        char dummy_; ///< Placeholder storage when in the value state.
+        E error_; ///< Error value storage.
+    };
+    storage_uv storage_; ///< Raw storage union.
+    bool has_value_; ///< True when in the value state.
+
+public:
+    /// Expected value type.
+    using value_type = void;
+    /// Error type.
+    using error_type = E;
+    /// Unexpected wrapper type.
+    using unexpected_type = unexpected<E>;
+
+    /**
+     * @brief Construct an expected in the value state.
+     */
+    constexpr expected()
+        : storage_()
+        , has_value_(true)
+    {
+    }
+
+    /**
+     * @brief Copy-construct from other.
+     * @param other Source expected.
+     */
+    constexpr expected(const expected& other)
+        : storage_()
+        , has_value_(other.has_value_)
+    {
+        if (!this->has_value_) {
+            construct_at(&this->storage_.error_, other.storage_.error_);
+        }
+    }
+
+    /**
+     * @brief Move-construct from other.
+     * @param other Source expected.
+     */
+    constexpr expected(expected&& other) noexcept(is_nothrow_move_constructible_v<E>)
+        : storage_()
+        , has_value_(other.has_value_)
+    {
+        if (!this->has_value_) {
+            construct_at(&this->storage_.error_, static_cast<E&&>(other.storage_.error_));
+        }
+    }
+
+    /**
+     * @brief Construct an error-state expected from an unexpected wrapper.
+     * @param u Unexpected error wrapper.
+     */
+    constexpr expected(const unexpected<E>& u)
+        : storage_()
+        , has_value_(false)
+    {
+        construct_at(&this->storage_.error_, u.error());
+    }
+
+    /**
+     * @brief Construct an error-state expected from a moved unexpected wrapper.
+     * @param u Unexpected error wrapper.
+     */
+    constexpr expected(unexpected<E>&& u) noexcept(is_nothrow_move_constructible_v<E>)
+        : storage_()
+        , has_value_(false)
+    {
+        construct_at(&this->storage_.error_, static_cast<E&&>(u.error()));
+    }
+
+    /**
+     * @brief Construct an error-state expected by in-place error construction.
+     * @tparam Args Constructor argument types.
+     * @param tag Un-expect tag.
+     * @param args Constructor arguments.
+     */
+    template <typename... Args>
+    constexpr explicit expected(unexpect_t tag, Args&&... args)
+        : has_value_(false)
+    {
+        (void)tag;
+        construct_at(&this->storage_.error_, static_cast<Args&&>(args)...);
+    }
+
+    /**
+     * @brief Destroy the expected, destroying the error when in the error state.
+     */
+    constexpr ~expected()
+    {
+        if (!this->has_value_) {
+            destroy_at(&this->storage_.error_);
+        }
+    }
+
+    /**
+     * @brief Copy-assign from other.
+     * @param other Source expected.
+     * @return Reference to *this.
+     */
+    constexpr expected& operator=(const expected& other)
+    {
+        if (this != &other) {
+            if (other.has_value_ && !this->has_value_) {
+                destroy_at(&this->storage_.error_);
+                this->has_value_ = true;
+            } else if (!other.has_value_) {
+                if (this->has_value_) {
+                    this->has_value_ = false;
+                    construct_at(&this->storage_.error_, other.storage_.error_);
+                } else {
+                    this->storage_.error_ = other.storage_.error_;
+                }
+            }
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Assign an unexpected error.
+     * @param u Unexpected error wrapper.
+     * @return Reference to *this.
+     */
+    constexpr expected& operator=(const unexpected<E>& u)
+    {
+        if (this->has_value_) {
+            this->has_value_ = false;
+            construct_at(&this->storage_.error_, u.error());
+        } else {
+            this->storage_.error_ = u.error();
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Check whether this expected holds a value.
+     * @return True when in the value state.
+     */
+    constexpr bool has_value() const noexcept
+    {
+        return this->has_value_;
+    }
+
+    /**
+     * @brief Convert contextually to bool indicating the value state.
+     * @return True when in the value state.
+     */
+    constexpr explicit operator bool() const noexcept
+    {
+        return this->has_value_;
+    }
+
+    /**
+     * @brief Verify the value state.
+     * @throws bad_expected_access<E> When in the error state.
+     */
+    constexpr void value() const
+    {
+        if (!this->has_value_) {
+            throw bad_expected_access<E>(this->storage_.error_);
+        }
+    }
+
+    /**
+     * @brief Access mutable reference to the error.
+     * @return Reference to the error.
+     */
+    constexpr E& error() &
+    {
+        return this->storage_.error_;
+    }
+
+    /**
+     * @brief Access const reference to the error.
+     * @return Const reference to the error.
+     */
+    constexpr const E& error() const&
+    {
+        return this->storage_.error_;
+    }
+
+    /**
+     * @brief Dereference the (void) value.
+     */
+    constexpr void operator*() const noexcept { }
+
+    /**
+     * @brief Compare two expected objects for equal state and error.
+     * @param rhs Right-hand expected.
+     * @return True when both match.
+     */
+    constexpr bool operator==(const expected& rhs) const
+    {
+        if (this->has_value_ != rhs.has_value_) {
+            return false;
+        }
+        if (!this->has_value_) {
+            return this->storage_.error_ == rhs.storage_.error_;
+        }
+        return true;
+    }
+
+    /**
+     * @brief Compare an expected against an unexpected wrapper.
+     * @param rhs Right-hand unexpected wrapper.
+     * @return True when in the error state with equal error.
+     */
+    constexpr bool operator==(const unexpected<E>& rhs) const
+    {
+        return !this->has_value_ && this->storage_.error_ == rhs.error();
+    }
+};
+
+/**
+ * @brief Swap two expected objects.
+ * @tparam T Expected value type.
+ * @tparam E Error type.
+ * @param lhs Left-hand expected.
+ * @param rhs Right-hand expected.
+ */
+template <typename T, typename E>
+constexpr void swap(expected<T, E>& lhs, expected<T, E>& rhs)
+{
+    lhs.swap(rhs);
+}
 
 } // namespace std

@@ -1,0 +1,605 @@
+/**
+ * @file bitset
+ * @brief Sovereign C++23 fixed-size bit sequence std::bitset (constexpr in C++23).
+ */
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <type_traits>
+#include <version>
+
+// [ISO/IEC 14882:2024 §22.9] Bitset library.
+
+namespace std {
+
+/**
+ * @brief Fixed-size sequence of N bits.
+ * @tparam N Bit count.
+ */
+template <size_t N>
+class bitset {
+    // [gap G5-051] posixcc rejects arithmetic array bounds; use a named constant.
+    static constexpr size_t __words = (N + 64ULL) / 64ULL;
+    unsigned long long words_[__words]; ///< Bit storage words.
+
+    /**
+     * @brief Zero all storage words (posixcc rejects brace NSDMI on array members).
+     */
+    constexpr void __clear() noexcept
+    {
+        for (size_t i = 0; i < __words; ++i) {
+            this->words_[i] = 0;
+        }
+    }
+
+public:
+    /**
+     * @brief Reference proxy to a single bit.
+     */
+    class reference {
+        unsigned long long* word_; ///< Word containing the bit.
+        size_t pos_; ///< Bit position within the word.
+
+    public:
+        /**
+         * @brief Construct a bit reference.
+         * @param word Word containing the bit.
+         * @param pos Bit position within the word.
+         */
+        constexpr reference(unsigned long long& word, size_t pos) noexcept
+            : word_(&word)
+            , pos_(pos)
+        {
+        }
+
+        /**
+         * @brief Assign a bit value.
+         * @param v New bit value.
+         * @return Reference to *this.
+         */
+        constexpr reference& operator=(bool v) noexcept
+        {
+            if (v) {
+                *this->word_ |= (1ULL << this->pos_);
+            } else {
+                *this->word_ &= ~(1ULL << this->pos_);
+            }
+            return *this;
+        }
+
+        /**
+         * @brief Read the bit value.
+         * @return Current bit value.
+         */
+        constexpr operator bool() const noexcept
+        {
+            return (*this->word_ >> this->pos_) & 1ULL;
+        }
+
+        /**
+         * @brief Flip the bit.
+         * @return Reference to *this.
+         */
+        constexpr reference& flip() noexcept
+        {
+            *this->word_ ^= (1ULL << this->pos_);
+            return *this;
+        }
+    };
+
+    /**
+     * @brief Construct a bitset with all bits zero.
+     */
+    constexpr bitset() noexcept
+    {
+        this->__clear();
+    }
+
+    /**
+     * @brief Construct a bitset from the low N bits of val.
+     * @param val Initial bit pattern.
+     */
+    constexpr bitset(unsigned long long val) noexcept
+    {
+        this->__clear();
+        if constexpr (N > 0) {
+            this->words_[0] = val & (N >= 64 ? ~0ULL : ((1ULL << N) - 1ULL));
+        }
+    }
+
+    /**
+     * @brief Construct a bitset from a character string.
+     * @tparam CharT Character type.
+     * @param str String of '0'/'1' characters (last character is bit 0).
+     * @param pos Starting position in str.
+     * @param len Number of characters to read.
+     * @param zero Character treated as zero.
+     * @param one Character treated as one.
+     */
+    template <typename CharT>
+    constexpr explicit bitset(const CharT* str, size_t pos = 0, size_t len = static_cast<size_t>(-1), CharT zero = static_cast<CharT>('0'), CharT one = static_cast<CharT>('1'))
+    {
+        this->__clear();
+        size_t count = 0;
+        while (count < len && str[pos + count] != static_cast<CharT>(0)) {
+            if (count >= bitset::size()) {
+                break;
+            }
+            CharT c = str[pos + count];
+            if (c == one) {
+                this->set(count);
+            } else if (c != zero) {
+                // Invalid character: treated as zero by this implementation.
+            }
+            ++count;
+        }
+    }
+
+    /**
+     * @brief Construct a bitset from a std::basic_string.
+     * @tparam CharT Character type.
+     * @tparam Traits String traits.
+     * @tparam Alloc String allocator.
+     * @param str String of '0'/'1' characters.
+     * @param pos Starting position.
+     * @param len Number of characters to read.
+     * @param zero Zero character.
+     * @param one One character.
+     */
+    template <typename CharT, typename Traits, typename Alloc>
+    constexpr explicit bitset(const basic_string<CharT, Traits, Alloc>& str, size_t pos = 0, size_t len = static_cast<size_t>(-1), CharT zero = static_cast<CharT>('0'), CharT one = static_cast<CharT>('1'))
+    {
+        this->__clear();
+        size_t count = 0;
+        while (count < len && pos + count < str.size()) {
+            if (count >= bitset::size()) {
+                break;
+            }
+            CharT c = str[pos + count];
+            if (c == one) {
+                this->set(count);
+            }
+            ++count;
+        }
+        (void)zero;
+    }
+
+    // --- bit access [ISO/IEC 14882:2024 §22.9.3] --------------------------------
+
+    /**
+     * @brief Access a bit (mutable).
+     * @param pos Bit position.
+     * @return Reference proxy to the bit.
+     */
+    constexpr reference operator[](size_t pos) noexcept
+    {
+        return reference(this->words_[pos / 64], pos % 64);
+    }
+
+    /**
+     * @brief Access a bit (const).
+     * @param pos Bit position.
+     * @return Bit value.
+     */
+    constexpr bool operator[](size_t pos) const noexcept
+    {
+        return this->test(pos);
+    }
+
+    /**
+     * @brief Test a bit.
+     * @param pos Bit position.
+     * @return Bit value.
+     */
+    constexpr bool test(size_t pos) const noexcept
+    {
+        return (this->words_[pos / 64] >> (pos % 64)) & 1ULL;
+    }
+
+    /**
+     * @brief Check whether any bit is set.
+     * @return True when at least one bit is set.
+     */
+    constexpr bool any() const noexcept
+    {
+        for (size_t i = 0; i < __words; ++i) {
+            if (this->words_[i] != 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @brief Check whether no bit is set.
+     * @return True when all bits are zero.
+     */
+    constexpr bool none() const noexcept
+    {
+        return !this->any();
+    }
+
+    /**
+     * @brief Check whether all bits are set.
+     * @return True when every bit is one.
+     */
+    constexpr bool all() const noexcept
+    {
+        constexpr unsigned long long last_mask = (N % 64 == 0) ? ~0ULL : ((1ULL << (N % 64)) - 1ULL);
+        for (size_t i = 0; i < __words; ++i) {
+            unsigned long long expect = (i == __words - 1) ? last_mask : ~0ULL;
+            if (this->words_[i] != expect) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * @brief Count the number of set bits.
+     * @return Number of one bits.
+     */
+    constexpr size_t count() const noexcept
+    {
+        size_t n = 0;
+        for (size_t i = 0; i < __words; ++i) {
+            unsigned long long w = this->words_[i];
+            while (w != 0) {
+                w &= (w - 1);
+                ++n;
+            }
+        }
+        return n;
+    }
+
+    /**
+     * @brief Return the number of bits.
+     * @return N.
+     */
+    constexpr size_t size() const noexcept
+    {
+        return N;
+    }
+
+    // --- modifiers [ISO/IEC 14882:2024 §22.9.4] ---------------------------------
+
+    /**
+     * @brief Set all bits.
+     * @return Reference to *this.
+     */
+    constexpr bitset& set() noexcept
+    {
+        for (size_t i = 0; i < __words; ++i) {
+            this->words_[i] = ~0ULL;
+        }
+        if constexpr (N % 64 != 0) {
+            this->words_[__words - 1] &= ((1ULL << (N % 64)) - 1ULL);
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Set one bit.
+     * @param pos Bit position.
+     * @param val New value.
+     * @return Reference to *this.
+     */
+    constexpr bitset& set(size_t pos, bool val = true) noexcept
+    {
+        if (val) {
+            this->words_[pos / 64] |= (1ULL << (pos % 64));
+        } else {
+            this->words_[pos / 64] &= ~(1ULL << (pos % 64));
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Reset all bits.
+     * @return Reference to *this.
+     */
+    constexpr bitset& reset() noexcept
+    {
+        for (size_t i = 0; i < __words; ++i) {
+            this->words_[i] = 0;
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Reset one bit.
+     * @param pos Bit position.
+     * @return Reference to *this.
+     */
+    constexpr bitset& reset(size_t pos) noexcept
+    {
+        this->words_[pos / 64] &= ~(1ULL << (pos % 64));
+        return *this;
+    }
+
+    /**
+     * @brief Flip all bits.
+     * @return Reference to *this.
+     */
+    constexpr bitset& flip() noexcept
+    {
+        for (size_t i = 0; i < __words; ++i) {
+            this->words_[i] = ~this->words_[i];
+        }
+        if constexpr (N % 64 != 0) {
+            this->words_[__words - 1] &= ((1ULL << (N % 64)) - 1ULL);
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Flip one bit.
+     * @param pos Bit position.
+     * @return Reference to *this.
+     */
+    constexpr bitset& flip(size_t pos) noexcept
+    {
+        this->words_[pos / 64] ^= (1ULL << (pos % 64));
+        return *this;
+    }
+
+    // --- conversions [ISO/IEC 14882:2024 §22.9.5] -------------------------------
+
+    /**
+     * @brief Convert to unsigned long.
+     * @return Low bits as unsigned long.
+     */
+    constexpr unsigned long to_ulong() const noexcept
+    {
+        return static_cast<unsigned long>(this->words_[0]);
+    }
+
+    /**
+     * @brief Convert to unsigned long long.
+     * @return Low bits as unsigned long long.
+     */
+    constexpr unsigned long long to_ullong() const noexcept
+    {
+        // [ISO/IEC 14882:2024 §22.9.5] Only the low 64 bits are representable.
+        return this->words_[0];
+    }
+
+    /**
+     * @brief Convert to a string of '0'/'1' characters.
+     * @tparam CharT Character type.
+     * @param zero Zero character.
+     * @param one One character.
+     * @return String with bit N-1 first.
+     */
+    template <typename CharT = char>
+    constexpr basic_string<CharT> to_string(CharT zero = static_cast<CharT>('0'), CharT one = static_cast<CharT>('1')) const
+    {
+        basic_string<CharT> s;
+        s.resize(bitset::size());
+        for (size_t i = 0; i < bitset::size(); ++i) {
+            s[bitset::size() - 1 - i] = this->test(i) ? one : zero;
+        }
+        return s;
+    }
+
+    // --- bitwise operators [ISO/IEC 14882:2024 §22.9.6] -------------------------
+
+    /**
+     * @brief Bitwise AND-assign.
+     * @param rhs Right-hand bitset.
+     * @return Reference to *this.
+     */
+    constexpr bitset& operator&=(const bitset& rhs) noexcept
+    {
+        for (size_t i = 0; i < __words; ++i) {
+            this->words_[i] &= rhs.words_[i];
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Bitwise OR-assign.
+     * @param rhs Right-hand bitset.
+     * @return Reference to *this.
+     */
+    constexpr bitset& operator|=(const bitset& rhs) noexcept
+    {
+        for (size_t i = 0; i < __words; ++i) {
+            this->words_[i] |= rhs.words_[i];
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Bitwise XOR-assign.
+     * @param rhs Right-hand bitset.
+     * @return Reference to *this.
+     */
+    constexpr bitset& operator^=(const bitset& rhs) noexcept
+    {
+        for (size_t i = 0; i < __words; ++i) {
+            this->words_[i] ^= rhs.words_[i];
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Bitwise NOT.
+     * @return Complemented bitset.
+     */
+    constexpr bitset operator~() const noexcept
+    {
+        bitset r;
+        for (size_t i = 0; i < __words; ++i) {
+            r.words_[i] = ~this->words_[i];
+        }
+        if constexpr (N % 64 != 0) {
+            r.words_[__words - 1] &= ((1ULL << (N % 64)) - 1ULL);
+        }
+        return r;
+    }
+
+    /**
+     * @brief Left shift.
+     * @param pos Shift amount.
+     * @return Shifted bitset.
+     */
+    constexpr bitset operator<<(size_t pos) const noexcept
+    {
+        bitset r;
+        if (pos >= N) {
+            return r;
+        }
+        size_t word_shift = pos / 64;
+        size_t bit_shift = pos % 64;
+        for (size_t i = 0; i < __words; ++i) {
+            size_t src = i - word_shift;
+            if (i < word_shift) {
+                continue;
+            }
+            r.words_[i] |= this->words_[src] << bit_shift;
+            if (bit_shift != 0 && src > 0) {
+                r.words_[i] |= this->words_[src - 1] >> (64 - bit_shift);
+            }
+        }
+        if constexpr (N % 64 != 0) {
+            r.words_[__words - 1] &= ((1ULL << (N % 64)) - 1ULL);
+        }
+        return r;
+    }
+
+    /**
+     * @brief Right shift.
+     * @param pos Shift amount.
+     * @return Shifted bitset.
+     */
+    constexpr bitset operator>>(size_t pos) const noexcept
+    {
+        bitset r;
+        if (pos >= N) {
+            return r;
+        }
+        size_t word_shift = pos / 64;
+        size_t bit_shift = pos % 64;
+        for (size_t i = word_shift; i < __words; ++i) {
+            size_t src = i - word_shift;
+            r.words_[src] |= this->words_[i] >> bit_shift;
+            if (bit_shift != 0 && i + 1 < __words) {
+                r.words_[src] |= this->words_[i + 1] << (64 - bit_shift);
+            }
+        }
+        return r;
+    }
+
+    /**
+     * @brief Left shift-assign.
+     * @param pos Shift amount.
+     * @return Reference to *this.
+     */
+    constexpr bitset& operator<<=(size_t pos) noexcept
+    {
+        *this = *this << pos;
+        return *this;
+    }
+
+    /**
+     * @brief Right shift-assign.
+     * @param pos Shift amount.
+     * @return Reference to *this.
+     */
+    constexpr bitset& operator>>=(size_t pos) noexcept
+    {
+        *this = *this >> pos;
+        return *this;
+    }
+
+    /**
+     * @brief Compare two bitsets for equality.
+     * @param rhs Right-hand bitset.
+     * @return True when all bits match.
+     */
+    constexpr bool operator==(const bitset& rhs) const noexcept
+    {
+        for (size_t i = 0; i < __words; ++i) {
+            if (this->words_[i] != rhs.words_[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+};
+
+/**
+ * @brief Bitwise AND of two bitsets.
+ * @tparam N Bit count.
+ * @param lhs Left-hand bitset.
+ * @param rhs Right-hand bitset.
+ * @return lhs & rhs.
+ */
+template <size_t N>
+constexpr bitset<N> operator&(const bitset<N>& lhs, const bitset<N>& rhs) noexcept
+{
+    bitset<N> r = lhs;
+    r &= rhs;
+    return r;
+}
+
+/**
+ * @brief Bitwise OR of two bitsets.
+ * @tparam N Bit count.
+ * @param lhs Left-hand bitset.
+ * @param rhs Right-hand bitset.
+ * @return lhs | rhs.
+ */
+template <size_t N>
+constexpr bitset<N> operator|(const bitset<N>& lhs, const bitset<N>& rhs) noexcept
+{
+    bitset<N> r = lhs;
+    r |= rhs;
+    return r;
+}
+
+/**
+ * @brief Bitwise XOR of two bitsets.
+ * @tparam N Bit count.
+ * @param lhs Left-hand bitset.
+ * @param rhs Right-hand bitset.
+ * @return lhs ^ rhs.
+ */
+template <size_t N>
+constexpr bitset<N> operator^(const bitset<N>& lhs, const bitset<N>& rhs) noexcept
+{
+    bitset<N> r = lhs;
+    r ^= rhs;
+    return r;
+}
+
+#if !defined(__POSIXCC__)
+/**
+ * @brief Hash functor for bitsets.
+ * @tparam N Bit count.
+ */
+template <size_t N>
+struct hash<bitset<N>> {
+    /**
+     * @brief Hash a bitset.
+     * @param b Bitset to hash.
+     * @return Hash value.
+     */
+    constexpr size_t operator()(const bitset<N>& b) const noexcept
+    {
+        size_t h = 1469598103934665603ULL;
+        for (size_t i = 0; i < b.size(); ++i) {
+            if (b[i]) {
+                h ^= (i * 1099511628211ULL) + 1;
+            }
+        }
+        return h;
+    }
+};
+#endif
+
+} // namespace std

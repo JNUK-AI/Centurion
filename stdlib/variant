@@ -1,0 +1,1124 @@
+/**
+ * @file variant
+ * @brief Sovereign C++23 variant type std::variant, std::visit, std::monostate.
+ */
+#pragma once
+
+#include <exception>
+#include <functional>
+#include <memory>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <version>
+
+#if !defined(__POSIXCC__)
+#include <compare>
+#endif
+
+// [ISO/IEC 14882:2024 §22.6] Variant library.
+
+namespace std {
+
+/**
+ * @brief Placeholder type usable as the first std::variant alternative.
+ */
+struct monostate {
+    /**
+     * @brief Construct a monostate placeholder.
+     */
+    constexpr monostate() = default;
+
+    /**
+     * @brief Compare two monostate placeholders.
+     * @param other Other placeholder.
+     * @return Always true.
+     */
+    constexpr bool operator==(const monostate& other) const noexcept
+    {
+        (void)other;
+        return true;
+    }
+};
+
+/**
+ * @brief Exception thrown when accessing a std::variant alternative that is not active.
+ */
+class bad_variant_access : public exception {
+public:
+    /**
+     * @brief Construct a bad_variant_access exception.
+     */
+    bad_variant_access() noexcept = default;
+
+    /**
+     * @brief Return the explanatory message.
+     * @return Null-terminated error string.
+     */
+    const char* what() const noexcept override
+    {
+        return "bad_variant_access";
+    }
+};
+
+template <typename... Types>
+class variant;
+
+namespace __detail {
+
+    /// Sentinel index value for "type not found in list".
+    inline constexpr size_t type_npos = static_cast<size_t>(-1);
+
+    /**
+     * @brief Type-list element access.
+     * @tparam I Element index.
+     * @tparam Ts Type list.
+     */
+    template <size_t I, typename... Ts>
+    struct type_at;
+
+    /**
+     * @brief Type-list element access, first element.
+     * @tparam T First type.
+     * @tparam Ts Rest types.
+     */
+    template <typename T, typename... Ts>
+    struct type_at<0, T, Ts...> {
+        /// Selected type.
+        using type = T;
+    };
+
+    /**
+     * @brief Type-list element access, recursive case.
+     * @tparam I Element index.
+     * @tparam T First type.
+     * @tparam Ts Rest types.
+     */
+    template <size_t I, typename T, typename... Ts>
+    struct type_at<I, T, Ts...> {
+        /// Selected type.
+        using type = typename type_at<I - 1, Ts...>::type;
+    };
+
+    /**
+     * @brief Find the index of type T in a type list (exact match).
+     * @tparam T Sought type.
+     * @tparam Ts Type list.
+     */
+    template <typename T, typename... Ts>
+    struct find_index;
+
+    /**
+     * @brief Find the index of T in a non-empty type list.
+     * @tparam T Sought type.
+     * @tparam U First type.
+     * @tparam Us Rest types.
+     */
+    template <typename T, typename U, typename... Us>
+    struct find_index<T, U, Us...> {
+        /// Index of T in the rest of the list.
+        static constexpr size_t rest = find_index<T, Us...>::value;
+        /// Index of T in the full list, or type_npos when absent.
+        static constexpr size_t value = is_same_v<T, U> ? 0 : (rest == type_npos ? type_npos : rest + 1);
+    };
+
+    /**
+     * @brief Find the index of T in an empty type list.
+     * @tparam T Sought type.
+     */
+    template <typename T>
+    struct find_index<T> {
+        /// Sentinel value when not found.
+        static constexpr size_t value = type_npos;
+    };
+
+    /**
+     * @brief Recursive union storage for std::variant alternatives.
+     * @tparam Ts Alternative types.
+     */
+    template <typename... Ts>
+    union var_storage;
+
+    /**
+     * @brief Empty storage base case.
+     */
+    template <>
+    union var_storage<> {
+        /**
+         * @brief Construct empty storage.
+         */
+        constexpr var_storage() { }
+        /**
+         * @brief Destroy empty storage.
+         */
+        constexpr ~var_storage() { }
+        char dummy_; ///< Placeholder byte.
+    };
+
+    /**
+     * @brief Recursive union storage: head alternative plus tail storage.
+     * @tparam T Head alternative type.
+     * @tparam Ts Tail alternative types.
+     */
+    template <typename T, typename... Ts>
+    union var_storage<T, Ts...> {
+        /**
+         * @brief Construct empty storage (no alternative active).
+         */
+        constexpr var_storage() { }
+        /**
+         * @brief Destroy storage; the active alternative is destroyed by variant.
+         */
+        constexpr ~var_storage() { }
+        T head_; ///< Head alternative storage.
+        var_storage<Ts...> tail_; ///< Tail alternatives storage.
+    };
+
+    /**
+     * @brief Access the I-th alternative of a variant storage union.
+     * @tparam I Alternative index.
+     * @tparam Storage Storage union type.
+     * @param s Storage reference.
+     * @return Reference to the I-th alternative.
+     */
+    template <size_t I, typename Storage>
+    constexpr auto& storage_at(Storage& s) noexcept
+    {
+        if constexpr (I == 0) {
+            return s.head_;
+        } else {
+            return storage_at<I - 1>(s.tail_);
+        }
+    }
+
+    /**
+     * @brief Access the I-th alternative of a const variant storage union.
+     * @tparam I Alternative index.
+     * @tparam Storage Storage union type.
+     * @param s Storage reference.
+     * @return Const reference to the I-th alternative.
+     */
+    template <size_t I, typename Storage>
+    constexpr const auto& storage_at(const Storage& s) noexcept
+    {
+        if constexpr (I == 0) {
+            return s.head_;
+        } else {
+            return storage_at<I - 1>(s.tail_);
+        }
+    }
+
+    /**
+     * @brief Activate the union chain down to alternative I (constexpr placement chain).
+     * @tparam I Target alternative index.
+     * @tparam Storage Storage union type.
+     * @param s Storage reference.
+     */
+    template <size_t I, typename Storage>
+    constexpr void activate(Storage& s) noexcept
+    {
+        if constexpr (I != 0) {
+            construct_at(&s.tail_);
+            activate<I - 1>(s.tail_);
+        }
+    }
+
+    /**
+     * @brief Deactivate the union chain down to alternative I after destroying the leaf.
+     * @tparam I Target alternative index.
+     * @tparam Storage Storage union type.
+     * @param s Storage reference.
+     */
+    template <size_t I, typename Storage>
+    constexpr void deactivate(Storage& s) noexcept
+    {
+        if constexpr (I != 0) {
+            deactivate<I - 1>(s.tail_);
+            destroy_at(&s.tail_);
+        }
+    }
+
+} // namespace __detail
+
+/**
+ * @brief Number of alternatives of a std::variant.
+ * @tparam T Variant type.
+ */
+template <typename T>
+struct variant_size;
+
+/**
+ * @brief Number of alternatives of a std::variant specialization.
+ * @tparam Types Alternative types.
+ */
+template <typename... Types>
+struct variant_size<variant<Types...>> : integral_constant<size_t, sizeof...(Types)> {
+};
+
+/**
+ * @brief Helper variable for the number of alternatives of a std::variant.
+ * @tparam T Variant type.
+ */
+template <typename T>
+inline constexpr size_t variant_size_v = variant_size<T>::value;
+
+/**
+ * @brief Alternative type access for a std::variant.
+ * @tparam I Alternative index.
+ * @tparam T Variant type.
+ */
+template <size_t I, typename T>
+struct variant_alternative;
+
+/**
+ * @brief Alternative type access for a std::variant specialization.
+ * @tparam I Alternative index.
+ * @tparam Types Alternative types.
+ */
+template <size_t I, typename... Types>
+struct variant_alternative<I, variant<Types...>> {
+    static_assert(I < sizeof...(Types), "variant_alternative index out of range");
+    /// Selected alternative type.
+    using type = typename __detail::type_at<I, Types...>::type;
+};
+
+/**
+ * @brief Helper alias for the I-th alternative type of a std::variant.
+ * @tparam I Alternative index.
+ * @tparam T Variant type.
+ */
+template <size_t I, typename T>
+using variant_alternative_t = typename variant_alternative<I, T>::type;
+
+/**
+ * @brief Const-qualified alternative type access.
+ * @tparam I Alternative index.
+ * @tparam T Variant type.
+ */
+template <size_t I, typename T>
+struct variant_alternative<I, const T> {
+    /// Selected alternative type, const-qualified.
+    using type = add_const_t<variant_alternative_t<I, T>>;
+};
+
+/**
+ * @brief Variant type holding one of a fixed set of alternative types.
+ * @tparam Types Alternative types.
+ */
+template <typename... Types>
+class variant {
+    static_assert(sizeof...(Types) > 0, "std::variant requires at least one alternative");
+
+    /// Number of alternatives (named constant: posixcc cannot see the class pack inside member templates).
+    static constexpr size_t __size = sizeof...(Types);
+
+    // [gap G5-024] posixcc requires data members to be declared before use.
+    __detail::var_storage<Types...> storage_; ///< Alternative storage.
+    size_t index_; ///< Active alternative index (variant_size_v when valueless).
+
+public:
+    /**
+     * @brief Access the raw alternative storage (internal).
+     * @return Reference to the storage union.
+     */
+    constexpr __detail::var_storage<Types...>& __storage() noexcept
+    {
+        return this->storage_;
+    }
+
+    /**
+     * @brief Access the raw alternative storage (internal, const).
+     * @return Const reference to the storage union.
+     */
+    constexpr const __detail::var_storage<Types...>& __storage() const noexcept
+    {
+        return this->storage_;
+    }
+
+    /**
+     * @brief Construct a variant holding a default-initialized first alternative.
+     */
+    constexpr variant()
+        : storage_()
+        , index_(0)
+    {
+        construct_at(&__detail::storage_at<0>(this->storage_));
+    }
+
+    /**
+     * @brief Copy-construct from other.
+     * @param other Source variant.
+     */
+    constexpr variant(const variant& other)
+        : storage_()
+        , index_(other.index_)
+    {
+        copy_from(other, make_index_sequence<variant_size_v<variant>> { });
+    }
+
+    /**
+     * @brief Move-construct from other.
+     * @param other Source variant.
+     */
+    constexpr variant(variant&& other) noexcept((is_nothrow_move_constructible_v<Types> && ...))
+        : storage_()
+        , index_(other.index_)
+    {
+        move_from(static_cast<variant&&>(other), make_index_sequence<variant_size_v<variant>> { });
+    }
+
+    /**
+     * @brief Construct a variant holding the alternative selected by a value.
+     * @tparam T Alternative value type (must match exactly one alternative).
+     * @param val Value selecting and initializing the alternative.
+     */
+    template <typename T>
+    constexpr variant(T&& val)
+        : index_(__detail::find_index<decay_t<T>, Types...>::value)
+    {
+        static_assert(__detail::find_index<decay_t<T>, Types...>::value != __detail::type_npos, "variant alternative type not found");
+        constexpr size_t I = __detail::find_index<decay_t<T>, Types...>::value;
+        __detail::activate<I>(this->storage_);
+        construct_at(&__detail::storage_at<I>(this->storage_), static_cast<T&&>(val));
+    }
+
+    /**
+     * @brief Construct a variant holding an in-place constructed I-th alternative.
+     * @tparam I Alternative index.
+     * @tparam Args Constructor argument types.
+     * @param ip In-place-index tag.
+     * @param args Constructor arguments.
+     */
+    template <size_t I, typename... Args>
+    constexpr explicit variant(in_place_index_t<I> ip, Args&&... args)
+        : index_(I)
+    {
+        (void)ip;
+        __detail::activate<I>(this->storage_);
+        construct_at(&__detail::storage_at<I>(this->storage_), static_cast<Args&&>(args)...);
+    }
+
+    /**
+     * @brief Construct a variant holding an in-place constructed alternative of type T.
+     * @tparam T Alternative type.
+     * @tparam Args Constructor argument types.
+     * @param ip In-place-type tag.
+     * @param args Constructor arguments.
+     */
+    template <typename T, typename... Args>
+    constexpr explicit variant(in_place_type_t<T> ip, Args&&... args)
+        : index_(__detail::find_index<T, Types...>::value)
+    {
+        (void)ip;
+        constexpr size_t I = __detail::find_index<T, Types...>::value;
+        __detail::activate<I>(this->storage_);
+        construct_at(&__detail::storage_at<I>(this->storage_), static_cast<Args&&>(args)...);
+    }
+
+    /**
+     * @brief Destroy the variant, destroying the active alternative.
+     */
+    constexpr ~variant()
+    {
+        destroy_active(make_index_sequence<variant_size_v<variant>> { });
+    }
+
+    /**
+     * @brief Return the index of the active alternative.
+     * @return Active alternative index, or variant_size_v when valueless.
+     */
+    constexpr size_t index() const noexcept
+    {
+        return this->index_;
+    }
+
+    /**
+     * @brief Check whether the variant is valueless by exception.
+     * @return True when no alternative is active.
+     */
+    constexpr bool valueless_by_exception() const noexcept
+    {
+        return this->index_ >= __size;
+    }
+
+    /**
+     * @brief Copy-assign from other.
+     * @param other Source variant.
+     * @return Reference to *this.
+     */
+    constexpr variant& operator=(const variant& other)
+    {
+        if (this != &other) {
+            assign_copy(other, make_index_sequence<variant_size_v<variant>> { });
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Move-assign from other.
+     * @param other Source variant.
+     * @return Reference to *this.
+     */
+    constexpr variant& operator=(variant&& other) noexcept((is_nothrow_move_assignable_v<Types> && ...) && (is_nothrow_move_constructible_v<Types> && ...))
+    {
+        if (this != &other) {
+            assign_move(static_cast<variant&&>(other), make_index_sequence<variant_size_v<variant>> { });
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Assign a value selecting and initializing an alternative.
+     * @tparam T Alternative value type.
+     * @param val New alternative value.
+     * @return Reference to *this.
+     */
+    template <typename T>
+    constexpr variant& operator=(T&& val)
+    {
+        constexpr size_t I = __detail::find_index<decay_t<T>, Types...>::value;
+        static_assert(I != __detail::type_npos, "variant alternative type not found");
+        if (this->index_ == I) {
+            __detail::storage_at<I>(this->storage_) = static_cast<T&&>(val);
+        } else {
+            destroy_active(make_index_sequence<variant_size_v<variant>> { });
+            __detail::activate<I>(this->storage_);
+            construct_at(&__detail::storage_at<I>(this->storage_), static_cast<T&&>(val));
+            this->index_ = I;
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Replace the active alternative with an in-place constructed I-th alternative.
+     * @tparam I Alternative index.
+     * @tparam Args Constructor argument types.
+     * @param args Constructor arguments.
+     * @return Reference to the new alternative.
+     */
+    template <size_t I, typename... Args>
+    constexpr variant_alternative_t<I, variant>& emplace(Args&&... args)
+    {
+        static_assert(I < variant_size_v<variant>, "emplace index out of range");
+        destroy_active(make_index_sequence<variant_size_v<variant>> { });
+        __detail::activate<I>(this->storage_);
+        construct_at(&__detail::storage_at<I>(this->storage_), static_cast<Args&&>(args)...);
+        this->index_ = I;
+        return __detail::storage_at<I>(this->storage_);
+    }
+
+    /**
+     * @brief Replace the active alternative with an in-place constructed alternative of type T.
+     * @tparam T Alternative type.
+     * @tparam Args Constructor argument types.
+     * @param args Constructor arguments.
+     * @return Reference to the new alternative.
+     */
+    template <typename T, typename... Args>
+    constexpr T& emplace(Args&&... args)
+    {
+        constexpr size_t I = __detail::find_index<T, Types...>::value;
+        static_assert(I != __detail::type_npos, "variant alternative type not found");
+        return emplace<I>(static_cast<Args&&>(args)...);
+    }
+
+    /**
+     * @brief Swap contents with another variant.
+     * @param other Other variant.
+     */
+    constexpr void swap(variant& other)
+    {
+        if (this->index_ == other.index_ && !this->valueless_by_exception()) {
+            swap_active(other, make_index_sequence<variant_size_v<variant>> { });
+        } else {
+            variant tmp = static_cast<variant&&>(other);
+            other = static_cast<variant&&>(*this);
+            *this = static_cast<variant&&>(tmp);
+        }
+    }
+
+    /**
+     * @brief Compare two variants for equal active alternative and value.
+     * @param rhs Right-hand variant.
+     * @return True when both match.
+     */
+    constexpr bool operator==(const variant& rhs) const
+    {
+        if (this->index_ != rhs.index_) {
+            return false;
+        }
+        if (this->valueless_by_exception()) {
+            return true;
+        }
+        return equal_active(rhs, make_index_sequence<variant_size_v<variant>> { });
+    }
+
+#if !defined(__POSIXCC__)
+    /**
+     * @brief Three-way compare two variants.
+     * @param rhs Right-hand variant.
+     * @return Ordering of index, then of active alternatives.
+     */
+    constexpr auto operator<=>(const variant& rhs) const
+    {
+        if (this->index_ != rhs.index_) {
+            return this->index_ <=> rhs.index_;
+        }
+        if (this->valueless_by_exception()) {
+            return strong_ordering::equal;
+        }
+        return compare_active(rhs, make_index_sequence<variant_size_v<variant>> { });
+    }
+#endif
+
+private:
+    /**
+     * @brief Copy the active alternative from other (dispatch helper).
+     * @tparam Is Index sequence.
+     * @param other Source variant.
+     */
+    template <size_t... Is>
+    constexpr void copy_from(const variant& other, index_sequence<Is...>)
+    {
+        ((void)copy_one<Is>(other), ...);
+    }
+
+    /**
+     * @brief Copy alternative I from other when it is active.
+     * @tparam I Alternative index.
+     * @param other Source variant.
+     * @return True when copied.
+     */
+    template <size_t I>
+    constexpr bool copy_one(const variant& other)
+    {
+        if (I == other.index_) {
+            __detail::activate<I>(this->storage_);
+            construct_at(&__detail::storage_at<I>(this->storage_), __detail::storage_at<I>(other.storage_));
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * @brief Move the active alternative from other (dispatch helper).
+     * @tparam Is Index sequence.
+     * @param other Source variant.
+     */
+    template <size_t... Is>
+    constexpr void move_from(variant&& other, index_sequence<Is...>)
+    {
+        ((void)move_one<Is>(static_cast<variant&&>(other)), ...);
+    }
+
+    /**
+     * @brief Move alternative I from other when it is active.
+     * @tparam I Alternative index.
+     * @param other Source variant.
+     * @return True when moved.
+     */
+    template <size_t I>
+    constexpr bool move_one(variant&& other)
+    {
+        if (I == other.index_) {
+            __detail::activate<I>(this->storage_);
+            construct_at(&__detail::storage_at<I>(this->storage_), static_cast<__detail::type_at<I, Types...>&&>(__detail::storage_at<I>(other.storage_)));
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * @brief Destroy the active alternative (dispatch helper).
+     * @tparam Is Index sequence.
+     */
+    template <size_t... Is>
+    constexpr void destroy_active(index_sequence<Is...>)
+    {
+        ((void)destroy_one<Is>(), ...);
+    }
+
+    /**
+     * @brief Destroy alternative I when it is active.
+     * @tparam I Alternative index.
+     * @return True when destroyed.
+     */
+    template <size_t I>
+    constexpr bool destroy_one()
+    {
+        if (I == this->index_) {
+            destroy_at(&__detail::storage_at<I>(this->storage_));
+            __detail::deactivate<I>(this->storage_);
+            this->index_ = __detail::type_npos;
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * @brief Copy-assign helper dispatching on other's active alternative.
+     * @tparam Is Index sequence.
+     * @param other Source variant.
+     */
+    template <size_t... Is>
+    constexpr void assign_copy(const variant& other, index_sequence<Is...>)
+    {
+        ((void)assign_copy_one<Is>(other), ...);
+    }
+
+    /**
+     * @brief Copy-assign alternative I when it is other's active alternative.
+     * @tparam I Alternative index.
+     * @param other Source variant.
+     * @return True when assigned.
+     */
+    template <size_t I>
+    constexpr bool assign_copy_one(const variant& other)
+    {
+        if (I == other.index_) {
+            if (this->index_ == I) {
+                __detail::storage_at<I>(this->storage_) = __detail::storage_at<I>(other.storage_);
+            } else {
+                destroy_active(make_index_sequence<variant_size_v<variant>> { });
+                __detail::activate<I>(this->storage_);
+                construct_at(&__detail::storage_at<I>(this->storage_), __detail::storage_at<I>(other.storage_));
+                this->index_ = I;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * @brief Move-assign helper dispatching on other's active alternative.
+     * @tparam Is Index sequence.
+     * @param other Source variant.
+     */
+    template <size_t... Is>
+    constexpr void assign_move(variant&& other, index_sequence<Is...>)
+    {
+        ((void)assign_move_one<Is>(static_cast<variant&&>(other)), ...);
+    }
+
+    /**
+     * @brief Move-assign alternative I when it is other's active alternative.
+     * @tparam I Alternative index.
+     * @param other Source variant.
+     * @return True when assigned.
+     */
+    template <size_t I>
+    constexpr bool assign_move_one(variant&& other)
+    {
+        if (I == other.index_) {
+            if (this->index_ == I) {
+                __detail::storage_at<I>(this->storage_) = static_cast<__detail::type_at<I, Types...>&&>(__detail::storage_at<I>(other.storage_));
+            } else {
+                destroy_active(make_index_sequence<variant_size_v<variant>> { });
+                __detail::activate<I>(this->storage_);
+                construct_at(&__detail::storage_at<I>(this->storage_), static_cast<__detail::type_at<I, Types...>&&>(__detail::storage_at<I>(other.storage_)));
+                this->index_ = I;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * @brief Swap the active alternative with other (same-index case).
+     * @tparam Is Index sequence.
+     * @param other Other variant.
+     */
+    template <size_t... Is>
+    constexpr void swap_active(variant& other, index_sequence<Is...>)
+    {
+        ((void)swap_one<Is>(other), ...);
+    }
+
+    /**
+     * @brief Swap alternative I when it is the active alternative of both.
+     * @tparam I Alternative index.
+     * @param other Other variant.
+     * @return True when swapped.
+     */
+    template <size_t I>
+    constexpr bool swap_one(variant& other)
+    {
+        if (I == this->index_) {
+            using std::swap;
+            swap(__detail::storage_at<I>(this->storage_), __detail::storage_at<I>(other.storage_));
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * @brief Equality helper dispatching on the active alternative.
+     * @tparam Is Index sequence.
+     * @param rhs Right-hand variant.
+     * @return True when equal.
+     */
+    template <size_t... Is>
+    constexpr bool equal_active(const variant& rhs, index_sequence<Is...>) const
+    {
+        bool result = false;
+        ((void)equal_one<Is>(rhs, result), ...);
+        return result;
+    }
+
+    /**
+     * @brief Compare alternative I for equality when it is active.
+     * @tparam I Alternative index.
+     * @param rhs Right-hand variant.
+     * @param result Output flag.
+     * @return True when compared.
+     */
+    template <size_t I>
+    constexpr bool equal_one(const variant& rhs, bool& result) const
+    {
+        if (I == this->index_) {
+            result = __detail::storage_at<I>(this->storage_) == __detail::storage_at<I>(rhs.storage_);
+            return true;
+        }
+        return false;
+    }
+
+#if !defined(__POSIXCC__)
+    /**
+     * @brief Three-way compare helper dispatching on the active alternative.
+     * @tparam Is Index sequence.
+     * @param rhs Right-hand variant.
+     * @return Ordering of the active alternatives.
+     */
+    template <size_t... Is>
+    constexpr strong_ordering compare_active(const variant& rhs, index_sequence<Is...>) const
+    {
+        strong_ordering result = strong_ordering::equal;
+        ((void)compare_one<Is>(rhs, result), ...);
+        return result;
+    }
+
+    /**
+     * @brief Three-way compare alternative I when it is active.
+     * @tparam I Alternative index.
+     * @param rhs Right-hand variant.
+     * @param result Output ordering.
+     * @return True when compared.
+     */
+    template <size_t I>
+    constexpr bool compare_one(const variant& rhs, strong_ordering& result) const
+    {
+        if (I == this->index_) {
+            result = __detail::storage_at<I>(this->storage_) <=> __detail::storage_at<I>(rhs.storage_);
+            return true;
+        }
+        return false;
+    }
+#endif
+};
+
+/**
+ * @brief Check whether a variant currently holds alternative type T.
+ * @tparam T Alternative type.
+ * @tparam Types Alternative types.
+ * @param v Variant to inspect.
+ * @return True when T is the active alternative.
+ */
+template <typename T, typename... Types>
+constexpr bool holds_alternative(const variant<Types...>& v) noexcept
+{
+    return v.index() == __detail::find_index<T, Types...>::value;
+}
+
+/**
+ * @brief Access the I-th alternative of a variant.
+ * @tparam I Alternative index.
+ * @tparam Types Alternative types.
+ * @param v Variant to access.
+ * @return Reference to the I-th alternative.
+ * @throws bad_variant_access When I is not the active alternative.
+ */
+template <size_t I, typename... Types>
+constexpr variant_alternative_t<I, variant<Types...>>& get(variant<Types...>& v)
+{
+    if (v.index() != I) {
+        throw bad_variant_access();
+    }
+    return __detail::storage_at<I>(v.__storage());
+}
+
+/**
+ * @brief Access the I-th alternative of a const variant.
+ * @tparam I Alternative index.
+ * @tparam Types Alternative types.
+ * @param v Variant to access.
+ * @return Const reference to the I-th alternative.
+ * @throws bad_variant_access When I is not the active alternative.
+ */
+template <size_t I, typename... Types>
+constexpr const variant_alternative_t<I, variant<Types...>>& get(const variant<Types...>& v)
+{
+    if (v.index() != I) {
+        throw bad_variant_access();
+    }
+    return __detail::storage_at<I>(v.__storage());
+}
+
+/**
+ * @brief Access the I-th alternative of an rvalue variant.
+ * @tparam I Alternative index.
+ * @tparam Types Alternative types.
+ * @param v Variant to access.
+ * @return Rvalue reference to the I-th alternative.
+ * @throws bad_variant_access When I is not the active alternative.
+ */
+template <size_t I, typename... Types>
+constexpr variant_alternative_t<I, variant<Types...>>&& get(variant<Types...>&& v)
+{
+    if (v.index() != I) {
+        throw bad_variant_access();
+    }
+    return static_cast<variant_alternative_t<I, variant<Types...>>&&>(__detail::storage_at<I>(v.__storage()));
+}
+
+/**
+ * @brief Access the alternative of type T of a variant.
+ * @tparam T Alternative type.
+ * @tparam Types Alternative types.
+ * @param v Variant to access.
+ * @return Reference to the T alternative.
+ * @throws bad_variant_access When T is not the active alternative.
+ */
+template <typename T, typename... Types>
+constexpr T& get(variant<Types...>& v)
+{
+    constexpr size_t I = __detail::find_index<T, Types...>::value;
+    return get<I>(v);
+}
+
+/**
+ * @brief Access the alternative of type T of a const variant.
+ * @tparam T Alternative type.
+ * @tparam Types Alternative types.
+ * @param v Variant to access.
+ * @return Const reference to the T alternative.
+ * @throws bad_variant_access When T is not the active alternative.
+ */
+template <typename T, typename... Types>
+constexpr const T& get(const variant<Types...>& v)
+{
+    constexpr size_t I = __detail::find_index<T, Types...>::value;
+    return get<I>(v);
+}
+
+/**
+ * @brief Access the I-th alternative of a variant, or nullptr when inactive.
+ * @tparam I Alternative index.
+ * @tparam Types Alternative types.
+ * @param v Pointer to variant.
+ * @return Pointer to the I-th alternative, or nullptr.
+ */
+template <size_t I, typename... Types>
+constexpr variant_alternative_t<I, variant<Types...>>* get_if(variant<Types...>* v) noexcept
+{
+    if (v != nullptr && v->index() == I) {
+        return &__detail::storage_at<I>(v->__storage());
+    }
+    return nullptr;
+}
+
+/**
+ * @brief Access the I-th alternative of a const variant, or nullptr when inactive.
+ * @tparam I Alternative index.
+ * @tparam Types Alternative types.
+ * @param v Pointer to variant.
+ * @return Const pointer to the I-th alternative, or nullptr.
+ */
+template <size_t I, typename... Types>
+constexpr const variant_alternative_t<I, variant<Types...>>* get_if(const variant<Types...>* v) noexcept
+{
+    if (v != nullptr && v->index() == I) {
+        return &__detail::storage_at<I>(v->__storage());
+    }
+    return nullptr;
+}
+
+/**
+ * @brief Access the alternative of type T, or nullptr when inactive.
+ * @tparam T Alternative type.
+ * @tparam Types Alternative types.
+ * @param v Pointer to variant.
+ * @return Pointer to the T alternative, or nullptr.
+ */
+template <typename T, typename... Types>
+constexpr T* get_if(variant<Types...>* v) noexcept
+{
+    constexpr size_t I = __detail::find_index<T, Types...>::value;
+    return get_if<I>(v);
+}
+
+/**
+ * @brief Access the alternative of type T of a const variant, or nullptr when inactive.
+ * @tparam T Alternative type.
+ * @tparam Types Alternative types.
+ * @param v Pointer to variant.
+ * @return Const pointer to the T alternative, or nullptr.
+ */
+template <typename T, typename... Types>
+constexpr const T* get_if(const variant<Types...>* v) noexcept
+{
+    constexpr size_t I = __detail::find_index<T, Types...>::value;
+    return get_if<I>(v);
+}
+
+namespace __detail {
+
+    /**
+     * @brief Single-variant visit dispatch over the active alternative.
+     * @tparam R Result type.
+     * @tparam F Visitor type.
+     * @tparam V Variant type.
+     * @tparam I Current alternative index.
+     * @param f Visitor.
+     * @param v Variant.
+     * @return Result of invoking f on the active alternative.
+     */
+    template <typename R, typename F, typename V, size_t I = 0>
+    constexpr R visit_one(F&& f, V&& v)
+    {
+        if (v.index() == I) {
+            return static_cast<R>(invoke(static_cast<F&&>(f), get<I>(static_cast<V&&>(v))));
+        }
+        if constexpr (I + 1 < variant_size_v<remove_reference_t<V>>) {
+            return visit_one<R, F, V, I + 1>(static_cast<F&&>(f), static_cast<V&&>(v));
+        }
+        throw bad_variant_access();
+    }
+
+    /**
+     * @brief Multi-variant visit: dispatch the first variant, accumulate bound arguments.
+     * @tparam R Result type.
+     * @tparam F Visitor type.
+     * @tparam Bound Tuple of already-bound alternative arguments.
+     * @tparam V0 Current variant type.
+     * @tparam Vs Remaining variant types.
+     * @tparam I Current alternative index of V0.
+     * @param f Visitor.
+     * @param bound Tuple of bound arguments.
+     * @param v0 Current variant.
+     * @param vs Remaining variants.
+     * @return Result of the visit.
+     */
+    template <typename R, typename F, typename Bound, typename V0, size_t I = 0, typename... Vs>
+    constexpr R visit_multi_t(F&& f, Bound&& bound, V0&& v0, Vs&&... vs)
+    {
+        if (v0.index() == I) {
+            auto nb = tuple_cat(static_cast<Bound&&>(bound), make_tuple(get<I>(static_cast<V0&&>(v0))));
+            if constexpr (sizeof...(Vs) == 0) {
+                return apply([&f](auto&&... a) -> R { return static_cast<R>(invoke(f, static_cast<decltype(a)&&>(a)...)); }, static_cast<decltype(nb)&&>(nb));
+            } else {
+                return visit_multi_t<R, F, decltype(nb), Vs..., 0>(static_cast<F&&>(f), static_cast<decltype(nb)&&>(nb), static_cast<Vs&&>(vs)...);
+            }
+        }
+        if constexpr (I + 1 < variant_size_v<remove_reference_t<V0>>) {
+            return visit_multi_t<R, F, Bound, V0, I + 1, Vs...>(static_cast<F&&>(f), static_cast<Bound&&>(bound), static_cast<V0&&>(v0), static_cast<Vs&&>(vs)...);
+        }
+        throw bad_variant_access();
+    }
+
+} // namespace __detail
+
+/**
+ * @brief Invoke a visitor on the active alternative of a variant.
+ * @tparam F Visitor type.
+ * @tparam V Variant type.
+ * @param f Visitor.
+ * @param v Variant.
+ * @return Result of the visit.
+ */
+template <typename F, typename V>
+constexpr decltype(auto) visit(F&& f, V&& v)
+{
+    using R = decltype(invoke(static_cast<F&&>(f), get<0>(static_cast<V&&>(v))));
+    return __detail::visit_one<R>(static_cast<F&&>(f), static_cast<V&&>(v));
+}
+
+/**
+ * @brief Invoke a visitor on the active alternatives of multiple variants (explicit result type).
+ * @tparam R Explicit result type.
+ * @tparam F Visitor type.
+ * @tparam V0 First variant type.
+ * @tparam Vs Remaining variant types.
+ * @param f Visitor.
+ * @param v0 First variant.
+ * @param vs Remaining variants.
+ * @return Result of the visit.
+ */
+template <typename R, typename F, typename V0, typename... Vs>
+constexpr R visit(F&& f, V0&& v0, Vs&&... vs)
+{
+    return __detail::visit_multi_t<R, F, tuple<>>(static_cast<F&&>(f), tuple<> { }, static_cast<V0&&>(v0), static_cast<Vs&&>(vs)...);
+}
+
+namespace __detail {
+
+    /**
+     * @brief Deduced visit result type from the first alternative of each variant.
+     * @tparam F Visitor type.
+     * @tparam Vs Variant types.
+     */
+    template <typename F, typename... Vs>
+    using visit_result_t = invoke_result_t<F&, variant_alternative_t<0, remove_reference_t<Vs>>&...>;
+
+} // namespace __detail
+
+/**
+ * @brief Invoke a visitor on the active alternatives of multiple variants (deduced result type).
+ * @tparam F Visitor type.
+ * @tparam V0 First variant type.
+ * @tparam V1 Second variant type.
+ * @tparam Vs Remaining variant types.
+ * @param f Visitor.
+ * @param v0 First variant.
+ * @param v1 Second variant.
+ * @param vs Remaining variants.
+ * @return Result of the visit.
+ */
+template <typename F, typename V0, typename V1, typename... Vs>
+constexpr __detail::visit_result_t<F, V0, V1, Vs...> visit(F&& f, V0&& v0, V1&& v1, Vs&&... vs)
+{
+    using R = __detail::visit_result_t<F, V0, V1, Vs...>;
+    return __detail::visit_multi_t<R, F, tuple<>>(static_cast<F&&>(f), tuple<> { }, static_cast<V0&&>(v0), static_cast<V1&&>(v1), static_cast<Vs&&>(vs)...);
+}
+
+/**
+ * @brief Swap two variants.
+ * @tparam Types Alternative types.
+ * @param lhs Left-hand variant.
+ * @param rhs Right-hand variant.
+ */
+template <typename... Types>
+constexpr void swap(variant<Types...>& lhs, variant<Types...>& rhs)
+{
+    lhs.swap(rhs);
+}
+
+#if !defined(__POSIXCC__)
+/**
+ * @brief Hash functor for variants.
+ * @tparam Types Alternative types.
+ */
+template <typename... Types>
+struct hash<variant<Types...>> {
+    /**
+     * @brief Hash a variant.
+     * @param v Variant to hash.
+     * @return Hash combining the index and the active alternative.
+     */
+    constexpr size_t operator()(const variant<Types...>& v) const noexcept
+    {
+        return hash<size_t>()(v.index());
+    }
+};
+#endif
+
+} // namespace std

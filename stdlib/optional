@@ -4,8 +4,16 @@
  */
 #pragma once
 
+#include <exception>
+#include <functional>
+#include <memory>
+#include <type_traits>
 #include <utility>
 #include <version>
+
+#if !defined(__POSIXCC__)
+#include <compare>
+#endif
 
 // [ISO/IEC 14882:2024 §22.5] Optional objects library.
 
@@ -25,21 +33,143 @@ struct nullopt_t {
 inline constexpr nullopt_t nullopt = nullopt_t();
 
 /**
+ * @brief Exception thrown when accessing the value of a disengaged std::optional.
+ */
+class bad_optional_access : public exception {
+public:
+    /**
+     * @brief Construct a bad_optional_access exception.
+     */
+    bad_optional_access() noexcept = default;
+
+    /**
+     * @brief Return the explanatory message.
+     * @return Null-terminated error string.
+     */
+    const char* what() const noexcept override
+    {
+        return "bad_optional_access";
+    }
+};
+
+namespace __detail {
+
+    /**
+     * @brief Union storage for std::optional, non-trivial destructor version.
+     * @tparam T Contained value type.
+     * @tparam Trivial True when T is trivially destructible.
+     */
+    template <typename T, bool Trivial>
+    union optional_union {
+        /**
+         * @brief Construct placeholder storage.
+         */
+        constexpr optional_union()
+            : dummy_()
+        {
+        }
+        /**
+         * @brief Destroy placeholder storage; the active member is destroyed by the base.
+         */
+        constexpr ~optional_union() { }
+        char dummy_; ///< Placeholder storage when disengaged.
+        T value_; ///< Contained value storage when engaged.
+    };
+
+    /**
+     * @brief Union storage for std::optional, trivial destructor version.
+     * @tparam T Contained value type (trivially destructible).
+     */
+    template <typename T>
+    union optional_union<T, true> {
+        /**
+         * @brief Construct placeholder storage.
+         */
+        constexpr optional_union()
+            : dummy_()
+        {
+        }
+        /**
+         * @brief Destroy storage trivially.
+         */
+        constexpr ~optional_union() = default;
+        char dummy_; ///< Placeholder storage when disengaged.
+        T value_; ///< Contained value storage when engaged.
+    };
+
+    /**
+     * @brief Storage base for std::optional, non-trivial destructor version.
+     * @tparam T Contained value type.
+     * @tparam Trivial True when T is trivially destructible.
+     */
+    template <typename T, bool Trivial>
+    struct optional_base {
+        /**
+         * @brief Construct placeholder storage.
+         */
+        constexpr optional_base()
+            : storage_()
+            , has_value_(false)
+        {
+        }
+        /**
+         * @brief Destroy the contained value when engaged.
+         */
+        constexpr ~optional_base()
+        {
+            if (has_value_) {
+                destroy_at(&storage_.value_);
+            }
+        }
+        optional_union<T, Trivial> storage_; ///< Raw storage union.
+        bool has_value_; ///< True when storage_.value_ holds an active object.
+    };
+
+    /**
+     * @brief Storage base for std::optional, trivial destructor version.
+     * @tparam T Contained value type (trivially destructible).
+     */
+    template <typename T>
+    struct optional_base<T, true> {
+        /**
+         * @brief Construct placeholder storage.
+         */
+        constexpr optional_base()
+            : storage_()
+            , has_value_(false)
+        {
+        }
+        /**
+         * @brief Destroy storage trivially.
+         */
+        constexpr ~optional_base() = default;
+        optional_union<T, true> storage_; ///< Raw storage union.
+        bool has_value_; ///< True when storage_.value_ holds an active object.
+    };
+
+} // namespace __detail
+
+/**
  * @brief Wrapper managing an optional contained object of type T.
- * @tparam T Stored value type.
+ * @tparam T Stored value type (not a reference).
  */
 template <typename T>
-class optional {
+class optional : public __detail::optional_base<T, is_trivially_destructible_v<T>> {
+    static_assert(!is_reference_v<T>, "std::optional of a reference type is ill-formed");
+
+    using base = __detail::optional_base<T, is_trivially_destructible_v<T>>;
+
 public:
-    using value_type = T; ///< Contained element type.
+    /// Contained element type.
+    using value_type = T;
 
     /**
      * @brief Construct a disengaged optional.
      */
     constexpr optional() noexcept
-        : value_(T())
-        , has_value_(false)
+        : base()
     {
+        this->has_value_ = false;
     }
 
     /**
@@ -47,20 +177,10 @@ public:
      * @param np Sentinel tag.
      */
     constexpr optional(nullopt_t np) noexcept
-        : value_(T())
-        , has_value_(false)
+        : base()
     {
         (void)np;
-    }
-
-    /**
-     * @brief Construct an engaged optional initialized with value.
-     * @param val Initial contained value.
-     */
-    constexpr optional(const T& val)
-        : value_(val)
-        , has_value_(true)
-    {
+        this->has_value_ = false;
     }
 
     /**
@@ -68,20 +188,68 @@ public:
      * @param other Source optional.
      */
     constexpr optional(const optional& other)
-        : value_(other.value_)
-        , has_value_(other.has_value_)
+        : base()
     {
+        this->has_value_ = other.has_value_;
+        if (this->has_value_) {
+            construct_at(&this->base::storage_.value_, other.base::storage_.value_);
+        }
     }
 
     /**
-     * @brief Move-construct an optional leaving other disengaged.
+     * @brief Move-construct an optional from other.
      * @param other Source optional.
      */
-    constexpr optional(optional&& other) noexcept
-        : value_(std::move(other.value_))
-        , has_value_(std::exchange(other.has_value_, false))
+    constexpr optional(optional&& other) noexcept(is_nothrow_move_constructible_v<T>)
+        : base()
     {
+        this->has_value_ = other.has_value_;
+        if (this->has_value_) {
+            construct_at(&this->base::storage_.value_, static_cast<T&&>(other.base::storage_.value_));
+        }
     }
+
+    /**
+     * @brief Construct an engaged optional initialized with value.
+     * @param val Initial contained value.
+     */
+    constexpr optional(const T& val)
+        : base()
+    {
+        this->has_value_ = true;
+        construct_at(&this->base::storage_.value_, val);
+    }
+
+    /**
+     * @brief Construct an engaged optional initialized with a moved value.
+     * @param val Initial contained value.
+     */
+    constexpr optional(T&& val) noexcept(is_nothrow_move_constructible_v<T>)
+        : base()
+    {
+        this->has_value_ = true;
+        construct_at(&this->base::storage_.value_, static_cast<T&&>(val));
+    }
+
+    /**
+     * @brief Construct an engaged optional by in-place construction.
+     * @tparam Args Constructor argument types.
+     * @param ip In-place tag.
+     * @param args Constructor arguments.
+     */
+    template <typename... Args>
+        requires is_constructible_v<T, Args...>
+    constexpr explicit optional(in_place_t ip, Args&&... args)
+    {
+        this->has_value_ = true;
+        (void)ip;
+        construct_at(&this->base::storage_.value_, static_cast<Args&&>(args)...);
+    }
+
+    /**
+     * @brief Destroy the optional, destroying the contained value when engaged.
+     */
+    constexpr ~optional() = default;
 
     /**
      * @brief Disengage optional upon assignment of std::nullopt.
@@ -91,19 +259,7 @@ public:
     constexpr optional& operator=(nullopt_t np) noexcept
     {
         (void)np;
-        has_value_ = false;
-        return *this;
-    }
-
-    /**
-     * @brief Assign contained value val and mark optional engaged.
-     * @param val New stored value.
-     * @return Reference to *this.
-     */
-    constexpr optional& operator=(const T& val)
-    {
-        value_ = val;
-        has_value_ = true;
+        reset();
         return *this;
     }
 
@@ -115,26 +271,70 @@ public:
     constexpr optional& operator=(const optional& other)
     {
         if (this != &other) {
-            has_value_ = other.has_value_;
-            if (has_value_) {
-                value_ = other.value_;
+            if (other.has_value_) {
+                if (this->has_value_) {
+                    this->base::storage_.value_ = other.base::storage_.value_;
+                } else {
+                    construct_at(&this->base::storage_.value_, other.base::storage_.value_);
+                    this->has_value_ = true;
+                }
+            } else {
+                reset();
             }
         }
         return *this;
     }
 
     /**
-     * @brief Move-assign state from other optional leaving other disengaged.
+     * @brief Move-assign state from other optional.
      * @param other Source optional.
      * @return Reference to *this.
      */
-    constexpr optional& operator=(optional&& other) noexcept
+    constexpr optional& operator=(optional&& other) noexcept(is_nothrow_move_assignable_v<T> && is_nothrow_move_constructible_v<T>)
     {
         if (this != &other) {
-            has_value_ = std::exchange(other.has_value_, false);
-            if (has_value_) {
-                value_ = std::move(other.value_);
+            if (other.has_value_) {
+                if (this->has_value_) {
+                    this->base::storage_.value_ = static_cast<T&&>(other.base::storage_.value_);
+                } else {
+                    construct_at(&this->base::storage_.value_, static_cast<T&&>(other.base::storage_.value_));
+                    this->has_value_ = true;
+                }
+            } else {
+                reset();
             }
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Assign contained value val and mark optional engaged.
+     * @param val New stored value.
+     * @return Reference to *this.
+     */
+    constexpr optional& operator=(const T& val)
+    {
+        if (this->has_value_) {
+            this->base::storage_.value_ = val;
+        } else {
+            construct_at(&this->base::storage_.value_, val);
+            this->has_value_ = true;
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Move-assign contained value val and mark optional engaged.
+     * @param val New stored value.
+     * @return Reference to *this.
+     */
+    constexpr optional& operator=(T&& val)
+    {
+        if (this->has_value_) {
+            this->base::storage_.value_ = static_cast<T&&>(val);
+        } else {
+            construct_at(&this->base::storage_.value_, static_cast<T&&>(val));
+            this->has_value_ = true;
         }
         return *this;
     }
@@ -145,7 +345,7 @@ public:
      */
     constexpr bool has_value() const noexcept
     {
-        return has_value_;
+        return this->has_value_;
     }
 
     /**
@@ -154,74 +354,84 @@ public:
      */
     constexpr explicit operator bool() const noexcept
     {
-        return has_value_;
+        return this->has_value_;
     }
 
     /**
      * @brief Access mutable reference to the contained value.
      * @return Reference to stored T.
+     * @throws bad_optional_access When disengaged.
      */
     constexpr T& value()
     {
-        return value_;
+        if (!this->has_value_) {
+            throw bad_optional_access();
+        }
+        return this->base::storage_.value_;
     }
 
     /**
      * @brief Access const reference to the contained value.
      * @return Const reference to stored T.
+     * @throws bad_optional_access When disengaged.
      */
     constexpr const T& value() const
     {
-        return value_;
+        if (!this->has_value_) {
+            throw bad_optional_access();
+        }
+        return this->base::storage_.value_;
     }
 
     /**
      * @brief Return contained value when engaged, or fallback default_value otherwise.
+     * @tparam U Fallback value type.
      * @param default_value Fallback value when disengaged.
      * @return Stored value or default_value.
      */
-    constexpr T value_or(const T& default_value) const
+    template <typename U>
+    constexpr T value_or(U&& default_value) const
     {
-        if (has_value_) {
-            return value_;
+        if (this->has_value_) {
+            return this->base::storage_.value_;
         }
-        return default_value;
+        return static_cast<T>(static_cast<U&&>(default_value));
     }
 
     /**
      * @brief Dereference mutable contained value.
-     * @return Mutable reference to value_.
+     * @return Mutable reference to the contained value.
      */
     constexpr T& operator*() noexcept
     {
-        return value_;
+        return this->base::storage_.value_;
     }
 
     /**
      * @brief Dereference const contained value.
-     * @return Const reference to value_.
+     * @return Const reference to the contained value.
      */
     constexpr const T& operator*() const noexcept
     {
-        return value_;
+        return this->base::storage_.value_;
     }
 
     /**
      * @brief Access members of contained value.
-     * @return Pointer to value_.
+     * @return Pointer to the contained value.
      */
     constexpr T* operator->() noexcept
     {
-        return &value_;
+        return &this->base::storage_.value_;
     }
 
     /**
      * @brief Access const members of contained value.
-     * @return Const pointer to value_.
+     * @return Const pointer to the contained value.
      */
     constexpr const T* operator->() const noexcept
     {
-        return &value_;
+        return &this->base::storage_.value_;
     }
 
     /**
@@ -229,20 +439,130 @@ public:
      */
     constexpr void reset() noexcept
     {
-        has_value_ = false;
+        if (this->has_value_) {
+            destroy_at(&this->base::storage_.value_);
+            this->has_value_ = false;
+        }
     }
 
     /**
-     * @brief Replace or initialize contained value with val.
-     * @param val New contained value.
+     * @brief Replace or initialize contained value with in-place constructed value.
+     * @tparam Args Constructor argument types.
+     * @param args Constructor arguments.
      * @return Mutable reference to stored value.
      */
-    constexpr T& emplace(const T& val)
+    template <typename... Args>
+    constexpr T& emplace(Args&&... args)
     {
-        value_ = val;
-        has_value_ = true;
-        return value_;
+        reset();
+        construct_at(&this->base::storage_.value_, static_cast<Args&&>(args)...);
+        this->has_value_ = true;
+        return this->base::storage_.value_;
     }
+
+    /**
+     * @brief Swap contents with another optional.
+     * @param other Other optional.
+     */
+    constexpr void swap(optional& other) noexcept(is_nothrow_move_constructible_v<T> && is_nothrow_swappable_v<T>)
+    {
+        if (this->has_value_ && other.has_value_) {
+            using std::swap;
+            swap(this->base::storage_.value_, other.base::storage_.value_);
+        } else if (this->has_value_) {
+            construct_at(&other.base::storage_.value_, static_cast<T&&>(this->base::storage_.value_));
+            other.has_value_ = true;
+            reset();
+        } else if (other.has_value_) {
+            construct_at(&this->base::storage_.value_, static_cast<T&&>(other.base::storage_.value_));
+            this->has_value_ = true;
+            other.reset();
+        }
+    }
+
+    // --- C++23 monadic operations [ISO/IEC 14882:2024 §22.5.4] ----------------
+
+    /**
+     * @brief Monadic and_then: invoke f with the contained value when engaged.
+     * @tparam F Callable type.
+     * @param f Callable returning an optional.
+     * @return Result of f(value) when engaged, otherwise a disengaged optional of the result type.
+     */
+    template <typename F>
+    constexpr auto and_then(F&& f) &
+    {
+        using U = remove_cvref_t<invoke_result_t<F&, T&>>;
+        if (this->has_value_) {
+            return invoke(static_cast<F&&>(f), this->base::storage_.value_);
+        }
+        return U { };
+    }
+
+    /**
+     * @brief Monadic and_then (const overload).
+     * @tparam F Callable type.
+     * @param f Callable returning an optional.
+     * @return Result of f(value) when engaged, otherwise a disengaged optional of the result type.
+     */
+    template <typename F>
+    constexpr auto and_then(F&& f) const&
+    {
+        using U = remove_cvref_t<invoke_result_t<F&, const T&>>;
+        if (this->has_value_) {
+            return invoke(static_cast<F&&>(f), this->base::storage_.value_);
+        }
+        return U { };
+    }
+
+    /**
+     * @brief Monadic transform: invoke f with the contained value when engaged.
+     * @tparam F Callable type.
+     * @param f Callable returning a value.
+     * @return An engaged optional of the result when engaged, otherwise disengaged.
+     */
+    template <typename F>
+    constexpr auto transform(F&& f) &
+    {
+        using U = remove_cv_t<invoke_result_t<F&, T&>>;
+        if (this->has_value_) {
+            return optional<U>(in_place, invoke(static_cast<F&&>(f), this->base::storage_.value_));
+        }
+        return optional<U> { };
+    }
+
+    /**
+     * @brief Monadic transform (const overload).
+     * @tparam F Callable type.
+     * @param f Callable returning a value.
+     * @return An engaged optional of the result when engaged, otherwise disengaged.
+     */
+    template <typename F>
+    constexpr auto transform(F&& f) const&
+    {
+        using U = remove_cv_t<invoke_result_t<F&, const T&>>;
+        if (this->has_value_) {
+            return optional<U>(in_place, invoke(static_cast<F&&>(f), this->base::storage_.value_));
+        }
+        return optional<U> { };
+    }
+
+    /**
+     * @brief Monadic or_else: invoke f with no arguments when disengaged.
+     * @tparam F Callable type.
+     * @param f Callable returning an optional.
+     * @return *this when engaged, otherwise the result of f().
+     */
+    template <typename F>
+    constexpr auto or_else(F&& f) const&
+    {
+        using U = remove_cvref_t<invoke_result_t<F&>>;
+        if (this->has_value_) {
+            return U(this->base::storage_.value_);
+        }
+        return invoke(static_cast<F&&>(f));
+    }
+
+    // --- comparisons [ISO/IEC 14882:2024 §22.5.5] ------------------------------
 
     /**
      * @brief Compare two optional objects for equal engagement and contained value.
@@ -251,29 +571,23 @@ public:
      */
     constexpr bool operator==(const optional& rhs) const
     {
-        if (has_value_ != rhs.has_value_) {
+        if (this->has_value_ != rhs.has_value_) {
             return false;
         }
-        if (!has_value_) {
+        if (!this->has_value_) {
             return true;
         }
-        return value_ == rhs.value_;
+        return this->base::storage_.value_ == rhs.base::storage_.value_;
     }
 
     /**
-     * @brief Compare two optional objects for inequality.
-     * @param rhs Right-hand optional.
-     * @return True when states or contained values differ.
+     * @brief Compare optional with a value.
+     * @param rhs Right-hand value.
+     * @return True when engaged and equal.
      */
-    constexpr bool operator!=(const optional& rhs) const
+    constexpr bool operator==(const T& rhs) const
     {
-        if (has_value_ != rhs.has_value_) {
-            return true;
-        }
-        if (!has_value_) {
-            return false;
-        }
-        return value_ != rhs.value_;
+        return this->has_value_ && this->base::storage_.value_ == rhs;
     }
 
     /**
@@ -284,23 +598,134 @@ public:
     constexpr bool operator==(nullopt_t np) const noexcept
     {
         (void)np;
-        return !has_value_;
+        return !this->has_value_;
+    }
+
+#if !defined(__POSIXCC__)
+    /**
+     * @brief Three-way compare two optional objects.
+     * @param rhs Right-hand optional.
+     * @return Ordering of engagement, then of contained values.
+     */
+    constexpr auto operator<=>(const optional& rhs) const
+    {
+        if (!this->has_value_ && !rhs.has_value_) {
+            return strong_ordering::equal;
+        }
+        if (!this->has_value_) {
+            return strong_ordering::less;
+        }
+        if (!rhs.has_value_) {
+            return strong_ordering::greater;
+        }
+        return this->base::storage_.value_ <=> rhs.base::storage_.value_;
     }
 
     /**
-     * @brief Test whether optional is engaged via comparison with std::nullopt.
-     * @param np Sentinel tag.
-     * @return True when engaged.
+     * @brief Relational less-than for two optional objects.
+     * @param rhs Right-hand optional.
+     * @return True when *this orders before rhs.
      */
-    constexpr bool operator!=(nullopt_t np) const noexcept
+    constexpr bool operator<(const optional& rhs) const
     {
-        (void)np;
-        return has_value_;
+        if (!rhs.has_value_) {
+            return false;
+        }
+        if (!this->has_value_) {
+            return true;
+        }
+        return this->base::storage_.value_ < rhs.base::storage_.value_;
     }
 
-private:
-    T value_; ///< Stored object storage.
-    bool has_value_; ///< True when value_ holds an active object.
+    /**
+     * @brief Relational less-or-equal for two optional objects.
+     * @param rhs Right-hand optional.
+     * @return True when *this does not order after rhs.
+     */
+    constexpr bool operator<=(const optional& rhs) const
+    {
+        return !(rhs < *this);
+    }
+
+    /**
+     * @brief Relational greater-than for two optional objects.
+     * @param rhs Right-hand optional.
+     * @return True when *this orders after rhs.
+     */
+    constexpr bool operator>(const optional& rhs) const
+    {
+        return rhs < *this;
+    }
+
+    /**
+     * @brief Relational greater-or-equal for two optional objects.
+     * @param rhs Right-hand optional.
+     * @return True when *this does not order before rhs.
+     */
+    constexpr bool operator>=(const optional& rhs) const
+    {
+        return !(*this < rhs);
+    }
+#endif
 };
+
+/**
+ * @brief Construct an engaged optional by in-place construction.
+ * @tparam T Contained value type.
+ * @tparam Args Constructor argument types.
+ * @param args Constructor arguments.
+ * @return An engaged optional holding the constructed value.
+ */
+template <typename T, typename... Args>
+constexpr optional<T> make_optional(Args&&... args)
+{
+    return optional<T>(in_place, static_cast<Args&&>(args)...);
+}
+
+/**
+ * @brief Construct an engaged optional holding a copy of val.
+ * @tparam T Contained value type.
+ * @param val Value to copy.
+ * @return An engaged optional holding val.
+ */
+template <typename T>
+constexpr optional<decay_t<T>> make_optional(T&& val)
+{
+    return optional<decay_t<T>>(static_cast<T&&>(val));
+}
+
+/**
+ * @brief Swap two optional objects.
+ * @tparam T Contained value type.
+ * @param lhs Left-hand optional.
+ * @param rhs Right-hand optional.
+ */
+template <typename T>
+constexpr void swap(optional<T>& lhs, optional<T>& rhs) noexcept(is_nothrow_swappable_v<T>)
+{
+    lhs.swap(rhs);
+}
+
+#if !defined(__POSIXCC__)
+/**
+ * @brief Hash functor for optional objects.
+ * @tparam T Contained value type.
+ */
+template <typename T>
+struct hash<optional<T>> {
+    /**
+     * @brief Hash an optional object.
+     * @param o Optional to hash.
+     * @return Hash of the contained value, or a fixed value when disengaged.
+     */
+    constexpr size_t operator()(const optional<T>& o) const noexcept
+    {
+        if (o.has_value()) {
+            return hash<T>()(*o);
+        }
+        return 0x9e3779b9UL;
+    }
+};
+#endif
 
 } // namespace std

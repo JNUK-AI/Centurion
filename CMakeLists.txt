@@ -286,6 +286,12 @@ add_executable(test_stage5_strings tests/unit/test_stage5_strings.cpp)
 target_compile_options(test_stage5_strings PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
 add_test(NAME unit.stage5_strings COMMAND test_stage5_strings)
 
+add_executable(test_stage5_vocab tests/unit/test_stage5_vocab.cpp)
+# Compiled against the sovereign stdlib only so std:: definitions never
+# collide with the host C++ library pulled in by other unit tests.
+target_compile_options(test_stage5_vocab PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
+add_test(NAME unit.stage5_vocab COMMAND test_stage5_vocab)
+
 add_executable(test_coverage_boost tests/unit/test_coverage_boost.cpp)
 target_link_libraries(test_coverage_boost PRIVATE compiler_driver)
 add_test(NAME unit.coverage_boost COMMAND test_coverage_boost)
