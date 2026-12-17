@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_utc": "2026-12-17 11:15:59 UTC",
+  "generated_utc": "2026-12-17 11:54:02 UTC",
   "manifest_refs": {
     "llvm": {
       "ref": "llvmorg-20.1.0",
@@ -343,6 +343,7 @@
       "libcxx-stdlib[host-header-audit]::iterators/iterator.primitives/iterator.basic/deprecated.verify.cpp",
       "libcxx-stdlib[host-header-audit]::iterators/iterator.primitives/iterator.traits/empty.pass.cpp",
       "libcxx-stdlib[host-header-audit]::iterators/iterator.primitives/iterator.traits/iterator.pass.cpp",
+      "libcxx-stdlib[host-header-audit]::iterators/iterator.primitives/range.iter.ops/range.iter.ops.advance/constraints.verify.cpp",
       "libcxx-stdlib[host-header-audit]::iterators/iterator.primitives/std.iterator.tags/bidirectional_iterator_tag.pass.cpp",
       "libcxx-stdlib[host-header-audit]::iterators/iterator.primitives/std.iterator.tags/contiguous_iterator_tag.pass.cpp",
       "libcxx-stdlib[host-header-audit]::iterators/iterator.primitives/std.iterator.tags/forward_iterator_tag.pass.cpp",

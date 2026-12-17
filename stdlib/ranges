@@ -1,0 +1,2159 @@
+/**
+ * @file ranges
+ * @brief Sovereign C++23 <ranges>: range access CPOs, range concepts, views and adaptors.
+ */
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <iterator>
+#include <span>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <version>
+
+// [ISO/IEC 14882:2024 §24.4-24.8] Ranges library.
+
+namespace std {
+
+/**
+ * @brief Placeholder type returned by CPOs when a range's iterators are not safe to return.
+ * @note [ISO/IEC 14882:2024 §24.4.3]
+ */
+struct dangling {
+    /**
+     * @brief Construct a dangling placeholder.
+     */
+    constexpr dangling() noexcept = default;
+};
+
+namespace ranges {
+
+    namespace __detail {
+
+        /**
+         * @brief CPO implementing ranges::begin [ISO/IEC 14882:2024 §24.4.4].
+         */
+        struct __begin_fn {
+            template <typename R>
+            constexpr auto operator()(R& r) const -> decltype(r.begin())
+            {
+                return r.begin();
+            }
+            template <typename R>
+            constexpr auto operator()(const R& r) const -> decltype(r.begin())
+            {
+                return r.begin();
+            }
+#if !defined(__POSIXCC__)
+            // [gap G5-010] posixcc mis-selects reference-to-array overloads.
+            template <typename T, size_t N>
+            constexpr T* operator()(T (&a)[N]) const noexcept
+            {
+                return a;
+            }
+            template <typename T, size_t N>
+            constexpr const T* operator()(const T (&a)[N]) const noexcept
+            {
+                return a;
+            }
+#endif
+        };
+
+        /**
+         * @brief CPO implementing ranges::end [ISO/IEC 14882:2024 §24.4.4].
+         */
+        struct __end_fn {
+            template <typename R>
+            constexpr auto operator()(R& r) const -> decltype(r.end())
+            {
+                return r.end();
+            }
+            template <typename R>
+            constexpr auto operator()(const R& r) const -> decltype(r.end())
+            {
+                return r.end();
+            }
+#if !defined(__POSIXCC__)
+            template <typename T, size_t N>
+            constexpr T* operator()(T (&a)[N]) const noexcept
+            {
+                return a + N;
+            }
+            template <typename T, size_t N>
+            constexpr const T* operator()(const T (&a)[N]) const noexcept
+            {
+                return a + N;
+            }
+#endif
+        };
+
+        /**
+         * @brief CPO implementing ranges::cbegin.
+         */
+        struct __cbegin_fn {
+            template <typename R>
+            constexpr auto operator()(const R& r) const -> decltype(std::begin(r))
+            {
+                return std::begin(r);
+            }
+        };
+
+        /**
+         * @brief CPO implementing ranges::cend.
+         */
+        struct __cend_fn {
+            template <typename R>
+            constexpr auto operator()(const R& r) const -> decltype(std::end(r))
+            {
+                return std::end(r);
+            }
+        };
+
+        /**
+         * @brief CPO implementing ranges::rbegin (member or ADL).
+         */
+        struct __rbegin_fn {
+            template <typename R>
+            constexpr auto operator()(R& r) const -> decltype(r.rbegin())
+            {
+                return r.rbegin();
+            }
+            template <typename R>
+            constexpr auto operator()(const R& r) const -> decltype(r.rbegin())
+            {
+                return r.rbegin();
+            }
+#if !defined(__POSIXCC__)
+            template <typename T, size_t N>
+            constexpr std::reverse_iterator<T*> operator()(T (&a)[N]) const noexcept
+            {
+                return std::reverse_iterator<T*>(a + N);
+            }
+#endif
+        };
+
+        /**
+         * @brief CPO implementing ranges::rend.
+         */
+        struct __rend_fn {
+            template <typename R>
+            constexpr auto operator()(R& r) const -> decltype(r.rend())
+            {
+                return r.rend();
+            }
+            template <typename R>
+            constexpr auto operator()(const R& r) const -> decltype(r.rend())
+            {
+                return r.rend();
+            }
+#if !defined(__POSIXCC__)
+            template <typename T, size_t N>
+            constexpr std::reverse_iterator<T*> operator()(T (&a)[N]) const noexcept
+            {
+                return std::reverse_iterator<T*>(a);
+            }
+#endif
+        };
+
+        /**
+         * @brief CPO implementing ranges::crbegin.
+         */
+        struct __crbegin_fn {
+            template <typename R>
+            constexpr auto operator()(const R& r) const
+            {
+                if constexpr (requires { r.rbegin(); }) {
+                    return r.rbegin();
+                } else {
+                    return std::reverse_iterator(std::end(r));
+                }
+            }
+        };
+
+        /**
+         * @brief CPO implementing ranges::crend.
+         */
+        struct __crend_fn {
+            template <typename R>
+            constexpr auto operator()(const R& r) const
+            {
+                if constexpr (requires { r.rend(); }) {
+                    return r.rend();
+                } else {
+                    return std::reverse_iterator(std::begin(r));
+                }
+            }
+        };
+
+        /**
+         * @brief CPO implementing ranges::cdata.
+         */
+        struct __cdata_fn {
+            template <typename R>
+            constexpr auto operator()(const R& r) const -> decltype(std::ranges::data(r))
+            {
+                return std::ranges::data(r);
+            }
+        };
+
+    } // namespace __detail
+
+    inline constexpr __detail::__begin_fn begin { };
+    inline constexpr __detail::__end_fn end { };
+    inline constexpr __detail::__cbegin_fn cbegin { };
+    inline constexpr __detail::__cend_fn cend { };
+    inline constexpr __detail::__rbegin_fn rbegin { };
+    inline constexpr __detail::__rend_fn rend { };
+    inline constexpr __detail::__crbegin_fn crbegin { };
+    inline constexpr __detail::__crend_fn crend { };
+    inline constexpr __detail::__cdata_fn cdata { };
+
+    // [ISO/IEC 14882:2024 §24.5] range access: size/ssize/empty/data live in <iterator>.
+
+    /**
+     * @brief Opt-in trait: range's iterators remain valid after the range is destroyed.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    inline constexpr bool enable_borrowed_range = false;
+
+    /**
+     * @brief Opt-out trait: disable sized sentinel support for a sentinel type.
+     * @tparam S Sentinel type.
+     */
+    template <typename S>
+    inline constexpr bool disable_sized_range = false;
+
+    /**
+     * @brief std::array iterators outlive the array object.
+     * @tparam T Element type.
+     * @tparam N Extent.
+     */
+#if !defined(__POSIXCC__)
+    // [gap G5-010] posixcc rejects partial specialization on array types
+    template <typename T, size_t N>
+    inline constexpr bool enable_borrowed_range<array<T, N>> = true;
+#endif
+
+    // [ISO/IEC 14882:2024 §24.6] range concepts.
+
+    /**
+     * @brief Concept: type with begin/end forming a range.
+     * @tparam R Candidate type.
+     */
+    template <typename R>
+    concept range = requires(R& r) {
+        std::begin(r);
+        std::end(r);
+    };
+
+    // [ISO/IEC 14882:2024 §24.6] range associated types.
+
+    /**
+     * @brief Iterator type of a range.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    using iterator_t = decltype(std::begin(declval<R&>()));
+
+    /**
+     * @brief Sentinel type of a range.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    using sentinel_t = decltype(std::end(declval<R&>()));
+
+    /**
+     * @brief Reference type of a range's elements.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    using range_reference_t = iter_reference_t<iterator_t<R>>;
+
+    /**
+     * @brief Value type of a range's elements.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    using range_value_t = iter_value_t<iterator_t<R>>;
+
+    /**
+     * @brief Concept: range whose iterators stay valid after the range dies.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    concept borrowed_range = range<R> && (enable_borrowed_range<remove_cvref_t<R>> || is_lvalue_reference_v<R>);
+
+    /**
+     * @brief Concept: range with constant-time size.
+     * @tparam R Range type.
+     */
+    namespace __detail {
+        /**
+         * @brief Concept: integer-like type (excludes bool).
+         * @tparam T Candidate type.
+         */
+        template <typename T>
+        concept __integer_like = integral<T> && !same_as<remove_cv_t<T>, bool>;
+    }
+
+    template <typename R>
+    concept sized_range = range<R> && !disable_sized_range<remove_cvref_t<R>> && requires(R& r) {
+        { std::ranges::size(r) } -> __detail::__integer_like;
+    };
+
+    /**
+     * @brief Base class marking a type as a view.
+     */
+    struct view_base {
+    };
+
+    /**
+     * @brief Opt-in trait: type derives from view_base or is a view.
+     * @tparam T Candidate type.
+     */
+    template <typename T>
+    inline constexpr bool enable_view = derived_from<T, view_base>;
+
+    /**
+     * @brief Concept: movable range that is cheap to copy (a view).
+     * @tparam T Candidate type.
+     */
+    template <typename T>
+    concept view = range<T> && movable<T> && enable_view<remove_cvref_t<T>>;
+
+    /**
+     * @brief Concept: range usable as a view argument (lvalue or view rvalue).
+     * @tparam R Range type.
+     */
+    template <typename R>
+    concept viewable_range = range<R> && (borrowed_range<R> || view<remove_cvref_t<R>>);
+
+    /**
+     * @brief Concept: range with input iterators.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    concept input_range = range<R> && input_iterator<iterator_t<R>>;
+
+    /**
+     * @brief Concept: range with output iterators.
+     * @tparam R Range type.
+     * @tparam T Output value type.
+     */
+    template <typename R, typename T>
+    concept output_range = range<R> && output_iterator<iterator_t<R>, T>;
+
+    /**
+     * @brief Concept: range with forward iterators.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    concept forward_range = input_range<R> && forward_iterator<iterator_t<R>>;
+
+    /**
+     * @brief Concept: range with bidirectional iterators.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    concept bidirectional_range = forward_range<R> && bidirectional_iterator<iterator_t<R>>;
+
+    /**
+     * @brief Concept: range with random-access iterators.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    concept random_access_range = bidirectional_range<R> && random_access_iterator<iterator_t<R>>;
+
+    /**
+     * @brief Concept: range with contiguous iterators.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    concept contiguous_range = random_access_range<R> && contiguous_iterator<iterator_t<R>> && requires(R& r) {
+        { std::ranges::data(r) } -> same_as<add_pointer_t<range_reference_t<R>>>;
+    };
+
+    /**
+     * @brief Concept: range whose begin and end have the same type.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    concept common_range = range<R> && same_as<iterator_t<R>, sentinel_t<R>>;
+
+    /**
+     * @brief Concept: range whose iterators can be read through const.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    concept constant_range = input_range<R> && same_as<iter_reference_t<iterator_t<R>>, iter_const_reference_t<iterator_t<R>>>;
+
+    /**
+     * @brief Iterator type of a range, or dangling if none.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    using borrowed_iterator_t = conditional_t<range<R>, iterator_t<R>, dangling>;
+
+    // [ISO/IEC 14882:2024 §24.7.3] subrange: iterator/sentinel pair view.
+
+    /**
+     * @brief Non-owning view over a contiguous-or-better iterator/sentinel pair.
+     * @tparam I Iterator type.
+     * @tparam S Sentinel type.
+     * @tparam K Size hint: sized (with size) or unsized.
+     */
+    template <typename I, typename S = I, size_t K = dynamic_extent>
+    struct subrange;
+    /**
+     * @brief subrange iterators outlive the subrange object.
+     * @tparam I Iterator type.
+     * @tparam S Sentinel type.
+     * @tparam K Extent.
+     */
+#if !defined(__POSIXCC__)
+    // [gap G5-033] posixcc rejects variable-template partial specializations here
+    template <typename I, typename S, size_t K>
+    inline constexpr bool enable_borrowed_range<subrange<I, S, K>> = true;
+#endif
+
+    /**
+     * @brief Subrange type of a borrowed range, or dangling.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    using borrowed_subrange_t = conditional_t<borrowed_range<R>, subrange<iterator_t<R>>, dangling>;
+
+    /**
+     * @brief CRTP base giving views empty/front/back/operator[]/size/data.
+     * @tparam D Derived view type.
+     */
+    template <typename D>
+    struct view_interface : view_base {
+        /**
+         * @brief Whether the view has no elements.
+         * @return True when begin() == end().
+         */
+        constexpr bool empty() const
+        {
+            return std::begin(static_cast<const D&>(*this)) == std::end(static_cast<const D&>(*this));
+        }
+        /**
+         * @brief First element of a non-empty view.
+         * @return Reference to the first element.
+         */
+        constexpr decltype(auto) front()
+        {
+            return *std::begin(static_cast<D&>(*this));
+        }
+        /**
+         * @brief First element of a non-empty const view.
+         * @return Const reference to the first element.
+         */
+        constexpr decltype(auto) front() const
+        {
+            return *std::begin(static_cast<const D&>(*this));
+        }
+        /**
+         * @brief Last element of a non-empty bidirectional view.
+         * @return Reference to the last element.
+         */
+        constexpr decltype(auto) back()
+        {
+            auto last = std::end(static_cast<D&>(*this));
+            last += -1; // [gap G5-032] posixcc rejects -- on dependent locals
+            return *last;
+        }
+        /**
+         * @brief Element at index n of a random-access view.
+         * @param n Index.
+         * @return Reference to the element.
+         */
+        constexpr decltype(auto) operator[](ptrdiff_t n)
+        {
+            return std::begin(static_cast<D&>(*this))[n];
+        }
+        /**
+         * @brief Element count of a sized view.
+         * @return Number of elements.
+         */
+#if !defined(__POSIXCC__)
+        // [gap G5-032] posixcc rejects binary - on dependent values
+        constexpr ptrdiff_t size()
+        {
+            return std::end(static_cast<D&>(*this)) - std::begin(static_cast<D&>(*this));
+        }
+#endif
+    };
+
+    // [ISO/IEC 14882:2024 §24.7.3] subrange implementation.
+    // A single primary template is used because posixcc rejects partial
+    // specializations on non-type template arguments (gap G5-010 pattern).
+
+    /**
+     * @brief Non-owning view over an iterator/sentinel pair.
+     * @tparam I Iterator type.
+     * @tparam S Sentinel type (defaults to I).
+     * @tparam K Extent: dynamic_extent when unsized.
+     */
+    template <typename I, typename S, size_t K>
+    struct subrange : view_interface<subrange<I, S, K>> {
+        I first_ = I(); ///< Stored iterator.
+        S last_ = S(); ///< Stored sentinel.
+        size_t size_ = 0; ///< Stored element count (sized form).
+
+        /**
+         * @brief Default constructor.
+         */
+        constexpr subrange() = default;
+
+        /**
+         * @brief Construct from iterator and sentinel.
+         * @param first Start iterator.
+         * @param last End sentinel.
+         */
+        constexpr subrange(I first, S last)
+            : first_(std::move(first))
+            , last_(std::move(last))
+        {
+        }
+
+        /**
+         * @brief Construct from iterator, sentinel, and size.
+         * @param first Start iterator.
+         * @param last End sentinel.
+         * @param n Element count.
+         */
+        constexpr subrange(I first, S last, size_t n)
+            : first_(std::move(first))
+            , last_(std::move(last))
+            , size_(n)
+        {
+        }
+
+        /**
+         * @brief Construct from a range.
+         * @param r Range to wrap.
+         */
+        template <typename R>
+        constexpr subrange(R& r)
+            : first_(std::begin(r))
+            , last_(std::end(r))
+        {
+        }
+
+        /**
+         * @brief Return the stored iterator.
+         * @return Begin iterator.
+         */
+        constexpr I begin() const { return first_; }
+        /**
+         * @brief Return the stored sentinel.
+         * @return End sentinel.
+         */
+        constexpr S end() const { return last_; }
+        /**
+         * @brief Whether the subrange is empty.
+         * @return True when first_ == last_.
+         */
+        constexpr bool empty() const { return first_ == last_; }
+        /**
+         * @brief Return the element count.
+         * @return Stored size for sized subranges, else last_ - first_.
+         */
+        constexpr size_t size() const
+        {
+            if (K != dynamic_extent) {
+                return size_;
+            }
+#if !defined(__POSIXCC__)
+            // [gap G5-032] posixcc rejects binary - on dependent members
+            if constexpr (sized_sentinel_for<S, I>) {
+                return static_cast<size_t>(last_ - first_);
+            }
+#endif
+            return size_;
+        }
+        /**
+         * @brief Element at index n.
+         * @param n Index.
+         * @return Reference to element.
+         */
+        constexpr auto operator[](ptrdiff_t n) const { return *(first_ + n); }
+        /**
+         * @brief Advance the begin iterator and return the old subrange.
+         * @param n Count.
+         * @return Subrange starting n elements later.
+         */
+        constexpr subrange next(ptrdiff_t n = 1) const
+        {
+            subrange tmp = *this;
+            tmp.first_ += n;
+            return tmp;
+        }
+        /**
+         * @brief Retreat the begin iterator and return the old subrange.
+         * @param n Count.
+         * @return Subrange starting n elements earlier.
+         */
+        constexpr subrange prev(ptrdiff_t n = 1) const
+        {
+            subrange tmp = *this;
+            tmp.first_ -= n;
+            return tmp;
+        }
+    };
+
+    template <typename I, typename S>
+    subrange(I, S) -> subrange<I, S>;
+
+    // [ISO/IEC 14882:2024 §24.7.4] owning view helpers.
+
+    /**
+     * @brief View wrapping a reference to an existing range.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    struct ref_view : view_interface<ref_view<R>> {
+        R* r_ = nullptr; ///< Pointer to the wrapped range.
+
+        /**
+         * @brief Default constructor.
+         */
+        constexpr ref_view() = default;
+
+        /**
+         * @brief Construct from a range lvalue.
+         * @param r Range to reference.
+         */
+        constexpr ref_view(R& r)
+            : r_(&r)
+        {
+        }
+
+        /**
+         * @brief Return iterator to the first element.
+         * @return ranges::begin of the wrapped range.
+         */
+        constexpr auto begin() const { return std::begin(*r_); }
+        /**
+         * @brief Return sentinel to the end.
+         * @return ranges::end of the wrapped range.
+         */
+        constexpr auto end() const { return std::end(*r_); }
+        /**
+         * @brief Return element count.
+         * @return Size of the wrapped range.
+         */
+        constexpr auto size() const { return std::ranges::size(*r_); }
+        /**
+         * @brief Return pointer to contiguous data.
+         * @return Data pointer of the wrapped range.
+         */
+        constexpr auto data() const { return std::ranges::data(*r_); }
+    };
+
+    /**
+     * @brief View taking ownership of a range rvalue.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    struct owning_view : view_interface<owning_view<R>> {
+        R r_ = R(); ///< Owned range storage.
+
+        /**
+         * @brief Default constructor.
+         */
+        constexpr owning_view() = default;
+
+        /**
+         * @brief Construct by moving a range in.
+         * @param r Range to own.
+         */
+        constexpr owning_view(R&& r)
+            : r_(std::move(r))
+        {
+        }
+
+        /**
+         * @brief Return iterator to the first element.
+         * @return ranges::begin of the owned range.
+         */
+        constexpr auto begin() { return std::begin(r_); }
+        /**
+         * @brief Return sentinel to the end.
+         * @return ranges::end of the owned range.
+         */
+        constexpr auto end() { return std::end(r_); }
+        /**
+         * @brief Return element count.
+         * @return Size of the owned range.
+         */
+        constexpr auto size() const { return std::ranges::size(r_); }
+        /**
+         * @brief Return pointer to contiguous data.
+         * @return Data pointer of the owned range.
+         */
+        constexpr auto data() const { return std::ranges::data(r_); }
+    };
+
+    /**
+     * @brief Empty view of any element type.
+     * @tparam T Element type.
+     */
+    template <typename T>
+    struct empty_view : view_interface<empty_view<T>> {
+        /**
+         * @brief Return the begin pointer.
+         * @return Null pointer.
+         */
+        constexpr T* begin() const { return nullptr; }
+        /**
+         * @brief Return the end pointer.
+         * @return Null pointer.
+         */
+        constexpr T* end() const { return nullptr; }
+        /**
+         * @brief Return the element count.
+         * @return Zero.
+         */
+        constexpr size_t size() const { return 0; }
+        /**
+         * @brief Return the data pointer.
+         * @return Null pointer.
+         */
+        constexpr T* data() const { return nullptr; }
+    };
+
+    /**
+     * @brief View over a single value.
+     * @tparam T Value type.
+     */
+    template <typename T>
+    struct single_view : view_interface<single_view<T>> {
+        T value_ = T(); ///< Stored value.
+
+        /**
+         * @brief Default constructor.
+         */
+        constexpr single_view() = default;
+
+        /**
+         * @brief Construct from a value.
+         * @param v Value to store.
+         */
+        constexpr single_view(T v)
+            : value_(std::move(v))
+        {
+        }
+
+        /**
+         * @brief Return pointer to the stored value.
+         * @return Address of value_.
+         */
+        constexpr T* begin() { return &value_; }
+        /**
+         * @brief Return const pointer to the stored value.
+         * @return Const address of value_.
+         */
+        constexpr const T* begin() const { return &value_; }
+        /**
+         * @brief Return pointer past the stored value.
+         * @return Address past value_.
+         */
+        constexpr T* end() { return &value_ + 1; }
+        /**
+         * @brief Return const pointer past the stored value.
+         * @return Const address past value_.
+         */
+        constexpr const T* end() const { return &value_ + 1; }
+        /**
+         * @brief Return the element count.
+         * @return One.
+         */
+        constexpr size_t size() const { return 1; }
+        /**
+         * @brief Return pointer to the stored value.
+         * @return Address of value_.
+         */
+        constexpr T* data() { return &value_; }
+        /**
+         * @brief Return const pointer to the stored value.
+         * @return Const address of value_.
+         */
+        constexpr const T* data() const { return &value_; }
+    };
+
+    template <typename T>
+    single_view(T) -> single_view<T>;
+
+    /**
+     * @brief View generating an unbounded arithmetic sequence.
+     * @tparam T Value type.
+     */
+    template <typename T>
+    struct iota_view : view_interface<iota_view<T>> {
+        T first_ = T(); ///< First value.
+        T last_ = T(); ///< Exclusive bound (or max for unbounded).
+
+        /**
+         * @brief Default constructor.
+         */
+        constexpr iota_view() = default;
+
+        /**
+         * @brief Construct a bounded sequence [first, last).
+         * @param first First value.
+         * @param last Exclusive end.
+         */
+        constexpr iota_view(T first, T last)
+            : first_(std::move(first))
+            , last_(std::move(last))
+        {
+        }
+
+        /**
+         * @brief Iterator over the sequence (pointer-like wrapper).
+         */
+        struct iterator {
+            using difference_type = ptrdiff_t; ///< Iterator difference type.
+            using reference = T; ///< Reference type.
+            using value_type = T; ///< Value type.
+            using pointer = void; ///< Pointer type.
+            using iterator_category = input_iterator_tag; ///< Iterator category.
+            T value_ = T(); ///< Current value.
+
+            /**
+             * @brief Dereference.
+             * @return Current value.
+             */
+            constexpr T operator*() const { return value_; }
+            /**
+             * @brief Pre-increment.
+             * @return Reference to this.
+             */
+            constexpr iterator& operator++()
+            {
+                value_ += 1; // [gap G5-032] posixcc rejects ++ on dependent members
+                return *this;
+            }
+            /**
+             * @brief Post-increment.
+             * @return Old value wrapper.
+             */
+            constexpr iterator operator++(int)
+            {
+                iterator tmp = *this;
+                value_ += 1;
+                return tmp;
+            }
+            /**
+             * @brief Equality.
+             * @param o Other iterator.
+             * @return True when values match.
+             */
+#if !defined(__POSIXCC__)
+            // [gap G5-032] posixcc rejects binary == on dependent members
+            constexpr bool operator==(const iterator& o) const { return value_ == o.value_; }
+#endif
+        };
+
+        /**
+         * @brief Return iterator to the first value.
+         * @return iterator at first_.
+         */
+        constexpr iterator begin() const { return iterator { first_ }; }
+        /**
+         * @brief Return iterator to the end.
+         * @return iterator at last_.
+         */
+        constexpr iterator end() const { return iterator { last_ }; }
+        /**
+         * @brief Return element count when bounded.
+         * @return last_ - first_.
+         */
+#if !defined(__POSIXCC__)
+        // [gap G5-032] posixcc rejects binary - on dependent members
+        constexpr ptrdiff_t size() const { return static_cast<ptrdiff_t>(last_) - static_cast<ptrdiff_t>(first_); }
+#endif
+    };
+
+    template <typename T>
+    iota_view(T, T) -> iota_view<T>;
+
+    // views:: CPOs for the basic views.
+
+    namespace __detail {
+
+        /**
+         * @brief CPO for views::all.
+         */
+        struct __all_fn {
+            template <typename R>
+            constexpr auto operator()(R&& r) const
+            {
+                if constexpr (view<remove_cvref_t<R>>) {
+                    return std::forward<R>(r);
+                } else if constexpr (is_lvalue_reference_v<R&&>) {
+                    return ref_view<remove_reference_t<R>>(r);
+                } else {
+                    return owning_view<remove_cvref_t<R>>(std::forward<R>(r));
+                }
+            }
+        };
+
+        /**
+         * @brief CPO for views::single.
+         */
+        struct __single_fn {
+            template <typename T>
+            constexpr auto operator()(T&& v) const
+            {
+                return single_view<remove_cvref_t<T>>(std::forward<T>(v));
+            }
+        };
+
+        /**
+         * @brief CPO for views::empty.
+         */
+        struct __empty_fn {
+            template <typename T>
+            constexpr auto operator()() const
+            {
+                return empty_view<T> { };
+            }
+        };
+
+        /**
+         * @brief CPO for views::iota.
+         */
+        struct __iota_fn {
+            template <typename T>
+            constexpr auto operator()(T first, T last) const
+            {
+                return iota_view<T>(std::move(first), std::move(last));
+            }
+            template <typename T>
+            constexpr auto operator()(T first) const
+            {
+                return iota_view<T>(std::move(first), T { });
+            }
+        };
+
+    } // namespace __detail
+
+    namespace views {
+        inline constexpr __detail::__all_fn all { };
+        inline constexpr __detail::__single_fn single { };
+        inline constexpr __detail::__empty_fn empty { };
+        inline constexpr __detail::__iota_fn iota { };
+    } // namespace views
+
+    // [ISO/IEC 14882:2024 §24.7.2] range adaptor closures and operator|.
+
+    /**
+     * @brief Base class for range adaptor closure objects.
+     * @tparam D Derived closure type.
+     */
+    template <typename D>
+    struct range_adaptor_closure {
+    };
+
+    namespace __detail {
+
+        /**
+         * @brief Pipe operator: range | adaptor closure.
+         * @tparam R Range type.
+         * @tparam C Closure type.
+         * @param r Range to adapt.
+         * @param c Closure to apply.
+         * @return Result of applying c to r.
+         */
+        template <typename R, typename C>
+        constexpr auto __pipe(R&& r, C&& c) -> decltype(std::forward<C>(c)(std::forward<R>(r)))
+        {
+            return std::forward<C>(c)(std::forward<R>(r));
+        }
+
+    } // namespace __detail
+
+    /**
+     * @brief Pipe a viewable range through a range adaptor closure.
+     * @tparam R Range type.
+     * @tparam C Closure type deriving from range_adaptor_closure.
+     * @param r Range.
+     * @param c Closure.
+     * @return Adapted view.
+     */
+    template <typename R, typename C>
+        requires derived_from<remove_cvref_t<C>, range_adaptor_closure<remove_cvref_t<C>>>
+    constexpr auto operator|(R&& r, C&& c) -> decltype(__detail::__pipe(std::forward<R>(r), std::forward<C>(c)))
+    {
+        return __detail::__pipe(std::forward<R>(r), std::forward<C>(c));
+    }
+
+    // [ISO/IEC 14882:2024 §24.7.6] filter_view.
+
+    /**
+     * @brief View keeping only elements satisfying a predicate.
+     * @tparam R Base view type.
+     * @tparam Pred Predicate type.
+     */
+    template <typename R, typename Pred>
+    struct filter_view : view_interface<filter_view<R, Pred>> {
+        R base_ = R(); ///< Base view.
+        Pred pred_ = Pred(); ///< Predicate.
+
+        /**
+         * @brief Iterator over satisfying elements.
+         */
+        struct iterator {
+            using difference_type = ptrdiff_t; ///< Iterator difference type.
+            using reference = decltype(*std::declval<iterator_t<R>&>()); ///< Reference type.
+            using value_type = remove_cvref_t<reference>; ///< Value type.
+            using pointer = void; ///< Pointer type.
+            using iterator_category = input_iterator_tag; ///< Iterator category.
+            sentinel_t<R> end_ = sentinel_t<R>(); ///< Base end (stored: posixcc G5-024).
+            Pred* pred_ = nullptr; ///< Predicate (stored pointer: posixcc G5-024).
+            iterator_t<R> current_ = iterator_t<R>(); ///< Current base iterator.
+
+            /**
+             * @brief Dereference.
+             * @return Reference to current element.
+             */
+            constexpr auto operator*() const -> decltype(*current_) { return *current_; }
+            /**
+             * @brief Advance to the next satisfying element.
+             * @return Reference to this.
+             */
+            constexpr iterator& operator++()
+            {
+                this->current_ += 1;
+                while (this->current_ != this->end_ && !(*this->pred_)(*this->current_)) {
+                    this->current_ += 1;
+                }
+                return *this;
+            }
+            /**
+             * @brief Advance by n elements.
+             * @param n Count.
+             * @return Reference to this.
+             */
+            constexpr iterator& operator+=(ptrdiff_t n)
+            {
+                while (n > 0) {
+                    this->operator++();
+                    n -= 1;
+                }
+                return *this;
+            }
+            /**
+             * @brief Equality with sentinel.
+             * @param s Sentinel.
+             * @return True when current_ == s.
+             */
+            constexpr bool operator==(sentinel_t<R> s) const { return current_ == s; }
+        };
+
+        /**
+         * @brief Default constructor.
+         */
+        constexpr filter_view() = default;
+
+        /**
+         * @brief Construct from base view and predicate.
+         * @param base Base view.
+         * @param pred Predicate.
+         */
+        constexpr filter_view(R base, Pred pred)
+            : base_(std::move(base))
+            , pred_(std::move(pred))
+        {
+        }
+
+        /**
+         * @brief Return iterator to first satisfying element.
+         * @return iterator at begin.
+         */
+        constexpr iterator begin()
+        {
+            iterator it;
+            it.end_ = std::end(this->base_);
+            it.pred_ = &this->pred_;
+            it.current_ = std::begin(this->base_);
+            while (it.current_ != it.end_ && !this->pred_(*it.current_)) {
+                it.current_ += 1;
+            }
+            return it;
+        }
+        /**
+         * @brief Return sentinel to the end.
+         * @return Base end sentinel.
+         */
+        constexpr sentinel_t<R> end() { return std::end(this->base_); }
+    };
+
+    // [ISO/IEC 14882:2024 §24.7.7] transform_view.
+
+    /**
+     * @brief View applying a function to each element.
+     * @tparam R Base view type.
+     * @tparam F Function type.
+     */
+    template <typename R, typename F>
+    struct transform_view : view_interface<transform_view<R, F>> {
+        R base_ = R(); ///< Base view.
+        F fun_ = F(); ///< Transform function.
+
+        /**
+         * @brief Iterator applying the function on dereference.
+         */
+        struct iterator {
+            using difference_type = ptrdiff_t; ///< Iterator difference type.
+            using reference = decltype(std::declval<F&>()(*std::declval<iterator_t<R>&>())); ///< Reference type.
+            using value_type = remove_cvref_t<reference>; ///< Value type.
+            using pointer = void; ///< Pointer type.
+            using iterator_category = input_iterator_tag; ///< Iterator category.
+            F* fun_ = nullptr; ///< Function (stored pointer: posixcc G5-024).
+            iterator_t<R> current_ = iterator_t<R>(); ///< Current base iterator.
+
+            /**
+             * @brief Dereference applies the function.
+             * @return fun(*current_).
+             */
+            constexpr auto operator*() const -> decltype((*fun_)(*current_)) { return (*fun_)(*current_); }
+            /**
+             * @brief Advance.
+             * @return Reference to this.
+             */
+            constexpr iterator& operator++()
+            {
+                this->current_ += 1;
+                return *this;
+            }
+            /**
+             * @brief Advance by n.
+             * @param n Count.
+             * @return Reference to this.
+             */
+            constexpr iterator& operator+=(ptrdiff_t n)
+            {
+                this->current_ += n;
+                return *this;
+            }
+            /**
+             * @brief Advance a copy by n.
+             * @param n Count.
+             * @return Advanced iterator.
+             */
+            constexpr iterator operator+(ptrdiff_t n) const
+            {
+                iterator tmp = *this;
+                tmp += n;
+                return tmp;
+            }
+            /**
+             * @brief Equality with sentinel.
+             * @param s Sentinel.
+             * @return True when current_ == s.
+             */
+            constexpr bool operator==(sentinel_t<R> s) const { return current_ == s; }
+        };
+
+        /**
+         * @brief Default constructor.
+         */
+        constexpr transform_view() = default;
+
+        /**
+         * @brief Construct from base view and function.
+         * @param base Base view.
+         * @param fun Function.
+         */
+        constexpr transform_view(R base, F fun)
+            : base_(std::move(base))
+            , fun_(std::move(fun))
+        {
+        }
+
+        /**
+         * @brief Return iterator to the first element.
+         * @return iterator at begin.
+         */
+        constexpr iterator begin()
+        {
+            iterator it;
+            it.fun_ = &this->fun_;
+            it.current_ = std::begin(this->base_);
+            return it;
+        }
+        /**
+         * @brief Return sentinel to the end.
+         * @return Base end sentinel.
+         */
+        constexpr sentinel_t<R> end() { return std::end(this->base_); }
+    };
+
+    // [ISO/IEC 14882:2024 §24.7.8] take_view.
+
+    /**
+     * @brief View over the first n elements of a range.
+     * @tparam R Base view type.
+     */
+    template <typename R>
+    struct take_view : view_interface<take_view<R>> {
+        R base_ = R(); ///< Base view.
+        ptrdiff_t count_ = 0; ///< Element count.
+
+        /**
+         * @brief Iterator bounded by the count.
+         */
+        struct iterator {
+            using difference_type = ptrdiff_t; ///< Iterator difference type.
+            using reference = decltype(*std::declval<iterator_t<R>&>()); ///< Reference type.
+            using value_type = remove_cvref_t<reference>; ///< Value type.
+            using pointer = void; ///< Pointer type.
+            using iterator_category = input_iterator_tag; ///< Iterator category.
+            take_view* parent_ = nullptr; ///< Owning view.
+            iterator_t<R> current_ = iterator_t<R>(); ///< Current base iterator.
+            ptrdiff_t remaining_ = 0; ///< Remaining elements.
+
+            /**
+             * @brief Dereference.
+             * @return Reference to current element.
+             */
+            constexpr auto operator*() const -> decltype(*current_) { return *current_; }
+            /**
+             * @brief Advance while decrementing the remaining count.
+             * @return Reference to this.
+             */
+            constexpr iterator& operator++()
+            {
+                this->current_ += 1;
+                this->remaining_ -= 1;
+                return *this;
+            }
+            /**
+             * @brief Equality: exhausted count or base end.
+             * @param s Base sentinel.
+             * @return True at end.
+             */
+            constexpr bool operator==(sentinel_t<R> s) const { return remaining_ <= 0 || current_ == s; }
+        };
+
+        /**
+         * @brief Default constructor.
+         */
+        constexpr take_view() = default;
+
+        /**
+         * @brief Construct from base view and count.
+         * @param base Base view.
+         * @param n Count.
+         */
+        constexpr take_view(R base, ptrdiff_t n)
+            : base_(std::move(base))
+            , count_(n)
+        {
+        }
+
+        /**
+         * @brief Return iterator to the first element.
+         * @return iterator at begin.
+         */
+        constexpr iterator begin()
+        {
+            iterator it;
+            it.parent_ = this;
+            it.current_ = std::begin(this->base_);
+            it.remaining_ = this->count_;
+            return it;
+        }
+        /**
+         * @brief Return sentinel to the end.
+         * @return Base end sentinel.
+         */
+        constexpr sentinel_t<R> end() { return std::end(this->base_); }
+        /**
+         * @brief Return element count (min of count and base size).
+         * @return Number of elements.
+         */
+        constexpr ptrdiff_t size()
+        {
+            return this->count_;
+        }
+        /**
+         * @brief Element at index n of the taken prefix.
+         * @param n Index.
+         * @return Base element.
+         */
+        constexpr auto operator[](ptrdiff_t n) { return std::begin(this->base_)[n]; }
+    };
+
+    // [ISO/IEC 14882:2024 §24.7.9] take_while_view.
+
+    /**
+     * @brief View over the prefix satisfying a predicate.
+     * @tparam R Base view type.
+     * @tparam Pred Predicate type.
+     */
+    template <typename R, typename Pred>
+    struct take_while_view : view_interface<take_while_view<R, Pred>> {
+        R base_ = R(); ///< Base view.
+        Pred pred_ = Pred(); ///< Predicate.
+
+        /**
+         * @brief Iterator over the prefix; also serves as its own sentinel.
+         */
+        struct iterator {
+            using difference_type = ptrdiff_t; ///< Iterator difference type.
+            using reference = decltype(*std::declval<iterator_t<R>&>()); ///< Reference type.
+            using value_type = remove_cvref_t<reference>; ///< Value type.
+            using pointer = void; ///< Pointer type.
+            using iterator_category = input_iterator_tag; ///< Iterator category.
+            Pred* pred_ = nullptr; ///< Predicate (stored pointer: posixcc G5-024).
+            iterator_t<R> current_ = iterator_t<R>(); ///< Current base iterator.
+
+            /**
+             * @brief Dereference.
+             * @return Reference to current element.
+             */
+            constexpr auto operator*() const -> decltype(*current_) { return *current_; }
+            /**
+             * @brief Advance.
+             * @return Reference to this.
+             */
+            constexpr iterator& operator++()
+            {
+                this->current_ += 1;
+                return *this;
+            }
+            /**
+             * @brief Equality: at base end or element fails the predicate.
+             * @param o Other iterator.
+             * @return True at prefix end.
+             */
+            constexpr bool operator==(const iterator& o) const
+            {
+                return this->current_ == o.current_ || !(*this->pred_)(*this->current_);
+            }
+        };
+
+        /**
+         * @brief Default constructor.
+         */
+        constexpr take_while_view() = default;
+
+        /**
+         * @brief Construct from base view and predicate.
+         * @param base Base view.
+         * @param pred Predicate.
+         */
+        constexpr take_while_view(R base, Pred pred)
+            : base_(std::move(base))
+            , pred_(std::move(pred))
+        {
+        }
+
+        /**
+         * @brief Return iterator to the first element.
+         * @return iterator at begin.
+         */
+        constexpr iterator begin()
+        {
+            iterator it;
+            it.pred_ = &this->pred_;
+            it.current_ = std::begin(this->base_);
+            return it;
+        }
+        /**
+         * @brief Return sentinel iterator at the base end.
+         * @return iterator at end.
+         */
+        constexpr iterator end()
+        {
+            iterator it;
+            it.pred_ = &this->pred_;
+            it.current_ = std::end(this->base_);
+            return it;
+        }
+    };
+
+    // [ISO/IEC 14882:2024 §24.7.10] drop_view.
+
+    /**
+     * @brief View skipping the first n elements.
+     * @tparam R Base view type.
+     */
+    template <typename R>
+    struct drop_view : view_interface<drop_view<R>> {
+        R base_ = R(); ///< Base view.
+        ptrdiff_t count_ = 0; ///< Dropped count.
+
+        /**
+         * @brief Default constructor.
+         */
+        constexpr drop_view() = default;
+
+        /**
+         * @brief Construct from base view and count.
+         * @param base Base view.
+         * @param n Count to drop.
+         */
+        constexpr drop_view(R base, ptrdiff_t n)
+            : base_(std::move(base))
+            , count_(n)
+        {
+        }
+
+        /**
+         * @brief Return iterator past the dropped prefix.
+         * @return Base iterator advanced by count_.
+         */
+        constexpr iterator_t<R> begin() const
+        {
+            auto it = std::begin(this->base_);
+            it += this->count_; // compound assign: posixcc-safe (G5-032) and g++-constexpr-safe
+            return it;
+        }
+        /**
+         * @brief Return sentinel to the end.
+         * @return Base end sentinel.
+         */
+        constexpr sentinel_t<R> end() const { return std::end(this->base_); }
+    };
+
+    // [ISO/IEC 14882:2024 §24.7.11] drop_while_view.
+
+    /**
+     * @brief View skipping the prefix satisfying a predicate.
+     * @tparam R Base view type.
+     * @tparam Pred Predicate type.
+     */
+    template <typename R, typename Pred>
+    struct drop_while_view : view_interface<drop_while_view<R, Pred>> {
+        R base_ = R(); ///< Base view.
+        Pred pred_ = Pred(); ///< Predicate.
+
+        /**
+         * @brief Default constructor.
+         */
+        constexpr drop_while_view() = default;
+
+        /**
+         * @brief Construct from base view and predicate.
+         * @param base Base view.
+         * @param pred Predicate.
+         */
+        constexpr drop_while_view(R base, Pred pred)
+            : base_(std::move(base))
+            , pred_(std::move(pred))
+        {
+        }
+
+        /**
+         * @brief Return iterator past the dropped prefix.
+         * @return Base iterator at first failing element.
+         */
+        constexpr iterator_t<R> begin() const
+        {
+            auto it = std::begin(this->base_);
+            while (it != std::end(this->base_) && this->pred_(*it)) {
+                it += 1;
+            }
+            return it;
+        }
+        /**
+         * @brief Return sentinel to the end.
+         * @return Base end sentinel.
+         */
+        constexpr sentinel_t<R> end() const { return std::end(this->base_); }
+    };
+
+    // [ISO/IEC 14882:2024 §24.7.12] reverse_view (bidirectional ranges).
+
+    /**
+     * @brief View iterating a bidirectional range in reverse.
+     * @tparam R Base view type.
+     */
+    template <typename R>
+    struct reverse_view : view_interface<reverse_view<R>> {
+        R base_ = R(); ///< Base view.
+
+        /**
+         * @brief Default constructor.
+         */
+        constexpr reverse_view() = default;
+
+        /**
+         * @brief Construct from base view.
+         * @param base Base view.
+         */
+        constexpr reverse_view(R base)
+            : base_(std::move(base))
+        {
+        }
+
+        /**
+         * @brief Return reverse iterator to the last element.
+         * @return reverse_iterator at end.
+         */
+        constexpr auto begin() { return std::reverse_iterator(std::end(this->base_)); }
+        /**
+         * @brief Return reverse iterator past the first element.
+         * @return reverse_iterator at begin.
+         */
+        constexpr auto end() { return std::reverse_iterator(std::begin(this->base_)); }
+    };
+
+    // [ISO/IEC 14882:2024 §24.7.13] common_view: turns a range into a common range.
+
+    /**
+     * @brief View presenting a range with common begin/end types.
+     * @tparam R Base view type.
+     */
+    template <typename R>
+    struct common_view : view_interface<common_view<R>> {
+        R base_ = R(); ///< Base view.
+
+        /**
+         * @brief Default constructor.
+         */
+        constexpr common_view() = default;
+
+        /**
+         * @brief Construct from base view.
+         * @param base Base view.
+         */
+        constexpr common_view(R base)
+            : base_(std::move(base))
+        {
+        }
+
+        /**
+         * @brief Return the begin iterator.
+         * @return Base begin.
+         */
+        constexpr iterator_t<R> begin() { return std::begin(this->base_); }
+        /**
+         * @brief Return the end iterator.
+         * @return Base end.
+         */
+        constexpr iterator_t<R> end() { return std::end(this->base_); }
+    };
+
+    // [ISO/IEC 14882:2024 §24.7.14] join_view: flatten a range of ranges.
+
+    /**
+     * @brief View flattening a range of ranges into one sequence.
+     * @tparam R Base view type (a range of ranges).
+     */
+    template <typename R>
+    struct join_view : view_interface<join_view<R>> {
+        R base_ = R(); ///< Base view.
+
+        /**
+         * @brief Iterator over the flattened sequence.
+         */
+        struct iterator {
+            using difference_type = ptrdiff_t; ///< Iterator difference type.
+            using reference = decltype(*std::declval<iterator_t<R>&>()); ///< Reference type.
+            using value_type = remove_cvref_t<reference>; ///< Value type.
+            using pointer = void; ///< Pointer type.
+            using iterator_category = input_iterator_tag; ///< Iterator category.
+            iterator_t<R> outer_ = iterator_t<R>(); ///< Current inner range iterator.
+            sentinel_t<R> outer_end_ = sentinel_t<R>(); ///< Outer end.
+            iterator_t<range_value_t<R>> inner_ = iterator_t<range_value_t<R>>(); ///< Current element iterator.
+            sentinel_t<range_value_t<R>> inner_end_ = sentinel_t<range_value_t<R>>(); ///< Inner end.
+
+            /**
+             * @brief Advance to the next element, crossing inner boundaries.
+             */
+            constexpr void __skip_empty()
+            {
+                while (this->inner_ == this->inner_end_) {
+                    this->outer_ += 1;
+                    if (this->outer_ == this->outer_end_) {
+                        return;
+                    }
+                    this->inner_ = std::begin(*this->outer_);
+                    this->inner_end_ = std::end(*this->outer_);
+                }
+            }
+            /**
+             * @brief Dereference.
+             * @return Reference to current element.
+             */
+            constexpr auto operator*() const -> decltype(*inner_) { return *inner_; }
+            /**
+             * @brief Advance.
+             * @return Reference to this.
+             */
+            constexpr iterator& operator++()
+            {
+                this->inner_ += 1;
+                this->__skip_empty();
+                return *this;
+            }
+            /**
+             * @brief Equality: outer exhausted.
+             * @param s Outer sentinel wrapper.
+             * @return True at end.
+             */
+            constexpr bool operator==(sentinel_t<R> s) const
+            {
+                return this->outer_ == s && this->inner_ == this->inner_end_;
+            }
+            /**
+             * @brief Advance by n flattened elements.
+             * @param n Count.
+             * @return Reference to this.
+             */
+            constexpr iterator& operator+=(ptrdiff_t n)
+            {
+                while (n > 0) {
+                    this->operator++();
+                    n -= 1;
+                }
+                return *this;
+            }
+        };
+
+        /**
+         * @brief Default constructor.
+         */
+        constexpr join_view() = default;
+
+        /**
+         * @brief Construct from a range of ranges.
+         * @param base Base view.
+         */
+        constexpr join_view(R base)
+            : base_(std::move(base))
+        {
+        }
+
+        /**
+         * @brief Return iterator to the first flattened element.
+         * @return iterator at begin.
+         */
+        constexpr iterator begin()
+        {
+            iterator it;
+            it.outer_ = std::begin(this->base_);
+            it.outer_end_ = std::end(this->base_);
+            if (it.outer_ != it.outer_end_) {
+                it.inner_ = std::begin(*it.outer_);
+                it.inner_end_ = std::end(*it.outer_);
+                it.__skip_empty();
+            }
+            return it;
+        }
+        /**
+         * @brief Return sentinel to the end.
+         * @return Outer end.
+         */
+        constexpr sentinel_t<R> end() { return std::end(this->base_); }
+    };
+
+    // [ISO/IEC 14882:2024 §24.7.15] elements_view / keys_view / values_view.
+
+    /**
+     * @brief View projecting element N of each tuple-like element.
+     * @tparam R Base view type.
+     * @tparam N Index.
+     */
+    template <typename R, size_t N>
+    struct elements_view : view_interface<elements_view<R, N>> {
+        R base_ = R(); ///< Base view.
+
+        /**
+         * @brief Iterator projecting the Nth member.
+         */
+        struct iterator {
+            using difference_type = ptrdiff_t; ///< Iterator difference type.
+            using reference = decltype(*std::declval<iterator_t<R>&>()); ///< Reference type.
+            using value_type = remove_cvref_t<reference>; ///< Value type.
+            using pointer = void; ///< Pointer type.
+            using iterator_category = input_iterator_tag; ///< Iterator category.
+            iterator_t<R> current_ = iterator_t<R>(); ///< Current base iterator.
+
+            /**
+             * @brief Dereference projects element N.
+             * @return std::get<N>(*current_).
+             */
+            constexpr auto operator*() const -> decltype(std::get<N>(*current_)) { return std::get<N>(*current_); }
+            /**
+             * @brief Advance.
+             * @return Reference to this.
+             */
+            constexpr iterator& operator++()
+            {
+                this->current_ += 1;
+                return *this;
+            }
+            /**
+             * @brief Advance by n elements.
+             * @param n Count.
+             * @return Reference to this.
+             */
+            constexpr iterator& operator+=(ptrdiff_t n)
+            {
+                while (n > 0) {
+                    this->operator++();
+                    n -= 1;
+                }
+                return *this;
+            }
+            /**
+             * @brief Equality with sentinel.
+             * @param s Sentinel.
+             * @return True when current_ == s.
+             */
+            constexpr bool operator==(sentinel_t<R> s) const { return current_ == s; }
+        };
+
+        /**
+         * @brief Default constructor.
+         */
+        constexpr elements_view() = default;
+
+        /**
+         * @brief Construct from base view.
+         * @param base Base view.
+         */
+        constexpr elements_view(R base)
+            : base_(std::move(base))
+        {
+        }
+
+        /**
+         * @brief Return iterator to the first projected element.
+         * @return iterator at begin.
+         */
+        constexpr iterator begin()
+        {
+            iterator it;
+            it.current_ = std::begin(this->base_);
+            return it;
+        }
+        /**
+         * @brief Return sentinel to the end.
+         * @return Base end.
+         */
+        constexpr sentinel_t<R> end() { return std::end(this->base_); }
+    };
+
+    /**
+     * @brief View projecting the first member of each pair-like element.
+     * @tparam R Base view type.
+     */
+    template <typename R>
+    using keys_view = elements_view<R, 0>;
+
+    /**
+     * @brief View projecting the second member of each pair-like element.
+     * @tparam R Base view type.
+     */
+    template <typename R>
+    using values_view = elements_view<R, 1>;
+
+    // views:: adaptor CPOs.
+
+    namespace __detail {
+
+        /**
+         * @brief Closure for views::filter.
+         * @tparam Pred Predicate type.
+         */
+        template <typename Pred>
+        struct __filter_closure : range_adaptor_closure<__filter_closure<Pred>> {
+            Pred pred_ = Pred(); ///< Stored predicate.
+
+            /**
+             * @brief Construct closure from predicate.
+             * @param pred Predicate.
+             */
+            constexpr __filter_closure(Pred pred)
+                : pred_(std::move(pred))
+            {
+            }
+
+            /**
+             * @brief Apply to a viewable range.
+             * @tparam R Range type.
+             * @param r Range.
+             * @return filter_view over r.
+             */
+            template <typename R>
+            constexpr auto operator()(R&& r) const
+            {
+                return filter_view<decltype(views::all(std::forward<R>(r))), Pred>(views::all(std::forward<R>(r)), this->pred_);
+            }
+        };
+
+        /**
+         * @brief CPO for views::filter.
+         */
+        struct __filter_fn {
+            template <typename R, typename Pred>
+            constexpr auto operator()(R&& r, Pred pred) const
+            {
+                return filter_view<decltype(views::all(std::forward<R>(r))), Pred>(views::all(std::forward<R>(r)), std::move(pred));
+            }
+            template <typename Pred>
+            constexpr auto operator()(Pred pred) const
+            {
+                return __filter_closure<Pred>(std::move(pred));
+            }
+        };
+
+        /**
+         * @brief Closure for views::transform.
+         * @tparam F Function type.
+         */
+        template <typename F>
+        struct __transform_closure : range_adaptor_closure<__transform_closure<F>> {
+            F fun_ = F(); ///< Stored function.
+
+            /**
+             * @brief Construct closure from function.
+             * @param fun Function.
+             */
+            constexpr __transform_closure(F fun)
+                : fun_(std::move(fun))
+            {
+            }
+
+            /**
+             * @brief Apply to a viewable range.
+             * @tparam R Range type.
+             * @param r Range.
+             * @return transform_view over r.
+             */
+            template <typename R>
+            constexpr auto operator()(R&& r) const
+            {
+                return transform_view<decltype(views::all(std::forward<R>(r))), F>(views::all(std::forward<R>(r)), this->fun_);
+            }
+        };
+
+        /**
+         * @brief CPO for views::transform.
+         */
+        struct __transform_fn {
+            template <typename R, typename F>
+            constexpr auto operator()(R&& r, F fun) const
+            {
+                return transform_view<decltype(views::all(std::forward<R>(r))), F>(views::all(std::forward<R>(r)), std::move(fun));
+            }
+            template <typename F>
+            constexpr auto operator()(F fun) const
+            {
+                return __transform_closure<F>(std::move(fun));
+            }
+        };
+
+        /**
+         * @brief Closure for views::take.
+         */
+        struct __take_closure : range_adaptor_closure<__take_closure> {
+            ptrdiff_t n_ = 0; ///< Stored count.
+
+            /**
+             * @brief Construct closure from count.
+             * @param n Count.
+             */
+            constexpr __take_closure(ptrdiff_t n)
+                : n_(n)
+            {
+            }
+
+            /**
+             * @brief Apply to a viewable range.
+             * @tparam R Range type.
+             * @param r Range.
+             * @return take_view over r.
+             */
+            template <typename R>
+            constexpr auto operator()(R&& r) const
+            {
+                return take_view<decltype(views::all(std::forward<R>(r)))>(views::all(std::forward<R>(r)), n_);
+            }
+        };
+
+        /**
+         * @brief CPO for views::take.
+         */
+        struct __take_fn {
+            template <typename R>
+            constexpr auto operator()(R&& r, ptrdiff_t n) const
+            {
+                return take_view<decltype(views::all(std::forward<R>(r)))>(views::all(std::forward<R>(r)), n);
+            }
+            constexpr auto operator()(ptrdiff_t n) const
+            {
+                return __take_closure(n);
+            }
+        };
+
+        /**
+         * @brief Closure for views::take_while.
+         * @tparam Pred Predicate type.
+         */
+        template <typename Pred>
+        struct __take_while_closure : range_adaptor_closure<__take_while_closure<Pred>> {
+            Pred pred_ = Pred(); ///< Stored predicate.
+
+            /**
+             * @brief Construct closure from predicate.
+             * @param pred Predicate.
+             */
+            constexpr __take_while_closure(Pred pred)
+                : pred_(std::move(pred))
+            {
+            }
+
+            /**
+             * @brief Apply to a viewable range.
+             * @tparam R Range type.
+             * @param r Range.
+             * @return take_while_view over r.
+             */
+            template <typename R>
+            constexpr auto operator()(R&& r) const
+            {
+                return take_while_view<decltype(views::all(std::forward<R>(r))), Pred>(views::all(std::forward<R>(r)), this->pred_);
+            }
+        };
+
+        /**
+         * @brief CPO for views::take_while.
+         */
+        struct __take_while_fn {
+            template <typename R, typename Pred>
+            constexpr auto operator()(R&& r, Pred pred) const
+            {
+                return take_while_view<decltype(views::all(std::forward<R>(r))), Pred>(views::all(std::forward<R>(r)), std::move(pred));
+            }
+            template <typename Pred>
+            constexpr auto operator()(Pred pred) const
+            {
+                return __take_while_closure<Pred>(std::move(pred));
+            }
+        };
+
+        /**
+         * @brief Closure for views::drop.
+         */
+        struct __drop_closure : range_adaptor_closure<__drop_closure> {
+            ptrdiff_t n_ = 0; ///< Stored count.
+
+            /**
+             * @brief Construct closure from count.
+             * @param n Count.
+             */
+            constexpr __drop_closure(ptrdiff_t n)
+                : n_(n)
+            {
+            }
+
+            /**
+             * @brief Apply to a viewable range.
+             * @tparam R Range type.
+             * @param r Range.
+             * @return drop_view over r.
+             */
+            template <typename R>
+            constexpr auto operator()(R&& r) const
+            {
+                return drop_view<decltype(views::all(std::forward<R>(r)))>(views::all(std::forward<R>(r)), n_);
+            }
+        };
+
+        /**
+         * @brief CPO for views::drop.
+         */
+        struct __drop_fn {
+            template <typename R>
+            constexpr auto operator()(R&& r, ptrdiff_t n) const
+            {
+                return drop_view<decltype(views::all(std::forward<R>(r)))>(views::all(std::forward<R>(r)), n);
+            }
+            constexpr auto operator()(ptrdiff_t n) const
+            {
+                return __drop_closure(n);
+            }
+        };
+
+        /**
+         * @brief Closure for views::drop_while.
+         * @tparam Pred Predicate type.
+         */
+        template <typename Pred>
+        struct __drop_while_closure : range_adaptor_closure<__drop_while_closure<Pred>> {
+            Pred pred_ = Pred(); ///< Stored predicate.
+
+            /**
+             * @brief Construct closure from predicate.
+             * @param pred Predicate.
+             */
+            constexpr __drop_while_closure(Pred pred)
+                : pred_(std::move(pred))
+            {
+            }
+
+            /**
+             * @brief Apply to a viewable range.
+             * @tparam R Range type.
+             * @param r Range.
+             * @return drop_while_view over r.
+             */
+            template <typename R>
+            constexpr auto operator()(R&& r) const
+            {
+                return drop_while_view<decltype(views::all(std::forward<R>(r))), Pred>(views::all(std::forward<R>(r)), this->pred_);
+            }
+        };
+
+        /**
+         * @brief CPO for views::drop_while.
+         */
+        struct __drop_while_fn {
+            template <typename R, typename Pred>
+            constexpr auto operator()(R&& r, Pred pred) const
+            {
+                return drop_while_view<decltype(views::all(std::forward<R>(r))), Pred>(views::all(std::forward<R>(r)), std::move(pred));
+            }
+            template <typename Pred>
+            constexpr auto operator()(Pred pred) const
+            {
+                return __drop_while_closure<Pred>(std::move(pred));
+            }
+        };
+
+        /**
+         * @brief CPO for views::reverse.
+         */
+        struct __reverse_fn : range_adaptor_closure<__reverse_fn> {
+            template <typename R>
+            constexpr auto operator()(R&& r) const
+            {
+                return reverse_view<decltype(views::all(std::forward<R>(r)))>(views::all(std::forward<R>(r)));
+            }
+        };
+
+        /**
+         * @brief CPO for views::common.
+         */
+        struct __common_fn : range_adaptor_closure<__common_fn> {
+            template <typename R>
+            constexpr auto operator()(R&& r) const
+            {
+                return common_view<decltype(views::all(std::forward<R>(r)))>(views::all(std::forward<R>(r)));
+            }
+        };
+
+        /**
+         * @brief CPO for views::join.
+         */
+        struct __join_fn : range_adaptor_closure<__join_fn> {
+            template <typename R>
+            constexpr auto operator()(R&& r) const
+            {
+                return join_view<decltype(views::all(std::forward<R>(r)))>(views::all(std::forward<R>(r)));
+            }
+        };
+
+        /**
+         * @brief Closure for views::elements.
+         * @tparam N Index.
+         */
+        template <size_t N>
+        struct __elements_closure : range_adaptor_closure<__elements_closure<N>> {
+            /**
+             * @brief Apply to a viewable range.
+             * @tparam R Range type.
+             * @param r Range.
+             * @return elements_view over r.
+             */
+            template <typename R>
+            constexpr auto operator()(R&& r) const
+            {
+                return elements_view<decltype(views::all(std::forward<R>(r))), N>(views::all(std::forward<R>(r)));
+            }
+        };
+
+        /**
+         * @brief CPO for views::keys.
+         */
+        struct __keys_fn : range_adaptor_closure<__keys_fn> {
+            template <typename R>
+            constexpr auto operator()(R&& r) const
+            {
+                return keys_view<decltype(views::all(std::forward<R>(r)))>(views::all(std::forward<R>(r)));
+            }
+            constexpr auto operator()() const
+            {
+                return __elements_closure<0> { };
+            }
+        };
+
+        /**
+         * @brief CPO for views::values.
+         */
+        struct __values_fn : range_adaptor_closure<__values_fn> {
+            template <typename R>
+            constexpr auto operator()(R&& r) const
+            {
+                return values_view<decltype(views::all(std::forward<R>(r)))>(views::all(std::forward<R>(r)));
+            }
+            constexpr auto operator()() const
+            {
+                return __elements_closure<1> { };
+            }
+        };
+
+        /**
+         * @brief CPO for views::counted: iterator + count as a sized view.
+         */
+        struct __counted_fn {
+            template <typename I>
+            constexpr auto operator()(I first, ptrdiff_t n) const
+            {
+                return subrange<counted_iterator<I>, default_sentinel_t>(counted_iterator<I>(std::move(first), n), default_sentinel, static_cast<size_t>(n));
+            }
+        };
+
+    } // namespace __detail
+
+    namespace views {
+        inline constexpr __detail::__filter_fn filter { };
+        inline constexpr __detail::__transform_fn transform { };
+        inline constexpr __detail::__take_fn take { };
+        inline constexpr __detail::__take_while_fn take_while { };
+        inline constexpr __detail::__drop_fn drop { };
+        inline constexpr __detail::__drop_while_fn drop_while { };
+        inline constexpr __detail::__reverse_fn reverse { };
+        inline constexpr __detail::__common_fn common { };
+        inline constexpr __detail::__join_fn join { };
+        inline constexpr __detail::__keys_fn keys { };
+        inline constexpr __detail::__values_fn values { };
+        inline constexpr __detail::__counted_fn counted { };
+
+        /**
+         * @brief Variable template CPO for views::elements<N>.
+         * @tparam N Member index.
+         */
+        template <size_t N>
+        inline constexpr __detail::__elements_closure<N> elements { };
+    } // namespace views
+
+    // views::elements<N> as a variable template-style CPO is not possible; the
+    // index is supplied via views::elements<N>(...) — a function template call.
+
+} // namespace ranges
+
+} // namespace std
