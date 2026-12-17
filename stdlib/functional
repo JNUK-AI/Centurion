@@ -155,7 +155,7 @@ struct not_equal_to {
  * @brief Strict weak less-than predicate returning lhs < rhs.
  * @tparam T Operand type.
  */
-template <typename T>
+template <typename T = void>
 struct less {
     /**
      * @brief Compare whether lhs is strictly less than rhs.
@@ -225,19 +225,42 @@ struct greater_equal {
 
 /**
  * @brief Identity projection function object returning its input unchanged.
- * @tparam T Argument type.
  */
-template <typename T>
 struct identity {
     /**
      * @brief Return input argument t unchanged.
+     * @tparam T Argument type.
      * @param t Input reference.
      * @return Reference to t.
      */
-    constexpr const T& operator()(const T& t) const noexcept
+    template <typename T>
+    constexpr T&& operator()(T&& t) const noexcept
     {
-        return t;
+        return static_cast<T&&>(t);
     }
+};
+
+/**
+ * @brief Transparent strict less-than specialization [ISO/IEC 14882:2024 §20.14].
+ */
+template <>
+struct less<void> {
+    /**
+     * @brief Compare whether lhs is strictly less than rhs with deduced types.
+     * @tparam T Left operand type.
+     * @tparam U Right operand type.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return True when lhs < rhs.
+     */
+    template <typename T, typename U>
+    constexpr auto operator()(T&& lhs, U&& rhs) const -> decltype(static_cast<T&&>(lhs) < static_cast<U&&>(rhs))
+    {
+        return static_cast<T&&>(lhs) < static_cast<U&&>(rhs);
+    }
+
+    /// Tag marking this specialization as transparent.
+    using is_transparent = void;
 };
 
 /**

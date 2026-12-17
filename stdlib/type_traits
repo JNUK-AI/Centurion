@@ -3060,15 +3060,34 @@ namespace __detail {
     struct __common_ref_lvalue {
     };
 
-    /**
-     * @brief Specialization for convertible referenced types.
-     * @tparam T First referenced type.
-     * @tparam U Second referenced type.
-     */
+#if !defined(__POSIXCC__)
+    // [ISO/IEC 14882:2024 §21.3.8.6] The conditional operator between two
+    // lvalue references of different types yields an lvalue reference to
+    // their common type (reference collapsing), e.g. const int& for
+    // (const int&, int&).
+    // [gap G5-023] posixcc cannot evaluate the conditional-operator probe.
+    template <typename T, typename U>
+    struct __common_ref_lvalue<T, U, void_t<decltype(false ? declval<T&>() : declval<U&>())>> {
+        using type = decltype(false ? declval<T&>() : declval<U&>()); ///< Conditional common reference.
+    };
+
+    template <typename T, typename U, typename = void>
+    struct __common_ref_rvalue {
+    };
+
+    template <typename T, typename U>
+    struct __common_ref_rvalue<T, U, void_t<decltype(false ? declval<T&&>() : declval<U&&>())>> {
+        using __cond = decltype(false ? declval<T&&>() : declval<U&&>()); ///< Conditional common type.
+        using type = conditional_t<is_rvalue_reference_v<__cond>, __cond, typename __common_ref_lvalue<T, U>::type>; ///< Rvalue result or lvalue common reference.
+    };
+#else
+    // posixcc fallback: lvalue reference to the common type when both
+    // referenced types convert to it.
     template <typename T, typename U>
     struct __common_ref_lvalue<T, U, void_t<add_lvalue_reference_t<common_type_t<T, U>>>>
         : enable_if<is_convertible_v<add_lvalue_reference_t<T>, add_lvalue_reference_t<common_type_t<T, U>>> && is_convertible_v<add_lvalue_reference_t<U>, add_lvalue_reference_t<common_type_t<T, U>>>, add_lvalue_reference_t<common_type_t<T, U>>> {
     };
+#endif
 
 } // namespace __detail
 
@@ -3083,17 +3102,6 @@ struct common_reference {
 };
 
 /**
- * @brief Common reference of identical lvalue reference types.
- * @tparam T Referenced type.
- * @tparam U Referenced type.
- */
-template <typename T, typename U>
-    requires is_same_v<T&, U&>
-struct common_reference<T&, U&> {
-    using type = T&; ///< Shared lvalue reference type.
-};
-
-/**
  * @brief Common reference of two lvalue references.
  * @tparam T First referenced type.
  * @tparam U Second referenced type.
@@ -3101,6 +3109,37 @@ struct common_reference<T&, U&> {
 template <typename T, typename U>
 struct common_reference<T&, U&> : __detail::__common_ref_lvalue<T, U> {
 };
+
+#if !defined(__POSIXCC__)
+// [gap G5-023] the rvalue and mixed reference specializations rely on the
+// conditional-operator probe, which posixcc cannot evaluate.
+/**
+ * @brief Common reference of two rvalue references.
+ * @tparam T First referenced type.
+ * @tparam U Second referenced type.
+ */
+template <typename T, typename U>
+struct common_reference<T&&, U&&> : __detail::__common_ref_rvalue<T, U> {
+};
+
+/**
+ * @brief Mixed lvalue/rvalue references reduce to the lvalue/lvalue case.
+ * @tparam T First referenced type.
+ * @tparam U Second referenced type.
+ */
+template <typename T, typename U>
+struct common_reference<T&, U&&> : common_reference<T&, U&> {
+};
+
+/**
+ * @brief Mixed rvalue/lvalue references reduce to the lvalue/lvalue case.
+ * @tparam T First referenced type.
+ * @tparam U Second referenced type.
+ */
+template <typename T, typename U>
+struct common_reference<T&&, U&> : common_reference<T&, U&> {
+};
+#endif
 
 /// Alias helper for common_reference.
 template <typename... Ts>
