@@ -4,8 +4,8 @@
  */
 #pragma once
 
+#include <__detail/__string_fwd.hpp>
 #include <exception>
-#include <string>
 
 // [ISO/IEC 14882:2024 §19.2] Standard exception classes.
 
@@ -16,14 +16,17 @@ namespace std {
  */
 class logic_error : public exception {
 public:
+// [gap G5-044] std::string alias is host-only under posixcc.
+#if !defined(__POSIXCC__)
     /**
      * @brief Construct a logic_error from a std::string diagnostic message.
      * @param what_arg Explanatory message string.
      */
     explicit logic_error(const string& what_arg)
-        : msg_(what_arg.c_str())
+        : msg_(__string_c_str(what_arg))
     {
     }
+#endif
 
     /**
      * @brief Construct a logic_error from a null-terminated diagnostic string.
@@ -68,14 +71,17 @@ public:
     {
     }
 
+// [gap G5-044] std::string alias is host-only under posixcc.
+#if !defined(__POSIXCC__)
     /**
      * @brief Construct a domain_error from a std::string message.
      * @param what_arg Explanatory message string.
      */
     explicit domain_error(const string& what_arg)
-        : logic_error(what_arg.c_str())
+        : logic_error(__string_c_str(what_arg))
     {
     }
+#endif
 
     /**
      * @brief Destroy a domain_error object.
@@ -99,14 +105,17 @@ public:
     {
     }
 
+// [gap G5-044] std::string alias is host-only under posixcc.
+#if !defined(__POSIXCC__)
     /**
      * @brief Construct an invalid_argument exception from a std::string message.
      * @param what_arg Explanatory message string.
      */
     explicit invalid_argument(const string& what_arg)
-        : logic_error(what_arg.c_str())
+        : logic_error(__string_c_str(what_arg))
     {
     }
+#endif
 
     /**
      * @brief Destroy an invalid_argument object.
@@ -130,14 +139,17 @@ public:
     {
     }
 
+// [gap G5-044] std::string alias is host-only under posixcc.
+#if !defined(__POSIXCC__)
     /**
      * @brief Construct a length_error from a std::string message.
      * @param what_arg Explanatory message string.
      */
     explicit length_error(const string& what_arg)
-        : logic_error(what_arg.c_str())
+        : logic_error(__string_c_str(what_arg))
     {
     }
+#endif
 
     /**
      * @brief Destroy a length_error object.
@@ -161,14 +173,17 @@ public:
     {
     }
 
+// [gap G5-044] std::string alias is host-only under posixcc.
+#if !defined(__POSIXCC__)
     /**
      * @brief Construct an out_of_range exception from a std::string message.
      * @param what_arg Explanatory message string.
      */
     explicit out_of_range(const string& what_arg)
-        : logic_error(what_arg.c_str())
+        : logic_error(__string_c_str(what_arg))
     {
     }
+#endif
 
     /**
      * @brief Destroy an out_of_range object.
@@ -183,14 +198,17 @@ public:
  */
 class runtime_error : public exception {
 public:
+// [gap G5-044] std::string alias is host-only under posixcc.
+#if !defined(__POSIXCC__)
     /**
      * @brief Construct a runtime_error from a std::string diagnostic message.
      * @param what_arg Explanatory message string.
      */
     explicit runtime_error(const string& what_arg)
-        : msg_(what_arg.c_str())
+        : msg_(__string_c_str(what_arg))
     {
     }
+#endif
 
     /**
      * @brief Construct a runtime_error from a null-terminated diagnostic string.
@@ -235,14 +253,17 @@ public:
     {
     }
 
+// [gap G5-044] std::string alias is host-only under posixcc.
+#if !defined(__POSIXCC__)
     /**
      * @brief Construct a range_error from a std::string message.
      * @param what_arg Explanatory message string.
      */
     explicit range_error(const string& what_arg)
-        : runtime_error(what_arg.c_str())
+        : runtime_error(__string_c_str(what_arg))
     {
     }
+#endif
 
     /**
      * @brief Destroy a range_error object.
@@ -266,14 +287,17 @@ public:
     {
     }
 
+// [gap G5-044] std::string alias is host-only under posixcc.
+#if !defined(__POSIXCC__)
     /**
      * @brief Construct an overflow_error from a std::string message.
      * @param what_arg Explanatory message string.
      */
     explicit overflow_error(const string& what_arg)
-        : runtime_error(what_arg.c_str())
+        : runtime_error(__string_c_str(what_arg))
     {
     }
+#endif
 
     /**
      * @brief Destroy an overflow_error object.
@@ -297,14 +321,17 @@ public:
     {
     }
 
+// [gap G5-044] std::string alias is host-only under posixcc.
+#if !defined(__POSIXCC__)
     /**
      * @brief Construct an underflow_error from a std::string message.
      * @param what_arg Explanatory message string.
      */
     explicit underflow_error(const string& what_arg)
-        : runtime_error(what_arg.c_str())
+        : runtime_error(__string_c_str(what_arg))
     {
     }
+#endif
 
     /**
      * @brief Destroy an underflow_error object.

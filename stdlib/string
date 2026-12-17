@@ -1,830 +1,1985 @@
 /**
  * @file string
- * @brief Sovereign C++23 owning dynamic character sequence class std::string (8-byte handle).
+ * @brief Sovereign C++23 owning dynamic character sequence: char_traits-based basic_string with SSO.
  */
 #pragma once
 
+#include <__detail/__char_traits.hpp>
+#include <__detail/__string_fwd.hpp>
 #include <cstddef>
-#include <version>
-#include <cstdlib>
-#include <cstring>
+#include <cstdint>
+#include <initializer_list>
+#include <iterator>
+#include <memory>
+#include <stdexcept>
+#include <string_view>
+#include <type_traits>
 #include <utility>
+#include <version>
+
+#if !defined(__POSIXCC__)
+// [gap G5-039] <compare> pulls exception-runtime refs into freestanding posixcc TUs.
+#include <compare>
+#endif
 
 // [ISO/IEC 14882:2024 §23.4] Strings library.
 
 namespace std {
 
 /**
- * @brief Heap header preceding contiguous null-terminated character storage of std::string.
+ * @brief Owning dynamic character sequence with small-string optimization.
+ * @tparam CharT Character type.
+ * @tparam Traits Character traits.
+ * @tparam Alloc Allocator type.
  */
-struct __string_hdr {
-    char* data; ///< Contiguous null-terminated character storage buffer.
-    size_t size; ///< Active byte length excluding trailing NUL terminator.
-    size_t capacity; ///< Allocated character capacity excluding trailing NUL terminator.
-};
-
-/**
- * @brief Compute C string length in constant evaluation or runtime.
- * @param s Null-terminated C string, or nullptr.
- * @return Byte count excluding trailing NUL.
- */
-constexpr size_t __str_len(const char* s) noexcept
-{
-    if (s == nullptr) {
-        return 0UL;
-    }
-    if consteval {
-        size_t len = 0UL;
-        while (s[len] != '\0') {
-            ++len;
-        }
-        return len;
-    } else {
-        return std::strlen(s);
-    }
-}
-
-/**
- * @brief Copy count bytes from src into dst in constant evaluation or runtime.
- * @param dst Destination character buffer.
- * @param src Source character buffer.
- * @param count Byte count to copy.
- */
-constexpr void __str_copy(char* dst, const char* src, size_t count) noexcept
-{
-    if consteval {
-        for (size_t i = 0UL; i < count; ++i) {
-            dst[i] = src[i];
-        }
-    } else {
-        std::memcpy(dst, src, count);
-    }
-}
-
-/**
- * @brief Fill count bytes in dst with character ch.
- * @param dst Destination character buffer.
- * @param ch Fill character value.
- * @param count Byte count to write.
- */
-constexpr void __str_fill(char* dst, char ch, size_t count) noexcept
-{
-    if consteval {
-        for (size_t i = 0UL; i < count; ++i) {
-            dst[i] = ch;
-        }
-    } else {
-        std::memset(dst, static_cast<int>(ch), count);
-    }
-}
-
-/**
- * @brief Compare count bytes between two character buffers.
- * @param lhs Left buffer pointer.
- * @param rhs Right buffer pointer.
- * @param count Byte count to compare.
- * @return True when all bytes match.
- */
-constexpr bool __str_eq(const char* lhs, const char* rhs, size_t count) noexcept
-{
-    if consteval {
-        for (size_t i = 0UL; i < count; ++i) {
-            if (lhs[i] != rhs[i]) {
-                return false;
-            }
-        }
-        return true;
-    } else {
-        return std::memcmp(lhs, rhs, count) == 0;
-    }
-}
-
-/**
- * @brief Allocate contiguous header plus character buffer for capacity chars + NUL.
- * @param cap Requested character capacity.
- * @return Allocated __string_hdr pointer, or nullptr on allocation failure.
- */
-constexpr inline __string_hdr* __string_alloc(size_t cap) noexcept
-{
-    if consteval {
-        __string_hdr* hdr = new __string_hdr;
-        hdr->data = new char[cap + 1UL];
-        hdr->size = 0UL;
-        hdr->capacity = cap;
-        hdr->data[0] = '\0';
-        return hdr;
-    } else {
-        __string_hdr* hdr = static_cast<__string_hdr*>(std::malloc(sizeof(__string_hdr) + cap + 1UL));
-        if (hdr == nullptr) {
-            return nullptr;
-        }
-        hdr->data = reinterpret_cast<char*>(hdr + 1);
-        hdr->size = 0UL;
-        hdr->capacity = cap;
-        hdr->data[0] = '\0';
-        return hdr;
-    }
-}
-
-/**
- * @brief Release a __string_hdr block in constant evaluation or runtime.
- * @param hdr Header pointer to release, or nullptr.
- */
-constexpr inline void __string_free(__string_hdr* hdr) noexcept
-{
-    if (hdr == nullptr) {
-        return;
-    }
-    if consteval {
-        delete[] hdr->data;
-        delete hdr;
-    } else {
-        std::free(hdr);
-    }
-}
-
-/**
- * @brief Return mutable pointer to the character payload owned by hdr.
- * @param hdr Valid __string_hdr pointer.
- * @return Pointer to first character byte.
- */
-constexpr inline char* __string_chars(__string_hdr* hdr) noexcept
-{
-    return hdr->data;
-}
-
-/**
- * @brief Return const pointer to the character payload owned by hdr.
- * @param hdr Valid __string_hdr pointer.
- * @return Const pointer to first character byte.
- */
-constexpr inline const char* __string_chars_const(const __string_hdr* hdr) noexcept
-{
-    return hdr->data;
-}
-
-/**
- * @brief Heap-managed owning byte string occupying 8 bytes and guaranteeing null termination.
- */
-class string {
+// [gap G5-043] posixcc rejects a dependent template-id as a default template argument.
+#if !defined(__POSIXCC__)
+template <typename CharT, typename Traits = char_traits<CharT>, typename Alloc = allocator<CharT>>
+#else
+template <typename CharT, typename Traits, typename Alloc>
+#endif
+class basic_string {
 public:
-    using value_type = char; ///< Character value type.
-    using size_type = size_t; ///< Unsigned byte length type.
-    using iterator = char*; ///< Mutable random-access character iterator.
-    using const_iterator = const char*; ///< Const random-access character iterator.
+    // [ISO/IEC 14882:2024 §23.4.3] CharT must match the traits char_type.
+    static_assert(is_same_v<typename Traits::char_type, CharT>, "traits_type::char_type must be the same type as CharT");
 
-    /// Sentinel index returned when substring or character searches fail.
-    static constexpr size_t npos = static_cast<size_t>(-1);
+    /// Character type.
+    using value_type = CharT;
+    /// Character traits type.
+    using traits_type = Traits;
+    /// Allocator type.
+    using allocator_type = Alloc;
+    /// Unsigned length type.
+    using size_type = size_t;
+    /// Signed difference type.
+    using difference_type = ptrdiff_t;
+    /// Reference to character.
+    using reference = CharT&;
+    /// Const reference to character.
+    using const_reference = const CharT&;
+    /// Pointer to character.
+    using pointer = CharT*;
+    /// Const pointer to character.
+    using const_pointer = const CharT*;
+    /// Mutable random-access iterator.
+    using iterator = CharT*;
+    /// Const random-access iterator.
+    using const_iterator = const CharT*;
+    /// Reverse iterator.
+    using reverse_iterator = CharT*;
+    /// Const reverse iterator.
+    using const_reverse_iterator = const CharT*;
+
+    /// Sentinel index returned when searches fail.
+    static constexpr size_type npos = static_cast<size_type>(-1);
+
+private:
+    /// Small-string buffer capacity in characters.
+    static constexpr size_t sso_cap_ = (2UL * sizeof(size_t) - 1UL) / sizeof(CharT);
+
+    // [gap G5-045] posixcc rejects `sso_()` array value-init inside template ctor init lists; use NSDMI.
+    CharT sso_[sso_cap_ + 1UL] = { }; ///< Small-string buffer (always null-terminated).
+    CharT* ptr_; ///< Active character buffer (sso_ when local).
+    size_type size_; ///< Active character count excluding terminator.
+    size_type cap_; ///< Allocated capacity excluding terminator.
+    bool heap_; ///< True when this->ptr_ is heap-allocated.
+    // [gap G5-032] posixcc rejects `this->alloc_()` dependent functional cast in init lists; use NSDMI.
+    Alloc alloc_ = Alloc(); ///< Allocator instance.
 
     /**
-     * @brief Construct an empty string without heap allocation.
+     * @brief Return the active buffer pointer.
+     * @return Character buffer.
      */
-    constexpr string() noexcept
-        : hdr_(nullptr)
+    constexpr CharT* buf() noexcept { return this->ptr_; }
+
+    /**
+     * @brief Return the active buffer pointer (const).
+     * @return Character buffer.
+     */
+    constexpr const CharT* buf() const noexcept { return this->ptr_; }
+
+    /**
+     * @brief Switch to the small-string buffer.
+     */
+    constexpr void use_sso() noexcept
     {
+        this->ptr_ = this->sso_;
+        this->heap_ = false;
+        this->cap_ = this->sso_cap_;
     }
 
     /**
-     * @brief Construct a string copying characters from null-terminated C string s.
-     * @param s Source null-terminated C string, or nullptr for empty.
+     * @brief Grow capacity to at least new_cap characters, copying existing content.
+     * @param new_cap Requested capacity.
      */
-    constexpr string(const char* s)
-        : hdr_(nullptr)
+    constexpr void grow(size_type new_cap)
     {
-        if (s != nullptr) {
-            size_t len = std::__str_len(s);
-            if (len > 0UL) {
-                __string_hdr* hdr = std::__string_alloc(len);
-                if (hdr != nullptr) {
-                    char* dst = std::__string_chars(hdr);
-                    std::__str_copy(dst, s, len);
-                    dst[len] = '\0';
-                    hdr->size = len;
-                    hdr_ = hdr;
-                }
+        if (new_cap <= this->cap_) {
+            return;
+        }
+        CharT* nd = allocator_traits<Alloc>::allocate(this->alloc_, new_cap + 1UL);
+        for (size_t i = 0UL; i < this->size_; ++i) {
+            std::construct_at(nd + i, this->buf()[i]);
+        }
+        std::construct_at(nd + this->size_, static_cast<CharT>(0));
+        if (this->heap_) {
+            allocator_traits<Alloc>::deallocate(this->alloc_, this->ptr_, this->cap_ + 1UL);
+        }
+        this->ptr_ = nd;
+        this->cap_ = new_cap;
+        this->heap_ = true;
+    }
+
+    /**
+     * @brief Ensure capacity for n characters plus terminator, keeping content.
+     * @param n Required character count.
+     */
+    constexpr void reserve_storage(size_type n)
+    {
+        if (n > this->cap_) {
+            size_type new_cap = this->cap_ * 2UL;
+            if (new_cap < n) {
+                new_cap = n;
             }
+            this->grow(new_cap);
         }
     }
 
     /**
-     * @brief Construct a string from count bytes starting at s.
-     * @param s Source character buffer.
-     * @param count Number of bytes to copy.
+     * @brief Set the stored size and terminate the buffer.
+     * @param n New character count.
      */
-    constexpr string(const char* s, size_t count)
-        : hdr_(nullptr)
+    constexpr void set_size(size_type n) noexcept
     {
-        if (s != nullptr && count > 0UL) {
-            __string_hdr* hdr = std::__string_alloc(count);
-            if (hdr != nullptr) {
-                char* dst = std::__string_chars(hdr);
-                std::__str_copy(dst, s, count);
-                dst[count] = '\0';
-                hdr->size = count;
-                hdr_ = hdr;
-            }
-        }
+        this->size_ = n;
+        std::construct_at(this->ptr_ + n, static_cast<CharT>(0));
     }
 
     /**
-     * @brief Construct a string containing count copies of character ch.
-     * @param count String length.
+     * @brief Store a character at a position, starting its lifetime (constexpr-safe).
+     * @param pos Buffer position.
+     * @param ch Character value.
+     */
+    constexpr void put(size_type pos, CharT ch) { std::construct_at(this->ptr_ + pos, ch); }
+
+    /**
+     * @brief Copy characters into the buffer starting at pos (constexpr-safe).
+     * @param pos Buffer position.
+     * @param src Source buffer.
+     * @param n Character count.
+     */
+    constexpr void put_copy(size_type pos, const CharT* src, size_type n)
+    {
+        for (size_t i = 0UL; i < n; ++i) {
+            put(pos + i, src[i]);
+        }
+    }
+
+public:
+    /**
+     * @brief Construct an empty string using the small buffer.
+     */
+    constexpr basic_string() noexcept
+        : ptr_(sso_)
+        , size_(0UL)
+        , cap_(this->sso_cap_)
+        , heap_(false)
+    {
+        std::construct_at(this->sso_, static_cast<CharT>(0));
+    }
+
+    /**
+     * @brief Construct an empty string with a specific allocator.
+     * @param alloc Allocator to use.
+     */
+    constexpr explicit basic_string(const Alloc& alloc) noexcept
+        : ptr_(sso_)
+        , size_(0UL)
+        , cap_(this->sso_cap_)
+        , heap_(false)
+        , alloc_(alloc)
+    {
+        std::construct_at(this->sso_, static_cast<CharT>(0));
+    }
+
+    /**
+     * @brief Construct a string copying a null-terminated character sequence.
+     * @param s Source null-terminated sequence.
+     */
+    constexpr basic_string(const CharT* s)
+        : ptr_(sso_)
+        , size_(0UL)
+        , cap_(this->sso_cap_)
+        , heap_(false)
+    {
+        this->assign(s, Traits::length(s));
+    }
+
+    /**
+     * @brief Construct a string from count characters starting at s.
+     * @param s Source buffer.
+     * @param count Character count.
+     */
+    constexpr basic_string(const CharT* s, size_type count)
+        : ptr_(sso_)
+        , size_(0UL)
+        , cap_(this->sso_cap_)
+        , heap_(false)
+    {
+        this->assign(s, count);
+    }
+
+    /**
+     * @brief Construct a string with count copies of a character.
+     * @param count Character count.
      * @param ch Fill character.
      */
-    constexpr string(size_t count, char ch)
-        : hdr_(nullptr)
+    constexpr basic_string(size_type count, CharT ch)
+        : ptr_(sso_)
+        , size_(0UL)
+        , cap_(this->sso_cap_)
+        , heap_(false)
     {
-        if (count > 0UL) {
-            __string_hdr* hdr = std::__string_alloc(count);
-            if (hdr != nullptr) {
-                char* dst = std::__string_chars(hdr);
-                std::__str_fill(dst, ch, count);
-                dst[count] = '\0';
-                hdr->size = count;
-                hdr_ = hdr;
-            }
+        this->assign(count, ch);
+    }
+
+    /**
+     * @brief Construct a string from an iterator range.
+     * @tparam InIt Input iterator type.
+     * @param first Range start.
+     * @param last Range end.
+     */
+    template <typename InIt>
+    constexpr basic_string(InIt first, InIt last)
+        : ptr_(sso_)
+        , size_(0UL)
+        , cap_(this->sso_cap_)
+        , heap_(false)
+    {
+        for (; first != last; ++first) {
+            this->push_back(*first);
         }
     }
 
     /**
-     * @brief Copy-construct a string duplicating other.
+     * @brief Construct a string from an initializer list.
+     * @param il Initializer list of characters.
+     */
+    constexpr basic_string(std::initializer_list<CharT> il)
+        : ptr_(sso_)
+        , size_(0UL)
+        , cap_(this->sso_cap_)
+        , heap_(false)
+    {
+        for (const CharT& c : il) {
+            this->push_back(c);
+        }
+    }
+
+    /**
+     * @brief Construct a string from a string view.
+     * @param v Source view.
+     */
+    constexpr explicit basic_string(basic_string_view<CharT, Traits> v)
+        : ptr_(sso_)
+        , size_(0UL)
+        , cap_(this->sso_cap_)
+        , heap_(false)
+    {
+        this->assign(v.data(), v.size());
+    }
+
+    /**
+     * @brief Copy-construct a string.
      * @param other Source string.
      */
-    constexpr string(const string& other)
-        : hdr_(nullptr)
+    constexpr basic_string(const basic_string& other)
+        : ptr_(sso_)
+        , size_(0UL)
+        , cap_(this->sso_cap_)
+        , heap_(false)
+        , alloc_(other.alloc_)
     {
-        if (other.hdr_ != nullptr && other.hdr_->size > 0UL) {
-            __string_hdr* hdr = std::__string_alloc(other.hdr_->size);
-            if (hdr != nullptr) {
-                char* dst = std::__string_chars(hdr);
-                const char* src = std::__string_chars_const(other.hdr_);
-                std::__str_copy(dst, src, other.hdr_->size);
-                dst[other.hdr_->size] = '\0';
-                hdr->size = other.hdr_->size;
-                hdr_ = hdr;
-            }
-        }
+        this->assign(other.buf(), other.size_);
     }
 
     /**
-     * @brief Move-construct a string transferring header ownership from other.
-     * @param other Source string left empty.
-     */
-    constexpr string(string&& other) noexcept
-        : hdr_(std::exchange(other.hdr_, nullptr))
-    {
-    }
-
-    /**
-     * @brief Destroy string and release owned heap block.
-     */
-    constexpr ~string() noexcept
-    {
-        if (hdr_ != nullptr) {
-            std::__string_free(hdr_);
-            hdr_ = nullptr;
-        }
-    }
-
-    /**
-     * @brief Copy-assign contents from other string.
+     * @brief Move-construct a string.
      * @param other Source string.
-     * @return Reference to *this.
      */
-    constexpr string& operator=(const string& other)
+    constexpr basic_string(basic_string&& other) noexcept
+        : ptr_(sso_)
+        , size_(0UL)
+        , cap_(this->sso_cap_)
+        , heap_(false)
+        , alloc_(static_cast<Alloc&&>(other.alloc_))
     {
-        if (this == &other) {
-            return *this;
+        if (other.heap_) {
+            this->ptr_ = other.ptr_;
+            this->size_ = other.size_;
+            this->cap_ = other.cap_;
+            this->heap_ = true;
+            other.ptr_ = other.sso_;
+            other.size_ = 0UL;
+            other.cap_ = this->sso_cap_;
+            other.heap_ = false;
+            std::construct_at(other.sso_, static_cast<CharT>(0));
+        } else {
+            this->put_copy(0, other.buf(), other.size_ + 1UL);
+            this->size_ = other.size_;
+            other.size_ = 0UL;
+            std::construct_at(other.sso_, static_cast<CharT>(0));
         }
-        size_t other_size = (other.hdr_ == nullptr) ? 0UL : other.hdr_->size;
-        if (other_size == 0UL) {
-            if (hdr_ != nullptr) {
-                hdr_->size = 0UL;
-                std::__string_chars(hdr_)[0] = '\0';
-            }
-            return *this;
+    }
+
+    /**
+     * @brief Destroy the string, releasing heap storage.
+     */
+    constexpr ~basic_string()
+    {
+        if (this->heap_) {
+            allocator_traits<Alloc>::deallocate(this->alloc_, this->ptr_, this->cap_ + 1UL);
         }
-        size_t cur_cap = (hdr_ == nullptr) ? 0UL : hdr_->capacity;
-        if (other_size > cur_cap) {
-            __string_hdr* next_hdr = std::__string_alloc(other_size);
-            if (next_hdr == nullptr) {
-                return *this;
-            }
-            if (hdr_ != nullptr) {
-                std::__string_free(hdr_);
-            }
-            hdr_ = next_hdr;
+    }
+
+    /**
+     * @brief Copy-assign a string.
+     * @param other Source string.
+     * @return This string.
+     */
+    constexpr basic_string& operator=(const basic_string& other)
+    {
+        if (this != &other) {
+            this->assign(other.buf(), other.size_);
         }
-        char* dst = std::__string_chars(hdr_);
-        std::__str_copy(dst, std::__string_chars_const(other.hdr_), other_size);
-        dst[other_size] = '\0';
-        hdr_->size = other_size;
         return *this;
     }
 
     /**
-     * @brief Move-assign ownership from other leaving other empty.
+     * @brief Move-assign a string.
      * @param other Source string.
-     * @return Reference to *this.
+     * @return This string.
      */
-    constexpr string& operator=(string&& other) noexcept
+    constexpr basic_string& operator=(basic_string&& other) noexcept
     {
-        if (this == &other) {
-            return *this;
+        if (this != &other) {
+            if (this->heap_) {
+                allocator_traits<Alloc>::deallocate(this->alloc_, this->ptr_, this->cap_ + 1UL);
+            }
+            if (other.heap_) {
+                this->ptr_ = other.ptr_;
+                this->size_ = other.size_;
+                this->cap_ = other.cap_;
+                this->heap_ = true;
+                other.ptr_ = other.sso_;
+                other.size_ = 0UL;
+                other.cap_ = this->sso_cap_;
+                other.heap_ = false;
+                std::construct_at(other.sso_, static_cast<CharT>(0));
+            } else {
+                this->use_sso();
+                this->put_copy(0, other.buf(), other.size_ + 1UL);
+                this->size_ = other.size_;
+                other.size_ = 0UL;
+                std::construct_at(other.sso_, static_cast<CharT>(0));
+            }
         }
-        if (hdr_ != nullptr) {
-            std::__string_free(hdr_);
-        }
-        hdr_ = std::exchange(other.hdr_, nullptr);
         return *this;
     }
 
     /**
-     * @brief Assign null-terminated C string s to *this.
-     * @param s Source null-terminated string.
-     * @return Reference to *this.
+     * @brief Assign from a null-terminated character sequence.
+     * @param s Source sequence.
+     * @return This string.
      */
-    constexpr string& operator=(const char* s)
+    constexpr basic_string& operator=(const CharT* s)
     {
-        size_t len = std::__str_len(s);
-        if (len == 0UL) {
-            if (hdr_ != nullptr) {
-                hdr_->size = 0UL;
-                std::__string_chars(hdr_)[0] = '\0';
-            }
-            return *this;
-        }
-        size_t cur_cap = (hdr_ == nullptr) ? 0UL : hdr_->capacity;
-        if (len > cur_cap) {
-            __string_hdr* next_hdr = std::__string_alloc(len);
-            if (next_hdr == nullptr) {
-                return *this;
-            }
-            if (hdr_ != nullptr) {
-                std::__string_free(hdr_);
-            }
-            hdr_ = next_hdr;
-        }
-        char* dst = std::__string_chars(hdr_);
-        std::__str_copy(dst, s, len);
-        dst[len] = '\0';
-        hdr_->size = len;
+        this->assign(s, Traits::length(s));
         return *this;
     }
 
     /**
-     * @brief Reserve storage capacity for at least new_cap characters plus NUL terminator.
-     * @param new_cap Desired minimum character capacity.
+     * @brief Assign from a character.
+     * @param ch Fill character.
+     * @return This string.
      */
-    constexpr void reserve(size_t new_cap)
+    constexpr basic_string& operator=(CharT ch)
     {
-        size_t cur_cap = (hdr_ == nullptr) ? 0UL : hdr_->capacity;
-        if (new_cap <= cur_cap) {
-            return;
-        }
-        __string_hdr* next_hdr = std::__string_alloc(new_cap);
-        if (next_hdr == nullptr) {
-            return;
-        }
-        size_t cur_size = (hdr_ == nullptr) ? 0UL : hdr_->size;
-        if (hdr_ != nullptr && cur_size > 0UL) {
-            char* dst = std::__string_chars(next_hdr);
-            std::__str_copy(dst, std::__string_chars_const(hdr_), cur_size);
-            dst[cur_size] = '\0';
-            next_hdr->size = cur_size;
-        }
-        if (hdr_ != nullptr) {
-            std::__string_free(hdr_);
-        }
-        hdr_ = next_hdr;
+        this->assign(1UL, ch);
+        return *this;
     }
 
     /**
-     * @brief Append a single character ch to the end of the string.
+     * @brief Assign from a string view.
+     * @param v Source view.
+     * @return This string.
+     */
+    constexpr basic_string& operator=(basic_string_view<CharT, Traits> v)
+    {
+        this->assign(v.data(), v.size());
+        return *this;
+    }
+
+    /**
+     * @brief Assign from an initializer list.
+     * @param il Character list.
+     * @return This string.
+     */
+    constexpr basic_string& operator=(std::initializer_list<CharT> il)
+    {
+        this->clear();
+        for (const CharT& c : il) {
+            this->push_back(c);
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Assign a range of characters.
+     * @tparam InIt Input iterator type.
+     * @param first Range start.
+     * @param last Range end.
+     */
+    template <typename InIt>
+    constexpr void assign(InIt first, InIt last)
+    {
+        this->clear();
+        for (; first != last; ++first) {
+            this->push_back(*first);
+        }
+    }
+
+    /**
+     * @brief Assign count characters from a buffer.
+     * @param s Source buffer.
+     * @param count Character count.
+     */
+    constexpr void assign(const CharT* s, size_type count)
+    {
+        this->reserve_storage(count);
+        this->put_copy(0, s, count);
+        this->set_size(count);
+    }
+
+    /**
+     * @brief Assign count copies of a character.
+     * @param count Character count.
+     * @param ch Fill character.
+     */
+    constexpr void assign(size_type count, CharT ch)
+    {
+        this->reserve_storage(count);
+        for (size_t i = 0UL; i < count; ++i) {
+            this->put(i, ch);
+        }
+        this->set_size(count);
+    }
+
+    /**
+     * @brief Assign from a string view (C++23 range-style assign).
+     * @param v Source view.
+     */
+    constexpr void assign(basic_string_view<CharT, Traits> v) { assign(v.data(), v.size()); }
+
+    /**
+     * @brief Assign from a range (C++23 assign_range).
+     * @tparam R Range type.
+     * @param r Source range.
+     */
+    template <typename R>
+    constexpr void assign_range(R&& r)
+    {
+        this->clear();
+        auto first = std::begin(r);
+        auto last = std::end(r);
+        for (; first != last; ++first) {
+            this->push_back(*first);
+        }
+    }
+
+    /**
+     * @brief Return the allocator.
+     * @return Allocator copy.
+     */
+    constexpr Alloc get_allocator() const { return this->alloc_; }
+
+    /**
+     * @brief Access a character with bounds checking.
+     * @param idx Character index.
+     * @return Character reference.
+     */
+    constexpr reference at(size_type idx)
+    {
+        if (idx >= this->size_) {
+            throw out_of_range("basic_string::at");
+        }
+        return this->ptr_[idx];
+    }
+
+    /**
+     * @brief Access a character with bounds checking (const).
+     * @param idx Character index.
+     * @return Const character reference.
+     */
+    constexpr const_reference at(size_type idx) const
+    {
+        if (idx >= this->size_) {
+            throw out_of_range("basic_string::at");
+        }
+        return this->ptr_[idx];
+    }
+
+    /**
+     * @brief Access a character without bounds checking.
+     * @param idx Character index.
+     * @return Character reference.
+     */
+    constexpr reference operator[](size_type idx) { return this->ptr_[idx]; }
+
+    /**
+     * @brief Access a character without bounds checking (const).
+     * @param idx Character index.
+     * @return Const character reference.
+     */
+    constexpr const_reference operator[](size_type idx) const { return this->ptr_[idx]; }
+
+    /**
+     * @brief Return the first character.
+     * @return First character.
+     */
+    constexpr reference front() { return this->ptr_[0]; }
+
+    /**
+     * @brief Return the first character (const).
+     * @return First character.
+     */
+    constexpr const_reference front() const { return this->ptr_[0]; }
+
+    /**
+     * @brief Return the last character.
+     * @return Last character.
+     */
+    constexpr reference back() { return this->ptr_[this->size_ - 1UL]; }
+
+    /**
+     * @brief Return the last character (const).
+     * @return Last character.
+     */
+    constexpr const_reference back() const { return this->ptr_[this->size_ - 1UL]; }
+
+    /**
+     * @brief Return a pointer to the null-terminated character data.
+     * @return Character data pointer.
+     */
+    constexpr const CharT* c_str() const noexcept { return this->ptr_; }
+
+    /**
+     * @brief Return a pointer to the character data.
+     * @return Character data pointer.
+     */
+    constexpr const CharT* data() const noexcept { return this->ptr_; }
+
+    /**
+     * @brief Return a pointer to the mutable character data.
+     * @return Mutable character data pointer.
+     */
+    constexpr CharT* data() noexcept { return this->ptr_; }
+
+    /**
+     * @brief Return the character count.
+     * @return Size.
+     */
+    constexpr size_type size() const noexcept { return this->size_; }
+
+    /**
+     * @brief Return the character count.
+     * @return Length.
+     */
+    constexpr size_type length() const noexcept { return this->size_; }
+
+    /**
+     * @brief Return the allocated capacity.
+     * @return Capacity.
+     */
+    constexpr size_type capacity() const noexcept { return this->cap_; }
+
+    /**
+     * @brief Return the maximum possible size.
+     * @return Maximum size.
+     */
+    constexpr size_type max_size() const noexcept { return static_cast<size_type>(-1) / sizeof(CharT); }
+
+    /**
+     * @brief Test whether the string is empty.
+     * @return True when size is zero.
+     */
+    constexpr bool empty() const noexcept { return this->size_ == 0UL; }
+
+    /**
+     * @brief Return an iterator to the first character.
+     * @return Begin iterator.
+     */
+    constexpr iterator begin() noexcept { return this->ptr_; }
+
+    /**
+     * @brief Return a const iterator to the first character.
+     * @return Const begin iterator.
+     */
+    constexpr const_iterator begin() const noexcept { return this->ptr_; }
+
+    /**
+     * @brief Return a const iterator to the first character.
+     * @return Const begin iterator.
+     */
+    constexpr const_iterator cbegin() const noexcept { return this->ptr_; }
+
+    /**
+     * @brief Return an iterator past the last character.
+     * @return End iterator.
+     */
+    constexpr iterator end() noexcept { return this->ptr_ + this->size_; }
+
+    /**
+     * @brief Return a const iterator past the last character.
+     * @return Const end iterator.
+     */
+    constexpr const_iterator end() const noexcept { return this->ptr_ + this->size_; }
+
+    /**
+     * @brief Return a const iterator past the last character.
+     * @return Const end iterator.
+     */
+    constexpr const_iterator cend() const noexcept { return this->ptr_ + this->size_; }
+
+    /**
+     * @brief Return a reverse iterator to the last character.
+     * @return Reverse begin iterator.
+     */
+    constexpr reverse_iterator rbegin() noexcept { return this->ptr_ + this->size_ - 1UL; }
+
+    /**
+     * @brief Return a const reverse iterator to the last character.
+     * @return Const reverse begin iterator.
+     */
+    constexpr const_reverse_iterator rbegin() const noexcept { return this->ptr_ + this->size_ - 1UL; }
+
+    /**
+     * @brief Return a reverse iterator before the first character.
+     * @return Reverse end iterator.
+     */
+    constexpr reverse_iterator rend() noexcept { return this->ptr_ - 1UL; }
+
+    /**
+     * @brief Return a const reverse iterator before the first character.
+     * @return Const reverse end iterator.
+     */
+    constexpr const_reverse_iterator rend() const noexcept { return this->ptr_ - 1UL; }
+
+    /**
+     * @brief Reserve capacity for at least n characters.
+     * @param n Requested capacity.
+     */
+    constexpr void reserve(size_type n) { this->reserve_storage(n); }
+
+    /**
+     * @brief Shrink capacity to fit the current size.
+     */
+    constexpr void shrink_to_fit()
+    {
+        if (this->heap_ && this->cap_ > this->size_) {
+            CharT* nd = allocator_traits<Alloc>::allocate(this->alloc_, this->size_ + 1UL);
+            for (size_t i = 0UL; i <= this->size_; ++i) {
+                std::construct_at(nd + i, this->ptr_[i]);
+            }
+            allocator_traits<Alloc>::deallocate(this->alloc_, this->ptr_, this->cap_ + 1UL);
+            this->ptr_ = nd;
+            this->cap_ = this->size_;
+        }
+    }
+
+    /**
+     * @brief Remove all characters.
+     */
+    constexpr void clear() noexcept
+    {
+        this->size_ = 0UL;
+        this->ptr_[0] = static_cast<CharT>(0);
+    }
+
+    /**
+     * @brief Append a character, growing as needed.
      * @param ch Character to append.
      */
-    constexpr void push_back(char ch)
+    constexpr void push_back(CharT ch)
     {
-        size_t cur_size = (hdr_ == nullptr) ? 0UL : hdr_->size;
-        size_t cur_cap = (hdr_ == nullptr) ? 0UL : hdr_->capacity;
-        if (cur_size >= cur_cap) {
-            size_t next_cap = (cur_cap == 0UL) ? 15UL : (cur_cap * 2UL + 1UL);
-            this->reserve(next_cap);
-        }
-        if (hdr_ != nullptr && hdr_->size < hdr_->capacity) {
-            char* dst = std::__string_chars(hdr_);
-            dst[hdr_->size] = ch;
-            ++(hdr_->size);
-            dst[hdr_->size] = '\0';
-        }
+        this->reserve_storage(this->size_ + 1UL);
+        this->put(this->size_, ch);
+        this->set_size(this->size_ + 1UL);
     }
 
     /**
-     * @brief Remove the trailing character when non-empty.
+     * @brief Remove the last character.
      */
     constexpr void pop_back() noexcept
     {
-        if (hdr_ != nullptr && hdr_->size > 0UL) {
-            --(hdr_->size);
-            std::__string_chars(hdr_)[hdr_->size] = '\0';
+        if (this->size_ > 0UL) {
+            this->set_size(this->size_ - 1UL);
         }
     }
 
     /**
-     * @brief Append null-terminated C string s onto the end of this string.
-     * @param s Source null-terminated string.
-     * @return Reference to *this.
+     * @brief Append count characters from a buffer.
+     * @param s Source buffer.
+     * @param count Character count.
+     * @return This string.
      */
-    constexpr string& append(const char* s)
+    constexpr basic_string& append(const CharT* s, size_type count)
     {
-        size_t add_len = std::__str_len(s);
-        if (add_len == 0UL) {
-            return *this;
+        this->reserve_storage(this->size_ + count);
+        this->put_copy(this->size_, s, count);
+        this->set_size(this->size_ + count);
+        return *this;
+    }
+
+    /**
+     * @brief Append a null-terminated sequence.
+     * @param s Source sequence.
+     * @return This string.
+     */
+    constexpr basic_string& append(const CharT* s) { return append(s, Traits::length(s)); }
+
+    /**
+     * @brief Append count copies of a character.
+     * @param count Character count.
+     * @param ch Fill character.
+     * @return This string.
+     */
+    constexpr basic_string& append(size_type count, CharT ch)
+    {
+        this->reserve_storage(this->size_ + count);
+        for (size_t i = 0UL; i < count; ++i) {
+            this->put(this->size_ + i, ch);
         }
-        size_t cur_size = (hdr_ == nullptr) ? 0UL : hdr_->size;
-        size_t cur_cap = (hdr_ == nullptr) ? 0UL : hdr_->capacity;
-        size_t needed = cur_size + add_len;
-        if (needed > cur_cap) {
-            size_t next_cap = (cur_cap * 2UL > needed) ? (cur_cap * 2UL) : needed;
-            this->reserve(next_cap);
-        }
-        if (hdr_ != nullptr && hdr_->size + add_len <= hdr_->capacity) {
-            char* dst = std::__string_chars(hdr_);
-            std::__str_copy(dst + hdr_->size, s, add_len);
-            hdr_->size += add_len;
-            dst[hdr_->size] = '\0';
+        this->set_size(this->size_ + count);
+        return *this;
+    }
+
+    /**
+     * @brief Append a string.
+     * @param other Source string.
+     * @return This string.
+     */
+    constexpr basic_string& append(const basic_string& other) { return append(other.buf(), other.size_); }
+
+    /**
+     * @brief Append a view.
+     * @param v Source view.
+     * @return This string.
+     */
+    constexpr basic_string& append(basic_string_view<CharT, Traits> v) { return append(v.data(), v.size()); }
+
+    /**
+     * @brief Append a range (C++23 append_range).
+     * @tparam R Range type.
+     * @param r Source range.
+     * @return This string.
+     */
+    template <typename R>
+    constexpr basic_string& append_range(R&& r)
+    {
+        auto first = std::begin(r);
+        auto last = std::end(r);
+        for (; first != last; ++first) {
+            this->push_back(*first);
         }
         return *this;
     }
 
     /**
-     * @brief Append contents of another string onto *this.
-     * @param other Source string.
-     * @return Reference to *this.
+     * @brief Append a character.
+     * @param ch Character.
+     * @return This string.
      */
-    constexpr string& append(const string& other)
-    {
-        if (other.hdr_ == nullptr || other.hdr_->size == 0UL) {
-            return *this;
-        }
-        size_t add_len = other.hdr_->size;
-        size_t cur_size = (hdr_ == nullptr) ? 0UL : hdr_->size;
-        size_t cur_cap = (hdr_ == nullptr) ? 0UL : hdr_->capacity;
-        size_t needed = cur_size + add_len;
-        if (needed > cur_cap) {
-            size_t next_cap = (cur_cap * 2UL > needed) ? (cur_cap * 2UL) : needed;
-            this->reserve(next_cap);
-        }
-        if (hdr_ != nullptr && hdr_->size + add_len <= hdr_->capacity) {
-            char* dst = std::__string_chars(hdr_);
-            std::__str_copy(dst + hdr_->size, std::__string_chars_const(other.hdr_), add_len);
-            hdr_->size += add_len;
-            dst[hdr_->size] = '\0';
-        }
-        return *this;
-    }
-
-    /**
-     * @brief Append null-terminated C string s via += operator.
-     * @param s Source C string.
-     * @return Reference to *this.
-     */
-    constexpr string& operator+=(const char* s)
-    {
-        return this->append(s);
-    }
-
-    /**
-     * @brief Append another string via += operator.
-     * @param other Source string.
-     * @return Reference to *this.
-     */
-    constexpr string& operator+=(const string& other)
-    {
-        return this->append(other);
-    }
-
-    /**
-     * @brief Append a single character via += operator.
-     * @param ch Character to append.
-     * @return Reference to *this.
-     */
-    constexpr string& operator+=(char ch)
+    constexpr basic_string& operator+=(CharT ch)
     {
         this->push_back(ch);
         return *this;
     }
 
     /**
-     * @brief Reset length to zero while keeping allocated storage.
+     * @brief Append a sequence.
+     * @param s Sequence.
+     * @return This string.
      */
-    constexpr void clear() noexcept
+    constexpr basic_string& operator+=(const CharT* s) { return this->append(s); }
+
+    /**
+     * @brief Append a string.
+     * @param other String.
+     * @return This string.
+     */
+    constexpr basic_string& operator+=(const basic_string& other) { return this->append(other); }
+
+    /**
+     * @brief Append a view.
+     * @param v View.
+     * @return This string.
+     */
+    constexpr basic_string& operator+=(basic_string_view<CharT, Traits> v) { return this->append(v); }
+
+    /**
+     * @brief Insert count characters from a buffer at a position.
+     * @param pos Insertion position.
+     * @param s Source buffer.
+     * @param count Character count.
+     * @return This string.
+     */
+    constexpr basic_string& insert(size_type pos, const CharT* s, size_type count)
     {
-        if (hdr_ != nullptr) {
-            hdr_->size = 0UL;
-            std::__string_chars(hdr_)[0] = '\0';
+        if (pos > this->size_) {
+            pos = this->size_;
         }
+        this->reserve_storage(this->size_ + count);
+        Traits::move(this->ptr_ + pos + count, this->ptr_ + pos, this->size_ - pos);
+        this->put_copy(pos, s, count);
+        this->set_size(this->size_ + count);
+        return *this;
     }
 
     /**
-     * @brief Return active byte length excluding null terminator.
-     * @return Byte count.
+     * @brief Insert a null-terminated sequence at a position.
+     * @param pos Insertion position.
+     * @param s Source sequence.
+     * @return This string.
      */
-    constexpr size_t size() const noexcept
-    {
-        return (hdr_ == nullptr) ? 0UL : hdr_->size;
-    }
+    constexpr basic_string& insert(size_type pos, const CharT* s) { return insert(pos, s, Traits::length(s)); }
 
     /**
-     * @brief Return active byte length excluding null terminator.
-     * @return Byte count.
+     * @brief Insert count copies of a character at a position.
+     * @param pos Insertion position.
+     * @param count Character count.
+     * @param ch Fill character.
+     * @return This string.
      */
-    constexpr size_t length() const noexcept
+    constexpr basic_string& insert(size_type pos, size_type count, CharT ch)
     {
-        return (hdr_ == nullptr) ? 0UL : hdr_->size;
-    }
-
-    /**
-     * @brief Return current allocated character capacity.
-     * @return Capacity excluding trailing NUL slot.
-     */
-    constexpr size_t capacity() const noexcept
-    {
-        return (hdr_ == nullptr) ? 0UL : hdr_->capacity;
-    }
-
-    /**
-     * @brief Check whether this string has length zero.
-     * @return True when size() == 0.
-     */
-    constexpr bool empty() const noexcept
-    {
-        return hdr_ == nullptr || hdr_->size == 0UL;
-    }
-
-    /**
-     * @brief Return a null-terminated const C string pointer.
-     * @return Pointer to character data or "" when unallocated.
-     */
-    constexpr const char* c_str() const noexcept
-    {
-        if (hdr_ == nullptr) {
-            return "";
+        if (pos > this->size_) {
+            pos = this->size_;
         }
-        return std::__string_chars_const(hdr_);
-    }
-
-    /**
-     * @brief Return a const pointer to underlying character data.
-     * @return Pointer to character data or "".
-     */
-    constexpr const char* data() const noexcept
-    {
-        if (hdr_ == nullptr) {
-            return "";
+        this->reserve_storage(this->size_ + count);
+        Traits::move(this->ptr_ + pos + count, this->ptr_ + pos, this->size_ - pos);
+        for (size_t i = 0UL; i < count; ++i) {
+            this->put(pos + i, ch);
         }
-        return std::__string_chars_const(hdr_);
+        this->set_size(this->size_ + count);
+        return *this;
     }
 
     /**
-     * @brief Access mutable character at index idx.
-     * @param idx Zero-based byte offset.
-     * @return Mutable reference to character.
+     * @brief Insert a string at a position.
+     * @param pos Insertion position.
+     * @param other Source string.
+     * @return This string.
      */
-    constexpr char& operator[](size_t idx) noexcept
-    {
-        return std::__string_chars(hdr_)[idx];
-    }
+    constexpr basic_string& insert(size_type pos, const basic_string& other) { return insert(pos, other.buf(), other.size_); }
 
     /**
-     * @brief Access const character at index idx.
-     * @param idx Zero-based byte offset.
-     * @return Const reference to character.
+     * @brief Insert a view at a position.
+     * @param pos Insertion position.
+     * @param v Source view.
+     * @return This string.
      */
-    constexpr const char& operator[](size_t idx) const noexcept
-    {
-        return std::__string_chars_const(hdr_)[idx];
-    }
+    constexpr basic_string& insert(size_type pos, basic_string_view<CharT, Traits> v) { return insert(pos, v.data(), v.size()); }
 
     /**
-     * @brief Access mutable reference to the first character.
-     * @return Mutable reference to first character.
+     * @brief Insert a range at a position (C++23 insert_range).
+     * @tparam R Range type.
+     * @param pos Insertion position.
+     * @param r Source range.
+     * @return This string.
      */
-    constexpr char& front() noexcept
+    template <typename R>
+    constexpr basic_string& insert_range(size_type pos, R&& r)
     {
-        return std::__string_chars(hdr_)[0UL];
-    }
-
-    /**
-     * @brief Access const reference to the first character.
-     * @return Const reference to first character.
-     */
-    constexpr const char& front() const noexcept
-    {
-        return std::__string_chars_const(hdr_)[0UL];
-    }
-
-    /**
-     * @brief Access mutable reference to the last character.
-     * @return Mutable reference to last character.
-     */
-    constexpr char& back() noexcept
-    {
-        return std::__string_chars(hdr_)[hdr_->size - 1UL];
-    }
-
-    /**
-     * @brief Access const reference to the last character.
-     * @return Const reference to last character.
-     */
-    constexpr const char& back() const noexcept
-    {
-        return std::__string_chars_const(hdr_)[hdr_->size - 1UL];
-    }
-
-    /**
-     * @brief Return mutable iterator to the beginning of the string.
-     * @return Pointer to first character or nullptr if unallocated.
-     */
-    constexpr char* begin() noexcept
-    {
-        if (hdr_ == nullptr) {
-            return nullptr;
+        if (pos > this->size_) {
+            pos = this->size_;
         }
-        return std::__string_chars(hdr_);
+        auto first = std::begin(r);
+        auto last = std::end(r);
+        for (; first != last; ++first) {
+            this->insert(pos, 1UL, static_cast<CharT>(*first));
+            ++pos;
+        }
+        return *this;
     }
 
     /**
-     * @brief Return const iterator to the beginning of the string.
-     * @return Const pointer to first character or nullptr if unallocated.
+     * @brief Erase a range of characters.
+     * @param pos Start position.
+     * @param count Character count.
+     * @return This string.
      */
-    constexpr const char* begin() const noexcept
+    constexpr basic_string& erase(size_type pos = 0UL, size_type count = npos)
     {
-        if (hdr_ == nullptr) {
-            return nullptr;
+        if (pos > this->size_) {
+            pos = this->size_;
         }
-        return std::__string_chars_const(hdr_);
+        size_type n = this->size_ - pos;
+        if (count < n) {
+            n = count;
+        }
+        Traits::move(this->ptr_ + pos, this->ptr_ + pos + n, this->size_ - pos - n);
+        this->set_size(this->size_ - n);
+        return *this;
     }
 
     /**
-     * @brief Return mutable iterator one past the last character.
-     * @return Pointer past end of string or nullptr if unallocated.
+     * @brief Replace a range with characters from a buffer.
+     * @param pos Start position.
+     * @param count Character count to replace.
+     * @param s Source buffer.
+     * @param scount Source character count.
+     * @return This string.
      */
-    constexpr char* end() noexcept
+    constexpr basic_string& replace(size_type pos, size_type count, const CharT* s, size_type scount)
     {
-        if (hdr_ == nullptr) {
-            return nullptr;
+        if (pos > this->size_) {
+            pos = this->size_;
         }
-        return std::__string_chars(hdr_) + hdr_->size;
+        size_type n = this->size_ - pos;
+        if (count < n) {
+            n = count;
+        }
+        size_type new_size = this->size_ - n + scount;
+        this->reserve_storage(new_size);
+        Traits::move(this->ptr_ + pos + scount, this->ptr_ + pos + n, this->size_ - pos - n);
+        this->put_copy(pos, s, scount);
+        this->set_size(new_size);
+        return *this;
     }
 
     /**
-     * @brief Return const iterator one past the last character.
-     * @return Const pointer past end of string or nullptr if unallocated.
+     * @brief Replace a range with a null-terminated sequence.
+     * @param pos Start position.
+     * @param count Character count to replace.
+     * @param s Source sequence.
+     * @return This string.
      */
-    constexpr const char* end() const noexcept
+    constexpr basic_string& replace(size_type pos, size_type count, const CharT* s)
     {
-        if (hdr_ == nullptr) {
-            return nullptr;
-        }
-        return std::__string_chars_const(hdr_) + hdr_->size;
+        return this->replace(pos, count, s, Traits::length(s));
     }
 
     /**
-     * @brief Locate first occurrence of character ch from offset pos.
-     * @param ch Character to locate.
-     * @param pos Starting byte index.
-     * @return Zero-based index, or npos when absent.
+     * @brief Replace a range with count copies of a character.
+     * @param pos Start position.
+     * @param count Character count to replace.
+     * @param ch Fill character.
+     * @param n Replacement count.
+     * @return This string.
      */
-    constexpr size_t find(char ch, size_t pos) const noexcept
+    constexpr basic_string& replace(size_type pos, size_type count, size_type n, CharT ch)
     {
-        if (hdr_ == nullptr) {
-            return npos;
+        if (pos > this->size_) {
+            pos = this->size_;
         }
-        const char* chars = std::__string_chars_const(hdr_);
-        for (size_t i = pos; i < hdr_->size; ++i) {
-            if (chars[i] == ch) {
-                return i;
+        size_type old = this->size_ - pos;
+        if (count < old) {
+            old = count;
+        }
+        size_type new_size = this->size_ - old + n;
+        this->reserve_storage(new_size);
+        Traits::move(this->ptr_ + pos + n, this->ptr_ + pos + old, this->size_ - pos - old);
+        for (size_t i = 0UL; i < n; ++i) {
+            this->put(pos + i, ch);
+        }
+        this->set_size(new_size);
+        return *this;
+    }
+
+    /**
+     * @brief Replace a range with a string.
+     * @param pos Start position.
+     * @param count Character count to replace.
+     * @param other Source string.
+     * @return This string.
+     */
+    constexpr basic_string& replace(size_type pos, size_type count, const basic_string& other)
+    {
+        return this->replace(pos, count, other.buf(), other.size_);
+    }
+
+    /**
+     * @brief Replace a range with a view (C++23 replace_with_range).
+     * @tparam R Range type.
+     * @param pos Start position.
+     * @param count Character count to replace.
+     * @param r Source range.
+     * @return This string.
+     */
+    template <typename R>
+    constexpr basic_string& replace_with_range(size_type pos, size_type count, R&& r)
+    {
+        if (pos > this->size_) {
+            pos = this->size_;
+        }
+        size_type old = this->size_ - pos;
+        if (count < old) {
+            old = count;
+        }
+        this->erase(pos, old);
+        this->insert_range(pos, r);
+        return *this;
+    }
+
+    /**
+     * @brief Return a substring copy.
+     * @param pos Start position.
+     * @param count Character count.
+     * @return The substring.
+     */
+    constexpr basic_string substr(size_type pos = 0UL, size_type count = npos) const
+    {
+        if (pos > this->size_) {
+            pos = this->size_;
+        }
+        size_type n = this->size_ - pos;
+        if (count < n) {
+            n = count;
+        }
+        return basic_string(this->ptr_ + pos, n);
+    }
+
+    /**
+     * @brief Copy characters into a buffer.
+     * @param dst Destination buffer.
+     * @param count Character count.
+     * @param pos Start position.
+     * @return Number of characters copied.
+     */
+    constexpr size_type copy(CharT* dst, size_type count, size_type pos = 0UL) const
+    {
+        if (pos > this->size_) {
+            pos = this->size_;
+        }
+        size_type n = this->size_ - pos;
+        if (count < n) {
+            n = count;
+        }
+        Traits::copy(dst, this->ptr_ + pos, n);
+        return n;
+    }
+
+    /**
+     * @brief Resize the string, filling new characters with ch.
+     * @param n New size.
+     * @param ch Fill character.
+     */
+    constexpr void resize(size_type n, CharT ch = static_cast<CharT>(0))
+    {
+        if (n < this->size_) {
+            this->set_size(n);
+        } else if (n > this->size_) {
+            this->reserve_storage(n);
+            for (size_t i = this->size_; i < n; ++i) {
+                this->put(i, ch);
             }
+            this->set_size(n);
         }
-        return npos;
     }
 
     /**
-     * @brief Locate first occurrence of character ch starting at index 0.
-     * @param ch Character to locate.
-     * @return Zero-based index, or npos when absent.
+     * @brief Resize with overwrite operation (C++23 resize_and_overwrite).
+     * @tparam Op Operation callable receiving (CharT* buffer, size_type new_size).
+     * @param n New size.
+     * @param op Operation returning the final size.
      */
-    constexpr size_t find(char ch) const noexcept
+    template <typename Op>
+    constexpr void resize_and_overwrite(size_type n, Op op)
     {
-        if (hdr_ == nullptr) {
-            return npos;
+        this->reserve_storage(n);
+        size_type final_size = static_cast<size_type>(op(this->ptr_, n));
+        if (final_size > n) {
+            final_size = n;
         }
-        const char* chars = std::__string_chars_const(hdr_);
-        for (size_t i = 0UL; i < hdr_->size; ++i) {
-            if (chars[i] == ch) {
-                return i;
-            }
-        }
-        return npos;
+        this->set_size(final_size);
     }
 
     /**
-     * @brief Return a substring starting at pos with at most count characters.
-     * @param pos Starting byte offset.
-     * @param count Requested character length.
-     * @return Newly allocated std::string slice.
+     * @brief Swap contents with another string.
+     * @param other Other string.
      */
-    constexpr string substr(size_t pos, size_t count) const
+    constexpr void swap(basic_string& other) noexcept
     {
-        if (hdr_ == nullptr || pos >= hdr_->size) {
-            return string();
-        }
-        size_t avail = hdr_->size - pos;
-        size_t take = (count < avail) ? count : avail;
-        return string(std::__string_chars_const(hdr_) + pos, take);
+        basic_string tmp(static_cast<basic_string&&>(*this));
+        *this = static_cast<basic_string&&>(other);
+        other = static_cast<basic_string&&>(tmp);
     }
 
     /**
-     * @brief Return suffix substring starting at pos to end of string.
-     * @param pos Starting byte offset.
-     * @return Newly allocated std::string slice.
+     * @brief Compare with another string.
+     * @param other Other string.
+     * @return Negative/zero/positive ordering result.
      */
-    constexpr string substr(size_t pos) const
+    constexpr int compare(const basic_string& other) const noexcept
     {
-        if (hdr_ == nullptr || pos >= hdr_->size) {
-            return string();
-        }
-        return string(std::__string_chars_const(hdr_) + pos, hdr_->size - pos);
+        return this->compare(basic_string_view<CharT, Traits>(other.buf(), other.size_));
     }
 
     /**
-     * @brief Exchange contents and handle ownership with other string.
-     * @param other Partner string.
+     * @brief Compare with a view.
+     * @param v Other view.
+     * @return Negative/zero/positive ordering result.
      */
-    constexpr void swap(string& other) noexcept
+    constexpr int compare(basic_string_view<CharT, Traits> v) const noexcept
     {
-        std::swap(hdr_, other.hdr_);
+        size_type n = this->size_ < v.size() ? this->size_ : v.size();
+        int c = Traits::compare(this->buf(), v.data(), n);
+        if (c != 0) {
+            return c;
+        }
+        if (this->size_ < v.size()) {
+            return -1;
+        }
+        if (v.size() < this->size_) {
+            return 1;
+        }
+        return 0;
     }
 
     /**
-     * @brief Compare two strings for exact byte-for-byte equality.
-     * @param rhs Right-hand string.
-     * @return True when lengths and contents match.
+     * @brief Compare a sub-range with another string.
+     * @param pos Start position.
+     * @param count Character count.
+     * @param other Other string.
+     * @return Negative/zero/positive ordering result.
      */
-    constexpr bool operator==(const string& rhs) const noexcept
+    constexpr int compare(size_type pos, size_type count, const basic_string& other) const
     {
-        size_t lsz = (hdr_ == nullptr) ? 0UL : hdr_->size;
-        size_t rsz = (rhs.hdr_ == nullptr) ? 0UL : rhs.hdr_->size;
-        if (lsz != rsz) {
-            return false;
-        }
-        if (lsz == 0UL) {
-            return true;
-        }
-        return std::__str_eq(std::__string_chars_const(hdr_), std::__string_chars_const(rhs.hdr_), lsz);
+        return this->substr(pos, count).compare(other);
     }
 
     /**
-     * @brief Compare two strings for inequality.
-     * @param rhs Right-hand string.
-     * @return True when lengths or contents differ.
+     * @brief Compare a sub-range with a view.
+     * @param pos Start position.
+     * @param count Character count.
+     * @param v Other view.
+     * @return Negative/zero/positive ordering result.
      */
-    constexpr bool operator!=(const string& rhs) const noexcept
+    constexpr int compare(size_type pos, size_type count, basic_string_view<CharT, Traits> v) const
     {
-        return !(*this == rhs);
+        return this->substr(pos, count).compare(v);
     }
 
     /**
-     * @brief Compare this string against a null-terminated C string.
-     * @param rhs Null-terminated C string.
-     * @return True when bytes match identically.
+     * @brief Find the first occurrence of a view.
+     * @param v Sequence to find.
+     * @param pos Start position.
+     * @return Match position, or this->npos.
      */
-    constexpr bool operator==(const char* rhs) const noexcept
+    constexpr size_type find(basic_string_view<CharT, Traits> v, size_type pos = 0UL) const noexcept
     {
-        size_t lsz = (hdr_ == nullptr) ? 0UL : hdr_->size;
-        size_t rlen = std::__str_len(rhs);
-        if (lsz != rlen) {
-            return false;
-        }
-        if (lsz == 0UL) {
-            return true;
-        }
-        return std::__str_eq(std::__string_chars_const(hdr_), rhs, lsz);
+        return basic_string_view<CharT, Traits>(this->buf(), this->size_).find(v, pos);
     }
 
     /**
-     * @brief Compare this string for inequality against a C string.
-     * @param rhs Null-terminated C string.
-     * @return True when lengths or bytes differ.
+     * @brief Find the first occurrence of a character.
+     * @param ch Character to find.
+     * @param pos Start position.
+     * @return Match position, or this->npos.
      */
-    constexpr bool operator!=(const char* rhs) const noexcept
+    constexpr size_type find(CharT ch, size_type pos = 0UL) const noexcept
     {
-        return !(*this == rhs);
+        return basic_string_view<CharT, Traits>(this->buf(), this->size_).find(ch, pos);
     }
 
-private:
-    __string_hdr* hdr_; ///< Heap header + character storage pointer (8 bytes total).
+    /**
+     * @brief Find the first occurrence of a null-terminated sequence.
+     * @param s Sequence to find.
+     * @param pos Start position.
+     * @return Match position, or this->npos.
+     */
+    constexpr size_type find(const CharT* s, size_type pos = 0UL) const noexcept
+    {
+        return basic_string_view<CharT, Traits>(this->buf(), this->size_).find(s, pos);
+    }
+
+    /**
+     * @brief Find the last occurrence of a view.
+     * @param v Sequence to find.
+     * @param pos Start position.
+     * @return Match position, or this->npos.
+     */
+    constexpr size_type rfind(basic_string_view<CharT, Traits> v, size_type pos = npos) const noexcept
+    {
+        return basic_string_view<CharT, Traits>(this->buf(), this->size_).rfind(v, pos);
+    }
+
+    /**
+     * @brief Find the last occurrence of a character.
+     * @param ch Character to find.
+     * @param pos Start position.
+     * @return Match position, or this->npos.
+     */
+    constexpr size_type rfind(CharT ch, size_type pos = npos) const noexcept
+    {
+        return basic_string_view<CharT, Traits>(this->buf(), this->size_).rfind(ch, pos);
+    }
+
+    /**
+     * @brief Find the last occurrence of a null-terminated sequence.
+     * @param s Sequence to find.
+     * @param pos Start position.
+     * @return Match position, or this->npos.
+     */
+    constexpr size_type rfind(const CharT* s, size_type pos = npos) const noexcept
+    {
+        return basic_string_view<CharT, Traits>(this->buf(), this->size_).rfind(s, pos);
+    }
+
+    /**
+     * @brief Find the first character equal to any in a set.
+     * @param v Character set view.
+     * @param pos Start position.
+     * @return Match position, or this->npos.
+     */
+    constexpr size_type find_first_of(basic_string_view<CharT, Traits> v, size_type pos = 0UL) const noexcept
+    {
+        return basic_string_view<CharT, Traits>(this->buf(), this->size_).find_first_of(v, pos);
+    }
+
+    /**
+     * @brief Find the first character equal to a given character.
+     * @param ch Character to find.
+     * @param pos Start position.
+     * @return Match position, or this->npos.
+     */
+    constexpr size_type find_first_of(CharT ch, size_type pos = 0UL) const noexcept
+    {
+        return this->find(ch, pos);
+    }
+
+    /**
+     * @brief Find the first character not in a set.
+     * @param v Character set view.
+     * @param pos Start position.
+     * @return Match position, or this->npos.
+     */
+    constexpr size_type find_first_not_of(basic_string_view<CharT, Traits> v, size_type pos = 0UL) const noexcept
+    {
+        return basic_string_view<CharT, Traits>(this->buf(), this->size_).find_first_not_of(v, pos);
+    }
+
+    /**
+     * @brief Find the first character not equal to a given character.
+     * @param ch Character to avoid.
+     * @param pos Start position.
+     * @return Match position, or this->npos.
+     */
+    constexpr size_type find_first_not_of(CharT ch, size_type pos = 0UL) const noexcept
+    {
+        return basic_string_view<CharT, Traits>(this->buf(), this->size_).find_first_not_of(ch, pos);
+    }
+
+    /**
+     * @brief Find the last character not in a set.
+     * @param v Character set view.
+     * @param pos Start position.
+     * @return Match position, or this->npos.
+     */
+    constexpr size_type find_last_not_of(basic_string_view<CharT, Traits> v, size_type pos = npos) const noexcept
+    {
+        return basic_string_view<CharT, Traits>(this->buf(), this->size_).find_last_not_of(v, pos);
+    }
+
+    /**
+     * @brief Test whether the string starts with a character.
+     * @param ch Prefix character.
+     * @return True when the first character matches.
+     */
+    constexpr bool starts_with(CharT ch) const noexcept
+    {
+        return basic_string_view<CharT, Traits>(this->buf(), this->size_).starts_with(ch);
+    }
+
+    /**
+     * @brief Test whether the string starts with a view.
+     * @param v Prefix sequence.
+     * @return True when the string begins with v.
+     */
+    constexpr bool starts_with(basic_string_view<CharT, Traits> v) const noexcept
+    {
+        return basic_string_view<CharT, Traits>(this->buf(), this->size_).starts_with(v);
+    }
+
+    /**
+     * @brief Test whether the string ends with a character.
+     * @param ch Suffix character.
+     * @return True when the last character matches.
+     */
+    constexpr bool ends_with(CharT ch) const noexcept
+    {
+        return basic_string_view<CharT, Traits>(this->buf(), this->size_).ends_with(ch);
+    }
+
+    /**
+     * @brief Test whether the string ends with a view.
+     * @param v Suffix sequence.
+     * @return True when the string ends with v.
+     */
+    constexpr bool ends_with(basic_string_view<CharT, Traits> v) const noexcept
+    {
+        return basic_string_view<CharT, Traits>(this->buf(), this->size_).ends_with(v);
+    }
+
+    /**
+     * @brief Test whether the string contains a character.
+     * @param ch Character to find.
+     * @return True when present.
+     */
+    constexpr bool contains(CharT ch) const noexcept
+    {
+        return this->find(ch) != this->npos;
+    }
+
+    /**
+     * @brief Test whether the string contains a view.
+     * @param v Sequence to find.
+     * @return True when present.
+     */
+    constexpr bool contains(basic_string_view<CharT, Traits> v) const noexcept
+    {
+        return this->find(v) != this->npos;
+    }
+
+    /**
+     * @brief Convert to a string view.
+     * @return View of the contents.
+     */
+    constexpr operator basic_string_view<CharT, Traits>() const noexcept
+    {
+        return basic_string_view<CharT, Traits>(this->ptr_, this->size_);
+    }
+
+    /**
+     * @brief Compare two strings for equality.
+     * @param other Other string.
+     * @return True when equal.
+     */
+    constexpr bool operator==(const basic_string& other) const noexcept
+    {
+        return this->size_ == other.size_ && Traits::compare(this->buf(), other.buf(), this->size_) == 0;
+    }
+
+#if !defined(__POSIXCC__)
+    /**
+     * @brief Three-way compare two strings lexicographically.
+     * @param other Other string.
+     * @return Ordering of this string vs other.
+     */
+    constexpr auto operator<=>(const basic_string& other) const noexcept
+    {
+        int c = this->compare(other);
+        if (c < 0) {
+            return strong_ordering::less;
+        }
+        if (c > 0) {
+            return strong_ordering::greater;
+        }
+        return strong_ordering::equal;
+    }
+#endif
 };
+
+// [gap G5-044] posixcc mis-instantiates `char_traits<char>` used as a template argument; aliases host-only.
+#if !defined(__POSIXCC__)
+/// Narrow dynamic string type.
+using string = basic_string<char, char_traits<char>, allocator<char>>;
+/// Wide dynamic string type.
+using wstring = basic_string<wchar_t, char_traits<wchar_t>, allocator<wchar_t>>;
+/// UTF-8 dynamic string type.
+using u8string = basic_string<char8_t, char_traits<char8_t>, allocator<char8_t>>;
+/// UTF-16 dynamic string type.
+using u16string = basic_string<char16_t, char_traits<char16_t>, allocator<char16_t>>;
+/// UTF-32 dynamic string type.
+using u32string = basic_string<char32_t, char_traits<char32_t>, allocator<char32_t>>;
+
+/**
+ * @brief Return the null-terminated data of a string (used by <stdexcept>).
+ * @tparam CharT Character type.
+ * @tparam Traits Character traits.
+ * @tparam Alloc Allocator type.
+ * @param s String reference.
+ * @return Pointer to null-terminated character data.
+ */
+template <typename CharT, typename Traits, typename Alloc>
+inline const CharT* __string_c_str(const basic_string<CharT, Traits, Alloc>& s)
+{
+    return s.c_str();
+}
+
+/**
+ * @brief Concatenate two strings.
+ * @param a First string.
+ * @param b Second string.
+ * @return The concatenation.
+ */
+constexpr string operator+(const string& a, const string& b)
+{
+    string r(a);
+    r.append(b);
+    return r;
+}
+
+/**
+ * @brief Concatenate a string and a C string.
+ * @param a String.
+ * @param b C string.
+ * @return The concatenation.
+ */
+constexpr string operator+(const string& a, const char* b)
+{
+    string r(a);
+    r.append(b);
+    return r;
+}
+
+/**
+ * @brief Concatenate a C string and a string.
+ * @param a C string.
+ * @param b String.
+ * @return The concatenation.
+ */
+constexpr string operator+(const char* a, const string& b)
+{
+    string r(a);
+    r.append(b);
+    return r;
+}
+
+/**
+ * @brief Concatenate a string and a character.
+ * @param a String.
+ * @param ch Character.
+ * @return The concatenation.
+ */
+constexpr string operator+(const string& a, char ch)
+{
+    string r(a);
+    r.push_back(ch);
+    return r;
+}
+
+/**
+ * @brief Concatenate a character and a string.
+ * @param ch Character.
+ * @param b String.
+ * @return The concatenation.
+ */
+constexpr string operator+(char ch, const string& b)
+{
+    string r(1UL, ch);
+    r.append(b);
+    return r;
+}
+
+/**
+ * @brief Swap two strings.
+ * @param a First string.
+ * @param b Second string.
+ */
+constexpr void swap(string& a, string& b) noexcept { a.swap(b); }
+
+/**
+ * @brief Erase all characters matching a predicate from a string.
+ * @tparam Pred Predicate type.
+ * @param s String to modify.
+ * @param pred Predicate: true for characters to erase.
+ * @return Number of characters erased.
+ */
+template <typename Pred>
+constexpr string::size_type erase(string& s, Pred pred)
+{
+    string::size_type old = s.size();
+    string r;
+    for (char c : s) {
+        if (!pred(c)) {
+            r.push_back(c);
+        }
+    }
+    s = r;
+    return old - s.size();
+}
+
+/**
+ * @brief Erase all occurrences of a character from a string.
+ * @param s String to modify.
+ * @param ch Character to erase.
+ * @return Number of characters erased.
+ */
+constexpr string::size_type erase(string& s, char ch)
+{
+    string::size_type n = 0UL;
+    string r;
+    for (char c : s) {
+        if (c == ch) {
+            ++n;
+        } else {
+            r.push_back(c);
+        }
+    }
+    s = r;
+    return n;
+}
+
+/**
+ * @brief Erase characters matching a predicate (erase_if overload).
+ * @tparam Pred Predicate type.
+ * @param s String to modify.
+ * @param pred Predicate.
+ */
+template <typename Pred>
+constexpr void erase_if(string& s, Pred pred)
+{
+    erase(s, pred);
+}
+
+// [gap G5-046] posixcc rejects constexpr forward declarations ("identifier already exists"); host-only.
+#if !defined(__POSIXCC__)
+constexpr long stol(const string& str, size_t* idx, int base);
+constexpr double stod(const string& str, size_t* idx);
+constexpr string to_string(long long v);
+constexpr string to_string(unsigned long long v);
+constexpr string to_string(double v);
+#endif
+
+/**
+ * @brief Parse an integer from a string prefix.
+ * @param str Source string.
+ * @param idx Optional output: index of first unparsed character.
+ * @param base Numeric base (2..36).
+ * @return Parsed value.
+ */
+constexpr int stoi(const string& str, size_t* idx = nullptr, int base = 10)
+{
+    return static_cast<int>(stol(str, idx, base));
+}
+
+/**
+ * @brief Parse a long from a string prefix.
+ * @param str Source string.
+ * @param idx Optional output: index of first unparsed character.
+ * @param base Numeric base (2..36).
+ * @return Parsed value.
+ */
+constexpr long stol(const string& str, size_t* idx = nullptr, int base = 10)
+{
+    const char* s = str.c_str();
+    size_t i = 0UL;
+    while (s[i] == ' ' || s[i] == '\t' || s[i] == '\n') {
+        ++i;
+    }
+    bool neg = false;
+    if (s[i] == '-') {
+        neg = true;
+        ++i;
+    } else if (s[i] == '+') {
+        ++i;
+    }
+    long v = 0L;
+    bool any = false;
+    for (; s[i] != '\0'; ++i) {
+        char c = s[i];
+        int d = -1;
+        if (c >= '0' && c <= '9') {
+            d = c - '0';
+        } else if (c >= 'a' && c <= 'z') {
+            d = c - 'a' + 10;
+        } else if (c >= 'A' && c <= 'Z') {
+            d = c - 'A' + 10;
+        }
+        if (d < 0 || d >= base) {
+            break;
+        }
+        v = v * base + d;
+        any = true;
+    }
+    if (!any) {
+        if (idx != nullptr) {
+            *idx = 0UL;
+        }
+        throw invalid_argument("stol");
+    }
+    if (idx != nullptr) {
+        *idx = i;
+    }
+    return neg ? -v : v;
+}
+
+/**
+ * @brief Parse a long long from a string prefix.
+ * @param str Source string.
+ * @param idx Optional output: index of first unparsed character.
+ * @param base Numeric base (2..36).
+ * @return Parsed value.
+ */
+constexpr long long stoll(const string& str, size_t* idx = nullptr, int base = 10)
+{
+    return static_cast<long long>(stol(str, idx, base));
+}
+
+/**
+ * @brief Parse an unsigned long from a string prefix.
+ * @param str Source string.
+ * @param idx Optional output: index of first unparsed character.
+ * @param base Numeric base (2..36).
+ * @return Parsed value.
+ */
+constexpr unsigned long stoul(const string& str, size_t* idx = nullptr, int base = 10)
+{
+    return static_cast<unsigned long>(stol(str, idx, base));
+}
+
+/**
+ * @brief Parse an unsigned long long from a string prefix.
+ * @param str Source string.
+ * @param idx Optional output: index of first unparsed character.
+ * @param base Numeric base (2..36).
+ * @return Parsed value.
+ */
+constexpr unsigned long long stoull(const string& str, size_t* idx = nullptr, int base = 10)
+{
+    return static_cast<unsigned long long>(stol(str, idx, base));
+}
+
+/**
+ * @brief Parse a float from a string prefix.
+ * @param str Source string.
+ * @param idx Optional output: index of first unparsed character.
+ * @return Parsed value.
+ */
+constexpr float stof(const string& str, size_t* idx = nullptr)
+{
+    return static_cast<float>(stod(str, idx));
+}
+
+/**
+ * @brief Parse a double from a string prefix.
+ * @param str Source string.
+ * @param idx Optional output: index of first unparsed character.
+ * @return Parsed value.
+ */
+constexpr double stod(const string& str, size_t* idx = nullptr)
+{
+    const char* s = str.c_str();
+    size_t i = 0UL;
+    while (s[i] == ' ' || s[i] == '\t' || s[i] == '\n') {
+        ++i;
+    }
+    bool neg = false;
+    if (s[i] == '-') {
+        neg = true;
+        ++i;
+    } else if (s[i] == '+') {
+        ++i;
+    }
+    double v = 0.0;
+    bool any = false;
+    for (; s[i] >= '0' && s[i] <= '9'; ++i) {
+        v = v * 10.0 + static_cast<double>(s[i] - '0');
+        any = true;
+    }
+    if (s[i] == '.') {
+        ++i;
+        double frac = 0.1;
+        for (; s[i] >= '0' && s[i] <= '9'; ++i) {
+            v += static_cast<double>(s[i] - '0') * frac;
+            frac *= 0.1;
+            any = true;
+        }
+    }
+    if (!any) {
+        if (idx != nullptr) {
+            *idx = 0UL;
+        }
+        throw invalid_argument("stod");
+    }
+    if (idx != nullptr) {
+        *idx = i;
+    }
+    return neg ? -v : v;
+}
+
+/**
+ * @brief Parse a long double from a string prefix.
+ * @param str Source string.
+ * @param idx Optional output: index of first unparsed character.
+ * @return Parsed value.
+ */
+constexpr long double stold(const string& str, size_t* idx = nullptr)
+{
+    return static_cast<long double>(stod(str, idx));
+}
+
+namespace __detail_to_string {
+
+    /**
+     * @brief Format an unsigned integer into a buffer (reversed digits).
+     * @param v Value.
+     * @param buf Output buffer.
+     * @return Digit count.
+     */
+    constexpr size_t fmt_u64(unsigned long long v, char* buf)
+    {
+        size_t n = 0UL;
+        do {
+            buf[n] = static_cast<char>('0' + (v % 10ULL));
+            ++n;
+            v /= 10ULL;
+        } while (v != 0ULL);
+        return n;
+    }
+
+} // namespace __detail_to_string
+
+/**
+ * @brief Convert a long long to a string.
+ * @param v Value.
+ * @return Decimal string.
+ */
+constexpr string to_string(long long v)
+{
+    char buf[24];
+    bool neg = v < 0;
+    unsigned long long u = neg ? static_cast<unsigned long long>(-v) : static_cast<unsigned long long>(v);
+    size_t n = __detail_to_string::fmt_u64(u, buf);
+    string r;
+    if (neg) {
+        r.push_back('-');
+    }
+    for (size_t i = n; i > 0UL; --i) {
+        r.push_back(buf[i - 1UL]);
+    }
+    return r;
+}
+
+/**
+ * @brief Convert an unsigned long long to a string.
+ * @param v Value.
+ * @return Decimal string.
+ */
+constexpr string to_string(unsigned long long v)
+{
+    char buf[24];
+    size_t n = __detail_to_string::fmt_u64(v, buf);
+    string r;
+    for (size_t i = n; i > 0UL; --i) {
+        r.push_back(buf[i - 1UL]);
+    }
+    return r;
+}
+
+/**
+ * @brief Convert an int to a string.
+ * @param v Value.
+ * @return Decimal string.
+ */
+constexpr string to_string(int v)
+{
+    char buf[24];
+    bool neg = v < 0;
+    unsigned long long u = neg ? static_cast<unsigned long long>(-(static_cast<long long>(v))) : static_cast<unsigned long long>(v);
+    size_t n = __detail_to_string::fmt_u64(u, buf);
+    string r;
+    if (neg) {
+        r.push_back('-');
+    }
+    for (size_t i = n; i > 0UL; --i) {
+        r.push_back(buf[i - 1UL]);
+    }
+    return r;
+}
+
+/**
+ * @brief Convert an unsigned int to a string.
+ * @param v Value.
+ * @return Decimal string.
+ */
+constexpr string to_string(unsigned v) { return to_string(static_cast<unsigned long long>(v)); }
+
+/**
+ * @brief Convert a long to a string.
+ * @param v Value.
+ * @return Decimal string.
+ */
+constexpr string to_string(long v)
+{
+    return to_string(static_cast<long long>(v));
+}
+
+/**
+ * @brief Convert an unsigned long to a string.
+ * @param v Value.
+ * @return Decimal string.
+ */
+constexpr string to_string(unsigned long v) { return to_string(static_cast<unsigned long long>(v)); }
+
+/**
+ * @brief Convert a float to a string.
+ * @param v Value.
+ * @return Decimal string.
+ */
+constexpr string to_string(float v) { return to_string(static_cast<double>(v)); }
+
+/**
+ * @brief Convert a double to a string.
+ * @param v Value.
+ * @return Decimal string with six fractional digits.
+ */
+constexpr string to_string(double v)
+{
+    bool neg = v < 0.0;
+    double a = neg ? -v : v;
+    unsigned long long ip = static_cast<unsigned long long>(a);
+    double frac = a - static_cast<double>(ip);
+    unsigned long long fp = static_cast<unsigned long long>(frac * 1000000.0 + 0.5);
+    if (fp >= 1000000ULL) {
+        fp -= 1000000ULL;
+        ++ip;
+    }
+    string r = neg ? to_string(ip) + "-" : to_string(ip);
+    if (neg) {
+        r = string("-") + to_string(ip);
+    }
+    r.push_back('.');
+    string fs = to_string(fp);
+    for (size_t i = fs.size(); i < 6UL; ++i) {
+        r.push_back('0');
+    }
+    r.append(fs);
+    return r;
+}
+
+/**
+ * @brief Convert a long double to a string.
+ * @param v Value.
+ * @return Decimal string.
+ */
+constexpr string to_string(long double v) { return to_string(static_cast<double>(v)); }
+
+/**
+ * @brief Convert an int to a wide string.
+ * @param v Value.
+ * @return Decimal wide string.
+ */
+constexpr wstring to_wstring(int v)
+{
+    string s = to_string(v);
+    wstring r;
+    for (char c : s) {
+        r.push_back(static_cast<wchar_t>(c));
+    }
+    return r;
+}
+
+/**
+ * @brief Convert a long long to a wide string.
+ * @param v Value.
+ * @return Decimal wide string.
+ */
+constexpr wstring to_wstring(long long v)
+{
+    string s = to_string(v);
+    wstring r;
+    for (char c : s) {
+        r.push_back(static_cast<wchar_t>(c));
+    }
+    return r;
+}
+
+/**
+ * @brief Convert a double to a wide string.
+ * @param v Value.
+ * @return Decimal wide string.
+ */
+constexpr wstring to_wstring(double v)
+{
+    string s = to_string(v);
+    wstring r;
+    for (char c : s) {
+        r.push_back(static_cast<wchar_t>(c));
+    }
+    return r;
+}
+
+// [gap G5-042] posixcc does not parse user-defined literal operator declarations.
+#if !defined(__POSIXCC__)
+namespace literals {
+
+    /**
+     * @brief Create a narrow string from a literal.
+     * @param str Literal characters.
+     * @param len Character count.
+     * @return The string.
+     */
+    constexpr string operator""s(const char* str, size_t len) { return string(str, len); }
+
+    /**
+     * @brief Create a wide string from a literal.
+     * @param str Literal characters.
+     * @param len Character count.
+     * @return The string.
+     */
+    constexpr wstring operator""s(const wchar_t* str, size_t len) { return wstring(str, len); }
+
+    /**
+     * @brief Create a UTF-8 string from a literal.
+     * @param str Literal characters.
+     * @param len Character count.
+     * @return The string.
+     */
+    constexpr u8string operator""s(const char8_t* str, size_t len) { return u8string(str, len); }
+
+    /**
+     * @brief Create a UTF-16 string from a literal.
+     * @param str Literal characters.
+     * @param len Character count.
+     * @return The string.
+     */
+    constexpr u16string operator""s(const char16_t* str, size_t len) { return u16string(str, len); }
+
+    /**
+     * @brief Create a UTF-32 string from a literal.
+     * @param str Literal characters.
+     * @param len Character count.
+     * @return The string.
+     */
+    constexpr u32string operator""s(const char32_t* str, size_t len) { return u32string(str, len); }
+
+} // namespace literals
+#endif
+
+/**
+ * @brief Hash functor for narrow strings (FNV-1a).
+ */
+template <>
+struct hash<string> {
+    /**
+     * @brief Hash a string.
+     * @param s String to hash.
+     * @return Hash value.
+     */
+    constexpr size_t operator()(const string& s) const noexcept
+    {
+        size_t h = 1469598103934665603ULL;
+        for (char c : s) {
+            h ^= static_cast<size_t>(static_cast<unsigned char>(c));
+            h *= 1099511628211ULL;
+        }
+        return h;
+    }
+};
+
+#endif
 
 } // namespace std

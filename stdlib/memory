@@ -3,6 +3,7 @@
  * @brief Sovereign C++23 <memory>: allocators, smart pointers, uninitialized storage (Phase 5.2c).
  */
 #pragma once
+#define __SOVEREIGN_MEMORY_HPP
 
 #include <cstddef>
 #include <cstdint>
@@ -972,7 +973,7 @@ struct allocator_traits {
      * @param n Element count.
      * @return Pointer to storage.
      */
-    static pointer allocate(A& a, size_type n)
+    static constexpr pointer allocate(A& a, size_type n)
     {
         return a.allocate(n);
     }
@@ -983,7 +984,7 @@ struct allocator_traits {
      * @param p Storage pointer.
      * @param n Element count.
      */
-    static void deallocate(A& a, pointer p, size_type n)
+    static constexpr void deallocate(A& a, pointer p, size_type n)
     {
         a.deallocate(p, n);
     }

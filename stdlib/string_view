@@ -4,27 +4,146 @@
  */
 #pragma once
 
+#include <__detail/__char_traits.hpp>
 #include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <type_traits>
 #include <version>
 
-// [ISO/IEC 14882:2024 §23.3] String view class std::string_view.
+#if !defined(__POSIXCC__)
+// [gap G5-039] <compare> pulls exception-runtime refs into freestanding posixcc TUs.
+#include <compare>
+#endif
+
+// [ISO/IEC 14882:2024 §23.3] String view class std::basic_string_view.
 
 namespace std {
 
+namespace __sv_detail {
+
+    /**
+     * @brief Length of a null-terminated sequence (posixcc-safe: no Traits static calls).
+     * @tparam CharT Character type.
+     * @param s Null-terminated sequence.
+     * @return Character count.
+     */
+    template <typename CharT>
+    constexpr size_t len(const CharT* s) noexcept
+    {
+        size_t n = 0UL;
+        while (s[n] != static_cast<CharT>(0)) {
+            ++n;
+        }
+        return n;
+    }
+
+    /**
+     * @brief Compare character sequences (posixcc-safe).
+     * @tparam CharT Character type.
+     * @param a First sequence.
+     * @param b Second sequence.
+     * @param n Character count.
+     * @return Negative/zero/positive.
+     */
+    template <typename CharT>
+    constexpr int cmp(const CharT* a, const CharT* b, size_t n) noexcept
+    {
+        for (size_t i = 0UL; i < n; ++i) {
+            if (a[i] < b[i]) {
+                return -1;
+            }
+            if (b[i] < a[i]) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    /**
+     * @brief Copy characters (posixcc-safe).
+     * @tparam CharT Character type.
+     * @param dst Destination.
+     * @param src Source.
+     * @param n Character count.
+     */
+    template <typename CharT>
+    constexpr void cpy(CharT* dst, const CharT* src, size_t n) noexcept
+    {
+        for (size_t i = 0UL; i < n; ++i) {
+            dst[i] = src[i];
+        }
+    }
+
+    /**
+     * @brief Find a character (posixcc-safe).
+     * @tparam CharT Character type.
+     * @param s Sequence.
+     * @param n Character count.
+     * @param ch Character to find.
+     * @return Pointer to match or nullptr.
+     */
+    template <typename CharT>
+    constexpr const CharT* fnd(const CharT* s, size_t n, const CharT& ch) noexcept
+    {
+        for (size_t i = 0UL; i < n; ++i) {
+            if (s[i] == ch) {
+                return s + i;
+            }
+        }
+        return nullptr;
+    }
+
+} // namespace __sv_detail
+
 /**
- * @brief Non-owning constant view over a contiguous char array.
+ * @brief Non-owning constant view over a contiguous character sequence.
+ * @tparam CharT Character type.
+ * @tparam Traits Character traits.
  */
-class string_view {
+// [gap G5-043] posixcc rejects a dependent template-id as a default template argument.
+#if !defined(__POSIXCC__)
+template <typename CharT, typename Traits = char_traits<CharT>>
+#else
+template <typename CharT, typename Traits>
+#endif
+class basic_string_view {
 public:
-    /// Element character type.
-    using value_type = char;
+    // [ISO/IEC 14882:2024 §23.4.2] CharT must match the traits and be a
+    // non-array trivial standard-layout type.
+    static_assert(is_same_v<typename Traits::char_type, CharT>, "traits_type::char_type must be the same type as CharT");
+    static_assert(!is_array_v<CharT>, "Character type of basic_string_view must not be an array");
+    static_assert(is_trivial_v<CharT>, "Character type of basic_string_view must be trivial");
+    static_assert(is_standard_layout_v<CharT>, "Character type of basic_string_view must be standard-layout");
+
+    /// Character type.
+    using traits_type = Traits;
+    /// Character value type.
+    using value_type = CharT;
     /// Unsigned length type.
     using size_type = size_t;
+    /// Signed difference type.
+    using difference_type = ptrdiff_t;
+    /// Pointer to character.
+    using const_pointer = const CharT*;
+    /// Reference to character.
+    using const_reference = const CharT&;
+    /// Constant iterator.
+    using const_iterator = const CharT*;
+    /// Constant iterator (same as const_iterator).
+    using iterator = const_iterator;
+    /// Reverse constant iterator.
+    using const_reverse_iterator = const CharT*;
+    /// Reverse iterator.
+    using reverse_iterator = const_reverse_iterator;
+
+    /// NPOS sentinel: find functions return this when no match exists.
+    static constexpr size_type npos = static_cast<size_type>(-1);
 
     /**
      * @brief Construct an empty string view.
      */
-    constexpr string_view() noexcept
+    constexpr basic_string_view() noexcept
         : data_(nullptr)
         , size_(0UL)
     {
@@ -35,201 +154,688 @@ public:
      * @param str Pointer to first character.
      * @param count Character count.
      */
-    constexpr string_view(const char* str, size_t count) noexcept
+    constexpr basic_string_view(const CharT* str, size_type count) noexcept
         : data_(str)
         , size_(count)
     {
     }
 
     /**
-     * @brief Construct a view from a null-terminated C string.
+     * @brief Construct a view from a null-terminated character sequence.
      * @param str Null-terminated character pointer.
      */
-    constexpr string_view(const char* str) noexcept
+    constexpr basic_string_view(const CharT* str) noexcept
         : data_(str)
-        , size_(0UL)
+        , size_(__sv_detail::len(str))
     {
-        if (str != nullptr) {
-            size_t len = 0UL;
-            while (str[len] != '\0') {
-                ++len;
-            }
-            size_ = len;
+    }
+
+    /**
+     * @brief Construct a view from an iterator range.
+     * @tparam It Iterator type.
+     * @param first Range start.
+     * @param last Range end.
+     */
+    template <typename It>
+    constexpr basic_string_view(It first, It last) noexcept
+        : data_(first)
+        , size_(static_cast<size_type>(last - first))
+    {
+    }
+
+    /**
+     * @brief Return the character count.
+     * @return Stored length.
+     */
+    constexpr size_type size() const noexcept { return size_; }
+
+    /**
+     * @brief Return the character count.
+     * @return Stored length.
+     */
+    constexpr size_type length() const noexcept { return size_; }
+
+    /**
+     * @brief Return the maximum possible length.
+     * @return Maximum size.
+     */
+    constexpr size_type max_size() const noexcept { return static_cast<size_type>(-1) / sizeof(CharT); }
+
+    /**
+     * @brief Test whether the view is empty.
+     * @return True when size is zero.
+     */
+    constexpr bool empty() const noexcept { return size_ == 0UL; }
+
+    /**
+     * @brief Return a pointer to the underlying characters.
+     * @return Data pointer (not necessarily null-terminated).
+     */
+    constexpr const CharT* data() const noexcept { return data_; }
+
+    /**
+     * @brief Return the first character.
+     * @return First character reference.
+     */
+    constexpr const_reference front() const { return data_[0]; }
+
+    /**
+     * @brief Return the last character.
+     * @return Last character reference.
+     */
+    constexpr const_reference back() const { return data_[size_ - 1UL]; }
+
+    /**
+     * @brief Access a character by index without bounds checking.
+     * @param idx Character index.
+     * @return Character reference.
+     */
+    constexpr const_reference operator[](size_type idx) const { return data_[idx]; }
+
+    /**
+     * @brief Return an iterator to the first character.
+     * @return Begin iterator.
+     */
+    constexpr const_iterator begin() const noexcept { return data_; }
+
+    /**
+     * @brief Return an iterator past the last character.
+     * @return End iterator.
+     */
+    constexpr const_iterator end() const noexcept { return data_ + size_; }
+
+    /**
+     * @brief Return a constant iterator to the first character.
+     * @return Const begin iterator.
+     */
+    constexpr const_iterator cbegin() const noexcept { return data_; }
+
+    /**
+     * @brief Return a constant iterator past the last character.
+     * @return Const end iterator.
+     */
+    constexpr const_iterator cend() const noexcept { return data_ + size_; }
+
+    /**
+     * @brief Return a reverse iterator to the last character.
+     * @return Reverse begin iterator.
+     */
+    constexpr const_reverse_iterator rbegin() const noexcept { return data_ + size_ - 1UL; }
+
+    /**
+     * @brief Return a reverse iterator before the first character.
+     * @return Reverse end iterator.
+     */
+    constexpr const_reverse_iterator rend() const noexcept { return data_ - 1UL; }
+
+    /**
+     * @brief Return a constant reverse iterator to the last character.
+     * @return Const reverse begin iterator.
+     */
+    constexpr const_reverse_iterator crbegin() const noexcept { return data_ + size_ - 1UL; }
+
+    /**
+     * @brief Return a constant reverse iterator before the first character.
+     * @return Const reverse end iterator.
+     */
+    constexpr const_reverse_iterator crend() const noexcept { return data_ - 1UL; }
+
+    /**
+     * @brief Drop the first count characters from the view.
+     * @param count Number of characters to remove.
+     */
+    constexpr void remove_prefix(size_type count) noexcept
+    {
+        data_ += count;
+        size_ -= count;
+    }
+
+    /**
+     * @brief Drop the last count characters from the view.
+     * @param count Number of characters to remove.
+     */
+    constexpr void remove_suffix(size_type count) noexcept { size_ -= count; }
+
+    /**
+     * @brief Return a sub-view.
+     * @param pos Start position.
+     * @param count Character count (default: to the end).
+     * @return The sub-view.
+     */
+    constexpr basic_string_view substr(size_type pos = 0UL, size_type count = npos) const
+    {
+        if (pos > size_) {
+            return basic_string_view();
         }
-    }
-
-    /**
-     * @brief Return underlying constant character pointer.
-     * @return Pointer to first character.
-     */
-    constexpr const char* data() const noexcept
-    {
-        return data_;
-    }
-
-    /**
-     * @brief Return character length of this view.
-     * @return Byte count.
-     */
-    constexpr size_t size() const noexcept
-    {
-        return size_;
-    }
-
-    /**
-     * @brief Return character length of this view.
-     * @return Byte count.
-     */
-    constexpr size_t length() const noexcept
-    {
-        return size_;
-    }
-
-    /**
-     * @brief Check if this view has zero length.
-     * @return True when empty.
-     */
-    constexpr bool empty() const noexcept
-    {
-        return size_ == 0UL;
-    }
-
-    /**
-     * @brief Read character at zero-based index.
-     * @param index Character offset.
-     * @return Character value at index.
-     */
-    constexpr char operator[](size_t index) const noexcept
-    {
-        return data_[index];
-    }
-
-    /**
-     * @brief Return a sub-view starting at pos with at most count bytes.
-     * @param pos Starting character offset.
-     * @param count Maximum length to include.
-     * @return Sliced string_view.
-     */
-    constexpr string_view substr(size_t pos, size_t count) const noexcept
-    {
-        string_view out;
-        if (pos < size_) {
-            size_t avail = size_ - pos;
-            size_t take = count < avail ? count : avail;
-            out.data_ = data_ + pos;
-            out.size_ = take;
+        size_type n = size_ - pos;
+        if (count < n) {
+            n = count;
         }
-        return out;
+        return basic_string_view(data_ + pos, n);
     }
 
     /**
-     * @brief Check if this view starts with the given null-terminated prefix.
-     * @param prefix Null-terminated prefix string.
-     * @return True when leading bytes match prefix.
+     * @brief Copy characters out of the view.
+     * @param dst Destination buffer.
+     * @param count Character count.
+     * @param pos Start position.
+     * @return Number of characters copied.
      */
-    constexpr bool starts_with(const char* prefix) const noexcept
+    constexpr size_type copy(CharT* dst, size_type count, size_type pos = 0UL) const
     {
-        if (prefix == nullptr) {
-            return true;
+        if (pos > size_) {
+            return 0UL;
         }
-        size_t i = 0UL;
-        while (prefix[i] != '\0') {
-            if (i >= size_ || data_[i] != prefix[i]) {
-                return false;
-            }
-            ++i;
+        size_type n = size_ - pos;
+        if (count < n) {
+            n = count;
         }
-        return true;
+        __sv_detail::cpy(dst, data_ + pos, n);
+        return n;
     }
 
     /**
-     * @brief Return iterator pointing to the first character.
-     * @return Pointer to beginning of view.
+     * @brief Compare this view with another sequence.
+     * @param other Other sequence.
+     * @return Negative/zero/positive ordering result.
      */
-    constexpr const char* begin() const noexcept
+    constexpr int compare(basic_string_view other) const noexcept
     {
-        return data_;
+        size_type n = size_ < other.size_ ? size_ : other.size_;
+        int c = __sv_detail::cmp(data_, other.data_, n);
+        if (c != 0) {
+            return c;
+        }
+        if (size_ < other.size_) {
+            return -1;
+        }
+        if (other.size_ < size_) {
+            return 1;
+        }
+        return 0;
     }
 
     /**
-     * @brief Return iterator pointing one past the last character.
-     * @return Pointer one past end of view.
+     * @brief Compare a sub-view with another sequence.
+     * @param pos Start position.
+     * @param count Character count.
+     * @param other Other sequence.
+     * @return Negative/zero/positive ordering result.
      */
-    constexpr const char* end() const noexcept
+    constexpr int compare(size_type pos, size_type count, basic_string_view other) const
     {
-        return data_ + size_;
+        return substr(pos, count).compare(other);
     }
 
     /**
-     * @brief Search forward for the first occurrence of character ch.
-     * @param ch Character to locate.
-     * @param pos Starting byte offset.
-     * @return Index of ch, or npos if absent.
+     * @brief Compare a sub-view with a null-terminated string.
+     * @param pos Start position.
+     * @param count Character count.
+     * @param str Null-terminated string.
+     * @return Negative/zero/positive ordering result.
      */
-    constexpr size_t find(char ch, size_t pos) const noexcept
+    constexpr int compare(size_type pos, size_type count, const CharT* str) const
     {
-        for (size_t i = pos; i < size_; ++i) {
-            if (data_[i] == ch) {
+        return substr(pos, count).compare(basic_string_view(str));
+    }
+
+    /**
+     * @brief Find the first occurrence of a sub-view.
+     * @param v Sequence to find.
+     * @param pos Start position.
+     * @return Match position, or npos.
+     */
+    constexpr size_type find(basic_string_view v, size_type pos = 0UL) const noexcept
+    {
+        if (v.size_ == 0UL) {
+            return pos <= size_ ? pos : npos;
+        }
+        if (pos > size_ || v.size_ > size_) {
+            return npos;
+        }
+        for (size_type i = pos; i + v.size_ <= size_; ++i) {
+            if (__sv_detail::cmp(data_ + i, v.data_, v.size_) == 0) {
                 return i;
             }
         }
-        return static_cast<size_t>(-1);
+        return npos;
     }
 
     /**
-     * @brief Search forward from index zero for character ch.
-     * @param ch Character to locate.
-     * @return Index of ch, or npos if absent.
+     * @brief Find the first occurrence of a character.
+     * @param ch Character to find.
+     * @param pos Start position.
+     * @return Match position, or npos.
      */
-    constexpr size_t find(char ch) const noexcept
+    constexpr size_type find(CharT ch, size_type pos = 0UL) const noexcept
     {
-        for (size_t i = 0UL; i < size_; ++i) {
-            if (data_[i] == ch) {
+        if (pos >= size_) {
+            return npos;
+        }
+        const CharT* p = __sv_detail::fnd(data_ + pos, size_ - pos, ch);
+        return p == nullptr ? npos : static_cast<size_type>(p - data_);
+    }
+
+    /**
+     * @brief Find the first occurrence of a null-terminated string.
+     * @param str Null-terminated string.
+     * @param pos Start position.
+     * @return Match position, or npos.
+     */
+    constexpr size_type find(const CharT* str, size_type pos = 0UL) const noexcept
+    {
+        return find(basic_string_view(str), pos);
+    }
+
+    /**
+     * @brief Find the last occurrence of a sub-view.
+     * @param v Sequence to find.
+     * @param pos Start position (searches backwards from here).
+     * @return Match position, or npos.
+     */
+    constexpr size_type rfind(basic_string_view v, size_type pos = npos) const noexcept
+    {
+        if (v.size_ > size_) {
+            return npos;
+        }
+        size_type start = size_ - v.size_;
+        if (pos < start) {
+            start = pos;
+        }
+        if (v.size_ == 0UL) {
+            return start <= size_ ? start : npos;
+        }
+        for (size_type i = start + 1UL; i > 0UL; --i) {
+            size_type j = i - 1UL;
+            if (Traits::compare(data_ + j, v.data_, v.size_) == 0) {
+                return j;
+            }
+        }
+        return npos;
+    }
+
+    /**
+     * @brief Find the last occurrence of a character.
+     * @param ch Character to find.
+     * @param pos Start position.
+     * @return Match position, or npos.
+     */
+    constexpr size_type rfind(CharT ch, size_type pos = npos) const noexcept
+    {
+        if (size_ == 0UL) {
+            return npos;
+        }
+        size_type start = pos < size_ ? pos : size_ - 1UL;
+        for (size_type i = start + 1UL; i > 0UL; --i) {
+            if (data_[i - 1UL] == ch) {
+                return i - 1UL;
+            }
+        }
+        return npos;
+    }
+
+    /**
+     * @brief Find the last occurrence of a null-terminated string.
+     * @param str Null-terminated string.
+     * @param pos Start position.
+     * @return Match position, or npos.
+     */
+    constexpr size_type rfind(const CharT* str, size_type pos = npos) const noexcept
+    {
+        return rfind(basic_string_view(str), pos);
+    }
+
+    /**
+     * @brief Find the first character equal to any character in a set.
+     * @param v Character set.
+     * @param pos Start position.
+     * @return Match position, or npos.
+     */
+    constexpr size_type find_first_of(basic_string_view v, size_type pos = 0UL) const noexcept
+    {
+        for (size_type i = pos; i < size_; ++i) {
+            if (v.find(data_[i]) != npos) {
                 return i;
             }
         }
-        return static_cast<size_t>(-1);
+        return npos;
     }
 
     /**
-     * @brief Compare two string_view values for exact character equality.
-     * @param other Other view to compare against.
-     * @return True when lengths and all bytes match.
+     * @brief Find the first character equal to a given character.
+     * @param ch Character to find.
+     * @param pos Start position.
+     * @return Match position, or npos.
      */
-    constexpr bool operator==(const string_view& other) const noexcept
+    constexpr size_type find_first_of(CharT ch, size_type pos = 0UL) const noexcept
     {
-        if (size_ != other.size_) {
-            return false;
-        }
-        for (size_t i = 0UL; i < size_; ++i) {
-            if (data_[i] != other.data_[i]) {
-                return false;
-            }
-        }
-        return true;
+        return find(ch, pos);
     }
 
     /**
-     * @brief Compare two string_view values for inequality.
-     * @param other Other view to compare against.
-     * @return True when lengths or any byte differ.
+     * @brief Find the first character not equal to any character in a set.
+     * @param v Character set.
+     * @param pos Start position.
+     * @return Match position, or npos.
      */
-    constexpr bool operator!=(const string_view& other) const noexcept
+    constexpr size_type find_first_not_of(basic_string_view v, size_type pos = 0UL) const noexcept
     {
-        if (size_ != other.size_) {
-            return true;
-        }
-        for (size_t i = 0UL; i < size_; ++i) {
-            if (data_[i] != other.data_[i]) {
-                return true;
+        for (size_type i = pos; i < size_; ++i) {
+            if (v.find(data_[i]) == npos) {
+                return i;
             }
         }
-        return false;
+        return npos;
     }
+
+    /**
+     * @brief Find the first character not equal to a given character.
+     * @param ch Character to avoid.
+     * @param pos Start position.
+     * @return Match position, or npos.
+     */
+    constexpr size_type find_first_not_of(CharT ch, size_type pos = 0UL) const noexcept
+    {
+        for (size_type i = pos; i < size_; ++i) {
+            if (!data_[i] == ch) {
+                return i;
+            }
+        }
+        return npos;
+    }
+
+    /**
+     * @brief Find the last character not equal to any character in a set.
+     * @param v Character set.
+     * @param pos Start position.
+     * @return Match position, or npos.
+     */
+    constexpr size_type find_last_not_of(basic_string_view v, size_type pos = npos) const noexcept
+    {
+        if (size_ == 0UL) {
+            return npos;
+        }
+        size_type start = pos < size_ ? pos : size_ - 1UL;
+        for (size_type i = start + 1UL; i > 0UL; --i) {
+            if (v.find(data_[i - 1UL]) == npos) {
+                return i - 1UL;
+            }
+        }
+        return npos;
+    }
+
+    /**
+     * @brief Test whether the view starts with a given character.
+     * @param ch Prefix character.
+     * @return True when the first character matches.
+     */
+    constexpr bool starts_with(CharT ch) const noexcept
+    {
+        return size_ > 0UL && data_[0] == ch;
+    }
+
+    /**
+     * @brief Test whether the view starts with a given sub-view.
+     * @param v Prefix sequence.
+     * @return True when the view begins with v.
+     */
+    constexpr bool starts_with(basic_string_view v) const noexcept
+    {
+        return size_ >= v.size_ && __sv_detail::cmp(data_, v.data_, v.size_) == 0;
+    }
+
+    /**
+     * @brief Test whether the view ends with a given character.
+     * @param ch Suffix character.
+     * @return True when the last character matches.
+     */
+    constexpr bool ends_with(CharT ch) const noexcept
+    {
+        return size_ > 0UL && data_[size_ - 1UL] == ch;
+    }
+
+    /**
+     * @brief Test whether the view ends with a given sub-view.
+     * @param v Suffix sequence.
+     * @return True when the view ends with v.
+     */
+    constexpr bool ends_with(basic_string_view v) const noexcept
+    {
+        return size_ >= v.size_ && __sv_detail::cmp(data_ + size_ - v.size_, v.data_, v.size_) == 0;
+    }
+
+    /**
+     * @brief Test whether the view contains a given character.
+     * @param ch Character to find.
+     * @return True when present.
+     */
+    constexpr bool contains(CharT ch) const noexcept { return find(ch) != npos; }
+
+    /**
+     * @brief Test whether the view contains a given sub-view.
+     * @param v Sequence to find.
+     * @return True when present.
+     */
+    constexpr bool contains(basic_string_view v) const noexcept { return find(v) != npos; }
+
+    /**
+     * @brief Compare two views for equality.
+     * @param other Other view.
+     * @return True when both hold equal characters.
+     */
+    constexpr bool operator==(basic_string_view other) const noexcept
+    {
+        return size_ == other.size_ && __sv_detail::cmp(data_, other.data_, size_) == 0;
+    }
+
+#if !defined(__POSIXCC__)
+    /**
+     * @brief Three-way compare two views lexicographically.
+     * @param other Other view.
+     * @return Ordering of this view vs other.
+     */
+    constexpr auto operator<=>(basic_string_view other) const noexcept
+    {
+        int c = compare(other);
+        if (c < 0) {
+            return strong_ordering::less;
+        }
+        if (c > 0) {
+            return strong_ordering::greater;
+        }
+        return strong_ordering::equal;
+    }
+#endif
 
 private:
-    const char* data_; ///< Pointer to character data.
-    size_t size_; ///< Number of characters in the view.
+    const CharT* data_; ///< Pointer to first character.
+    size_type size_; ///< Character count.
 };
+
+// [gap G5-044] posixcc mis-instantiates `char_traits<char>` used as a template argument; aliases host-only.
+#if !defined(__POSIXCC__)
+/// Narrow character view type.
+using string_view = basic_string_view<char, char_traits<char>>;
+/// Wide character view type.
+using wstring_view = basic_string_view<wchar_t, char_traits<wchar_t>>;
+/// UTF-8 character view type.
+using u8string_view = basic_string_view<char8_t, char_traits<char8_t>>;
+/// UTF-16 character view type.
+using u16string_view = basic_string_view<char16_t, char_traits<char16_t>>;
+/// UTF-32 character view type.
+using u32string_view = basic_string_view<char32_t, char_traits<char32_t>>;
+#endif
+
+// [gap G5-042] posixcc does not parse user-defined literal operator declarations.
+#if !defined(__POSIXCC__)
+namespace literals {
+
+    /**
+     * @brief Create a narrow string view from a literal.
+     * @param str Literal characters.
+     * @param len Character count.
+     * @return The view.
+     */
+    constexpr string_view operator""sv(const char* str, size_t len) noexcept
+    {
+        return string_view(str, len);
+    }
+
+    /**
+     * @brief Create a wide string view from a literal.
+     * @param str Literal characters.
+     * @param len Character count.
+     * @return The view.
+     */
+    constexpr wstring_view operator""sv(const wchar_t* str, size_t len) noexcept
+    {
+        return wstring_view(str, len);
+    }
+
+    /**
+     * @brief Create a UTF-8 string view from a literal.
+     * @param str Literal characters.
+     * @param len Character count.
+     * @return The view.
+     */
+    constexpr u8string_view operator""sv(const char8_t* str, size_t len) noexcept
+    {
+        return u8string_view(str, len);
+    }
+
+    /**
+     * @brief Create a UTF-16 string view from a literal.
+     * @param str Literal characters.
+     * @param len Character count.
+     * @return The view.
+     */
+    constexpr u16string_view operator""sv(const char16_t* str, size_t len) noexcept
+    {
+        return u16string_view(str, len);
+    }
+
+    /**
+     * @brief Create a UTF-32 string view from a literal.
+     * @param str Literal characters.
+     * @param len Character count.
+     * @return The view.
+     */
+    constexpr u32string_view operator""sv(const char32_t* str, size_t len) noexcept
+    {
+        return u32string_view(str, len);
+    }
+
+} // namespace literals
+#endif
+
+// [gap G5-044] hash specializations key on the concrete char_traits
+// specializations, which are host-only; a generic Traits spec would wrongly
+// accept non-char_traits traits (libc++ char_type.hash.verify.cpp).
+#if !defined(__POSIXCC__)
+/**
+ * @brief Hash functor for narrow string views (FNV-1a over the characters).
+ */
+template <>
+struct hash<string_view> {
+    /**
+     * @brief Hash a string view.
+     * @param v View to hash.
+     * @return Hash value.
+     */
+    constexpr size_t operator()(string_view v) const noexcept
+    {
+        size_t h = 1469598103934665603ULL;
+        for (size_t i = 0UL; i < v.size(); ++i) {
+            h ^= static_cast<size_t>(static_cast<unsigned char>(v[i]));
+            h *= 1099511628211ULL;
+        }
+        return h;
+    }
+};
+
+/**
+ * @brief Hash functor for wide string views (FNV-1a over the characters).
+ */
+template <>
+struct hash<wstring_view> {
+    /**
+     * @brief Hash a string view.
+     * @param v View to hash.
+     * @return Hash value.
+     */
+    constexpr size_t operator()(wstring_view v) const noexcept
+    {
+        size_t h = 1469598103934665603ULL;
+        for (size_t i = 0UL; i < v.size(); ++i) {
+            h ^= static_cast<size_t>(v[i]);
+            h *= 1099511628211ULL;
+        }
+        return h;
+    }
+};
+
+/**
+ * @brief Hash functor for UTF-8 string views (FNV-1a over the characters).
+ */
+template <>
+struct hash<u8string_view> {
+    /**
+     * @brief Hash a string view.
+     * @param v View to hash.
+     * @return Hash value.
+     */
+    constexpr size_t operator()(u8string_view v) const noexcept
+    {
+        size_t h = 1469598103934665603ULL;
+        for (size_t i = 0UL; i < v.size(); ++i) {
+            h ^= static_cast<size_t>(v[i]);
+            h *= 1099511628211ULL;
+        }
+        return h;
+    }
+};
+
+/**
+ * @brief Hash functor for UTF-16 string views (FNV-1a over the characters).
+ */
+template <>
+struct hash<u16string_view> {
+    /**
+     * @brief Hash a string view.
+     * @param v View to hash.
+     * @return Hash value.
+     */
+    constexpr size_t operator()(u16string_view v) const noexcept
+    {
+        size_t h = 1469598103934665603ULL;
+        for (size_t i = 0UL; i < v.size(); ++i) {
+            h ^= static_cast<size_t>(v[i]);
+            h *= 1099511628211ULL;
+        }
+        return h;
+    }
+};
+
+/**
+ * @brief Hash functor for UTF-32 string views (FNV-1a over the characters).
+ */
+template <>
+struct hash<u32string_view> {
+    /**
+     * @brief Hash a string view.
+     * @param v View to hash.
+     * @return Hash value.
+     */
+    constexpr size_t operator()(u32string_view v) const noexcept
+    {
+        size_t h = 1469598103934665603ULL;
+        for (size_t i = 0UL; i < v.size(); ++i) {
+            h ^= static_cast<size_t>(v[i]);
+            h *= 1099511628211ULL;
+        }
+        return h;
+    }
+};
+#endif
 
 } // namespace std

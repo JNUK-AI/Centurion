@@ -281,6 +281,11 @@ add_executable(test_stage5_contiguous tests/unit/test_stage5_contiguous.cpp)
 target_compile_options(test_stage5_contiguous PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
 add_test(NAME unit.stage5_contiguous COMMAND test_stage5_contiguous)
 
+add_executable(test_stage5_strings tests/unit/test_stage5_strings.cpp)
+
+target_compile_options(test_stage5_strings PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
+add_test(NAME unit.stage5_strings COMMAND test_stage5_strings)
+
 add_executable(test_coverage_boost tests/unit/test_coverage_boost.cpp)
 target_link_libraries(test_coverage_boost PRIVATE compiler_driver)
 add_test(NAME unit.coverage_boost COMMAND test_coverage_boost)

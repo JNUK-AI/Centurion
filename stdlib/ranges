@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <iterator>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -436,6 +437,22 @@ namespace ranges {
      */
     template <typename T, size_t E>
     inline constexpr bool enable_view<span<T, E>> = true;
+
+    /**
+     * @brief string_view iterators outlive the view object.
+     * @tparam CharT Character type.
+     * @tparam Traits Character traits.
+     */
+    template <typename CharT, typename Traits>
+    inline constexpr bool enable_borrowed_range<basic_string_view<CharT, Traits>> = true;
+
+    /**
+     * @brief string_view is a view.
+     * @tparam CharT Character type.
+     * @tparam Traits Character traits.
+     */
+    template <typename CharT, typename Traits>
+    inline constexpr bool enable_view<basic_string_view<CharT, Traits>> = true;
 #endif
 
     /**
