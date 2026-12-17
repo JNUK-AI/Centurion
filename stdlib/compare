@@ -36,7 +36,6 @@ public:
      */
     constexpr partial_ordering(int8_t v) noexcept
         : value_(v)
-        , is_ordered_(v != 2)
     {
     }
 
@@ -47,7 +46,7 @@ public:
      */
     constexpr bool operator==(const partial_ordering& rhs) const noexcept
     {
-        return value_ == rhs.value_ && is_ordered_ == rhs.is_ordered_;
+        return value_ == rhs.value_;
     }
 
     /**
@@ -57,7 +56,7 @@ public:
      */
     constexpr bool operator!=(const partial_ordering& rhs) const noexcept
     {
-        return value_ != rhs.value_ || is_ordered_ != rhs.is_ordered_;
+        return value_ != rhs.value_;
     }
 
     /**
@@ -67,7 +66,7 @@ public:
      */
     constexpr bool operator==(int v) const noexcept
     {
-        return is_ordered_ ? (value_ == static_cast<int8_t>(v)) : (static_cast<int8_t>(v) == 2);
+        return value_ == static_cast<int8_t>(v);
     }
 
     /**
@@ -77,7 +76,7 @@ public:
      */
     constexpr bool operator!=(int v) const noexcept
     {
-        return is_ordered_ ? (value_ != static_cast<int8_t>(v)) : (static_cast<int8_t>(v) != 2);
+        return value_ != static_cast<int8_t>(v);
     }
 
     /**
@@ -87,7 +86,7 @@ public:
      */
     constexpr bool operator<(int zero) const noexcept
     {
-        return is_ordered_ && value_ < static_cast<int8_t>(zero);
+        return value_ != 2 && value_ < static_cast<int8_t>(zero);
     }
 
     /**
@@ -97,7 +96,7 @@ public:
      */
     constexpr bool operator<=(int zero) const noexcept
     {
-        return is_ordered_ && value_ <= static_cast<int8_t>(zero);
+        return value_ != 2 && value_ <= static_cast<int8_t>(zero);
     }
 
     /**
@@ -107,7 +106,7 @@ public:
      */
     constexpr bool operator>(int zero) const noexcept
     {
-        return is_ordered_ && value_ > static_cast<int8_t>(zero);
+        return value_ != 2 && value_ > static_cast<int8_t>(zero);
     }
 
     /**
@@ -117,12 +116,11 @@ public:
      */
     constexpr bool operator>=(int zero) const noexcept
     {
-        return is_ordered_ && value_ >= static_cast<int8_t>(zero);
+        return value_ != 2 && value_ >= static_cast<int8_t>(zero);
     }
 
 private:
-    int8_t value_; ///< Signed ordering state (-1, 0, 1, or 2).
-    bool is_ordered_; ///< False only for partial_ordering::unordered.
+    int8_t value_; ///< Signed ordering state (-1, 0, 1, or 2 = unordered).
 };
 
 /**
@@ -332,12 +330,10 @@ private:
 
 } // namespace std
 
-
 #else
 
 #include <concepts>
 #include <type_traits>
-#include <utility>
 
 // [ISO/IEC 14882:2024 §17.11] Comparisons support header (host path).
 
@@ -678,7 +674,6 @@ public:
      */
     constexpr partial_ordering(int8_t v) noexcept
         : value_(v)
-        , is_ordered_(v != 2)
     {
     }
 
@@ -688,7 +683,6 @@ public:
      */
     constexpr partial_ordering(const weak_ordering& o) noexcept
         : value_(o.value_)
-        , is_ordered_(true)
     {
     }
 
@@ -698,7 +692,6 @@ public:
      */
     constexpr partial_ordering(const strong_ordering& o) noexcept
         : value_(o.value_)
-        , is_ordered_(true)
     {
     }
 
@@ -709,7 +702,7 @@ public:
      */
     constexpr bool operator==(const partial_ordering& rhs) const noexcept
     {
-        return value_ == rhs.value_ && is_ordered_ == rhs.is_ordered_;
+        return value_ == rhs.value_;
     }
 
     /**
@@ -719,7 +712,7 @@ public:
      */
     constexpr bool operator!=(const partial_ordering& rhs) const noexcept
     {
-        return value_ != rhs.value_ || is_ordered_ != rhs.is_ordered_;
+        return value_ != rhs.value_;
     }
 
     /**
@@ -729,7 +722,7 @@ public:
      */
     constexpr bool operator==(int v) const noexcept
     {
-        return is_ordered_ ? (value_ == static_cast<int8_t>(v)) : (static_cast<int8_t>(v) == 2);
+        return value_ == static_cast<int8_t>(v);
     }
 
     /**
@@ -739,7 +732,7 @@ public:
      */
     constexpr bool operator!=(int v) const noexcept
     {
-        return is_ordered_ ? (value_ != static_cast<int8_t>(v)) : (static_cast<int8_t>(v) != 2);
+        return value_ != static_cast<int8_t>(v);
     }
 
     /**
@@ -749,7 +742,7 @@ public:
      */
     constexpr bool operator<(const partial_ordering& rhs) const noexcept
     {
-        return is_ordered_ && rhs.is_ordered_ && value_ < rhs.value_;
+        return value_ < rhs.value_ && rhs.value_ != 2 && value_ != 2;
     }
 
     /**
@@ -759,7 +752,7 @@ public:
      */
     constexpr bool operator<=(const partial_ordering& rhs) const noexcept
     {
-        return is_ordered_ && rhs.is_ordered_ && value_ <= rhs.value_;
+        return value_ <= rhs.value_ && rhs.value_ != 2 && value_ != 2;
     }
 
     /**
@@ -769,7 +762,7 @@ public:
      */
     constexpr bool operator>(const partial_ordering& rhs) const noexcept
     {
-        return is_ordered_ && rhs.is_ordered_ && value_ > rhs.value_;
+        return value_ > rhs.value_ && rhs.value_ != 2 && value_ != 2;
     }
 
     /**
@@ -779,7 +772,7 @@ public:
      */
     constexpr bool operator>=(const partial_ordering& rhs) const noexcept
     {
-        return is_ordered_ && rhs.is_ordered_ && value_ >= rhs.value_;
+        return value_ >= rhs.value_ && rhs.value_ != 2 && value_ != 2;
     }
 
     /**
@@ -789,7 +782,7 @@ public:
      */
     constexpr bool operator<(int zero) const noexcept
     {
-        return is_ordered_ && value_ < static_cast<int8_t>(zero);
+        return value_ != 2 && value_ < static_cast<int8_t>(zero);
     }
 
     /**
@@ -799,7 +792,7 @@ public:
      */
     constexpr bool operator<=(int zero) const noexcept
     {
-        return is_ordered_ && value_ <= static_cast<int8_t>(zero);
+        return value_ != 2 && value_ <= static_cast<int8_t>(zero);
     }
 
     /**
@@ -809,7 +802,7 @@ public:
      */
     constexpr bool operator>(int zero) const noexcept
     {
-        return is_ordered_ && value_ > static_cast<int8_t>(zero);
+        return value_ != 2 && value_ > static_cast<int8_t>(zero);
     }
 
     /**
@@ -819,12 +812,11 @@ public:
      */
     constexpr bool operator>=(int zero) const noexcept
     {
-        return is_ordered_ && value_ >= static_cast<int8_t>(zero);
+        return value_ != 2 && value_ >= static_cast<int8_t>(zero);
     }
 
 private:
-    int8_t value_; ///< Signed ordering state (-1, 0, 1, or 2).
-    bool is_ordered_; ///< False only for partial_ordering::unordered.
+    int8_t value_; ///< Signed ordering state (-1, 0, 1, or 2 = unordered).
 
     friend class weak_ordering;
     friend class strong_ordering;
@@ -902,11 +894,11 @@ namespace __detail {
             // [gap G5-009] posixcc lacks the noexcept(expr) operator.
             noexcept
 #else
-            noexcept(noexcept(std::forward<T>(t) <=> std::forward<U>(u)))
+            noexcept(noexcept(static_cast<T&&>(t) <=> static_cast<U&&>(u)))
 #endif
-            -> decltype(std::forward<T>(t) <=> std::forward<U>(u))
+            -> decltype(static_cast<T&&>(t) <=> static_cast<U&&>(u))
         {
-            return std::forward<T>(t) <=> std::forward<U>(u);
+            return static_cast<T&&>(t) <=> static_cast<U&&>(u);
         }
     };
 
@@ -935,7 +927,7 @@ namespace __detail {
      * @tparam Cat Ordering category type.
      */
     template <typename Cat, typename T, typename U>
-    concept __three_way_yields = requires(T&& t, U&& u) { { std::forward<T>(t) <=> std::forward<U>(u) } -> same_as<Cat>; } && requires(T&& t, U&& u) { t == u; };
+    concept __three_way_yields = requires(T&& t, U&& u) { { static_cast<T&&>(t) <=> static_cast<U&&>(u) } -> same_as<Cat>; } && requires(T&& t, U&& u) { t == u; };
 
     /**
      * @brief True when expr <=> expr is convertible to the given ordering category.
@@ -944,7 +936,7 @@ namespace __detail {
      * @tparam U Right-hand type.
      */
     template <typename Cat, typename T, typename U>
-    concept __three_way_convertible = requires(T&& t, U&& u) { static_cast<Cat>(std::forward<T>(t) <=> std::forward<U>(u)); } && requires(T&& t, U&& u) { t == u; };
+    concept __three_way_convertible = requires(T&& t, U&& u) { static_cast<Cat>(static_cast<T&&>(t) <=> static_cast<U&&>(u)); } && requires(T&& t, U&& u) { t == u; };
 
     /**
      * @brief ADL-only strong_order probe: std::strong_order is not yet declared
@@ -955,7 +947,7 @@ namespace __detail {
      */
     template <typename T, typename U>
     concept __adl_strong_order = requires(T&& t, U&& u) {
-        { static_cast<strong_ordering>(strong_order(std::forward<T>(t), std::forward<U>(u))) };
+        { static_cast<strong_ordering>(strong_order(static_cast<T&&>(t), static_cast<U&&>(u))) };
     };
 
     /**
@@ -965,7 +957,7 @@ namespace __detail {
      */
     template <typename T, typename U>
     concept __adl_weak_order = requires(T&& t, U&& u) {
-        { static_cast<weak_ordering>(weak_order(std::forward<T>(t), std::forward<U>(u))) };
+        { static_cast<weak_ordering>(weak_order(static_cast<T&&>(t), static_cast<U&&>(u))) };
     };
 
     /**
@@ -975,7 +967,7 @@ namespace __detail {
      */
     template <typename T, typename U>
     concept __adl_partial_order = requires(T&& t, U&& u) {
-        { static_cast<partial_ordering>(partial_order(std::forward<T>(t), std::forward<U>(u))) };
+        { static_cast<partial_ordering>(partial_order(static_cast<T&&>(t), static_cast<U&&>(u))) };
     };
 
     /**
@@ -994,14 +986,14 @@ namespace __detail {
         constexpr strong_ordering operator()(T&& t, U&& u) const
         {
             if constexpr (__adl_strong_order<T, U>) {
-                return static_cast<strong_ordering>(strong_order(std::forward<T>(t), std::forward<U>(u)));
+                return static_cast<strong_ordering>(strong_order(static_cast<T&&>(t), static_cast<U&&>(u)));
             } else if constexpr (__three_way_convertible<strong_ordering, T, U>) {
-                return static_cast<strong_ordering>(std::forward<T>(t) <=> std::forward<U>(u));
+                return static_cast<strong_ordering>(static_cast<T&&>(t) <=> static_cast<U&&>(u));
             } else {
-                if (std::forward<T>(t) < std::forward<U>(u)) {
+                if (static_cast<T&&>(t) < static_cast<U&&>(u)) {
                     return __strong_less;
                 }
-                if (std::forward<U>(u) < std::forward<T>(t)) {
+                if (static_cast<U&&>(u) < static_cast<T&&>(t)) {
                     return __strong_greater;
                 }
                 return __strong_equal;
@@ -1024,14 +1016,14 @@ namespace __detail {
         constexpr weak_ordering operator()(T&& t, U&& u) const
         {
             if constexpr (__adl_weak_order<T, U>) {
-                return static_cast<weak_ordering>(weak_order(std::forward<T>(t), std::forward<U>(u)));
+                return static_cast<weak_ordering>(weak_order(static_cast<T&&>(t), static_cast<U&&>(u)));
             } else if constexpr (__three_way_convertible<weak_ordering, T, U>) {
-                return static_cast<weak_ordering>(std::forward<T>(t) <=> std::forward<U>(u));
+                return static_cast<weak_ordering>(static_cast<T&&>(t) <=> static_cast<U&&>(u));
             } else {
-                if (std::forward<T>(t) < std::forward<U>(u)) {
+                if (static_cast<T&&>(t) < static_cast<U&&>(u)) {
                     return __weak_less;
                 }
-                if (std::forward<U>(u) < std::forward<T>(t)) {
+                if (static_cast<U&&>(u) < static_cast<T&&>(t)) {
                     return __weak_greater;
                 }
                 return __weak_equivalent;
@@ -1054,17 +1046,17 @@ namespace __detail {
         constexpr partial_ordering operator()(T&& t, U&& u) const
         {
             if constexpr (__adl_partial_order<T, U>) {
-                return static_cast<partial_ordering>(partial_order(std::forward<T>(t), std::forward<U>(u)));
+                return static_cast<partial_ordering>(partial_order(static_cast<T&&>(t), static_cast<U&&>(u)));
             } else if constexpr (__three_way_convertible<partial_ordering, T, U>) {
-                return static_cast<partial_ordering>(std::forward<T>(t) <=> std::forward<U>(u));
+                return static_cast<partial_ordering>(static_cast<T&&>(t) <=> static_cast<U&&>(u));
             } else {
-                if (std::forward<T>(t) < std::forward<U>(u)) {
+                if (static_cast<T&&>(t) < static_cast<U&&>(u)) {
                     return __partial_less;
                 }
-                if (std::forward<U>(u) < std::forward<T>(t)) {
+                if (static_cast<U&&>(u) < static_cast<T&&>(t)) {
                     return __partial_greater;
                 }
-                if (std::forward<T>(t) == std::forward<U>(u)) {
+                if (static_cast<T&&>(t) == static_cast<U&&>(u)) {
                     return __partial_equivalent;
                 }
                 return __partial_unordered;
@@ -1102,9 +1094,9 @@ namespace __detail {
         constexpr strong_ordering operator()(T&& t, U&& u) const
         {
             if constexpr (__three_way_yields<strong_ordering, T, U>) {
-                return std::forward<T>(t) <=> std::forward<U>(u);
+                return static_cast<T&&>(t) <=> static_cast<U&&>(u);
             } else {
-                return compare_strong_order_fallback(std::forward<T>(t), std::forward<U>(u));
+                return compare_strong_order_fallback(static_cast<T&&>(t), static_cast<U&&>(u));
             }
         }
     };
@@ -1124,9 +1116,9 @@ namespace __detail {
         constexpr weak_ordering operator()(T&& t, U&& u) const
         {
             if constexpr (__three_way_yields<weak_ordering, T, U>) {
-                return std::forward<T>(t) <=> std::forward<U>(u);
+                return static_cast<T&&>(t) <=> static_cast<U&&>(u);
             } else {
-                return compare_weak_order_fallback(std::forward<T>(t), std::forward<U>(u));
+                return compare_weak_order_fallback(static_cast<T&&>(t), static_cast<U&&>(u));
             }
         }
     };
@@ -1146,9 +1138,9 @@ namespace __detail {
         constexpr partial_ordering operator()(T&& t, U&& u) const
         {
             if constexpr (__three_way_yields<partial_ordering, T, U>) {
-                return std::forward<T>(t) <=> std::forward<U>(u);
+                return static_cast<T&&>(t) <=> static_cast<U&&>(u);
             } else {
-                return compare_partial_order_fallback(std::forward<T>(t), std::forward<U>(u));
+                return compare_partial_order_fallback(static_cast<T&&>(t), static_cast<U&&>(u));
             }
         }
     };
@@ -1290,6 +1282,5 @@ inline constexpr __detail::__is_gt_fn is_gt { };
 inline constexpr __detail::__is_gteq_fn is_gteq { };
 
 } // namespace std
-
 
 #endif

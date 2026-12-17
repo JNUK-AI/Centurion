@@ -1684,10 +1684,24 @@ namespace __detail {
  * @tparam T Constructed type.
  * @tparam Args Constructor argument types.
  */
+#if POSIXCC_STDLIB_HAS_IS_CONSTRUCTIBLE
+// [gap G5-017] the pure C++23 probe mis-evaluates functional casts such as
+// short*(declval<int>()); use the compiler builtin where available.
+/**
+ * @brief Check whether T is constructible from Args... (builtin path).
+ * @tparam T Constructed type.
+ * @tparam Args Constructor argument types.
+ */
+template <typename T, typename... Args>
+struct is_constructible : __detail::__trait<__is_constructible(T, Args...)> {
+    static constexpr bool value = __is_constructible(T, Args...); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+#else
 template <typename T, typename... Args>
 struct is_constructible : __detail::__probe_ok<decltype(__detail::__constructible_test<T, Args...>(0))> {
     static constexpr bool value = __detail::__probe_ok<decltype(__detail::__constructible_test<T, Args...>(0))>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
 };
+#endif
 
 /// Inline variable helper for is_constructible.
 template <typename T, typename... Args>

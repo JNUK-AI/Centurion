@@ -1,15 +1,23 @@
 /**
  * @file utility
- * @brief Sovereign C++23 utility library defining move, forward, swap, and pair.
+ * @brief Sovereign C++23 utility library: move/forward/swap, pair, sequences, cmp_*.
  */
 #pragma once
 
 #include "__detail/__swap.hpp"
 
+#include <compare>
+#include <cstddef>
 #include <type_traits>
 #include <version>
 
 // [ISO/IEC 14882:2024 §22.2] Utility components header.
+
+// allocator_arg_t is defined by <new> (Phase 5.1d); forward-declared here so the
+// allocator-extended pair constructors can be declared without an include cycle.
+namespace std {
+struct allocator_arg_t;
+}
 
 namespace std {
 
@@ -49,6 +57,33 @@ constexpr T&& forward(remove_reference_t<T>&& val) noexcept
     return static_cast<T&&>(val);
 }
 
+namespace __detail {
+
+    /**
+     * @brief Result type of forward_like<T>(u): value category of T&&, cv of T.
+     * @tparam T Type providing the target value category and cv-qualification.
+     * @tparam U Source expression type.
+     */
+    template <typename T, typename U>
+    using __forward_like_t = conditional_t<is_rvalue_reference_v<T&&>,
+        conditional_t<is_const_v<remove_reference_t<T>>, add_const_t<remove_cv_t<remove_reference_t<U>>>&&, remove_cv_t<remove_reference_t<U>>&&>,
+        conditional_t<is_const_v<remove_reference_t<T>>, const remove_cv_t<remove_reference_t<U>>&, remove_cv_t<remove_reference_t<U>>&>>;
+
+} // namespace __detail
+
+/**
+ * @brief Forward val with the value category of T&& and the cv-qualifiers of T [C++23].
+ * @tparam T Type providing the target value category and cv-qualification.
+ * @tparam U Source expression type.
+ * @param val Input value reference.
+ * @return val forwarded with T's value category and cv-qualification.
+ */
+template <typename T, typename U>
+constexpr __detail::__forward_like_t<T, U> forward_like(U&& val) noexcept
+{
+    return static_cast<__detail::__forward_like_t<T, U>>(val);
+}
+
 /**
  * @brief Obtain a pseudo-value of type T in unevaluated contexts.
  * @tparam T Target type.
@@ -56,6 +91,18 @@ constexpr T&& forward(remove_reference_t<T>&& val) noexcept
  */
 template <typename T>
 constexpr add_rvalue_reference_t<T> declval() noexcept;
+
+/**
+ * @brief Cast a value to rvalue when its move constructor is noexcept, else copy.
+ * @tparam T Source type.
+ * @param val Input value reference.
+ * @return Rvalue reference when noexcept-movable, else const lvalue reference.
+ */
+template <typename T>
+constexpr conditional_t<is_nothrow_move_constructible_v<T>, T&&, const T&> move_if_noexcept(T& val) noexcept
+{
+    return static_cast<conditional_t<is_nothrow_move_constructible_v<T>, T&&, const T&>>(val);
+}
 
 /**
  * @brief Form a const lvalue reference to t.
@@ -140,13 +187,13 @@ inline constexpr in_place_type_t<T> in_place_type = in_place_type_t<T>();
  * @brief Disambiguation tag template for indexed in-place construction.
  * @tparam I Target alternative index.
  */
-template <unsigned long I>
+template <size_t I>
 struct in_place_index_t {
     explicit in_place_index_t() = default;
 };
 
 /// Global tag template for indexed in-place construction.
-template <unsigned long I>
+template <size_t I>
 inline constexpr in_place_index_t<I> in_place_index = in_place_index_t<I>();
 
 // std::swap is provided by the shared internal header __detail/__swap.hpp.
@@ -167,8 +214,253 @@ constexpr T exchange(T& obj, U new_value)
     return old_value;
 }
 
+// --- comparison helpers (cmp_*, in_range) [ISO/IEC 14882:2024 §22.2.9-22.2.10] -------
+
+namespace __detail {
+
+    /**
+     * @brief Signed/unsigned-safe less-than for integral types.
+     * @tparam T Left integral type.
+     * @tparam U Right integral type.
+     */
+    template <typename T, typename U>
+    constexpr bool __cmp_less(T t, U u) noexcept
+    {
+        if constexpr (is_signed_v<T> == is_signed_v<U>) {
+            return t < u;
+        } else if constexpr (is_signed_v<T>) {
+            return t < 0 || static_cast<make_unsigned_t<T>>(t) < u;
+        } else {
+            return u >= 0 && t < static_cast<make_unsigned_t<U>>(u);
+        }
+    }
+
+} // namespace __detail
+
 /**
- * @brief Two-element heterogeneous value pair.
+ * @brief Three-way-less comparison of two integers avoiding signed/unsigned UB.
+ * @tparam T Left integral type.
+ * @tparam U Right integral type.
+ * @param t Left value.
+ * @param u Right value.
+ * @return True when t is less than u in the common comparison domain.
+ */
+template <typename T, typename U>
+constexpr bool cmp_less(T t, U u) noexcept
+{
+    static_assert(is_integral_v<T> && is_integral_v<U>, "cmp_less requires integral types");
+    return __detail::__cmp_less(t, u);
+}
+
+/**
+ * @brief Three-way-greater comparison of two integers avoiding signed/unsigned UB.
+ * @tparam T Left integral type.
+ * @tparam U Right integral type.
+ */
+template <typename T, typename U>
+constexpr bool cmp_greater(T t, U u) noexcept
+{
+    static_assert(is_integral_v<T> && is_integral_v<U>, "cmp_greater requires integral types");
+    return __detail::__cmp_less(u, t);
+}
+
+/**
+ * @brief Three-way-less-or-equal comparison of two integers avoiding signed/unsigned UB.
+ * @tparam T Left integral type.
+ * @tparam U Right integral type.
+ */
+template <typename T, typename U>
+constexpr bool cmp_less_equal(T t, U u) noexcept
+{
+    static_assert(is_integral_v<T> && is_integral_v<U>, "cmp_less_equal requires integral types");
+    return !__detail::__cmp_less(u, t);
+}
+
+/**
+ * @brief Three-way-greater-or-equal comparison of two integers avoiding signed/unsigned UB.
+ * @tparam T Left integral type.
+ * @tparam U Right integral type.
+ */
+template <typename T, typename U>
+constexpr bool cmp_greater_equal(T t, U u) noexcept
+{
+    static_assert(is_integral_v<T> && is_integral_v<U>, "cmp_greater_equal requires integral types");
+    return !__detail::__cmp_less(t, u);
+}
+
+/**
+ * @brief Equality comparison of two integers avoiding signed/unsigned UB.
+ * @tparam T Left integral type.
+ * @tparam U Right integral type.
+ */
+template <typename T, typename U>
+constexpr bool cmp_equal(T t, U u) noexcept
+{
+    static_assert(is_integral_v<T> && is_integral_v<U>, "cmp_equal requires integral types");
+    return !__detail::__cmp_less(t, u) && !__detail::__cmp_less(u, t);
+}
+
+/**
+ * @brief Inequality comparison of two integers avoiding signed/unsigned UB.
+ * @tparam T Left integral type.
+ * @tparam U Right integral type.
+ */
+template <typename T, typename U>
+constexpr bool cmp_not_equal(T t, U u) noexcept
+{
+    static_assert(is_integral_v<T> && is_integral_v<U>, "cmp_not_equal requires integral types");
+    return __detail::__cmp_less(t, u) || __detail::__cmp_less(u, t);
+}
+
+/**
+ * @brief Test whether an integer value lies in the half-open range [lo, hi).
+ * @tparam T Value type.
+ * @tparam U Lower bound type.
+ * @tparam V Upper bound type.
+ * @param x Value to test.
+ * @param lo Inclusive lower bound.
+ * @param hi Exclusive upper bound.
+ * @return True when lo <= x < hi in the common comparison domain.
+ */
+template <typename T, typename U, typename V>
+constexpr bool in_range(T x, U lo, V hi) noexcept
+{
+    static_assert(is_integral_v<T> && is_integral_v<U> && is_integral_v<V>, "in_range requires integral types");
+    return !__detail::__cmp_less(x, lo) && __detail::__cmp_less(x, hi);
+}
+
+// --- integer_sequence family [ISO/IEC 14882:2024 §22.2.3] -------------------------------
+
+/**
+ * @brief Sequence of integer values of type T.
+ * @tparam T Integer value type.
+ * @tparam I Sequence values.
+ */
+template <typename T, T... I>
+struct integer_sequence {
+    using value_type = T; ///< Integer type of the sequence.
+    /**
+     * @brief Return the number of values in the sequence.
+     * @return Sequence length.
+     */
+    static constexpr size_t size() noexcept
+    {
+        return sizeof...(I);
+    }
+};
+
+/**
+ * @brief Alias for integer_sequence<size_t, I...>.
+ * @tparam I Sequence values.
+ */
+template <size_t... I>
+using index_sequence = integer_sequence<size_t, I...>;
+
+namespace __detail {
+
+    // N is size_t (not T) so the base-case partial specialization on 0 is legal.
+    /**
+     * @brief Recursive builder for make_integer_sequence.
+     * @tparam T Integer type.
+     * @tparam N Remaining count (size_t so the 0 base case can be specialized).
+     * @tparam I Accumulated values.
+     */
+    template <typename T, size_t N, T... I>
+    struct __make_integer_sequence_impl : __make_integer_sequence_impl<T, N - 1, static_cast<T>(N - 1), I...> {
+    };
+
+    /**
+     * @brief Base case of the recursive builder (N == 0).
+     * @tparam T Integer type.
+     * @tparam I Accumulated values 0..N-1.
+     */
+    template <typename T, T... I>
+    struct __make_integer_sequence_impl<T, 0, I...> {
+        using type = integer_sequence<T, I...>; ///< Built sequence type.
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Alias producing integer_sequence<T, 0, ..., N-1>.
+ * @tparam T Integer type.
+ * @tparam N Sequence length.
+ */
+template <typename T, T N>
+using make_integer_sequence = typename __detail::__make_integer_sequence_impl<T, static_cast<size_t>(N)>::type;
+
+/**
+ * @brief Alias producing index_sequence<0, ..., N-1>.
+ * @tparam N Sequence length.
+ */
+template <size_t N>
+using make_index_sequence = make_integer_sequence<size_t, N>;
+
+// --- tuple protocol forward declarations (primaries live in <tuple>) ---------------------
+
+/**
+ * @brief Primary template for the number of elements of a tuple-like type.
+ * @tparam T Tuple-like type.
+ */
+template <typename T>
+struct tuple_size;
+
+/**
+ * @brief Primary template for the I-th element type of a tuple-like type.
+ * @tparam I Element index.
+ * @tparam T Tuple-like type.
+ */
+template <size_t I, typename T>
+struct tuple_element;
+
+/**
+ * @brief Inline variable helper for tuple_size.
+ * @tparam T Tuple-like type.
+ */
+template <typename T>
+inline constexpr size_t tuple_size_v = tuple_size<T>::value;
+
+/**
+ * @brief Alias helper for tuple_element.
+ * @tparam I Element index.
+ * @tparam T Tuple-like type.
+ */
+template <size_t I, typename T>
+using tuple_element_t = typename tuple_element<I, T>::type;
+
+namespace __detail {
+
+/**
+ * @brief Construct a T from the elements of a tuple-like object (ADL get resolved late).
+ * @tparam T Target type.
+ * @tparam Tuple Tuple-like type.
+ * @tparam I Element indices.
+ * @param t Source tuple-like object.
+ * @return T constructed from the tuple elements.
+ */
+// [gap G5-021] posixcc cannot parse a functional cast with a pack argument.
+#if !defined(__POSIXCC__)
+    template <typename T, typename Tuple, size_t... I>
+    constexpr T __construct_from_tuple(Tuple&& t, index_sequence<I...>)
+    {
+        return T(get<I>(static_cast<Tuple&&>(t))...);
+    }
+#endif
+
+} // namespace __detail
+
+/**
+ * @brief Disambiguation tag for piecewise pair/tuple construction.
+ */
+struct piecewise_construct_t {
+    explicit piecewise_construct_t() = default;
+};
+
+/// Global tag instance for piecewise construction.
+inline constexpr piecewise_construct_t piecewise_construct = piecewise_construct_t();
+
+/**
+ * @brief Two-element heterogeneous value pair [ISO/IEC 14882:2024 §22.2.8].
  * @tparam T1 First member type.
  * @tparam T2 Second member type.
  */
@@ -180,9 +472,32 @@ struct pair {
     /**
      * @brief Value-initialize both pair members.
      */
-    constexpr pair() noexcept
+    constexpr pair()
+        : first()
+        , second()
     {
     }
+
+    /**
+     * @brief Copy-construct both members (defaulted).
+     */
+    constexpr pair(const pair&) = default;
+
+    /**
+     * @brief Move-construct both members (defaulted).
+     */
+    constexpr pair(pair&&) = default;
+
+    /**
+     * @brief Copy-assign both members (defaulted; the user-declared move
+     * constructor would otherwise delete it).
+     */
+    constexpr pair& operator=(const pair&) = default;
+
+    /**
+     * @brief Move-assign both members (defaulted).
+     */
+    constexpr pair& operator=(pair&&) = default;
 
     /**
      * @brief Construct a pair from initial first and second member values.
@@ -194,7 +509,278 @@ struct pair {
         , second(b)
     {
     }
+
+    /**
+     * @brief Construct a pair from forwarded member values.
+     * @tparam U1 First source type.
+     * @tparam U2 Second source type.
+     * @param a First value.
+     * @param b Second value.
+     */
+#if !defined(__POSIXCC__)
+    // [gap G5-021] posixcc cannot parse explicit(<expr>); the constrained
+    // forwarding constructor exists only on the host path.
+    template <typename U1, typename U2>
+        requires(is_constructible_v<T1, U1> && is_constructible_v<T2, U2>)
+    constexpr explicit(!is_convertible_v<U1, T1> || !is_convertible_v<U2, T2>) pair(U1&& a, U2&& b)
+        : first(static_cast<U1&&>(a))
+        , second(static_cast<U2&&>(b))
+    {
+    }
+#endif
+
+    /**
+     * @brief Converting constructor from a pair of different member types.
+     * @tparam U1 Source first type.
+     * @tparam U2 Source second type.
+     * @param rhs Source pair.
+     */
+#if !defined(__POSIXCC__)
+    template <typename U1, typename U2>
+        requires(is_constructible_v<T1, const U1&> && is_constructible_v<T2, const U2&>)
+    constexpr explicit(!is_convertible_v<const U1&, T1> || !is_convertible_v<const U2&, T2>) pair(const pair<U1, U2>& rhs)
+        : first(rhs.first)
+        , second(rhs.second)
+    {
+    }
+#endif
+
+    /**
+     * @brief Converting constructor from a pair of different member types (rvalue).
+     * @tparam U1 Source first type.
+     * @tparam U2 Source second type.
+     * @param rhs Source pair.
+     */
+#if !defined(__POSIXCC__)
+    template <typename U1, typename U2>
+        requires(is_constructible_v<T1, U1> && is_constructible_v<T2, U2>)
+    constexpr explicit(!is_convertible_v<U1, T1> || !is_convertible_v<U2, T2>) pair(pair<U1, U2>&& rhs)
+        : first(std::move(rhs.first))
+        , second(std::move(rhs.second))
+    {
+    }
+#endif
+
+    /**
+     * @brief Piecewise constructor building members from argument tuples.
+     * @tparam U1 First member argument tuple type.
+     * @tparam U2 Second member argument tuple type.
+     * @param pc Piecewise tag.
+     * @param a First member arguments.
+     * @param b Second member arguments.
+     */
+    // [gap G5-021] posixcc cannot parse pack expansion in a ctor init list;
+    // the piecewise constructor exists only on the host path.
+#if !defined(__POSIXCC__)
+    template <typename U1, typename U2>
+    constexpr pair(piecewise_construct_t pc, U1&& a, U2&& b)
+        : first(__detail::__construct_from_tuple<T1>(static_cast<U1&&>(a), make_index_sequence<tuple_size_v<remove_reference_t<U1>>> { }))
+        , second(__detail::__construct_from_tuple<T2>(static_cast<U2&&>(b), make_index_sequence<tuple_size_v<remove_reference_t<U2>>> { }))
+    {
+    }
+#endif
+
+    /**
+     * @brief Equality comparison of two pairs.
+     * @param rhs Right-hand pair.
+     * @return True when both members compare equal.
+     */
+    constexpr bool operator==(const pair& rhs) const
+    {
+        return first == rhs.first && second == rhs.second;
+    }
+
+#if !defined(__POSIXCC__)
+    // [gap G5-013] the posixcc <compare> path has no common_comparison_category.
+    // The deduced return type plus the requires-clause keep the declaration
+    // inert for member types without operator<=> [ISO/IEC 14882:2024 §22.3.3].
+    /**
+     * @brief Three-way comparison of two pairs.
+     * @param rhs Right-hand pair.
+     * @return Common comparison category of the member comparisons.
+     */
+    constexpr auto operator<=>(const pair& rhs) const
+        requires(three_way_comparable<T1> && three_way_comparable<T2>)
+    {
+        if (auto c = first <=> rhs.first; c != 0) {
+            return c;
+        }
+        return second <=> rhs.second;
+    }
+#endif
+
+    /**
+     * @brief Swap this pair with another.
+     * @param rhs Other pair.
+     */
+    constexpr void swap(pair& rhs)
+    {
+        std::swap(first, rhs.first);
+        std::swap(second, rhs.second);
+    }
 };
+
+/**
+ * @brief Specialization of tuple_size for std::pair.
+ * @tparam T1 First member type.
+ * @tparam T2 Second member type.
+ */
+template <typename T1, typename T2>
+struct tuple_size<pair<T1, T2>> {
+    static constexpr size_t value = 2; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Specialization of tuple_element for std::pair, first member.
+ * @tparam T1 First member type.
+ * @tparam T2 Second member type.
+ */
+template <typename T1, typename T2>
+struct tuple_element<0, pair<T1, T2>> {
+    using type = T1; ///< First member type.
+};
+
+/**
+ * @brief Specialization of tuple_element for std::pair, second member.
+ * @tparam T1 First member type.
+ * @tparam T2 Second member type.
+ */
+template <typename T1, typename T2>
+struct tuple_element<1, pair<T1, T2>> {
+    using type = T2; ///< Second member type.
+};
+
+/**
+ * @brief Access the first member of a pair.
+ * @tparam T1 First member type.
+ * @tparam T2 Second member type.
+ * @param p Source pair.
+ * @return Reference to the first member.
+ */
+template <typename T1, typename T2>
+constexpr T1& get(pair<T1, T2>& p) noexcept
+{
+    return p.first;
+}
+
+/**
+ * @brief Access the first member of a const pair.
+ * @tparam T1 First member type.
+ * @tparam T2 Second member type.
+ * @param p Source pair.
+ * @return Const reference to the first member.
+ */
+template <typename T1, typename T2>
+constexpr const T1& get(const pair<T1, T2>& p) noexcept
+{
+    return p.first;
+}
+
+/**
+ * @brief Access the first member of an rvalue pair.
+ * @tparam T1 First member type.
+ * @tparam T2 Second member type.
+ * @param p Source pair.
+ * @return Rvalue reference to the first member.
+ */
+template <typename T1, typename T2>
+constexpr T1&& get(pair<T1, T2>&& p) noexcept
+{
+    return std::move(p.first);
+}
+
+/**
+ * @brief Access the second member of a pair.
+ * @tparam T1 First member type.
+ * @tparam T2 Second member type.
+ * @param p Source pair.
+ * @return Reference to the second member.
+ */
+template <typename T1, typename T2>
+constexpr T2& get(pair<T1, T2>& p) noexcept
+{
+    return p.second;
+}
+
+/**
+ * @brief Access the second member of a const pair.
+ * @tparam T1 First member type.
+ * @tparam T2 Second member type.
+ * @param p Source pair.
+ * @return Const reference to the second member.
+ */
+template <typename T1, typename T2>
+constexpr const T2& get(const pair<T1, T2>& p) noexcept
+{
+    return p.second;
+}
+
+/**
+ * @brief Access the second member of an rvalue pair.
+ * @tparam T1 First member type.
+ * @tparam T2 Second member type.
+ * @param p Source pair.
+ * @return Rvalue reference to the second member.
+ */
+template <typename T1, typename T2>
+constexpr T2&& get(pair<T1, T2>&& p) noexcept
+{
+    return std::move(p.second);
+}
+
+/**
+ * @brief Indexed access to the first member of a pair.
+ * @tparam T1 First member type.
+ * @tparam T2 Second member type.
+ * @param p Source pair.
+ * @return Reference to the first member.
+ */
+template <size_t I, typename T1, typename T2>
+constexpr auto& get(pair<T1, T2>& p) noexcept
+{
+    static_assert(I < 2, "pair index out of range");
+    if constexpr (I == 0) {
+        return p.first;
+    } else {
+        return p.second;
+    }
+}
+
+/**
+ * @brief Indexed access to the first member of a const pair.
+ * @tparam T1 First member type.
+ * @tparam T2 Second member type.
+ * @param p Source pair.
+ * @return Const reference to the requested member.
+ */
+template <size_t I, typename T1, typename T2>
+constexpr const auto& get(const pair<T1, T2>& p) noexcept
+{
+    static_assert(I < 2, "pair index out of range");
+    if constexpr (I == 0) {
+        return p.first;
+    } else {
+        return p.second;
+    }
+}
+
+/**
+ * @brief Indexed access to a member of an rvalue pair.
+ * @tparam T1 First member type.
+ * @tparam T2 Second member type.
+ * @param p Source pair.
+ * @return Rvalue reference to the requested member.
+ */
+template <size_t I, typename T1, typename T2>
+constexpr auto&& get(pair<T1, T2>&& p) noexcept
+{
+    static_assert(I < 2, "pair index out of range");
+    if constexpr (I == 0) {
+        return std::move(p.first);
+    } else {
+        return std::move(p.second);
+    }
+}
 
 /**
  * @brief Construct a std::pair deducing element types from arguments.
@@ -205,9 +791,9 @@ struct pair {
  * @return Constructed pair holding a and b.
  */
 template <typename T1, typename T2>
-constexpr pair<T1, T2> make_pair(T1 a, T2 b)
+constexpr pair<decay_t<T1>, decay_t<T2>> make_pair(T1&& a, T2&& b)
 {
-    return pair<T1, T2>(std::move(a), std::move(b));
+    return pair<decay_t<T1>, decay_t<T2>>(static_cast<T1&&>(a), static_cast<T2&&>(b));
 }
 
 } // namespace std

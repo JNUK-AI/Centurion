@@ -1,0 +1,797 @@
+/**
+ * @file tuple
+ * @brief Sovereign C++23 std::tuple: heterogeneous fixed-size value sequences.
+ */
+#pragma once
+
+#include <type_traits>
+#include <utility>
+#include <version>
+
+// [ISO/IEC 14882:2024 §22.4] Tuples header.
+
+namespace std {
+
+namespace __detail {
+
+    /**
+     * @brief Leaf holding one tuple element at index I.
+     * @tparam I Element index.
+     * @tparam T Element type.
+     */
+    template <size_t I, typename T>
+    struct __tuple_leaf {
+        T __value; ///< Stored element.
+
+        /**
+         * @brief Value-initialize the element.
+         */
+        constexpr __tuple_leaf()
+            : __value()
+        {
+        }
+
+        /**
+         * @brief Construct the element from a forwarded value.
+         * @tparam U Source type.
+         * @param u Source value.
+         */
+        template <typename U>
+        constexpr explicit __tuple_leaf(U&& u)
+            : __value(static_cast<U&&>(u))
+        {
+        }
+
+        /**
+         * @brief Assign the stored element (assigns through reference elements).
+         * @param rhs Source leaf.
+         * @return Reference to this leaf.
+         */
+        constexpr __tuple_leaf& operator=(const __tuple_leaf& rhs)
+        {
+            __value = rhs.__value;
+            return *this;
+        }
+    };
+
+    /**
+     * @brief Compile-time successor of a storage index.
+     * @tparam N Index.
+     * @note [gap G5-021] posixcc cannot parse an arithmetic expression such as
+     * I + 1 as a non-type template argument, so the successor goes through this
+     * trait.
+     */
+    template <size_t N>
+    struct __next_index {
+        static constexpr size_t value = N + 1; ///< Successor index.
+    };
+
+    /**
+     * @brief Recursive storage chaining one leaf per element.
+     * @tparam I First index of this sub-chain.
+     * @tparam Ts Element types from index I onward.
+     */
+    template <size_t I, typename... Ts>
+    struct __tuple_data;
+
+    /**
+     * @brief Base case: empty storage chain.
+     * @tparam I First index (unused).
+     */
+    template <size_t I>
+    struct __tuple_data<I> {
+    };
+
+    /**
+     * @brief Storage chain node: one leaf member plus the tail chain member.
+     * @tparam I First index of this node.
+     * @tparam T First element type.
+     * @tparam Rest Remaining element types.
+     * @note Members (not base classes) hold the leaf and the tail so that element
+     * access never needs a cast to a pack-dependent type [gap G5-021].
+     */
+    template <size_t I, typename T, typename... Rest>
+    struct __tuple_data<I, T, Rest...> {
+        __tuple_leaf<I, T> __head; ///< Leaf holding element I.
+        __tuple_data<__next_index<I>::value, Rest...> __tail; ///< Tail chain.
+
+        /**
+         * @brief Value-initialize the whole chain.
+         */
+        constexpr __tuple_data()
+            : __head()
+            , __tail()
+        {
+        }
+
+        /**
+         * @brief Construct the chain from forwarded element values.
+         * @tparam U First source type.
+         * @tparam Us Remaining source types.
+         * @param u First element value.
+         * @param us Remaining element values.
+         */
+#if !defined(__POSIXCC__)
+        // [gap G5-021] posixcc cannot parse a pack expansion in a ctor init list;
+        // the element-wise constructor exists only on the host path.
+        template <typename U, typename... Us>
+        constexpr __tuple_data(U&& u, Us&&... us)
+            : __head(static_cast<U&&>(u))
+            , __tail(static_cast<Us&&>(us)...)
+        {
+        }
+#endif
+
+        /**
+         * @brief Assign every element of the chain element-wise.
+         * @param rhs Source chain.
+         * @return Reference to this chain.
+         */
+        constexpr __tuple_data& operator=(const __tuple_data& rhs)
+        {
+            __head = rhs.__head;
+            __tail = rhs.__tail;
+            return *this;
+        }
+    };
+
+    /**
+     * @brief Metafunction selecting the element type at index I.
+     * @tparam I Element index.
+     * @tparam Ts Element types.
+     */
+    template <size_t I, typename... Ts>
+    struct __leaf_at;
+
+    /**
+     * @brief Base case of __leaf_at: element at index 0 regardless of the tail.
+     * @tparam T Element type at index 0.
+     * @tparam Rest Remaining element types (ignored).
+     */
+    template <typename T, typename... Rest>
+    struct __leaf_at<0, T, Rest...> {
+        using type = T; ///< Element type at index 0.
+    };
+
+    /**
+     * @brief Recursive case of __leaf_at.
+     * @tparam I Element index.
+     * @tparam T Current element type.
+     * @tparam Rest Remaining element types.
+     */
+    template <size_t I, typename T, typename... Rest>
+    struct __leaf_at<I, T, Rest...> : __leaf_at<I - 1, Rest...> {
+    };
+
+    /**
+     * @brief Alias for the element type at index I.
+     * @tparam I Element index.
+     * @tparam Ts Element types.
+     */
+    template <size_t I, typename... Ts>
+    using __leaf_at_t = typename __leaf_at<I, Ts...>::type;
+
+    // [gap G5-021] posixcc cannot parse static_cast to a type whose template
+    // arguments contain a pack expansion, so element access recurses through the
+    // member chain instead of casting to a leaf base.
+    /**
+     * @brief Return element J of a mutable storage chain.
+     * @tparam J Target index.
+     * @tparam I Index of the current node.
+     * @tparam T Element type of the current node.
+     * @tparam Rest Remaining element types.
+     * @param d Storage chain.
+     * @return Reference to element J.
+     */
+    template <size_t J, size_t I, typename T, typename... Rest>
+    constexpr auto& __leaf_get(__tuple_data<I, T, Rest...>& d)
+    {
+        if constexpr (J == I) {
+            return d.__head.__value;
+        } else {
+            return __leaf_get<J, __next_index<I>::value, Rest...>(d.__tail);
+        }
+    }
+
+    /**
+     * @brief Return element J of a const storage chain.
+     * @tparam J Target index.
+     * @tparam I Index of the current node.
+     * @tparam T Element type of the current node.
+     * @tparam Rest Remaining element types.
+     * @param d Storage chain.
+     * @return Const reference to element J.
+     */
+    template <size_t J, size_t I, typename T, typename... Rest>
+    constexpr const auto& __leaf_get(const __tuple_data<I, T, Rest...>& d)
+    {
+        if constexpr (J == I) {
+            return d.__head.__value;
+        } else {
+            return __leaf_get<J, __next_index<I>::value, Rest...>(d.__tail);
+        }
+    }
+
+    /**
+     * @brief Tag for the delegating converting constructor.
+     */
+    struct __tuple_convert_tag {
+    };
+
+/**
+ * @brief Lexicographic three-way comparison of tuple elements from index I.
+ * @tparam R Common comparison category of all element comparisons.
+ * @tparam Tup Tuple type.
+ * @tparam I Current index.
+ * @tparam N Element count.
+ * @param a Left tuple.
+ * @param b Right tuple.
+ * @return Comparison result of the first differing element.
+ */
+#if !defined(__POSIXCC__)
+    template <typename R, typename Tup, size_t I, size_t N>
+    constexpr R __tuple_cmp_rec(const Tup& a, const Tup& b)
+    {
+        if constexpr (I == N) {
+            return R(0);
+        } else {
+            auto c = get<I>(a) <=> get<I>(b);
+            if (c != 0) {
+                return static_cast<R>(c);
+            }
+            return __tuple_cmp_rec<R, Tup, I + 1, N>(a, b);
+        }
+    }
+#endif
+
+} // namespace __detail
+
+/**
+ * @brief Fixed-size heterogeneous value sequence (forward declaration).
+ * @tparam Ts Element types.
+ */
+template <typename... Ts>
+class tuple;
+
+/**
+ * @brief Access element I of a tuple (forward declaration).
+ * @tparam I Element index.
+ * @tparam Ts Element types.
+ * @param t Source tuple.
+ * @return Reference to element I.
+ */
+template <size_t I, typename... Ts>
+constexpr __detail::__leaf_at_t<I, Ts...>& get(tuple<Ts...>& t) noexcept;
+
+/**
+ * @brief Access element I of a const tuple (forward declaration).
+ * @tparam I Element index.
+ * @tparam Ts Element types.
+ * @param t Source tuple.
+ * @return Const reference to element I.
+ */
+template <size_t I, typename... Ts>
+constexpr const __detail::__leaf_at_t<I, Ts...>& get(const tuple<Ts...>& t) noexcept;
+
+/**
+ * @brief Access element I of an rvalue tuple (forward declaration).
+ * @tparam I Element index.
+ * @tparam Ts Element types.
+ * @param t Source tuple.
+ * @return Rvalue reference to element I.
+ */
+template <size_t I, typename... Ts>
+constexpr __detail::__leaf_at_t<I, Ts...>&& get(tuple<Ts...>&& t) noexcept;
+
+/**
+ * @brief Access element I of a const rvalue tuple (forward declaration).
+ * @tparam I Element index.
+ * @tparam Ts Element types.
+ * @param t Source tuple.
+ * @return Const rvalue reference to element I.
+ */
+template <size_t I, typename... Ts>
+constexpr const __detail::__leaf_at_t<I, Ts...>&& get(const tuple<Ts...>&& t) noexcept;
+
+/**
+ * @brief Fixed-size heterogeneous value sequence [ISO/IEC 14882:2024 §22.4.3].
+ * @tparam Ts Element types.
+ */
+template <typename... Ts>
+class tuple : public __detail::__tuple_data<0, Ts...> {
+    using __base = __detail::__tuple_data<0, Ts...>;
+
+public:
+    /**
+     * @brief Value-initialize all elements.
+     */
+    constexpr tuple()
+        : __base()
+    {
+    }
+
+    /**
+     * @brief Copy constructor (defaulted).
+     */
+    constexpr tuple(const tuple&) = default;
+
+    /**
+     * @brief Move constructor (defaulted).
+     */
+    constexpr tuple(tuple&&) = default;
+
+    /**
+     * @brief Copy assignment (defaulted).
+     */
+    constexpr tuple& operator=(const tuple&) = default;
+
+    /**
+     * @brief Move assignment (defaulted).
+     */
+    constexpr tuple& operator=(tuple&&) = default;
+
+    /**
+     * @brief Converting copy assignment from a tuple of different element types.
+     * @tparam Us Source element types.
+     * @param rhs Source tuple.
+     * @return Reference to this tuple.
+     */
+    template <typename... Us>
+        requires(sizeof...(Us) == sizeof...(Ts))
+    constexpr tuple& operator=(const tuple<Us...>& rhs)
+    {
+        __assign(rhs, make_index_sequence<sizeof...(Ts)> { });
+        return *this;
+    }
+
+    /**
+     * @brief Converting move assignment from a tuple of different element types.
+     * @tparam Us Source element types.
+     * @param rhs Source tuple.
+     * @return Reference to this tuple.
+     */
+    template <typename... Us>
+        requires(sizeof...(Us) == sizeof...(Ts))
+    constexpr tuple& operator=(tuple<Us...>&& rhs)
+    {
+        __assign(std::move(rhs), make_index_sequence<sizeof...(Ts)> { });
+        return *this;
+    }
+
+    /**
+     * @brief Construct each element from the corresponding forwarded value.
+     * @tparam Us Source element types.
+     * @param us Element values.
+     */
+#if !defined(__POSIXCC__)
+    // [gap G5-021] posixcc cannot parse explicit(sizeof...) or a pack expansion
+    // in a base-class initializer; element-wise constructors are host-only.
+    template <typename... Us>
+        requires(sizeof...(Us) == sizeof...(Ts))
+    constexpr explicit(sizeof...(Us) != 1) tuple(Us&&... us)
+        : __base(static_cast<Us&&>(us)...)
+    {
+    }
+#endif
+
+    /**
+     * @brief Converting constructor from a tuple of different element types.
+     * @tparam Us Source element types.
+     * @param rhs Source tuple.
+     */
+#if !defined(__POSIXCC__)
+    template <typename... Us>
+        requires(sizeof...(Us) == sizeof...(Ts))
+    constexpr tuple(const tuple<Us...>& rhs)
+        : tuple(__detail::__tuple_convert_tag { }, rhs, make_index_sequence<sizeof...(Ts)> { })
+    {
+    }
+#endif
+
+    /**
+     * @brief Converting move constructor from a tuple of different element types.
+     * @tparam Us Source element types.
+     * @param rhs Source tuple.
+     */
+#if !defined(__POSIXCC__)
+    template <typename... Us>
+        requires(sizeof...(Us) == sizeof...(Ts))
+    constexpr tuple(tuple<Us...>&& rhs)
+        : tuple(__detail::__tuple_convert_tag { }, std::move(rhs), make_index_sequence<sizeof...(Ts)> { })
+    {
+    }
+#endif
+
+    /**
+     * @brief Equality comparison of two tuples (lexicographic).
+     * @param rhs Right-hand tuple.
+     * @return True when all elements compare equal.
+     */
+    constexpr bool operator==(const tuple& rhs) const
+    {
+        return __eq(rhs, make_index_sequence<sizeof...(Ts)> { });
+    }
+
+#if !defined(__POSIXCC__)
+    // [gap G5-013] the posixcc <compare> path has no common_comparison_category.
+    /**
+     * @brief Three-way lexicographic comparison of two tuples.
+     * @param rhs Right-hand tuple.
+     * @return Common comparison category of the element comparisons.
+     */
+    constexpr auto operator<=>(const tuple& rhs) const
+    {
+        return __cmp(rhs, make_index_sequence<sizeof...(Ts)> { });
+    }
+#endif
+
+private:
+    /**
+     * @brief Delegating constructor expanding the source tuple element-wise.
+     * @tparam Us Source element types.
+     * @tparam I Element indices.
+     * @param tag Convert tag.
+     * @param rhs Source tuple.
+     * @param Indices Index sequence.
+     */
+#if !defined(__POSIXCC__)
+    template <typename... Us, size_t... I>
+    constexpr tuple(__detail::__tuple_convert_tag, const tuple<Us...>& rhs, index_sequence<I...>)
+        : __base(std::get<I>(rhs)...)
+    {
+    }
+#endif
+
+    /**
+     * @brief Delegating move constructor expanding the source tuple element-wise.
+     * @tparam Us Source element types.
+     * @tparam I Element indices.
+     * @param tag Convert tag.
+     * @param rhs Source tuple.
+     * @param Indices Index sequence.
+     */
+#if !defined(__POSIXCC__)
+    template <typename... Us, size_t... I>
+    constexpr tuple(__detail::__tuple_convert_tag, tuple<Us...>&& rhs, index_sequence<I...>)
+        : __base(std::get<I>(static_cast<tuple<Us...>&&>(rhs))...)
+    {
+    }
+#endif
+
+    /**
+     * @brief Element-wise assignment fold.
+     * @tparam Us Source element types.
+     * @tparam I Element indices.
+     * @param rhs Source tuple.
+     * @param Indices Index sequence.
+     */
+    template <typename... Us, size_t... I>
+    constexpr void __assign(const tuple<Us...>& rhs, index_sequence<I...>)
+    {
+        ((std::get<I>(*this) = std::get<I>(rhs)), ...);
+    }
+
+    /**
+     * @brief Element-wise move assignment fold.
+     * @tparam Us Source element types.
+     * @tparam I Element indices.
+     * @param rhs Source tuple.
+     * @param Indices Index sequence.
+     */
+    template <typename... Us, size_t... I>
+    constexpr void __assign(tuple<Us...>&& rhs, index_sequence<I...>)
+    {
+        ((std::get<I>(*this) = std::get<I>(std::move(rhs))), ...);
+    }
+
+    /**
+     * @brief Element-wise equality fold.
+     * @tparam I Element indices.
+     * @param rhs Right-hand tuple.
+     * @param Indices Index sequence.
+     * @return True when all elements are equal.
+     */
+    template <size_t... I>
+    constexpr bool __eq(const tuple& rhs, index_sequence<I...>) const
+    {
+        return (true && ... && (std::get<I>(*this) == std::get<I>(rhs)));
+    }
+
+    /**
+     * @brief Lexicographic three-way fold.
+     * @tparam I Element indices.
+     * @param rhs Right-hand tuple.
+     * @param Indices Index sequence.
+     * @return Common comparison category result.
+     */
+#if !defined(__POSIXCC__)
+    template <size_t... I>
+    constexpr auto __cmp(const tuple& rhs, index_sequence<I...>) const
+    {
+        using R = common_comparison_category_t<decltype(std::get<I>(*this) <=> std::get<I>(rhs))...>;
+        return __detail::__tuple_cmp_rec<R, tuple, 0, sizeof...(Ts)>(*this, rhs);
+    }
+#endif
+};
+
+/**
+ * @brief Specialization of tuple_size for std::tuple.
+ * @tparam Ts Element types.
+ */
+template <typename... Ts>
+struct tuple_size<tuple<Ts...>> {
+    static constexpr size_t value = sizeof...(Ts); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+};
+
+/**
+ * @brief Specialization of tuple_element for std::tuple.
+ * @tparam I Element index.
+ * @tparam Ts Element types.
+ */
+template <size_t I, typename... Ts>
+struct tuple_element<I, tuple<Ts...>> {
+    using type = __detail::__leaf_at_t<I, Ts...>; ///< Element type at index I.
+};
+
+/**
+ * @brief Access element I of a tuple.
+ * @tparam I Element index.
+ * @tparam Ts Element types.
+ * @param t Source tuple.
+ * @return Reference to element I.
+ */
+template <size_t I, typename... Ts>
+constexpr __detail::__leaf_at_t<I, Ts...>& get(tuple<Ts...>& t) noexcept
+{
+    return __detail::__leaf_get<I, 0>(t);
+}
+
+/**
+ * @brief Access element I of a const tuple.
+ * @tparam I Element index.
+ * @tparam Ts Element types.
+ * @param t Source tuple.
+ * @return Const reference to element I.
+ */
+template <size_t I, typename... Ts>
+constexpr const __detail::__leaf_at_t<I, Ts...>& get(const tuple<Ts...>& t) noexcept
+{
+    return __detail::__leaf_get<I, 0>(t);
+}
+
+/**
+ * @brief Access element I of an rvalue tuple.
+ * @tparam I Element index.
+ * @tparam Ts Element types.
+ * @param t Source tuple.
+ * @return Rvalue reference to element I.
+ */
+template <size_t I, typename... Ts>
+constexpr __detail::__leaf_at_t<I, Ts...>&& get(tuple<Ts...>&& t) noexcept
+{
+    return std::move(get<I>(t));
+}
+
+/**
+ * @brief Access element I of a const rvalue tuple.
+ * @tparam I Element index.
+ * @tparam Ts Element types.
+ * @param t Source tuple.
+ * @return Const rvalue reference to element I.
+ */
+template <size_t I, typename... Ts>
+constexpr const __detail::__leaf_at_t<I, Ts...>&& get(const tuple<Ts...>&& t) noexcept
+{
+    return std::move(get<I>(t));
+}
+
+/**
+ * @brief Construct a tuple of references to the given values (std::tie).
+ * @tparam Ts Value types.
+ * @param ts Values to bind.
+ * @return Tuple of lvalue references.
+ */
+#if !defined(__POSIXCC__)
+template <typename... Ts>
+constexpr tuple<Ts&...> tie(Ts&... ts) noexcept
+{
+    return tuple<Ts&...>(ts...);
+}
+#endif
+
+/**
+ * @brief Construct a tuple with decayed element types (std::make_tuple).
+ * @tparam Ts Source types.
+ * @param ts Values.
+ * @return Tuple of decayed copies.
+ */
+#if !defined(__POSIXCC__)
+template <typename... Ts>
+constexpr tuple<decay_t<Ts>...> make_tuple(Ts&&... ts)
+{
+    return tuple<decay_t<Ts>...>(static_cast<Ts&&>(ts)...);
+}
+#endif
+
+/**
+ * @brief Construct a tuple of forwarding references (std::forward_as_tuple).
+ * @tparam Ts Source types.
+ * @param ts Values.
+ * @return Tuple of forwarding references.
+ */
+#if !defined(__POSIXCC__)
+template <typename... Ts>
+constexpr tuple<Ts&&...> forward_as_tuple(Ts&&... ts) noexcept
+{
+    return tuple<Ts&&...>(static_cast<Ts&&>(ts)...);
+}
+#endif
+
+namespace __detail {
+
+/**
+ * @brief Merge two tuples element-wise into one new tuple.
+ * @tparam T1 First tuple type.
+ * @tparam T2 Second tuple type.
+ * @tparam I First tuple indices.
+ * @tparam J Second tuple indices.
+ * @param a First tuple.
+ * @param b Second tuple.
+ * @return Concatenated tuple.
+ */
+#if !defined(__POSIXCC__)
+    template <typename T1, typename T2, size_t... I, size_t... J>
+    constexpr auto __merge_tuples(T1&& a, T2&& b, index_sequence<I...>, index_sequence<J...>)
+    {
+        return make_tuple(std::get<I>(static_cast<T1&&>(a))..., std::get<J>(static_cast<T2&&>(b))...);
+    }
+#endif
+
+/**
+ * @brief Convert a single tuple to a value tuple of its elements.
+ * @tparam Tup Tuple type.
+ * @param t Source tuple.
+ * @return Value tuple with the same elements.
+ */
+#if !defined(__POSIXCC__)
+    template <typename Tup>
+    constexpr auto __tuple_to_values(Tup&& t);
+
+/**
+ * @brief Recursive tuple_cat builder (single tuple).
+ * @tparam T1 Tuple type.
+ * @param t1 Source tuple.
+ * @return Value tuple with the same elements.
+ */
+#if !defined(__POSIXCC__)
+    template <typename T1>
+    constexpr auto __cat_rec(T1&& t1)
+    {
+        return __tuple_to_values(static_cast<T1&&>(t1));
+    }
+#endif
+
+#endif
+
+/**
+ * @brief Recursive tuple_cat builder (two or more tuples).
+ * @tparam T1 First tuple type.
+ * @tparam T2 Second tuple type.
+ * @tparam Rest Remaining tuple types.
+ * @param t1 First tuple.
+ * @param t2 Second tuple.
+ * @param rest Remaining tuples.
+ * @return Concatenated value tuple.
+ */
+#if !defined(__POSIXCC__)
+    template <typename T1, typename T2, typename... Rest>
+    constexpr auto __cat_rec(T1&& t1, T2&& t2, Rest&&... rest)
+    {
+        auto head = __tuple_to_values(static_cast<T1&&>(t1));
+        auto tail = __cat_rec(static_cast<T2&&>(t2), static_cast<Rest&&>(rest)...);
+        return __merge_tuples(std::move(head), std::move(tail), make_index_sequence<tuple_size_v<remove_reference_t<decltype(head)>>> { }, make_index_sequence<tuple_size_v<remove_reference_t<decltype(tail)>>> { });
+    }
+#endif
+
+/**
+ * @brief apply implementation expanding the tuple elements.
+ * @tparam F Callable type.
+ * @tparam Tuple Tuple type.
+ * @tparam I Element indices.
+ * @param f Callable.
+ * @param t Tuple of arguments.
+ * @param Indices Index sequence.
+ * @return Result of the invocation.
+ */
+#if !defined(__POSIXCC__)
+    template <typename F, typename Tuple, size_t... I>
+    constexpr decltype(auto) __apply_impl(F&& f, Tuple&& t, index_sequence<I...>)
+    {
+        return static_cast<F&&>(f)(std::get<I>(static_cast<Tuple&&>(t))...);
+    }
+#endif
+
+    /**
+     * @brief Definition of __tuple_to_values via apply.
+     * @tparam Tup Tuple type.
+     * @param t Source tuple.
+     * @return Value tuple with the same elements.
+     */
+    template <typename Tup>
+    constexpr auto __tuple_to_values(Tup&& t)
+    {
+        return __apply_impl([](auto&&... elems) { return make_tuple(static_cast<decltype(elems)>(elems)...); }, static_cast<Tup&&>(t), make_index_sequence<tuple_size_v<remove_reference_t<Tup>>> { });
+    }
+
+    /**
+     * @brief Placeholder sink type for std::ignore.
+     */
+    struct __ignore_t {
+        /**
+         * @brief Assign anything to ignore (no-op).
+         * @tparam T Source type.
+         * @param rhs Ignored value.
+         * @return Reference to ignore.
+         */
+        template <typename T>
+        constexpr const __ignore_t& operator=(const T& rhs) const noexcept
+        {
+            return *this;
+        }
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Concatenate tuples into one (std::tuple_cat).
+ * @tparam Tuples Tuple types.
+ * @param ts Tuples to concatenate.
+ * @return Concatenated tuple.
+ */
+#if !defined(__POSIXCC__)
+template <typename... Tuples>
+constexpr auto tuple_cat(Tuples&&... ts)
+{
+    if constexpr (sizeof...(Tuples) == 0) {
+        return tuple<> { };
+    } else {
+        return __detail::__cat_rec(static_cast<Tuples&&>(ts)...);
+    }
+}
+#endif
+
+/**
+ * @brief Invoke f with the elements of a tuple as arguments (std::apply).
+ * @tparam F Callable type.
+ * @tparam Tuple Tuple type.
+ * @param f Callable.
+ * @param t Tuple of arguments.
+ * @return Result of the invocation.
+ */
+#if !defined(__POSIXCC__)
+template <typename F, typename Tuple>
+constexpr decltype(auto) apply(F&& f, Tuple&& t)
+{
+    return __detail::__apply_impl(static_cast<F&&>(f), static_cast<Tuple&&>(t), make_index_sequence<tuple_size_v<remove_reference_t<Tuple>>> { });
+}
+#endif
+
+/**
+ * @brief Construct a T from the elements of a tuple (std::make_from_tuple).
+ * @tparam T Target type.
+ * @tparam Tuple Tuple type.
+ * @param t Tuple of constructor arguments.
+ * @return T constructed from the tuple elements.
+ */
+#if !defined(__POSIXCC__)
+template <typename T, typename Tuple>
+constexpr T make_from_tuple(Tuple&& t)
+{
+    return __detail::__construct_from_tuple<T>(static_cast<Tuple&&>(t), make_index_sequence<tuple_size_v<remove_reference_t<Tuple>>> { });
+}
+#endif
+
+/// Global sink object discarding any assigned value (std::ignore).
+inline constexpr __detail::__ignore_t ignore { };
+
+} // namespace std

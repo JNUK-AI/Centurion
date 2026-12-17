@@ -44,6 +44,9 @@
 #if __has_builtin(__is_convertible_to)
 #define POSIXCC_STDLIB_HAS_IS_CONVERTIBLE_TO 1
 #endif
+#if __has_builtin(__is_constructible)
+#define POSIXCC_STDLIB_HAS_IS_CONSTRUCTIBLE 1
+#endif
 #if __has_builtin(__builtin_is_within_lifetime)
 #define POSIXCC_STDLIB_HAS_IS_WITHIN_LIFETIME 1
 #endif
@@ -53,6 +56,12 @@
 #endif
 #ifndef POSIXCC_STDLIB_HAS_IS_CONVERTIBLE_TO
 #define POSIXCC_STDLIB_HAS_IS_CONVERTIBLE_TO 0
+#endif
+#ifndef POSIXCC_STDLIB_HAS_IS_CONSTRUCTIBLE
+#define POSIXCC_STDLIB_HAS_IS_CONSTRUCTIBLE 0
+#endif
+#ifndef POSIXCC_STDLIB_HAS_IS_CONSTRUCTIBLE
+#define POSIXCC_STDLIB_HAS_IS_CONSTRUCTIBLE 0
 #endif
 #ifndef POSIXCC_STDLIB_HAS_IS_WITHIN_LIFETIME
 #define POSIXCC_STDLIB_HAS_IS_WITHIN_LIFETIME 0
