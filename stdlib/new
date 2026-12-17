@@ -122,8 +122,8 @@ void operator delete[](void* ptr, std::size_t size, std::align_val_t alignment) 
 void operator delete(void* ptr, std::align_val_t alignment, const std::nothrow_t&) noexcept;
 void operator delete[](void* ptr, std::align_val_t alignment, const std::nothrow_t&) noexcept;
 
-#ifdef __POSIXCC__
-// [gap G5-021] posixcc path defines placement forms inline.
+// Placement forms are inline on every path: the Itanium ABI defines them as
+// inline trivial functions, so no linkable symbol exists to declare against.
 __POSIXCC_NODISCARD inline void* operator new(std::size_t, void* ptr) noexcept
 {
     return ptr;
@@ -141,6 +141,5 @@ inline void operator delete(void*, void*) noexcept
 inline void operator delete[](void*, void*) noexcept
 {
 }
-#endif
 
 #undef __POSIXCC_NODISCARD

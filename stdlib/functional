@@ -1,15 +1,21 @@
 /**
  * @file functional
- * @brief Sovereign C++23 arithmetic, comparison, identity, and reference_wrapper functors.
+ * @brief Sovereign C++23 <functional>: invoke, bind, function, functors, searchers (Phase 5.2b).
  */
 #pragma once
 
 #include <cstddef>
+#include <exception>
+#include <new>
+#include <tuple>
 #include <type_traits>
+#include <utility>
 
 // [ISO/IEC 14882:2024 §22.10] Function objects library.
 
 namespace std {
+
+// --- arithmetic functors [ISO/IEC 14882:2024 §22.10.8] ----------------------------------------
 
 /**
  * @brief Binary addition function object returning lhs + rhs.
@@ -117,6 +123,8 @@ struct negate {
         return -val;
     }
 };
+
+// --- comparison functors [ISO/IEC 14882:2024 §22.10.9] ------------------------------------------
 
 /**
  * @brief Equality predicate function object returning lhs == rhs.
@@ -226,6 +234,198 @@ struct greater_equal {
     }
 };
 
+// --- logical functors [ISO/IEC 14882:2024 §22.10.10] --------------------------------------------
+
+/**
+ * @brief Logical AND predicate returning lhs && rhs.
+ * @tparam T Operand type.
+ */
+template <typename T>
+struct logical_and {
+    /**
+     * @brief Return logical conjunction of lhs and rhs.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return True when both operands are true.
+     */
+    constexpr bool operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs && rhs;
+    }
+};
+
+/**
+ * @brief Logical OR predicate returning lhs || rhs.
+ * @tparam T Operand type.
+ */
+template <typename T>
+struct logical_or {
+    /**
+     * @brief Return logical disjunction of lhs and rhs.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return True when either operand is true.
+     */
+    constexpr bool operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs || rhs;
+    }
+};
+
+/**
+ * @brief Logical NOT predicate returning !val.
+ * @tparam T Operand type.
+ */
+template <typename T>
+struct logical_not {
+    /**
+     * @brief Return logical negation of val.
+     * @param val Input operand.
+     * @return True when val is false.
+     */
+    constexpr bool operator()(const T& val) const
+    {
+        return !val;
+    }
+};
+
+// --- bitwise functors [ISO/IEC 14882:2024 §22.10.11] ----------------------------------------------
+
+/**
+ * @brief Bitwise AND function object returning lhs & rhs.
+ * @tparam T Integral operand type.
+ */
+template <typename T>
+struct bit_and {
+    /**
+     * @brief Compute bitwise conjunction lhs & rhs.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return Bitwise AND value.
+     */
+    constexpr T operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs & rhs;
+    }
+};
+
+/**
+ * @brief Bitwise OR function object returning lhs | rhs.
+ * @tparam T Integral operand type.
+ */
+template <typename T>
+struct bit_or {
+    /**
+     * @brief Compute bitwise disjunction lhs | rhs.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return Bitwise OR value.
+     */
+    constexpr T operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs | rhs;
+    }
+};
+
+/**
+ * @brief Bitwise XOR function object returning lhs ^ rhs.
+ * @tparam T Integral operand type.
+ */
+template <typename T>
+struct bit_xor {
+    /**
+     * @brief Compute bitwise exclusive disjunction lhs ^ rhs.
+     * @param lhs Left operand.
+     * @param rhs Right operand.
+     * @return Bitwise XOR value.
+     */
+    constexpr T operator()(const T& lhs, const T& rhs) const
+    {
+        return lhs ^ rhs;
+    }
+};
+
+/**
+ * @brief Bitwise NOT function object returning ~val.
+ * @tparam T Integral operand type.
+ */
+template <typename T>
+struct bit_not {
+    /**
+     * @brief Return bitwise complement of val.
+     * @param val Input operand.
+     * @return Complemented value.
+     */
+    constexpr T operator()(const T& val) const
+    {
+        return ~val;
+    }
+};
+
+// --- transparent (void) specializations ----------------------------------------------------------
+// [gap G5-009] posixcc lacks noexcept(expr); the void specs omit noexcept probes.
+
+/// Stamp a transparent binary void specialization for a functor using operator OP.
+#define __POSIXCC_TRANSPARENT_BINARY_VOID(FUNCTOR, OP)                                 \
+    template <>                                                                        \
+    struct FUNCTOR<void> {                                                             \
+        /**                                                                            \
+         * @brief Apply operator OP with deduced operand types.                        \
+         * @tparam T Left operand type.                                                \
+         * @tparam U Right operand type.                                               \
+         * @param lhs Left operand.                                                    \
+         * @param rhs Right operand.                                                   \
+         * @return Result of lhs OP rhs.                                               \
+         */                                                                            \
+        template <typename T, typename U>                                              \
+        constexpr auto operator()(T&& lhs, U&& rhs) const                              \
+            -> decltype(static_cast<T&&>(lhs) OP static_cast<U&&>(rhs))                \
+        {                                                                              \
+            return static_cast<T&&>(lhs) OP static_cast<U&&>(rhs);                     \
+        }                                                                              \
+        using is_transparent = void; /**< Marks this specialization as transparent. */ \
+    }
+
+/// Stamp a transparent unary void specialization for a functor using operator OP.
+#define __POSIXCC_TRANSPARENT_UNARY_VOID(FUNCTOR, OP)                                  \
+    template <>                                                                        \
+    struct FUNCTOR<void> {                                                             \
+        /**                                                                            \
+         * @brief Apply unary operator OP with deduced operand type.                   \
+         * @tparam T Operand type.                                                     \
+         * @param val Input operand.                                                   \
+         * @return Result of OP val.                                                   \
+         */                                                                            \
+        template <typename T>                                                          \
+        constexpr auto operator()(T&& val) const -> decltype(OP static_cast<T&&>(val)) \
+        {                                                                              \
+            return OP static_cast<T&&>(val);                                           \
+        }                                                                              \
+        using is_transparent = void; /**< Marks this specialization as transparent. */ \
+    }
+
+__POSIXCC_TRANSPARENT_BINARY_VOID(plus, +);
+__POSIXCC_TRANSPARENT_BINARY_VOID(minus, -);
+__POSIXCC_TRANSPARENT_BINARY_VOID(multiplies, *);
+__POSIXCC_TRANSPARENT_BINARY_VOID(divides, /);
+__POSIXCC_TRANSPARENT_BINARY_VOID(modulus, %);
+__POSIXCC_TRANSPARENT_UNARY_VOID(negate, -);
+__POSIXCC_TRANSPARENT_BINARY_VOID(equal_to, ==);
+__POSIXCC_TRANSPARENT_BINARY_VOID(not_equal_to, !=);
+__POSIXCC_TRANSPARENT_BINARY_VOID(less_equal, <=);
+__POSIXCC_TRANSPARENT_BINARY_VOID(greater, >);
+__POSIXCC_TRANSPARENT_BINARY_VOID(greater_equal, >=);
+__POSIXCC_TRANSPARENT_BINARY_VOID(logical_and, &&);
+__POSIXCC_TRANSPARENT_BINARY_VOID(logical_or, ||);
+__POSIXCC_TRANSPARENT_UNARY_VOID(logical_not, !);
+__POSIXCC_TRANSPARENT_BINARY_VOID(bit_and, &);
+__POSIXCC_TRANSPARENT_BINARY_VOID(bit_or, |);
+__POSIXCC_TRANSPARENT_BINARY_VOID(bit_xor, ^);
+__POSIXCC_TRANSPARENT_UNARY_VOID(bit_not, ~);
+
+#undef __POSIXCC_TRANSPARENT_BINARY_VOID
+#undef __POSIXCC_TRANSPARENT_UNARY_VOID
+
 /**
  * @brief Identity projection function object returning its input unchanged.
  */
@@ -266,12 +466,16 @@ struct less<void> {
     using is_transparent = void;
 };
 
+// --- reference_wrapper [ISO/IEC 14882:2024 §22.10.4] ----------------------------------------------
+
 /**
  * @brief Copyable pointer-backed wrapper representing a reference to T.
  * @tparam T Referenced object type.
  */
 template <typename T>
 class reference_wrapper {
+    T* ptr_; ///< Address of referenced object (8 bytes total).
+
 public:
     using type = T; ///< Wrapped object type.
 
@@ -293,8 +497,40 @@ public:
         return *ptr_;
     }
 
-private:
-    T* ptr_; ///< Address of referenced object (8 bytes total).
+    /**
+     * @brief Convert to the wrapped reference type.
+     * @return Reference to bound object.
+     */
+    constexpr operator T&() const noexcept
+    {
+        return *ptr_;
+    }
+
+    /**
+     * @brief Call the wrapped callable with the given arguments.
+     * @tparam Args Argument types.
+     * @param args Call arguments.
+     * @return Result of invoking the wrapped object.
+     */
+    template <typename... Args>
+    constexpr decltype(auto) operator()(Args&&... args) const
+    {
+        // [gap G5-024] posixcc: inline the deref; sibling get() call avoided.
+        // decltype(auto) keeps the call expression out of the declaration so
+        // non-callable T does not break class instantiation.
+        return (*ptr_)(static_cast<Args&&>(args)...);
+    }
+
+    /**
+     * @brief Compare two wrappers for identity of referent.
+     * @param a Left wrapper.
+     * @param b Right wrapper.
+     * @return True when both wrap the same object.
+     */
+    friend constexpr bool operator==(reference_wrapper a, reference_wrapper b) noexcept
+    {
+        return a.ptr_ == b.ptr_;
+    }
 };
 
 /**
@@ -335,11 +571,1316 @@ void ref(const T&&) = delete;
 template <typename T>
 void cref(const T&&) = delete;
 
+// --- invoke [ISO/IEC 14882:2024 §22.10.3] ----------------------------------------------------------
+
+namespace __detail {
+
+    /**
+     * @brief Detect reference_wrapper specializations.
+     * @tparam T Candidate type.
+     */
+    template <typename T>
+    struct __is_ref_wrap : false_type {
+    };
+
+    /**
+     * @brief reference_wrapper specialization detector.
+     * @tparam T Wrapped type.
+     */
+    template <typename T>
+    struct __is_ref_wrap<reference_wrapper<T>> : true_type {
+    };
+
+    /**
+     * @brief Unwrap a forwarding reference (identity for plain objects).
+     * @tparam T Argument type.
+     * @param t Value to unwrap.
+     * @return Forwarded reference.
+     */
+    template <typename T>
+    constexpr T&& __unwrap(T&& t) noexcept
+    {
+        return static_cast<T&&>(t);
+    }
+
+    /**
+     * @brief Unwrap a reference_wrapper to its referent.
+     * @tparam U Wrapped type.
+     * @param t Wrapper to unwrap.
+     * @return Reference to the wrapped object.
+     */
+    template <typename U>
+    constexpr U& __unwrap(reference_wrapper<U> t) noexcept
+    {
+        // [gap G5-024] posixcc: member call on a dependent type fails; the
+        // overload above pins U so the call is on a concrete type.
+        return t.get();
+    }
+
+    /**
+     * @brief Invoke a member object pointer on a dereferenced pointer.
+     * @tparam C Class type.
+     * @tparam PM Member type.
+     * @tparam T First argument type.
+     * @param pm Member object pointer.
+     * @param t Object, pointer, or reference_wrapper.
+     * @return Reference to the selected member.
+     */
+    template <typename C, typename PM, typename T>
+    constexpr decltype(auto) __invoke_mop(PM C::* pm, T&& t)
+    {
+        // [gap G5-024] posixcc: is_base_of is not constant-evaluable; dispatch on
+        // pointer / reference_wrapper traits instead.
+        if constexpr (is_pointer_v<remove_reference_t<T>>) {
+            return (*static_cast<T&&>(t)).*pm;
+        } else if constexpr (__is_ref_wrap<remove_reference_t<T>>::value) {
+            return __unwrap(static_cast<T&&>(t)).*pm;
+        } else {
+            return static_cast<T&&>(t).*pm;
+        }
+    }
+
+    /**
+     * @brief Invoke a non-const member function pointer.
+     * @tparam C Class type.
+     * @tparam R Return type.
+     * @tparam P Parameter types.
+     * @tparam T First argument type.
+     * @tparam Args Argument types.
+     * @param pm Member function pointer.
+     * @param t Object, pointer, or reference_wrapper.
+     * @param args Call arguments.
+     * @return Result of the member call.
+     */
+    template <typename C, typename R, typename... P, typename T, typename... Args>
+    constexpr decltype(auto) __invoke_mfp(R (C::*pm)(P...), T&& t, Args&&... args)
+    {
+        if constexpr (is_pointer_v<remove_reference_t<T>>) {
+            return ((*static_cast<T&&>(t)).*pm)(static_cast<Args&&>(args)...);
+        } else if constexpr (__is_ref_wrap<remove_reference_t<T>>::value) {
+            return (__unwrap(static_cast<T&&>(t)).*pm)(static_cast<Args&&>(args)...);
+        } else {
+            return (static_cast<T&&>(t).*pm)(static_cast<Args&&>(args)...);
+        }
+    }
+
+    /**
+     * @brief Invoke a const member function pointer.
+     * @tparam C Class type.
+     * @tparam R Return type.
+     * @tparam P Parameter types.
+     * @tparam T First argument type.
+     * @tparam Args Argument types.
+     * @param pm Const member function pointer.
+     * @param t Object, pointer, or reference_wrapper.
+     * @param args Call arguments.
+     * @return Result of the member call.
+     */
+    template <typename C, typename R, typename... P, typename T, typename... Args>
+    constexpr decltype(auto) __invoke_mfp(R (C::*pm)(P...) const, T&& t, Args&&... args)
+    {
+        if constexpr (is_pointer_v<remove_reference_t<T>>) {
+            return ((*static_cast<T&&>(t)).*pm)(static_cast<Args&&>(args)...);
+        } else if constexpr (__is_ref_wrap<remove_reference_t<T>>::value) {
+            return (__unwrap(static_cast<T&&>(t)).*pm)(static_cast<Args&&>(args)...);
+        } else {
+            return (static_cast<T&&>(t).*pm)(static_cast<Args&&>(args)...);
+        }
+    }
+
+} // namespace __detail
+
+/**
+ * @brief Invoke callable f with arguments args [ISO/IEC 14882:2024 §22.10.3].
+ * @tparam F Callable type (member pointer or callable object).
+ * @tparam Args Argument types.
+ * @param f Callable to invoke.
+ * @param args Call arguments.
+ * @return Result of the invocation.
+ */
+template <typename F, typename... Args>
+constexpr decltype(auto) invoke(F&& f, Args&&... args)
+{
+    using D = decay_t<F>;
+    if constexpr (is_member_object_pointer_v<D>) {
+        return __detail::__invoke_mop(static_cast<F&&>(f), static_cast<Args&&>(args)...);
+    } else if constexpr (is_member_function_pointer_v<D>) {
+        return __detail::__invoke_mfp(static_cast<F&&>(f), static_cast<Args&&>(args)...);
+    } else {
+        // [gap G5-026] posixcc: calling a static_cast expression directly is
+        // rejected; bind to a local reference first.
+        F&& g = static_cast<F&&>(f);
+        return g(static_cast<Args&&>(args)...);
+    }
+}
+
+/**
+ * @brief Invoke callable f and convert the result to R [ISO/IEC 14882:2024 §22.10.3].
+ * @tparam R Target result type (may be void).
+ * @tparam F Callable type.
+ * @tparam Args Argument types.
+ * @param f Callable to invoke.
+ * @param args Call arguments.
+ * @return Invocation result converted to R.
+ */
+template <typename R, typename F, typename... Args>
+constexpr R invoke_r(F&& f, Args&&... args)
+{
+    return static_cast<R>(std::invoke(static_cast<F&&>(f), static_cast<Args&&>(args)...));
+}
+
+// --- mem_fn [ISO/IEC 14882:2024 §22.10.7] ---------------------------------------------------------
+
+namespace __detail {
+
+    /**
+     * @brief Callable wrapper around a member pointer.
+     * @tparam PM Member pointer type.
+     */
+    template <typename PM>
+    class __mem_fn_impl {
+        PM pm_; ///< Wrapped member pointer.
+
+    public:
+        /**
+         * @brief Store the member pointer.
+         * @param pm Member pointer to wrap.
+         */
+        constexpr explicit __mem_fn_impl(PM pm) noexcept
+            : pm_(pm)
+        {
+        }
+
+        /**
+         * @brief Invoke the stored member pointer.
+         * @tparam Args Argument types.
+         * @param args First argument (object/pointer/wrapper) plus call arguments.
+         * @return Result of the member invocation.
+         */
+        template <typename... Args>
+        constexpr decltype(auto) operator()(Args&&... args) const
+        {
+            return std::invoke(this->pm_, static_cast<Args&&>(args)...);
+        }
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Wrap a member pointer in a callable object.
+ * @tparam PM Member pointer type.
+ * @param pm Member pointer to wrap.
+ * @return Callable wrapper invoking pm.
+ */
+template <typename PM>
+constexpr auto mem_fn(PM pm)
+{
+    return __detail::__mem_fn_impl<PM>(pm);
+}
+
+// --- bind [ISO/IEC 14882:2024 §22.10.5] ------------------------------------------------------------
+
+namespace placeholders {
+
+    /**
+     * @brief Placeholder type carrying its call-argument index.
+     * @tparam I One-based placeholder index.
+     */
+    template <int I>
+    struct __placeholder_t {
+        static constexpr int __index = I; ///< One-based argument index.
+    };
+
+    inline constexpr __placeholder_t<1> _1 { }; ///< Placeholder for call argument 1.
+    inline constexpr __placeholder_t<2> _2 { }; ///< Placeholder for call argument 2.
+    inline constexpr __placeholder_t<3> _3 { }; ///< Placeholder for call argument 3.
+    inline constexpr __placeholder_t<4> _4 { }; ///< Placeholder for call argument 4.
+    inline constexpr __placeholder_t<5> _5 { }; ///< Placeholder for call argument 5.
+    inline constexpr __placeholder_t<6> _6 { }; ///< Placeholder for call argument 6.
+    inline constexpr __placeholder_t<7> _7 { }; ///< Placeholder for call argument 7.
+    inline constexpr __placeholder_t<8> _8 { }; ///< Placeholder for call argument 8.
+    inline constexpr __placeholder_t<9> _9 { }; ///< Placeholder for call argument 9.
+    inline constexpr __placeholder_t<10> _10 { }; ///< Placeholder for call argument 10.
+
+} // namespace placeholders
+
+/**
+ * @brief Trait detecting placeholder types; value is the one-based index or 0.
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_placeholder : integral_constant<int, 0> {
+};
+
+/**
+ * @brief Placeholder specialization of is_placeholder.
+ * @tparam I Placeholder index.
+ */
+template <int I>
+struct is_placeholder<placeholders::__placeholder_t<I>> : integral_constant<int, I> {
+};
+
+/**
+ * @brief Const-qualified placeholder specialization of is_placeholder.
+ * @tparam I Placeholder index.
+ */
+template <int I>
+struct is_placeholder<const placeholders::__placeholder_t<I>> : integral_constant<int, I> {
+};
+
+/// Inline variable helper for is_placeholder.
+template <typename T>
+inline constexpr int is_placeholder_v = is_placeholder<T>::value;
+
+namespace __detail {
+
+    /**
+     * @brief Bind result type (defined below); declared here for is_bind_expression.
+     * @tparam F Bound callable type.
+     * @tparam Bound Bound argument types.
+     */
+    template <typename F, typename... Bound>
+    class __bind;
+
+    /**
+     * @brief Forward declaration of the bind_front result type.
+     * @tparam F Bound callable type.
+     * @tparam Bound Bound argument types.
+     */
+    template <typename F, typename... Bound>
+    class __bind_front_impl;
+
+    /**
+     * @brief Forward declaration of the bind_back result type.
+     * @tparam F Bound callable type.
+     * @tparam Bound Bound argument types.
+     */
+    template <typename F, typename... Bound>
+    class __bind_back_impl;
+
+    /**
+     * @brief Forward declaration of the not_fn result type.
+     * @tparam F Wrapped callable type.
+     */
+    template <typename F>
+    class __not_fn_impl;
+
+    /**
+     * @brief Decay that also converts function references to function pointers
+     *        (sovereign decay_t leaves function types intact, gap workaround).
+     * @tparam T Source type.
+     */
+    template <typename T>
+    struct __decay_call {
+        using type = decay_t<T>; ///< Decayed type.
+    };
+
+    /**
+     * @brief Function-type specialization of __decay_call.
+     * @tparam R Return type.
+     * @tparam A Parameter types.
+     */
+    template <typename R, typename... A>
+    struct __decay_call<R(A...)> {
+        using type = R (*)(A...); ///< Function pointer type.
+    };
+
+    /**
+     * @brief Function-reference specialization of __decay_call.
+     * @tparam R Return type.
+     * @tparam A Parameter types.
+     */
+    template <typename R, typename... A>
+    struct __decay_call<R (&)(A...)> {
+        using type = R (*)(A...); ///< Function pointer type.
+    };
+
+    /// Alias helper for __decay_call.
+    template <typename T>
+    using __decay_call_t = typename __decay_call<T>::type;
+
+} // namespace __detail
+
+/**
+ * @brief Primary template for bind-expression detection (false).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_bind_expression : false_type {
+};
+
+/**
+ * @brief Bind-expression specialization of is_bind_expression.
+ * @tparam F Bound callable type.
+ * @tparam Bound Bound argument types.
+ */
+template <typename F, typename... Bound>
+struct is_bind_expression<__detail::__bind<F, Bound...>> : true_type {
+};
+
+/// Inline variable helper for is_bind_expression.
+template <typename T>
+inline constexpr bool is_bind_expression_v = is_bind_expression<T>::value;
+
+namespace __detail {
+
+    /**
+     * @brief Build a tuple of forwarding references.
+     * @tparam Args Argument types.
+     * @param args Arguments to wrap.
+     * @return Tuple of references to args.
+     */
+    template <typename... Args>
+    constexpr auto __fwd_tuple(Args&&... args)
+    {
+        return tuple<Args&&...>(static_cast<Args&&>(args)...);
+    }
+
+    /**
+     * @brief Pick the I-th call argument from a forwarded pack.
+     * @tparam I Zero-based index.
+     * @tparam CallArgs Call argument types.
+     * @param args Call arguments.
+     * @return Reference to the I-th argument.
+     */
+    template <size_t I, typename... CallArgs>
+    constexpr decltype(auto) __pick(CallArgs&&... args)
+    {
+        return std::get<I>(__fwd_tuple(static_cast<CallArgs&&>(args)...));
+    }
+
+    /**
+     * @brief Resolve one bound argument against the call arguments.
+     * @tparam BoundTuple Stored bound-argument tuple type.
+     * @tparam I Index of the bound argument.
+     * @tparam CallArgs Call argument types.
+     * @param bt Stored bound arguments.
+     * @param call_args Call arguments.
+     * @return Placeholder-selected, nested-bind, or stored argument.
+     */
+    template <typename BoundTuple, size_t I, typename... CallArgs>
+    constexpr decltype(auto) __resolve(BoundTuple& bt, CallArgs&&... call_args)
+    {
+        using B = remove_cvref_t<typename tuple_element<I, remove_cvref_t<BoundTuple>>::type>;
+        constexpr int ph = is_placeholder_v<B>;
+        if constexpr (ph > 0) {
+            return __pick<static_cast<size_t>(ph) - 1>(static_cast<CallArgs&&>(call_args)...);
+        } else if constexpr (is_bind_expression_v<B>) {
+            return std::get<I>(bt)(static_cast<CallArgs&&>(call_args)...);
+        } else {
+            return std::get<I>(bt);
+        }
+    }
+
+    /**
+     * @brief Invoke the bound callable with resolved arguments.
+     * @tparam F Bound callable type.
+     * @tparam BoundTuple Stored bound-argument tuple type.
+     * @tparam I Bound-argument indices.
+     * @tparam CallArgs Call argument types.
+     * @param f Bound callable.
+     * @param bt Stored bound arguments.
+     * @param idx Index sequence over the bound arguments.
+     * @param call_args Call arguments.
+     * @return Result of the invocation.
+     */
+    template <typename F, typename BoundTuple, size_t... I, typename... CallArgs>
+    constexpr decltype(auto) __bind_call(const F& f, BoundTuple& bt, index_sequence<I...>, CallArgs&&... call_args)
+    {
+        return std::invoke(f, __resolve<BoundTuple, I>(bt, static_cast<CallArgs&&>(call_args)...)...);
+    }
+
+    /**
+     * @brief Invoke a bind_front result: bound args first, then call args.
+     * @tparam F Bound callable type.
+     * @tparam BoundTuple Stored bound-argument tuple type.
+     * @tparam I Bound-argument indices.
+     * @tparam CallArgs Call argument types.
+     * @param f Bound callable.
+     * @param bt Stored bound arguments.
+     * @param idx Index sequence over the bound arguments.
+     * @param call_args Call arguments.
+     * @return Result of the invocation.
+     */
+    template <typename F, typename BoundTuple, size_t... I, typename... CallArgs>
+    constexpr decltype(auto) __bind_front_call(const F& f, const BoundTuple& bt, index_sequence<I...>, CallArgs&&... call_args)
+    {
+        return std::invoke(f, std::get<I>(bt)..., static_cast<CallArgs&&>(call_args)...);
+    }
+
+    /**
+     * @brief Invoke a bind_back result: call args first, then bound args.
+     * @tparam F Bound callable type.
+     * @tparam BoundTuple Stored bound-argument tuple type.
+     * @tparam I Bound-argument indices.
+     * @tparam CallArgs Call argument types.
+     * @param f Bound callable.
+     * @param bt Stored bound arguments.
+     * @param idx Index sequence over the bound arguments.
+     * @param call_args Call arguments.
+     * @return Result of the invocation.
+     */
+    template <typename F, typename BoundTuple, size_t... I, typename... CallArgs>
+    constexpr decltype(auto) __bind_back_call(const F& f, const BoundTuple& bt, index_sequence<I...>, CallArgs&&... call_args)
+    {
+        return std::invoke(f, static_cast<CallArgs&&>(call_args)..., std::get<I>(bt)...);
+    }
+
+    /**
+     * @brief Bind a callable with bound arguments and placeholders [ISO/IEC 14882:2024 §22.10.5].
+     * @tparam F Bound callable type.
+     * @tparam Bound Bound argument types.
+     */
+
+    /**
+     * @brief Bind a callable with bound arguments and placeholders [ISO/IEC 14882:2024 §22.10.5].
+     * @tparam F Bound callable type.
+     * @tparam Bound Bound argument types.
+     */
+    template <typename F, typename... Bound>
+    class __bind {
+        F f_; ///< Bound callable.
+        tuple<Bound...> args_; ///< Bound arguments.
+
+    public:
+        /**
+         * @brief Store the callable and bound arguments.
+         * @tparam G Callable type.
+         * @tparam B Bound argument types.
+         * @param g Callable to bind.
+         * @param b Bound arguments.
+         */
+        template <typename G, typename... B>
+        constexpr __bind(G&& g, B&&... b)
+            : f_(static_cast<G&&>(g))
+        {
+            // [gap G5-021] posixcc: no pack expansion in a ctor init list.
+            this->args_ = tuple<Bound...>(static_cast<B&&>(b)...);
+        }
+
+        /**
+         * @brief Call the bound callable, resolving placeholders from call args.
+         * @tparam CallArgs Call argument types.
+         * @param call_args Call arguments.
+         * @return Result of the invocation.
+         */
+        template <typename... CallArgs>
+        constexpr decltype(auto) operator()(CallArgs&&... call_args) const
+        {
+            return __bind_call(this->f_, this->args_, make_index_sequence<sizeof...(Bound)> { }, static_cast<CallArgs&&>(call_args)...);
+        }
+    };
+
+    /**
+     * @brief Construct a __bind (pack expansion kept out of the public factory).
+     * @tparam F Callable type.
+     * @tparam Args Bound argument types.
+     * @param f Callable to bind.
+     * @param args Bound arguments.
+     * @return Bind expression object.
+     */
+    template <typename F, typename... Args>
+    constexpr auto __make_bind(F&& f, Args&&... args)
+    {
+        // [gap G5-021] posixcc: no pack expansion inside a template-id at the call site.
+        return __bind<__decay_call_t<F>, decay_t<Args>...>(static_cast<F&&>(f), static_cast<Args&&>(args)...);
+    }
+
+    /**
+     * @brief Construct a bind_front result.
+     * @tparam F Callable type.
+     * @tparam Args Bound argument types.
+     * @param f Callable to bind.
+     * @param args Bound arguments.
+     * @return Bind-front expression object.
+     */
+    template <typename F, typename... Args>
+    constexpr auto __make_bind_front(F&& f, Args&&... args)
+    {
+        return __bind_front_impl<__decay_call_t<F>, decay_t<Args>...>(static_cast<F&&>(f), static_cast<Args&&>(args)...);
+    }
+
+    /**
+     * @brief Construct a bind_back result.
+     * @tparam F Callable type.
+     * @tparam Args Bound argument types.
+     * @param f Callable to bind.
+     * @param args Bound arguments.
+     * @return Bind-back expression object.
+     */
+    template <typename F, typename... Args>
+    constexpr auto __make_bind_back(F&& f, Args&&... args)
+    {
+        return __bind_back_impl<__decay_call_t<F>, decay_t<Args>...>(static_cast<F&&>(f), static_cast<Args&&>(args)...);
+    }
+
+    /**
+     * @brief Construct a negated callable.
+     * @tparam F Callable type.
+     * @param f Callable to wrap.
+     * @return Negated callable object.
+     */
+    template <typename F>
+    constexpr auto __make_not_fn(F&& f)
+    {
+        return __not_fn_impl<__decay_call_t<F>>(static_cast<F&&>(f));
+    }
+
+} // namespace __detail
+
+/**
+ * @brief Bind a callable to a list of arguments, possibly with placeholders.
+ * @tparam F Callable type.
+ * @tparam Args Bound argument types.
+ * @param f Callable to bind.
+ * @param args Bound arguments (values, placeholders, or nested bind expressions).
+ * @return Bind expression object.
+ */
+template <typename F, typename... Args>
+constexpr auto bind(F&& f, Args&&... args)
+{
+    return __detail::__make_bind(static_cast<F&&>(f), static_cast<Args&&>(args)...);
+}
+
+namespace __detail {
+
+    /**
+     * @brief bind_front result: bound args precede call args.
+     * @tparam F Bound callable type.
+     * @tparam Bound Bound argument types.
+     */
+    template <typename F, typename... Bound>
+    class __bind_front_impl {
+        F f_; ///< Bound callable.
+        tuple<Bound...> args_; ///< Bound arguments.
+
+    public:
+        /**
+         * @brief Store the callable and bound arguments.
+         * @tparam G Callable type.
+         * @tparam B Bound argument types.
+         * @param g Callable to bind.
+         * @param b Bound arguments.
+         */
+        template <typename G, typename... B>
+        constexpr __bind_front_impl(G&& g, B&&... b)
+            : f_(static_cast<G&&>(g))
+        {
+            // [gap G5-021] posixcc: no pack expansion in a ctor init list.
+            this->args_ = tuple<Bound...>(static_cast<B&&>(b)...);
+        }
+
+        /**
+         * @brief Call with bound args first, then call args.
+         * @tparam CallArgs Call argument types.
+         * @param call_args Call arguments.
+         * @return Result of the invocation.
+         */
+        template <typename... CallArgs>
+        constexpr decltype(auto) operator()(CallArgs&&... call_args) const
+        {
+            return __bind_front_call(this->f_, this->args_, make_index_sequence<sizeof...(Bound)> { }, static_cast<CallArgs&&>(call_args)...);
+        }
+    };
+
+    /**
+     * @brief bind_back result: call args precede bound args.
+     * @tparam F Bound callable type.
+     * @tparam Bound Bound argument types.
+     */
+    template <typename F, typename... Bound>
+    class __bind_back_impl {
+        F f_; ///< Bound callable.
+        tuple<Bound...> args_; ///< Bound arguments.
+
+    public:
+        /**
+         * @brief Store the callable and bound arguments.
+         * @tparam G Callable type.
+         * @tparam B Bound argument types.
+         * @param g Callable to bind.
+         * @param b Bound arguments.
+         */
+        template <typename G, typename... B>
+        constexpr __bind_back_impl(G&& g, B&&... b)
+            : f_(static_cast<G&&>(g))
+        {
+            // [gap G5-021] posixcc: no pack expansion in a ctor init list.
+            this->args_ = tuple<Bound...>(static_cast<B&&>(b)...);
+        }
+
+        /**
+         * @brief Call with call args first, then bound args.
+         * @tparam CallArgs Call argument types.
+         * @param call_args Call arguments.
+         * @return Result of the invocation.
+         */
+        template <typename... CallArgs>
+        constexpr decltype(auto) operator()(CallArgs&&... call_args) const
+        {
+            return __bind_back_call(this->f_, this->args_, make_index_sequence<sizeof...(Bound)> { }, static_cast<CallArgs&&>(call_args)...);
+        }
+    };
+
+    /**
+     * @brief Negated callable wrapper produced by not_fn.
+     * @tparam F Wrapped callable type.
+     */
+    template <typename F>
+    class __not_fn_impl {
+        F f_; ///< Wrapped callable.
+
+    public:
+        /**
+         * @brief Store the callable to negate.
+         * @param f Callable to wrap.
+         */
+        constexpr explicit __not_fn_impl(F&& f)
+            : f_(static_cast<F&&>(f))
+        {
+        }
+
+        /**
+         * @brief Return the negation of the wrapped call.
+         * @tparam Args Argument types.
+         * @param args Call arguments.
+         * @return True when the wrapped call returns false.
+         */
+        template <typename... Args>
+        constexpr bool operator()(Args&&... args) const
+        {
+            return !std::invoke(this->f_, static_cast<Args&&>(args)...);
+        }
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Bind a callable with leading bound arguments [ISO/IEC 14882:2024 §22.10.5].
+ * @tparam F Callable type.
+ * @tparam Args Bound argument types.
+ * @param f Callable to bind.
+ * @param args Leading bound arguments.
+ * @return Bind-front expression object.
+ */
+template <typename F, typename... Args>
+constexpr auto bind_front(F&& f, Args&&... args)
+{
+    return __detail::__make_bind_front(static_cast<F&&>(f), static_cast<Args&&>(args)...);
+}
+
+/**
+ * @brief Bind a callable with trailing bound arguments [ISO/IEC 14882:2024 §22.10.5].
+ * @tparam F Callable type.
+ * @tparam Args Bound argument types.
+ * @param f Callable to bind.
+ * @param args Trailing bound arguments.
+ * @return Bind-back expression object.
+ */
+template <typename F, typename... Args>
+constexpr auto bind_back(F&& f, Args&&... args)
+{
+    return __detail::__make_bind_back(static_cast<F&&>(f), static_cast<Args&&>(args)...);
+}
+
+/**
+ * @brief Wrap a callable in a negated callable [ISO/IEC 14882:2024 §22.10.6].
+ * @tparam F Callable type.
+ * @param f Callable to negate.
+ * @return Negated callable object.
+ */
+template <typename F>
+constexpr auto not_fn(F&& f)
+{
+    return __detail::__make_not_fn(static_cast<F&&>(f));
+}
+
+// --- function [ISO/IEC 14882:2024 §22.10.12] --------------------------------------------------------
+
+/**
+ * @brief Exception thrown when an empty std::function is called.
+ */
+class bad_function_call : public exception {
+public:
+    /**
+     * @brief Return the diagnostic message.
+     * @return Message string.
+     */
+    const char* what() const noexcept override
+    {
+        return "std::bad_function_call";
+    }
+};
+
+namespace __detail {
+
+    /**
+     * @brief Type-erased invoker for a stored callable of type T.
+     * @tparam T Stored callable type.
+     * @tparam R Return type.
+     * @tparam Args Argument types.
+     * @param p Address of the stored callable.
+     * @param args Call arguments.
+     * @return Result of invoking the stored callable.
+     */
+    template <typename T, typename R, typename... Args>
+    R __func_invoke(void* p, Args... args)
+    {
+        return std::invoke(*static_cast<T*>(p), static_cast<Args>(args)...);
+    }
+
+    /**
+     * @brief Type-erased copy hook: heap-allocate and copy a stored callable.
+     * @tparam T Stored callable type.
+     * @param src Source object.
+     * @return Address of the heap copy.
+     */
+    template <typename T>
+    void* __func_copy(const void* src)
+    {
+        // [gap G5-026] posixcc: plain new/delete only; no placement new.
+        return new T(*static_cast<const T*>(src));
+    }
+
+    /**
+     * @brief Destroy and deallocate a stored callable of type T.
+     * @tparam T Stored callable type.
+     * @param p Address of the stored callable.
+     */
+    template <typename T>
+    void __func_destroy(void* p)
+    {
+        delete static_cast<T*>(p);
+    }
+
+    /**
+     * @brief Heap-store a callable and wire the copyable function hooks.
+     * @tparam F Callable type.
+     * @tparam R Return type.
+     * @tparam Args Argument types.
+     * @param ptr Stored-pointer slot.
+     * @param invoker Invoker slot.
+     * @param copier Copier slot.
+     * @param deleter Deleter slot.
+     * @param f Callable to store.
+     */
+    template <typename F, typename R, typename... Args>
+    void __func_assign(void*& ptr, R (*&invoker)(void*, Args...), void* (*&copier)(const void*), void (*&deleter)(void*), F&& f)
+    {
+        using T = decay_t<F>;
+        ptr = new T(static_cast<F&&>(f));
+        invoker = &__func_invoke<T, R, Args...>;
+        copier = &__func_copy<T>;
+        deleter = &__func_destroy<T>;
+    }
+
+    /**
+     * @brief Heap-store a callable and wire the move-only function hooks.
+     * @tparam F Callable type.
+     * @tparam R Return type.
+     * @tparam Args Argument types.
+     * @param ptr Stored-pointer slot.
+     * @param invoker Invoker slot.
+     * @param deleter Deleter slot.
+     * @param f Callable to store.
+     */
+    template <typename F, typename R, typename... Args>
+    void __func_assign_mo(void*& ptr, R (*&invoker)(void*, Args...), void (*&deleter)(void*), F&& f)
+    {
+        using T = decay_t<F>;
+        ptr = new T(static_cast<F&&>(f));
+        invoker = &__func_invoke<T, R, Args...>;
+        deleter = &__func_destroy<T>;
+    }
+
+} // namespace __detail
+
+/**
+ * @brief Primary template of the type-erased callable wrapper (declaration only).
+ * @tparam Sig Function signature.
+ */
+template <typename Sig>
+class function;
+
+/**
+ * @brief Type-erased copyable callable wrapper [ISO/IEC 14882:2024 §22.10.12].
+ * @tparam R Return type.
+ * @tparam Args Argument types.
+ */
+template <typename R, typename... Args>
+class function<R(Args...)> {
+    void* ptr_ = nullptr; ///< Stored callable address (heap).
+    R (*invoker_)(void*, Args...) = nullptr; ///< Type-erased invoker.
+    void* (*copier_)(const void*) = nullptr; ///< Type-erased copy hook.
+    void (*deleter_)(void*) = nullptr; ///< Type-erased destroy hook.
+
+public:
+    /**
+     * @brief Construct an empty function object.
+     */
+    function() noexcept = default;
+
+    /**
+     * @brief Construct an empty function object from nullptr.
+     * @param p Null pointer tag.
+     */
+    function(nullptr_t) noexcept { }
+
+    /**
+     * @brief Store a copy of the given callable.
+     * @tparam F Callable type.
+     * @param f Callable to store.
+     */
+    /**
+     * @brief Copy a non-const lvalue function object (overload beats the template).
+     * @param rhs Source function object.
+     */
+    function(function& rhs)
+    {
+        if (rhs.invoker_ != nullptr) {
+            this->ptr_ = rhs.copier_(rhs.ptr_);
+            this->invoker_ = rhs.invoker_;
+            this->copier_ = rhs.copier_;
+            this->deleter_ = rhs.deleter_;
+        }
+    }
+
+    /**
+     * @brief Store a copy of the given callable.
+     * @tparam F Callable type.
+     * @param f Callable to store.
+     */
+    template <typename F>
+    function(F&& f)
+    {
+        __detail::__func_assign(this->ptr_, this->invoker_, this->copier_, this->deleter_, static_cast<F&&>(f));
+    }
+
+    /**
+     * @brief Copy another function object.
+     * @param rhs Source function object.
+     */
+    function(const function& rhs)
+    {
+        if (rhs.invoker_ != nullptr) {
+            this->ptr_ = rhs.copier_(rhs.ptr_);
+            this->invoker_ = rhs.invoker_;
+            this->copier_ = rhs.copier_;
+            this->deleter_ = rhs.deleter_;
+        }
+    }
+
+    /**
+     * @brief Move another function object.
+     * @param rhs Source function object.
+     */
+    function(function&& rhs) noexcept
+    {
+        this->ptr_ = rhs.ptr_;
+        this->invoker_ = rhs.invoker_;
+        this->copier_ = rhs.copier_;
+        this->deleter_ = rhs.deleter_;
+        rhs.ptr_ = nullptr;
+        rhs.invoker_ = nullptr;
+    }
+
+    /**
+     * @brief Destroy the stored callable.
+     */
+    ~function()
+    {
+        if (this->deleter_ != nullptr) {
+            this->deleter_(this->ptr_);
+        }
+    }
+
+    /**
+     * @brief Copy-assign another function object.
+     * @param rhs Source function object.
+     * @return This object.
+     */
+    function& operator=(const function& rhs)
+    {
+        if (this != &rhs) {
+            if (this->deleter_ != nullptr) {
+                this->deleter_(this->ptr_);
+            }
+            this->ptr_ = nullptr;
+            this->invoker_ = nullptr;
+            this->copier_ = nullptr;
+            this->deleter_ = nullptr;
+            if (rhs.invoker_ != nullptr) {
+                this->ptr_ = rhs.copier_(rhs.ptr_);
+                this->invoker_ = rhs.invoker_;
+                this->copier_ = rhs.copier_;
+                this->deleter_ = rhs.deleter_;
+            }
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Move-assign another function object.
+     * @param rhs Source function object.
+     * @return This object.
+     */
+    function& operator=(function&& rhs) noexcept
+    {
+        if (this != &rhs) {
+            if (this->deleter_ != nullptr) {
+                this->deleter_(this->ptr_);
+            }
+            this->ptr_ = rhs.ptr_;
+            this->invoker_ = rhs.invoker_;
+            this->copier_ = rhs.copier_;
+            this->deleter_ = rhs.deleter_;
+            rhs.ptr_ = nullptr;
+            rhs.invoker_ = nullptr;
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Store a new callable, replacing any current target.
+     * @tparam F Callable type.
+     * @param f Callable to store.
+     * @return This object.
+     */
+    /**
+     * @brief Copy-assign a non-const lvalue function object.
+     * @param rhs Source function object.
+     * @return This object.
+     */
+    function& operator=(function& rhs)
+    {
+        if (this != &rhs) {
+            if (this->deleter_ != nullptr) {
+                this->deleter_(this->ptr_);
+            }
+            this->ptr_ = nullptr;
+            this->invoker_ = nullptr;
+            this->copier_ = nullptr;
+            this->deleter_ = nullptr;
+            if (rhs.invoker_ != nullptr) {
+                this->ptr_ = rhs.copier_(rhs.ptr_);
+                this->invoker_ = rhs.invoker_;
+                this->copier_ = rhs.copier_;
+                this->deleter_ = rhs.deleter_;
+            }
+        }
+        return *this;
+    }
+
+    template <typename F>
+    function& operator=(F&& f)
+    {
+        if (this->deleter_ != nullptr) {
+            this->deleter_(this->ptr_);
+        }
+        this->ptr_ = nullptr;
+        this->invoker_ = nullptr;
+        this->copier_ = nullptr;
+        this->deleter_ = nullptr;
+        __detail::__func_assign(this->ptr_, this->invoker_, this->copier_, this->deleter_, static_cast<F&&>(f));
+        return *this;
+    }
+
+    /**
+     * @brief Reset to empty.
+     * @param p Null pointer tag.
+     * @return This object.
+     */
+    function& operator=(nullptr_t) noexcept
+    {
+        if (this->deleter_ != nullptr) {
+            this->deleter_(this->ptr_);
+        }
+        this->ptr_ = nullptr;
+        this->invoker_ = nullptr;
+        this->copier_ = nullptr;
+        this->deleter_ = nullptr;
+        return *this;
+    }
+
+    /**
+     * @brief Check whether a callable target is stored.
+     * @return True when non-empty.
+     */
+    explicit operator bool() const noexcept
+    {
+        return this->invoker_ != nullptr;
+    }
+
+    /**
+     * @brief Call the stored callable.
+     * @param args Call arguments.
+     * @return Result of the call.
+     * @throws std::bad_function_call When empty.
+     */
+    R operator()(Args... args) const
+    {
+        if (this->invoker_ == nullptr) {
+            throw bad_function_call { };
+        }
+        return this->invoker_(this->ptr_, static_cast<Args>(args)...);
+    }
+};
+
+/**
+ * @brief Primary template of the move-only function wrapper (declaration only).
+ * @tparam Sig Function signature.
+ */
+template <typename Sig>
+class move_only_function;
+
+/**
+ * @brief Move-only type-erased callable wrapper [ISO/IEC 14882:2024 §22.10.13].
+ * @tparam R Return type.
+ * @tparam Args Argument types.
+ */
+template <typename R, typename... Args>
+class move_only_function<R(Args...)> {
+    void* ptr_ = nullptr; ///< Stored callable address (heap).
+    R (*invoker_)(void*, Args...) = nullptr; ///< Type-erased invoker.
+    void (*deleter_)(void*) = nullptr; ///< Type-erased destroy hook.
+
+public:
+    /**
+     * @brief Construct an empty function object.
+     */
+    move_only_function() noexcept = default;
+
+    /**
+     * @brief Construct an empty function object from nullptr.
+     * @param p Null pointer tag.
+     */
+    move_only_function(nullptr_t) noexcept { }
+
+    /**
+     * @brief Store a callable.
+     * @tparam F Callable type.
+     * @param f Callable to store.
+     */
+    template <typename F>
+    move_only_function(F&& f)
+    {
+        __detail::__func_assign_mo(this->ptr_, this->invoker_, this->deleter_, static_cast<F&&>(f));
+    }
+
+    move_only_function(const move_only_function&) = delete;
+    move_only_function& operator=(const move_only_function&) = delete;
+
+    /**
+     * @brief Move another function object.
+     * @param rhs Source function object.
+     */
+    move_only_function(move_only_function&& rhs) noexcept
+    {
+        this->ptr_ = rhs.ptr_;
+        this->invoker_ = rhs.invoker_;
+        this->deleter_ = rhs.deleter_;
+        rhs.ptr_ = nullptr;
+        rhs.invoker_ = nullptr;
+    }
+
+    /**
+     * @brief Destroy the stored callable.
+     */
+    ~move_only_function()
+    {
+        if (this->deleter_ != nullptr) {
+            this->deleter_(this->ptr_);
+        }
+    }
+
+    /**
+     * @brief Move-assign another function object.
+     * @param rhs Source function object.
+     * @return This object.
+     */
+    move_only_function& operator=(move_only_function&& rhs) noexcept
+    {
+        if (this != &rhs) {
+            if (this->deleter_ != nullptr) {
+                this->deleter_(this->ptr_);
+            }
+            this->ptr_ = rhs.ptr_;
+            this->invoker_ = rhs.invoker_;
+            this->deleter_ = rhs.deleter_;
+            rhs.ptr_ = nullptr;
+            rhs.invoker_ = nullptr;
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Check whether a callable target is stored.
+     * @return True when non-empty.
+     */
+    explicit operator bool() const noexcept
+    {
+        return this->invoker_ != nullptr;
+    }
+
+    /**
+     * @brief Call the stored callable.
+     * @param args Call arguments.
+     * @return Result of the call.
+     * @throws std::bad_function_call When empty.
+     */
+    R operator()(Args... args) const
+    {
+        if (this->invoker_ == nullptr) {
+            throw bad_function_call { };
+        }
+        return this->invoker_(this->ptr_, static_cast<Args>(args)...);
+    }
+};
+
+// --- ranges comparison CPOs [ISO/IEC 14882:2024 §22.10.9] ------------------------------------------
+// [gap G5-016] posixcc: qualified calls like ranges::less(a, b) on these inline
+// constexpr objects are rejected; unqualified-after-using works.
+
+namespace ranges {
+    namespace __detail {
+
+        /**
+         * @brief Transparent equality CPO.
+         */
+        struct __equal_to_cpo {
+            /**
+             * @brief Compare t == u with deduced types.
+             * @tparam T Left operand type.
+             * @tparam U Right operand type.
+             * @param t Left operand.
+             * @param u Right operand.
+             * @return Result of t == u.
+             */
+            template <typename T, typename U>
+            constexpr auto operator()(T&& t, U&& u) const -> decltype(static_cast<T&&>(t) == static_cast<U&&>(u))
+            {
+                return static_cast<T&&>(t) == static_cast<U&&>(u);
+            }
+            using is_transparent = void; ///< Transparency tag.
+        };
+
+        /**
+         * @brief Transparent inequality CPO.
+         */
+        struct __not_equal_to_cpo {
+            /**
+             * @brief Compare t != u with deduced types.
+             * @tparam T Left operand type.
+             * @tparam U Right operand type.
+             * @param t Left operand.
+             * @param u Right operand.
+             * @return Result of t != u.
+             */
+            template <typename T, typename U>
+            constexpr auto operator()(T&& t, U&& u) const -> decltype(static_cast<T&&>(t) != static_cast<U&&>(u))
+            {
+                return static_cast<T&&>(t) != static_cast<U&&>(u);
+            }
+            using is_transparent = void; ///< Transparency tag.
+        };
+
+        /**
+         * @brief Transparent less-than CPO.
+         */
+        struct __less_cpo {
+            /**
+             * @brief Compare t < u with deduced types.
+             * @tparam T Left operand type.
+             * @tparam U Right operand type.
+             * @param t Left operand.
+             * @param u Right operand.
+             * @return Result of t < u.
+             */
+            template <typename T, typename U>
+            constexpr auto operator()(T&& t, U&& u) const -> decltype(static_cast<T&&>(t) < static_cast<U&&>(u))
+            {
+                return static_cast<T&&>(t) < static_cast<U&&>(u);
+            }
+            using is_transparent = void; ///< Transparency tag.
+        };
+
+        /**
+         * @brief Transparent less-equal CPO.
+         */
+        struct __less_equal_cpo {
+            /**
+             * @brief Compare t <= u with deduced types.
+             * @tparam T Left operand type.
+             * @tparam U Right operand type.
+             * @param t Left operand.
+             * @param u Right operand.
+             * @return Result of t <= u.
+             */
+            template <typename T, typename U>
+            constexpr auto operator()(T&& t, U&& u) const -> decltype(static_cast<T&&>(t) <= static_cast<U&&>(u))
+            {
+                return static_cast<T&&>(t) <= static_cast<U&&>(u);
+            }
+            using is_transparent = void; ///< Transparency tag.
+        };
+
+        /**
+         * @brief Transparent greater-than CPO.
+         */
+        struct __greater_cpo {
+            /**
+             * @brief Compare t > u with deduced types.
+             * @tparam T Left operand type.
+             * @tparam U Right operand type.
+             * @param t Left operand.
+             * @param u Right operand.
+             * @return Result of t > u.
+             */
+            template <typename T, typename U>
+            constexpr auto operator()(T&& t, U&& u) const -> decltype(static_cast<T&&>(t) > static_cast<U&&>(u))
+            {
+                return static_cast<T&&>(t) > static_cast<U&&>(u);
+            }
+            using is_transparent = void; ///< Transparency tag.
+        };
+
+        /**
+         * @brief Transparent greater-equal CPO.
+         */
+        struct __greater_equal_cpo {
+            /**
+             * @brief Compare t >= u with deduced types.
+             * @tparam T Left operand type.
+             * @tparam U Right operand type.
+             * @param t Left operand.
+             * @param u Right operand.
+             * @return Result of t >= u.
+             */
+            template <typename T, typename U>
+            constexpr auto operator()(T&& t, U&& u) const -> decltype(static_cast<T&&>(t) >= static_cast<U&&>(u))
+            {
+                return static_cast<T&&>(t) >= static_cast<U&&>(u);
+            }
+            using is_transparent = void; ///< Transparency tag.
+        };
+
+    } // namespace __detail
+
+    inline constexpr __detail::__equal_to_cpo equal_to { }; ///< Transparent equality CPO.
+    inline constexpr __detail::__not_equal_to_cpo not_equal_to { }; ///< Transparent inequality CPO.
+    inline constexpr __detail::__less_cpo less { }; ///< Transparent less-than CPO.
+    inline constexpr __detail::__less_equal_cpo less_equal { }; ///< Transparent less-equal CPO.
+    inline constexpr __detail::__greater_cpo greater { }; ///< Transparent greater-than CPO.
+    inline constexpr __detail::__greater_equal_cpo greater_equal { }; ///< Transparent greater-equal CPO.
+
+} // namespace ranges
+
+// --- hash [ISO/IEC 14882:2024 §22.10.14] -----------------------------------------------------------
+
 namespace __detail {
 
     /**
      * @brief FNV-1a hash of a byte range [ISO/IEC 14882:2024 §20.14].
-     * @tparam T Unused.
      * @param p First byte.
      * @param n Byte count.
      * @return 64-bit FNV-1a digest.
@@ -423,6 +1964,172 @@ struct hash<const char*> {
             ++n;
         }
         return __detail::__fnv1a(s, n);
+    }
+};
+
+/**
+ * @brief Hash functor for reference_wrapper (hashes the referent address).
+ * @tparam T Wrapped type.
+ */
+template <typename T>
+struct hash<reference_wrapper<T>> {
+    /**
+     * @brief Hash a reference_wrapper key.
+     * @param r Wrapper to hash.
+     * @return Hash of the referent address.
+     */
+    size_t operator()(reference_wrapper<T> r) const noexcept
+    {
+        return hash<T*>()(&r.get());
+    }
+};
+
+// --- searchers [ISO/IEC 14882:2024 §22.10.15] ------------------------------------------------------
+
+/**
+ * @brief Naive substring searcher [ISO/IEC 14882:2024 §22.10.15.1].
+ * @tparam It1 Pattern iterator type.
+ * @tparam It2 Pattern sentinel type.
+ */
+template <typename It1, typename It2>
+class default_searcher {
+    It1 pat_first_; ///< Pattern start.
+    It1 pat_last_; ///< Pattern end.
+
+public:
+    /**
+     * @brief Store the pattern range.
+     * @param pat_first Pattern start.
+     * @param pat_last Pattern end.
+     */
+    constexpr default_searcher(It1 pat_first, It1 pat_last)
+        : pat_first_(pat_first)
+        , pat_last_(pat_last)
+    {
+    }
+
+    /**
+     * @brief Search for the stored pattern in [first, last).
+     * @tparam It3 Search iterator type.
+     * @param first Search range start.
+     * @param last Search range end.
+     * @return Pair of match start/end, or (last, last) when absent.
+     */
+    template <typename It3>
+    constexpr pair<It3, It3> operator()(It3 first, It3 last) const
+    {
+        for (It3 it = first; it != last; ++it) {
+            It3 i = it;
+            It1 j = this->pat_first_;
+            while (j != this->pat_last_ && i != last && *i == *j) {
+                ++i;
+                ++j;
+            }
+            if (j == this->pat_last_) {
+                return { it, i };
+            }
+        }
+        return { last, last };
+    }
+};
+
+/**
+ * @brief Boyer-Moore-Horspool substring searcher (random-access) [ISO/IEC 14882:2024 §22.10.15.3].
+ * @tparam It1 Pattern iterator type.
+ * @tparam It2 Pattern sentinel type.
+ */
+template <typename It1, typename It2>
+class boyer_moore_horspool_searcher {
+    It1 pat_first_; ///< Pattern start.
+    It1 pat_last_; ///< Pattern end.
+
+public:
+    /**
+     * @brief Store the pattern range.
+     * @param pat_first Pattern start.
+     * @param pat_last Pattern end.
+     */
+    constexpr boyer_moore_horspool_searcher(It1 pat_first, It1 pat_last)
+        : pat_first_(pat_first)
+        , pat_last_(pat_last)
+    {
+    }
+
+    /**
+     * @brief Search for the stored pattern in [first, last).
+     * @tparam It3 Search iterator type (random access).
+     * @param first Search range start.
+     * @param last Search range end.
+     * @return Pair of match start/end, or (last, last) when absent.
+     */
+    template <typename It3>
+    constexpr pair<It3, It3> operator()(It3 first, It3 last) const
+    {
+        const size_t m = static_cast<size_t>(this->pat_last_ - this->pat_first_);
+        if (m == 0) {
+            return { first, first };
+        }
+        while (static_cast<size_t>(last - first) >= m) {
+            bool match = true;
+            for (size_t k = 0; k < m; ++k) {
+                if (!(first[k] == this->pat_first_[k])) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                return { first, first + static_cast<decltype(last - first)>(m) };
+            }
+            // Horspool shift: last occurrence of first[m-1] in pattern[0, m-1).
+            size_t shift = m;
+            for (size_t k = m - 1; k-- > 0;) {
+                if (this->pat_first_[k] == first[m - 1]) {
+                    shift = m - 1 - k;
+                    break;
+                }
+            }
+            first += static_cast<decltype(last - first)>(shift);
+        }
+        return { last, last };
+    }
+};
+
+/**
+ * @brief Boyer-Moore substring searcher (random-access) [ISO/IEC 14882:2024 §22.10.15.2].
+ * @tparam It1 Pattern iterator type.
+ * @tparam It2 Pattern sentinel type.
+ * @note Reduced: uses the Horspool shift rule; the full good-suffix table is a
+ *       later refinement and does not change observable results.
+ */
+template <typename It1, typename It2>
+class boyer_moore_searcher {
+    It1 pat_first_; ///< Pattern start.
+    It1 pat_last_; ///< Pattern end.
+
+public:
+    /**
+     * @brief Store the pattern range.
+     * @param pat_first Pattern start.
+     * @param pat_last Pattern end.
+     */
+    constexpr boyer_moore_searcher(It1 pat_first, It1 pat_last)
+        : pat_first_(pat_first)
+        , pat_last_(pat_last)
+    {
+    }
+
+    /**
+     * @brief Search for the stored pattern in [first, last).
+     * @tparam It3 Search iterator type (random access).
+     * @param first Search range start.
+     * @param last Search range end.
+     * @return Pair of match start/end, or (last, last) when absent.
+     */
+    template <typename It3>
+    constexpr pair<It3, It3> operator()(It3 first, It3 last) const
+    {
+        // [reduced] identical observable behavior to the Horspool searcher.
+        return boyer_moore_horspool_searcher<It1, It2>(this->pat_first_, this->pat_last_)(first, last);
     }
 };
 
