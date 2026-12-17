@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <iterator>
 #include <utility>
 #include <version>
 
@@ -212,5 +213,453 @@ constexpr T midpoint(T a, T b) noexcept
     }
     return a - (a - b) / static_cast<T>(2);
 }
+
+// [ISO/IEC 14882:2024 §27.10] Reductions and scans (C++17/20 additions).
+
+/**
+ * @brief Reduce range [first, last) with addition (may reorder; no init-order guarantee).
+ * @tparam It Input iterator type.
+ * @tparam T Accumulator type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param init Initial value.
+ * @return Reduced sum.
+ */
+template <typename It, typename T>
+constexpr T reduce(It first, It last, T init)
+{
+    while (first != last) {
+        init = std::move(init) + *first;
+        ++first;
+    }
+    return init;
+}
+
+/**
+ * @brief Reduce range with binary operation op.
+ * @tparam It Input iterator type.
+ * @tparam T Accumulator type.
+ * @tparam BinaryOp Binary operation type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param init Initial value.
+ * @param op Binary operation.
+ * @return Reduced value.
+ */
+template <typename It, typename T, typename BinaryOp>
+constexpr T reduce(It first, It last, T init, BinaryOp op)
+{
+    while (first != last) {
+        init = op(std::move(init), *first);
+        ++first;
+    }
+    return init;
+}
+
+/**
+ * @brief Transform each element with unary_op then reduce with binary_op.
+ * @tparam It Input iterator type.
+ * @tparam T Accumulator type.
+ * @tparam BinaryOp Binary reduction type.
+ * @tparam UnaryOp Unary transform type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param init Initial value.
+ * @param binary_op Reduction operation.
+ * @param unary_op Element transform.
+ * @return Transformed reduction result.
+ */
+template <typename It, typename T, typename BinaryOp, typename UnaryOp>
+constexpr T transform_reduce(It first, It last, T init, BinaryOp binary_op, UnaryOp unary_op)
+{
+    while (first != last) {
+        init = binary_op(std::move(init), unary_op(*first));
+        ++first;
+    }
+    return init;
+}
+
+/**
+ * @brief Transform-reduce two ranges: unary reduction over first, binary over both.
+ * @tparam It1 First input iterator type.
+ * @tparam It2 Second input iterator type.
+ * @tparam T Accumulator type.
+ * @tparam BinaryOp1 Reduction over first range.
+ * @tparam BinaryOp2 Cross-range operation.
+ * @param first1 First range start.
+ * @param last1 First range end.
+ * @param first2 Second range start.
+ * @param init Initial value.
+ * @param binary_op1 Reduction operation.
+ * @param binary_op2 Cross operation.
+ * @return Transformed reduction result.
+ */
+template <typename It1, typename It2, typename T, typename BinaryOp1, typename BinaryOp2>
+constexpr T transform_reduce(It1 first1, It1 last1, It2 first2, T init, BinaryOp1 binary_op1, BinaryOp2 binary_op2)
+{
+    while (first1 != last1) {
+        init = binary_op1(std::move(init), binary_op2(*first1, *first2));
+        ++first1;
+        ++first2;
+    }
+    return init;
+}
+
+/**
+ * @brief Transform-reduce two ranges with default operations.
+ * @tparam It1 First input iterator type.
+ * @tparam It2 Second input iterator type.
+ * @tparam T Accumulator type.
+ * @param first1 First range start.
+ * @param last1 First range end.
+ * @param first2 Second range start.
+ * @param init Initial value.
+ * @return Sum of init plus pairwise products.
+ */
+template <typename It1, typename It2, typename T>
+constexpr T transform_reduce(It1 first1, It1 last1, It2 first2, T init)
+{
+    while (first1 != last1) {
+        init = std::move(init) + (*first1) * (*first2);
+        ++first1;
+        ++first2;
+    }
+    return init;
+}
+
+/**
+ * @brief Inclusive prefix scan of [first, last) into d_first.
+ * @tparam InIt Input iterator type.
+ * @tparam OutIt Output iterator type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param d_first Destination start.
+ * @return Iterator past last written element.
+ */
+template <typename InIt, typename OutIt>
+constexpr OutIt inclusive_scan(InIt first, InIt last, OutIt d_first)
+{
+    if (first == last) {
+        return d_first;
+    }
+    auto sum = *first;
+    *d_first = sum;
+    ++d_first;
+    ++first;
+    while (first != last) {
+        sum = std::move(sum) + *first;
+        *d_first = sum;
+        ++d_first;
+        ++first;
+    }
+    return d_first;
+}
+
+/**
+ * @brief Inclusive scan with binary operation.
+ * @tparam InIt Input iterator type.
+ * @tparam OutIt Output iterator type.
+ * @tparam BinaryOp Binary operation type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param d_first Destination start.
+ * @param op Binary operation.
+ * @return Iterator past last written element.
+ */
+template <typename InIt, typename OutIt, typename BinaryOp>
+constexpr OutIt inclusive_scan(InIt first, InIt last, OutIt d_first, BinaryOp op)
+{
+    if (first == last) {
+        return d_first;
+    }
+    auto sum = *first;
+    *d_first = sum;
+    ++d_first;
+    ++first;
+    while (first != last) {
+        sum = op(std::move(sum), *first);
+        *d_first = sum;
+        ++d_first;
+        ++first;
+    }
+    return d_first;
+}
+
+/**
+ * @brief Exclusive prefix scan of [first, last) into d_first starting at init.
+ * @tparam InIt Input iterator type.
+ * @tparam OutIt Output iterator type.
+ * @tparam T Init type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param d_first Destination start.
+ * @param init Initial value.
+ * @return Iterator past last written element.
+ */
+template <typename InIt, typename OutIt, typename T>
+constexpr OutIt exclusive_scan(InIt first, InIt last, OutIt d_first, T init)
+{
+    while (first != last) {
+        *d_first = init;
+        ++d_first;
+        init = std::move(init) + *first;
+        ++first;
+    }
+    return d_first;
+}
+
+/**
+ * @brief Exclusive scan with binary operation.
+ * @tparam InIt Input iterator type.
+ * @tparam OutIt Output iterator type.
+ * @tparam T Init type.
+ * @tparam BinaryOp Binary operation type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param d_first Destination start.
+ * @param init Initial value.
+ * @param op Binary operation.
+ * @return Iterator past last written element.
+ */
+template <typename InIt, typename OutIt, typename T, typename BinaryOp>
+constexpr OutIt exclusive_scan(InIt first, InIt last, OutIt d_first, T init, BinaryOp op)
+{
+    while (first != last) {
+        *d_first = init;
+        ++d_first;
+        init = op(std::move(init), *first);
+        ++first;
+    }
+    return d_first;
+}
+
+/**
+ * @brief Transform-inclusive scan: apply unary_op, then inclusive scan with binary_op.
+ * @tparam InIt Input iterator type.
+ * @tparam OutIt Output iterator type.
+ * @tparam BinaryOp Binary operation type.
+ * @tparam UnaryOp Unary transform type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param d_first Destination start.
+ * @param binary_op Scan operation.
+ * @param unary_op Element transform.
+ * @return Iterator past last written element.
+ */
+template <typename InIt, typename OutIt, typename BinaryOp, typename UnaryOp>
+constexpr OutIt transform_inclusive_scan(InIt first, InIt last, OutIt d_first, BinaryOp binary_op, UnaryOp unary_op)
+{
+    if (first == last) {
+        return d_first;
+    }
+    auto sum = unary_op(*first);
+    *d_first = sum;
+    ++d_first;
+    ++first;
+    while (first != last) {
+        sum = binary_op(std::move(sum), unary_op(*first));
+        *d_first = sum;
+        ++d_first;
+        ++first;
+    }
+    return d_first;
+}
+
+/**
+ * @brief Transform-exclusive scan: apply unary_op, then exclusive scan with binary_op.
+ * @tparam InIt Input iterator type.
+ * @tparam OutIt Output iterator type.
+ * @tparam T Init type.
+ * @tparam BinaryOp Binary operation type.
+ * @tparam UnaryOp Unary transform type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param d_first Destination start.
+ * @param init Initial value.
+ * @param binary_op Scan operation.
+ * @param unary_op Element transform.
+ * @return Iterator past last written element.
+ */
+template <typename InIt, typename OutIt, typename T, typename BinaryOp, typename UnaryOp>
+constexpr OutIt transform_exclusive_scan(InIt first, InIt last, OutIt d_first, T init, BinaryOp binary_op, UnaryOp unary_op)
+{
+    while (first != last) {
+        *d_first = init;
+        ++d_first;
+        init = binary_op(std::move(init), unary_op(*first));
+        ++first;
+    }
+    return d_first;
+}
+
+/**
+ * @brief Inner product with custom operations.
+ * @tparam It1 First input iterator type.
+ * @tparam It2 Second input iterator type.
+ * @tparam T Accumulator type.
+ * @tparam BinaryOp1 Accumulation operation.
+ * @tparam BinaryOp2 Element combination operation.
+ * @param first1 First range start.
+ * @param last1 First range end.
+ * @param first2 Second range start.
+ * @param init Initial value.
+ * @param op1 Accumulation operation.
+ * @param op2 Element combination.
+ * @return Combined inner product.
+ */
+template <typename It1, typename It2, typename T, typename BinaryOp1, typename BinaryOp2>
+constexpr T inner_product(It1 first1, It1 last1, It2 first2, T init, BinaryOp1 op1, BinaryOp2 op2)
+{
+    while (first1 != last1) {
+        init = op1(std::move(init), op2(*first1, *first2));
+        ++first1;
+        ++first2;
+    }
+    return init;
+}
+
+/**
+ * @brief Partial sum with binary operation.
+ * @tparam InIt Input iterator type.
+ * @tparam OutIt Output iterator type.
+ * @tparam BinaryOp Binary operation type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param d_first Destination start.
+ * @param op Binary operation.
+ * @return Iterator past last written element.
+ */
+template <typename InIt, typename OutIt, typename BinaryOp>
+constexpr OutIt partial_sum(InIt first, InIt last, OutIt d_first, BinaryOp op)
+{
+    if (first == last) {
+        return d_first;
+    }
+    auto sum = *first;
+    *d_first = sum;
+    ++d_first;
+    ++first;
+    while (first != last) {
+        sum = op(std::move(sum), *first);
+        *d_first = sum;
+        ++d_first;
+        ++first;
+    }
+    return d_first;
+}
+
+/**
+ * @brief Adjacent difference with binary operation.
+ * @tparam InIt Input iterator type.
+ * @tparam OutIt Output iterator type.
+ * @tparam BinaryOp Binary operation type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param d_first Destination start.
+ * @param op Binary operation.
+ * @return Iterator past last written element.
+ */
+template <typename InIt, typename OutIt, typename BinaryOp>
+constexpr OutIt adjacent_difference(InIt first, InIt last, OutIt d_first, BinaryOp op)
+{
+    if (first == last) {
+        return d_first;
+    }
+    auto prev = *first;
+    *d_first = prev;
+    ++d_first;
+    ++first;
+    while (first != last) {
+        auto cur = *first;
+        *d_first = op(cur, prev);
+        prev = std::move(cur);
+        ++d_first;
+        ++first;
+    }
+    return d_first;
+}
+
+// [ISO/IEC 14882:2024 §27.10] ranges:: numeric CPOs (parse-only on posixcc, G5-026).
+
+namespace ranges {
+
+    namespace __detail {
+
+        /**
+         * @brief CPO for ranges::inclusive_scan.
+         */
+        struct __inclusive_scan_fn {
+            template <typename R, typename OutIt>
+            constexpr auto operator()(R&& r, OutIt d_first) const
+            {
+                return std::inclusive_scan(std::begin(r), std::end(r), d_first);
+            }
+        };
+
+        /**
+         * @brief CPO for ranges::exclusive_scan.
+         */
+        struct __exclusive_scan_fn {
+            template <typename R, typename OutIt, typename T>
+            constexpr auto operator()(R&& r, OutIt d_first, T init) const
+            {
+                return std::exclusive_scan(std::begin(r), std::end(r), d_first, init);
+            }
+        };
+
+        /**
+         * @brief CPO for ranges::partial_sum.
+         */
+        struct __partial_sum_fn {
+            template <typename R, typename OutIt>
+            constexpr auto operator()(R&& r, OutIt d_first) const
+            {
+                return std::partial_sum(std::begin(r), std::end(r), d_first);
+            }
+        };
+
+        /**
+         * @brief CPO for ranges::reduce.
+         */
+        struct __reduce_fn {
+            template <typename R, typename T>
+            constexpr T operator()(R&& r, T init) const
+            {
+                return std::reduce(std::begin(r), std::end(r), std::move(init));
+            }
+        };
+
+        /**
+         * @brief CPO for ranges::transform_reduce.
+         */
+        struct __transform_reduce_fn {
+            template <typename R, typename T, typename BinaryOp, typename UnaryOp>
+            constexpr T operator()(R&& r, T init, BinaryOp binary_op, UnaryOp unary_op) const
+            {
+                return std::transform_reduce(std::begin(r), std::end(r), std::move(init), binary_op, unary_op);
+            }
+        };
+
+        /**
+         * @brief CPO for ranges::iota (fills a range with sequentially increasing values).
+         */
+        struct __iota_fn {
+            template <typename R, typename T>
+            constexpr void operator()(R&& r, T value) const
+            {
+                std::iota(std::begin(r), std::end(r), std::move(value));
+            }
+        };
+
+    } // namespace __detail
+
+    inline constexpr __detail::__inclusive_scan_fn inclusive_scan { };
+    inline constexpr __detail::__exclusive_scan_fn exclusive_scan { };
+    inline constexpr __detail::__partial_sum_fn partial_sum { };
+    inline constexpr __detail::__reduce_fn reduce { };
+    inline constexpr __detail::__transform_reduce_fn transform_reduce { };
+    inline constexpr __detail::__iota_fn iota { };
+
+} // namespace ranges
 
 } // namespace std

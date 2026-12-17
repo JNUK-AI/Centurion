@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_utc": "2026-12-17 10:48:38 UTC",
+  "generated_utc": "2026-12-17 11:15:59 UTC",
   "manifest_refs": {
     "llvm": {
       "ref": "llvmorg-20.1.0",
@@ -285,9 +285,14 @@
     "libcxx-stdlib[host-header-audit]": [
       "libcxx-stdlib[host-header-audit]::algorithms/alg.c.library/tested_elsewhere.pass.cpp",
       "libcxx-stdlib[host-header-audit]::algorithms/alg.modifying.operations/alg.random.sample/sample.verify.cpp",
+      "libcxx-stdlib[host-header-audit]::algorithms/alg.sorting/alg.clamp/clamp.comp.pass.cpp",
       "libcxx-stdlib[host-header-audit]::algorithms/alg.sorting/alg.clamp/clamp.pass.cpp",
       "libcxx-stdlib[host-header-audit]::algorithms/alg.sorting/alg.min.max/max.pass.cpp",
+      "libcxx-stdlib[host-header-audit]::algorithms/alg.sorting/alg.min.max/max_comp.pass.cpp",
+      "libcxx-stdlib[host-header-audit]::algorithms/alg.sorting/alg.min.max/max_init_list.pass.cpp",
       "libcxx-stdlib[host-header-audit]::algorithms/alg.sorting/alg.min.max/min.pass.cpp",
+      "libcxx-stdlib[host-header-audit]::algorithms/alg.sorting/alg.min.max/min_comp.pass.cpp",
+      "libcxx-stdlib[host-header-audit]::algorithms/alg.sorting/alg.min.max/min_init_list.pass.cpp",
       "libcxx-stdlib[host-header-audit]::algorithms/alg.sorting/alg.min.max/requires_forward_iterator.verify.cpp",
       "libcxx-stdlib[host-header-audit]::algorithms/alg.sorting/alg.sort/sort/sort_comp.pass.cpp",
       "libcxx-stdlib[host-header-audit]::algorithms/alg.sorting/alg.three.way/lexicographical_compare_three_way_comp.verify.cpp",
@@ -303,7 +308,6 @@
       "libcxx-stdlib[host-header-audit]::concepts/concepts.lang/concepts.arithmetic/floating_point.compile.pass.cpp",
       "libcxx-stdlib[host-header-audit]::concepts/concepts.lang/concepts.arithmetic/integral.compile.pass.cpp",
       "libcxx-stdlib[host-header-audit]::containers/sequences/array/aggregate.pass.cpp",
-      "libcxx-stdlib[host-header-audit]::containers/sequences/array/array.cons/deduct.verify.cpp",
       "libcxx-stdlib[host-header-audit]::containers/sequences/array/array.cons/implicit_copy.pass.cpp",
       "libcxx-stdlib[host-header-audit]::containers/sequences/array/array.creation/to_array.verify.cpp",
       "libcxx-stdlib[host-header-audit]::containers/sequences/array/array.data/data_const.pass.cpp",
@@ -371,6 +375,7 @@
       "libcxx-stdlib[host-header-audit]::iterators/predef.iterators/counted.iterator/implicit_ctad.pass.cpp",
       "libcxx-stdlib[host-header-audit]::iterators/predef.iterators/default.sentinel/default.sentinel.pass.cpp",
       "libcxx-stdlib[host-header-audit]::iterators/predef.iterators/insert.iterators/back.insert.iter.ops/back.insert.iter.cons/container.compile.fail.cpp",
+      "libcxx-stdlib[host-header-audit]::iterators/predef.iterators/insert.iterators/back.insert.iter.ops/back.insert.iter.op=/lv_value.pass.cpp",
       "libcxx-stdlib[host-header-audit]::iterators/predef.iterators/insert.iterators/back.insert.iterator/implicit_ctad.pass.cpp",
       "libcxx-stdlib[host-header-audit]::iterators/predef.iterators/insert.iterators/front.insert.iter.ops/front.insert.iter.cons/container.compile.fail.cpp",
       "libcxx-stdlib[host-header-audit]::iterators/predef.iterators/move.iterators/move.iter.ops/move.iter.op.const/ctor.convert.LWG3435.verify.cpp",

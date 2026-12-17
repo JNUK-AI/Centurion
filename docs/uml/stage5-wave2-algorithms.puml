@@ -1,0 +1,74 @@
+@startuml stage5-wave2-algorithms
+title Phase 5.2d: <algorithm> + <numeric> (classic constexpr + ranges::* constrained)
+
+package "stdlib existing (deps 5.2a/5.2b)" {
+    class "<iterator>" as It {
+        +iterator_traits, iterator concepts, ranges::iter_move/iter_swap/advance/distance/next/prev
+        +std::begin/end, std::size/ssize/empty/data
+    }
+    class "<functional>" as Fn {
+        +invoke, functors, ranges comparison CPOs
+    }
+    class "<utility>" as Ut {
+        +move, forward, swap, exchange, pair, tuple
+    }
+}
+
+package "<algorithm> classic (plain constexpr free templates)" {
+    class "result structs" as Res {
+        +in_in_result, in_out_result, in_fun_result, out_fun_result
+        +in_out_fun_result, min_max_result, in_fun_result etc.
+    }
+    class "non-modifying" as NM {
+        +all_of/any_of/none_of, for_each(_n), find/find_if/find_if_not, find_end, find_first_of
+        +adjacent_find, mismatch, equal, search, searcher, starts_with, ends_with
+        +count/count_if, contains/contains_subrange
+    }
+    class "modifying" as Mod {
+        +copy/copy_n/copy_if/copy_backward, move/move_backward, swap_ranges
+        +transform (1+2 range), replace/replace_if/replace_copy(_if), fill/fill_n
+        +generate/generate_n, remove/remove_if, remove_copy(_if), unique/unique_copy
+        +reverse/reverse_copy, rotate/rotate_copy, sample, shuffle, shift_left/shift_right
+    }
+    class "partition/sort/heap" as PS {
+        +partition/partition_copy/stable_partition/is_partitioned/partition_point
+        +sort/stable_sort/partial_sort/partial_sort_copy/nth_element/is_sorted/is_sorted_until
+        +make_heap/push_heap/pop_heap/sort_heap/is_heap/is_heap_until
+    }
+    class "binary search / merge / set" as BS {
+        +lower_bound/upper_bound/equal_range/binary_search
+        +merge/inplace_merge, includes/set_union/set_intersection/set_difference/set_symmetric_difference
+    }
+    class "minmax / permutation / compare" as MP {
+        +min/max/clamp/minmax/min_element/max_element/minmax_element
+        +lexicographical_compare(_three_way), next_permutation/prev_permutation/is_permutation
+    }
+}
+
+package "<algorithm> ranges:: (CPO structs, parse-only on posixcc)" {
+    class "ranges:: CPOs" as RC {
+        +all ranges::* overloads with projection + return result structs
+        +operator() templates call classic impl via std::begin/end (host path)
+    }
+}
+
+package "<numeric>" {
+    class "classic" as NC {
+        +iota, accumulate, reduce, transform_reduce
+        +inner_product, partial_sum, adjacent_difference
+        +inclusive_scan/exclusive_scan/transform_inclusive_scan/transform_exclusive_scan
+        +gcd/lcm/midpoint
+    }
+    class "ranges::" as NR {
+        +ranges::iota, ranges::fold_left/fold_left_first/fold_right/fold_right_last (C++23, in <algorithm> ranges ns)
+    }
+}
+
+Res <|-- RC
+NM <|-- RC
+Mod <|-- RC
+PS <|-- RC
+BS <|-- RC
+MP <|-- RC
+NC <|-- NR
+@enduml

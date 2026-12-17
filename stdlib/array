@@ -131,4 +131,12 @@ struct array {
     }
 };
 
+/**
+ * @brief Deduction guide for std::array from element values.
+ * @tparam T Element type.
+ * @tparam U Deduced element types.
+ */
+template <typename T, typename... U>
+array(T, U...) -> array<T, 1 + sizeof...(U)>;
+
 } // namespace std
