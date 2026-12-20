@@ -3,7 +3,7 @@
  * @brief Freestanding C++23 compile-time type traits library.
  *
  * Builtin-backed definitions are used when the compiler provides the __is_*
- * family [POSIXCC_STDLIB_HAS_TYPE_BUILTINS]; otherwise pure C++23
+ * family [CENTURION_STDLIB_HAS_TYPE_BUILTINS]; otherwise pure C++23
  * requires-expression fallbacks apply [gap G5-004].
  */
 #pragma once
@@ -21,9 +21,9 @@ namespace std {
 
 // [ISO/IEC 14882:2024 §21.3.3] The core primitives are re-exported from the
 // internal foundation so both namespaces share one canonical definition.
-// [gap G5-018] on posixcc the primitives are defined directly in namespace std
+// [gap G5-018] on Centurion the primitives are defined directly in namespace std
 // (qualified lookup through using-declarations fails there), so no re-export.
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 using __detail::add_rvalue_reference;
 using __detail::bool_constant;
 using __detail::conditional;
@@ -105,7 +105,7 @@ namespace __detail {
  */
 template <typename B>
 struct negation : __detail::__trait<!B::value> {
-    static constexpr bool value = !B::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = !B::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for negation.
@@ -128,7 +128,7 @@ struct conjunction : true_type {
  */
 template <typename B>
 struct conjunction<B> : B {
-    static constexpr bool value = B::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = B::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -138,7 +138,7 @@ struct conjunction<B> : B {
  */
 template <typename B, typename... Rest>
 struct conjunction<B, Rest...> : conditional_t<bool(B::value), conjunction<Rest...>, B> {
-    static constexpr bool value = conditional_t<bool(B::value), conjunction<Rest...>, B>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = conditional_t<bool(B::value), conjunction<Rest...>, B>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for conjunction.
@@ -161,7 +161,7 @@ struct disjunction : false_type {
  */
 template <typename B>
 struct disjunction<B> : B {
-    static constexpr bool value = B::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = B::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -171,7 +171,7 @@ struct disjunction<B> : B {
  */
 template <typename B, typename... Rest>
 struct disjunction<B, Rest...> : conditional_t<bool(B::value), B, disjunction<Rest...>> {
-    static constexpr bool value = conditional_t<bool(B::value), B, disjunction<Rest...>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = conditional_t<bool(B::value), B, disjunction<Rest...>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for disjunction.
@@ -372,7 +372,7 @@ namespace __detail {
         static constexpr bool value = true;
     };
 
-#if defined(__SIZEOF_INT128__) && !defined(__POSIXCC__)
+#if defined(__SIZEOF_INT128__) && !defined(__CENTURION__)
     template <>
     struct is_integral_enum<__int128_t> : true_type {
         static constexpr bool value = true;
@@ -527,7 +527,7 @@ inline constexpr bool is_floating_point_v = is_floating_point<T>::value;
  */
 template <typename T>
 struct is_arithmetic : __detail::__trait<is_integral_v<T> || is_floating_point_v<T>> {
-    static constexpr bool value = is_integral_v<T> || is_floating_point_v<T>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_integral_v<T> || is_floating_point_v<T>; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_arithmetic.
@@ -540,7 +540,7 @@ inline constexpr bool is_arithmetic_v = is_arithmetic<T>::value;
  */
 template <typename T>
 struct is_fundamental : __detail::__trait<is_arithmetic_v<T> || is_void_v<T> || is_null_pointer_v<T>> {
-    static constexpr bool value = is_arithmetic_v<T> || is_void_v<T> || is_null_pointer_v<T>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_arithmetic_v<T> || is_void_v<T> || is_null_pointer_v<T>; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_fundamental.
@@ -553,7 +553,7 @@ inline constexpr bool is_fundamental_v = is_fundamental<T>::value;
  */
 template <typename T>
 struct is_compound : negation<is_fundamental<T>> {
-    static constexpr bool value = negation<is_fundamental<T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = negation<is_fundamental<T>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_compound.
@@ -562,7 +562,7 @@ inline constexpr bool is_compound_v = is_compound<T>::value;
 
 // --- class / union / enum / function queries -------------------------------------
 
-#if POSIXCC_STDLIB_HAS_TYPE_BUILTINS
+#if CENTURION_STDLIB_HAS_CORE_TYPE_BUILTINS
 
 /**
  * @brief Check whether T is a class type (builtin-backed).
@@ -570,7 +570,7 @@ inline constexpr bool is_compound_v = is_compound<T>::value;
  */
 template <typename T>
 struct is_class : __detail::__trait<__is_class(T)> {
-    static constexpr bool value = __is_class(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_class(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -579,7 +579,7 @@ struct is_class : __detail::__trait<__is_class(T)> {
  */
 template <typename T>
 struct is_union : __detail::__trait<__is_union(T)> {
-    static constexpr bool value = __is_union(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_union(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -588,25 +588,13 @@ struct is_union : __detail::__trait<__is_union(T)> {
  */
 template <typename T>
 struct is_enum : __detail::__trait<__is_enum(T)> {
-    static constexpr bool value = __is_enum(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
-};
-
-/**
- * @brief Check whether T is a function type (builtin-backed).
- * @tparam T Candidate type.
- */
-template <typename T>
-struct is_function : __detail::__trait<__is_function(T)> {
-    static constexpr bool value = __is_function(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_enum(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 #else
 
-// [gap G5-004] posixcc has no __is_class/__is_union/__is_enum builtins, so the
-// class/union/enum fallbacks report false. is_function uses the classic trick:
-// a function type is the only type for which const T is not const-qualified.
 /**
- * @brief Check whether T is a class type (fallback: false, see gap G5-004).
+ * @brief Check whether T is a class type (fallback: false).
  * @tparam T Candidate type.
  */
 template <typename T>
@@ -615,7 +603,7 @@ struct is_class : false_type {
 };
 
 /**
- * @brief Check whether T is a union type (fallback: false, see gap G5-004).
+ * @brief Check whether T is a union type (fallback: false).
  * @tparam T Candidate type.
  */
 template <typename T>
@@ -624,7 +612,7 @@ struct is_union : false_type {
 };
 
 /**
- * @brief Check whether T is an enumeration type (fallback: false, see gap G5-004).
+ * @brief Check whether T is an enumeration type (fallback: false).
  * @tparam T Candidate type.
  */
 template <typename T>
@@ -632,15 +620,26 @@ struct is_enum : false_type {
     static constexpr bool value = false;
 };
 
+#endif
+
+#if CENTURION_STDLIB_HAS_TYPE_BUILTINS
+/**
+ * @brief Check whether T is a function type (builtin-backed).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_function : __detail::__trait<__is_function(T)> {
+    static constexpr bool value = __is_function(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
+};
+#else
 /**
  * @brief Check whether T is a function type (pure C++23 fallback).
  * @tparam T Candidate type.
  */
 template <typename T>
 struct is_function : __detail::__trait<!is_const<const T>::value && !is_reference<T>::value> {
-    static constexpr bool value = !is_const<const T>::value && !is_reference<T>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = !is_const<const T>::value && !is_reference<T>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
-
 #endif
 
 /// Inline variable helper for is_class.
@@ -909,7 +908,7 @@ struct is_member_function_pointer_helper : false_type {
  */
 template <typename F, typename C>
 struct is_member_function_pointer_helper<F C::*> : is_function<F> {
-    static constexpr bool value = is_function<F>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_function<F>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -932,7 +931,7 @@ inline constexpr bool is_member_function_pointer_v = is_member_function_pointer<
 template <typename T>
 struct is_member_object_pointer
     : __detail::__trait<is_member_pointer_v<T> && !is_member_function_pointer_v<T>> {
-    static constexpr bool value = is_member_pointer_v<T> && !is_member_function_pointer_v<T>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_member_pointer_v<T> && !is_member_function_pointer_v<T>; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_member_object_pointer.
@@ -947,7 +946,7 @@ inline constexpr bool is_member_object_pointer_v = is_member_object_pointer<T>::
  */
 template <typename T>
 struct is_object : __detail::__trait<!is_function_v<T> && !is_reference_v<T> && !is_void_v<T>> {
-    static constexpr bool value = !is_function_v<T> && !is_reference_v<T> && !is_void_v<T>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = !is_function_v<T> && !is_reference_v<T> && !is_void_v<T>; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_object.
@@ -961,7 +960,7 @@ inline constexpr bool is_object_v = is_object<T>::value;
 template <typename T>
 struct is_scalar
     : __detail::__trait<is_arithmetic_v<T> || is_pointer_v<T> || is_member_pointer_v<T> || is_null_pointer_v<T> || is_enum_v<T>> {
-    static constexpr bool value = is_arithmetic_v<T> || is_pointer_v<T> || is_member_pointer_v<T> || is_null_pointer_v<T> || is_enum_v<T>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_arithmetic_v<T> || is_pointer_v<T> || is_member_pointer_v<T> || is_null_pointer_v<T> || is_enum_v<T>; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_scalar.
@@ -979,9 +978,9 @@ struct is_array : false_type {
     static constexpr bool value = false;
 };
 
-// [gap G5-010] posixcc rejects partial specializations on array types (T[]/T[N])
+// [gap G5-010] Centurion rejects partial specializations on array types (T[]/T[N])
 // at declaration time, so the array specializations exist only on the host path.
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 /**
  * @brief Specialization for unbounded arrays T[].
  * @tparam T Element type.
@@ -1015,8 +1014,8 @@ struct is_bounded_array : false_type {
     static constexpr bool value = false;
 };
 
-// [gap G5-010] posixcc rejects array partial specializations; host path only.
-#if !defined(__POSIXCC__)
+// [gap G5-010] Centurion rejects array partial specializations; host path only.
+#if !defined(__CENTURION__)
 /**
  * @brief Specialization for bounded arrays T[N].
  * @tparam T Element type.
@@ -1041,8 +1040,8 @@ struct is_unbounded_array : false_type {
     static constexpr bool value = false;
 };
 
-// [gap G5-010] posixcc rejects array partial specializations; host path only.
-#if !defined(__POSIXCC__)
+// [gap G5-010] Centurion rejects array partial specializations; host path only.
+#if !defined(__CENTURION__)
 /**
  * @brief Specialization for unbounded arrays T[].
  * @tparam T Element type.
@@ -1063,11 +1062,11 @@ inline constexpr bool is_unbounded_array_v = is_unbounded_array<T>::value;
  */
 template <typename T>
 struct rank : integral_constant<size_t, 0> {
-    static constexpr size_t value = integral_constant<size_t, 0>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr size_t value = integral_constant<size_t, 0>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
-// [gap G5-010] posixcc rejects array partial specializations; host path only.
-#if !defined(__POSIXCC__)
+// [gap G5-010] Centurion rejects array partial specializations; host path only.
+#if !defined(__CENTURION__)
 /**
  * @brief Specialization for arrays T[N].
  * @tparam T Element type.
@@ -1075,7 +1074,7 @@ struct rank : integral_constant<size_t, 0> {
  */
 template <typename T, size_t N>
 struct rank<T[N]> : integral_constant<size_t, 1 + rank<T>::value> {
-    static constexpr size_t value = integral_constant<size_t, 1 + rank<T>::value>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr size_t value = integral_constant<size_t, 1 + rank<T>::value>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -1084,7 +1083,7 @@ struct rank<T[N]> : integral_constant<size_t, 1 + rank<T>::value> {
  */
 template <typename T>
 struct rank<T[]> : integral_constant<size_t, 1 + rank<T>::value> {
-    static constexpr size_t value = integral_constant<size_t, 1 + rank<T>::value>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr size_t value = integral_constant<size_t, 1 + rank<T>::value>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 #endif
 
@@ -1099,18 +1098,18 @@ inline constexpr size_t rank_v = rank<T>::value;
  */
 template <typename T, unsigned N = 0>
 struct extent : integral_constant<size_t, 0> {
-    static constexpr size_t value = integral_constant<size_t, 0>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr size_t value = integral_constant<size_t, 0>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
-// [gap G5-010] posixcc rejects array partial specializations; host path only.
-#if !defined(__POSIXCC__)
+// [gap G5-010] Centurion rejects array partial specializations; host path only.
+#if !defined(__CENTURION__)
 /**
  * @brief Specialization for the outermost dimension of T[].
  * @tparam T Element type.
  */
 template <typename T>
 struct extent<T[], 0> : integral_constant<size_t, 0> {
-    static constexpr size_t value = integral_constant<size_t, 0>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr size_t value = integral_constant<size_t, 0>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -1120,7 +1119,7 @@ struct extent<T[], 0> : integral_constant<size_t, 0> {
  */
 template <typename T, size_t M>
 struct extent<T[M], 0> : integral_constant<size_t, M> {
-    static constexpr size_t value = integral_constant<size_t, M>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr size_t value = integral_constant<size_t, M>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -1131,7 +1130,7 @@ struct extent<T[M], 0> : integral_constant<size_t, M> {
  */
 template <typename T, size_t M, unsigned N>
 struct extent<T[M], N> : extent<T, N - 1> {
-    static constexpr size_t value = extent<T, N - 1>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr size_t value = extent<T, N - 1>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 #endif
 
@@ -1148,8 +1147,8 @@ struct remove_extent {
     using type = T; ///< Unmodified non-array type.
 };
 
-// [gap G5-010] posixcc rejects array partial specializations; host path only.
-#if !defined(__POSIXCC__)
+// [gap G5-010] Centurion rejects array partial specializations; host path only.
+#if !defined(__CENTURION__)
 /**
  * @brief Remove the outermost extent from T[].
  * @tparam T Element type.
@@ -1183,8 +1182,8 @@ struct remove_all_extents {
     using type = T; ///< Unmodified non-array type.
 };
 
-// [gap G5-010] posixcc rejects array partial specializations; host path only.
-#if !defined(__POSIXCC__)
+// [gap G5-010] Centurion rejects array partial specializations; host path only.
+#if !defined(__CENTURION__)
 /**
  * @brief Remove all extents from T[].
  * @tparam T Element type.
@@ -1217,7 +1216,7 @@ using remove_all_extents_t = typename remove_all_extents<T>::type;
  */
 template <typename T>
 struct alignment_of : integral_constant<size_t, alignof(T)> {
-    static constexpr size_t value = integral_constant<size_t, alignof(T)>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr size_t value = integral_constant<size_t, alignof(T)>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for alignment_of.
@@ -1325,8 +1324,8 @@ namespace __detail {
         using type = remove_cv_t<remove_reference_t<T>>; ///< Bare type.
     };
 
-// [gap G5-010] posixcc rejects array partial specializations; host path only.
-#if !defined(__POSIXCC__)
+// [gap G5-010] Centurion rejects array partial specializations; host path only.
+#if !defined(__CENTURION__)
     /**
      * @brief Decay unbounded arrays to element pointers.
      * @tparam T Element type.
@@ -1390,7 +1389,7 @@ using decay_t = typename decay<T>::type;
  */
 template <typename T>
 struct is_signed : __detail::__trait<is_arithmetic_v<T> && __detail::is_signed_enum<remove_cv_t<T>>::value> {
-    static constexpr bool value = is_arithmetic_v<T> && __detail::is_signed_enum<remove_cv_t<T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_arithmetic_v<T> && __detail::is_signed_enum<remove_cv_t<T>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_signed.
@@ -1403,7 +1402,7 @@ inline constexpr bool is_signed_v = is_signed<T>::value;
  */
 template <typename T>
 struct is_unsigned : __detail::__trait<is_arithmetic_v<T> && __detail::is_unsigned_enum<remove_cv_t<T>>::value> {
-    static constexpr bool value = is_arithmetic_v<T> && __detail::is_unsigned_enum<remove_cv_t<T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_arithmetic_v<T> && __detail::is_unsigned_enum<remove_cv_t<T>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_unsigned.
@@ -1515,14 +1514,14 @@ namespace __detail {
     T __construct_probe(Args...);
 
     /**
-     * @brief noexcept of a construction probe [gap G5-009 on posixcc: no noexcept operator].
+     * @brief noexcept of a construction probe [gap G5-009 on Centurion: no noexcept operator].
      * @tparam T Constructed type.
      * @tparam Args Constructor argument types.
      */
     template <typename T, typename... Args>
     consteval bool __noexcept_construct()
     {
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
         // [gap G5-009] host path uses the noexcept operator directly.
         return noexcept(T(declval<Args>()...));
 #else
@@ -1531,14 +1530,14 @@ namespace __detail {
     }
 
     /**
-     * @brief noexcept of an assignment probe [gap G5-009 on posixcc].
+     * @brief noexcept of an assignment probe [gap G5-009 on Centurion].
      * @tparam T Assigned-to type.
      * @tparam U Assigned-from type.
      */
     template <typename T, typename U>
     consteval bool __noexcept_assign()
     {
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
         return noexcept(declval<T>() = declval<U>());
 #else
         return true;
@@ -1546,13 +1545,13 @@ namespace __detail {
     }
 
     /**
-     * @brief noexcept of a destruction probe [gap G5-009 on posixcc].
+     * @brief noexcept of a destruction probe [gap G5-009 on Centurion].
      * @tparam T Destroyed type.
      */
     template <typename T>
     consteval bool __noexcept_destruct()
     {
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
         return noexcept(declval<T&>().~T());
 #else
         return true;
@@ -1560,14 +1559,14 @@ namespace __detail {
     }
 
     /**
-     * @brief noexcept of a conversion probe [gap G5-009 on posixcc].
+     * @brief noexcept of a conversion probe [gap G5-009 on Centurion].
      * @tparam From Source type.
      * @tparam To Target type.
      */
     template <typename From, typename To>
     consteval bool __noexcept_convert()
     {
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
         return noexcept(static_cast<To>(declval<From>()));
 #else
         return true;
@@ -1575,7 +1574,7 @@ namespace __detail {
     }
 
     /**
-     * @brief noexcept of an invocation probe [gap G5-009 on posixcc].
+     * @brief noexcept of an invocation probe [gap G5-009 on Centurion].
      * @tparam F Callable type.
      * @tparam Args Argument types.
      */
@@ -1593,7 +1592,7 @@ namespace __detail {
     template <typename F, typename... Args>
     consteval bool __noexcept_invoke()
     {
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
         if constexpr (is_member_object_pointer_v<F>) {
             return noexcept(__invoke_mop(declval<Args>()..., declval<F>()));
         } else if constexpr (is_member_function_pointer_v<F>) {
@@ -1674,7 +1673,7 @@ namespace __detail {
      */
     template <typename T>
     struct __probe_ok : __trait<!is_same_v<T, __no>> {
-        static constexpr bool value = !is_same_v<T, __no>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+        static constexpr bool value = !is_same_v<T, __no>; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
     };
 
 } // namespace __detail
@@ -1684,7 +1683,7 @@ namespace __detail {
  * @tparam T Constructed type.
  * @tparam Args Constructor argument types.
  */
-#if POSIXCC_STDLIB_HAS_IS_CONSTRUCTIBLE
+#if CENTURION_STDLIB_HAS_IS_CONSTRUCTIBLE
 // [gap G5-017] the pure C++23 probe mis-evaluates functional casts such as
 // short*(declval<int>()); use the compiler builtin where available.
 /**
@@ -1694,12 +1693,12 @@ namespace __detail {
  */
 template <typename T, typename... Args>
 struct is_constructible : __detail::__trait<__is_constructible(T, Args...)> {
-    static constexpr bool value = __is_constructible(T, Args...); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_constructible(T, Args...); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 #else
 template <typename T, typename... Args>
 struct is_constructible : __detail::__probe_ok<decltype(__detail::__constructible_test<T, Args...>(0))> {
-    static constexpr bool value = __detail::__probe_ok<decltype(__detail::__constructible_test<T, Args...>(0))>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __detail::__probe_ok<decltype(__detail::__constructible_test<T, Args...>(0))>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 #endif
 
@@ -1713,7 +1712,7 @@ inline constexpr bool is_constructible_v = is_constructible<T, Args...>::value;
  */
 template <typename T>
 struct is_default_constructible : is_constructible<T> {
-    static constexpr bool value = is_constructible<T>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_constructible<T>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_default_constructible.
@@ -1726,7 +1725,7 @@ inline constexpr bool is_default_constructible_v = is_default_constructible<T>::
  */
 template <typename T>
 struct is_copy_constructible : is_constructible<T, add_lvalue_reference_t<const T>> {
-    static constexpr bool value = is_constructible<T, add_lvalue_reference_t<const T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_constructible<T, add_lvalue_reference_t<const T>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_copy_constructible.
@@ -1739,7 +1738,7 @@ inline constexpr bool is_copy_constructible_v = is_copy_constructible<T>::value;
  */
 template <typename T>
 struct is_move_constructible : is_constructible<T, add_rvalue_reference_t<T>> {
-    static constexpr bool value = is_constructible<T, add_rvalue_reference_t<T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_constructible<T, add_rvalue_reference_t<T>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_move_constructible.
@@ -1753,7 +1752,7 @@ inline constexpr bool is_move_constructible_v = is_move_constructible<T>::value;
  */
 template <typename T, typename U>
 struct is_assignable : __detail::__probe_ok<decltype(__detail::__assignable_test<T, U>(0))> {
-    static constexpr bool value = __detail::__probe_ok<decltype(__detail::__assignable_test<T, U>(0))>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __detail::__probe_ok<decltype(__detail::__assignable_test<T, U>(0))>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_assignable.
@@ -1766,7 +1765,7 @@ inline constexpr bool is_assignable_v = is_assignable<T, U>::value;
  */
 template <typename T>
 struct is_copy_assignable : is_assignable<add_lvalue_reference_t<T>, add_lvalue_reference_t<const T>> {
-    static constexpr bool value = is_assignable<add_lvalue_reference_t<T>, add_lvalue_reference_t<const T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_assignable<add_lvalue_reference_t<T>, add_lvalue_reference_t<const T>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_copy_assignable.
@@ -1779,7 +1778,7 @@ inline constexpr bool is_copy_assignable_v = is_copy_assignable<T>::value;
  */
 template <typename T>
 struct is_move_assignable : is_assignable<add_lvalue_reference_t<T>, add_rvalue_reference_t<T>> {
-    static constexpr bool value = is_assignable<add_lvalue_reference_t<T>, add_rvalue_reference_t<T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_assignable<add_lvalue_reference_t<T>, add_rvalue_reference_t<T>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_move_assignable.
@@ -1792,7 +1791,7 @@ inline constexpr bool is_move_assignable_v = is_move_assignable<T>::value;
  */
 template <typename T>
 struct is_destructible : __detail::__probe_ok<decltype(__detail::__destructible_test<T>(0))> {
-    static constexpr bool value = __detail::__probe_ok<decltype(__detail::__destructible_test<T>(0))>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __detail::__probe_ok<decltype(__detail::__destructible_test<T>(0))>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_destructible.
@@ -1804,23 +1803,23 @@ inline constexpr bool is_destructible_v = is_destructible<T>::value;
  * @tparam From Source type.
  * @tparam To Target type.
  */
-#if POSIXCC_STDLIB_HAS_IS_CONVERTIBLE_TO
+#if CENTURION_STDLIB_HAS_IS_CONVERTIBLE_TO
 template <typename From, typename To>
 struct is_convertible : __detail::__trait<__is_convertible_to(From, To)> {
-    static constexpr bool value = __is_convertible_to(From, To); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_convertible_to(From, To); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 #else
 template <typename From, typename To>
 struct is_convertible : __detail::__probe_ok<decltype(__detail::__convertible_test<From, To>(0))> {
-    static constexpr bool value = __detail::__probe_ok<decltype(__detail::__convertible_test<From, To>(0))>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __detail::__probe_ok<decltype(__detail::__convertible_test<From, To>(0))>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 #endif
 
 // [ISO/IEC 14882:2024 §21.3.7.6] Every type is convertible to (cv) void, even
 // though some compilers report the builtin as false for these cases.
-// [gap G5-010-class] posixcc rejects the constrained partial specialization; its
+// [gap G5-010-class] Centurion rejects the constrained partial specialization; its
 // probe path already reports true for cv-void targets (static_cast<void> works).
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 template <typename From, typename To>
     requires is_void_v<To>
 struct is_convertible<From, To> : true_type {
@@ -1853,7 +1852,7 @@ namespace __detail {
      */
     template <typename T, bool Constructible, typename... Args>
     struct is_nothrow_constructible_impl : __detail::__trait<__noexcept_construct<T, Args...>()> {
-        static constexpr bool value = __noexcept_construct<T, Args...>(); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+        static constexpr bool value = __noexcept_construct<T, Args...>(); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
     };
 
     /**
@@ -1874,7 +1873,7 @@ namespace __detail {
      */
     template <typename T, bool Assignable, typename U>
     struct is_nothrow_assignable_impl : __detail::__trait<__noexcept_assign<T, U>()> {
-        static constexpr bool value = __noexcept_assign<T, U>(); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+        static constexpr bool value = __noexcept_assign<T, U>(); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
     };
 
     /**
@@ -1894,7 +1893,7 @@ namespace __detail {
      */
     template <typename T, bool Destructible>
     struct is_nothrow_destructible_impl : __detail::__trait<__noexcept_destruct<T>()> {
-        static constexpr bool value = __noexcept_destruct<T>(); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+        static constexpr bool value = __noexcept_destruct<T>(); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
     };
 
     /**
@@ -1914,7 +1913,7 @@ namespace __detail {
      */
     template <typename From, bool Convertible, typename To>
     struct is_nothrow_convertible_impl : __detail::__trait<__noexcept_convert<From, To>()> {
-        static constexpr bool value = __noexcept_convert<From, To>(); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+        static constexpr bool value = __noexcept_convert<From, To>(); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
     };
 
     /**
@@ -1949,7 +1948,7 @@ inline constexpr bool is_nothrow_constructible_v = is_nothrow_constructible<T, A
  */
 template <typename T>
 struct is_nothrow_default_constructible : is_nothrow_constructible<T> {
-    static constexpr bool value = is_nothrow_constructible<T>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_nothrow_constructible<T>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_nothrow_default_constructible.
@@ -1962,7 +1961,7 @@ inline constexpr bool is_nothrow_default_constructible_v = is_nothrow_default_co
  */
 template <typename T>
 struct is_nothrow_copy_constructible : is_nothrow_constructible<T, add_lvalue_reference_t<const T>> {
-    static constexpr bool value = is_nothrow_constructible<T, add_lvalue_reference_t<const T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_nothrow_constructible<T, add_lvalue_reference_t<const T>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_nothrow_copy_constructible.
@@ -1975,7 +1974,7 @@ inline constexpr bool is_nothrow_copy_constructible_v = is_nothrow_copy_construc
  */
 template <typename T>
 struct is_nothrow_move_constructible : is_nothrow_constructible<T, add_rvalue_reference_t<T>> {
-    static constexpr bool value = is_nothrow_constructible<T, add_rvalue_reference_t<T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_nothrow_constructible<T, add_rvalue_reference_t<T>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_nothrow_move_constructible.
@@ -2002,7 +2001,7 @@ inline constexpr bool is_nothrow_assignable_v = is_nothrow_assignable<T, U>::val
  */
 template <typename T>
 struct is_nothrow_copy_assignable : is_nothrow_assignable<add_lvalue_reference_t<T>, add_lvalue_reference_t<const T>> {
-    static constexpr bool value = is_nothrow_assignable<add_lvalue_reference_t<T>, add_lvalue_reference_t<const T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_nothrow_assignable<add_lvalue_reference_t<T>, add_lvalue_reference_t<const T>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_nothrow_copy_assignable.
@@ -2015,7 +2014,7 @@ inline constexpr bool is_nothrow_copy_assignable_v = is_nothrow_copy_assignable<
  */
 template <typename T>
 struct is_nothrow_move_assignable : is_nothrow_assignable<add_lvalue_reference_t<T>, add_rvalue_reference_t<T>> {
-    static constexpr bool value = is_nothrow_assignable<add_lvalue_reference_t<T>, add_rvalue_reference_t<T>>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_nothrow_assignable<add_lvalue_reference_t<T>, add_rvalue_reference_t<T>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_nothrow_move_assignable.
@@ -2051,7 +2050,7 @@ inline constexpr bool is_nothrow_convertible_v = is_nothrow_convertible<From, To
 
 // --- trivial / layout / class-hierarchy queries (builtin-backed) ----------------------
 
-#if POSIXCC_STDLIB_HAS_TYPE_BUILTINS
+#if CENTURION_STDLIB_HAS_TYPE_BUILTINS
 
 /**
  * @brief Check whether T is a trivial type (builtin-backed).
@@ -2059,7 +2058,7 @@ inline constexpr bool is_nothrow_convertible_v = is_nothrow_convertible<From, To
  */
 template <typename T>
 struct is_trivial : __detail::__trait<__is_trivial(T)> {
-    static constexpr bool value = __is_trivial(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_trivial(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2068,7 +2067,7 @@ struct is_trivial : __detail::__trait<__is_trivial(T)> {
  */
 template <typename T>
 struct is_trivially_copyable : __detail::__trait<__is_trivially_copyable(T)> {
-    static constexpr bool value = __is_trivially_copyable(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_trivially_copyable(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2077,7 +2076,7 @@ struct is_trivially_copyable : __detail::__trait<__is_trivially_copyable(T)> {
  */
 template <typename T>
 struct is_pod : __detail::__trait<__is_pod(T)> {
-    static constexpr bool value = __is_pod(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_pod(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2086,7 +2085,7 @@ struct is_pod : __detail::__trait<__is_pod(T)> {
  */
 template <typename T>
 struct is_standard_layout : __detail::__trait<__is_standard_layout(T)> {
-    static constexpr bool value = __is_standard_layout(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_standard_layout(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2095,7 +2094,7 @@ struct is_standard_layout : __detail::__trait<__is_standard_layout(T)> {
  */
 template <typename T>
 struct is_aggregate : __detail::__trait<__is_aggregate(T)> {
-    static constexpr bool value = __is_aggregate(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_aggregate(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2105,7 +2104,7 @@ struct is_aggregate : __detail::__trait<__is_aggregate(T)> {
  */
 template <typename T, typename... Args>
 struct is_trivially_constructible : __detail::__trait<__is_trivially_constructible(T, Args...)> {
-    static constexpr bool value = __is_trivially_constructible(T, Args...); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_trivially_constructible(T, Args...); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2114,7 +2113,7 @@ struct is_trivially_constructible : __detail::__trait<__is_trivially_constructib
  */
 template <typename T>
 struct is_trivially_default_constructible : __detail::__trait<__is_trivially_constructible(T)> {
-    static constexpr bool value = __is_trivially_constructible(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_trivially_constructible(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2123,7 +2122,7 @@ struct is_trivially_default_constructible : __detail::__trait<__is_trivially_con
  */
 template <typename T>
 struct is_trivially_copy_constructible : __detail::__trait<__is_trivially_constructible(T, add_lvalue_reference_t<const T>)> {
-    static constexpr bool value = __is_trivially_constructible(T, add_lvalue_reference_t<const T>); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_trivially_constructible(T, add_lvalue_reference_t<const T>); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2132,7 +2131,7 @@ struct is_trivially_copy_constructible : __detail::__trait<__is_trivially_constr
  */
 template <typename T>
 struct is_trivially_move_constructible : __detail::__trait<__is_trivially_constructible(T, add_rvalue_reference_t<T>)> {
-    static constexpr bool value = __is_trivially_constructible(T, add_rvalue_reference_t<T>); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_trivially_constructible(T, add_rvalue_reference_t<T>); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2142,7 +2141,7 @@ struct is_trivially_move_constructible : __detail::__trait<__is_trivially_constr
  */
 template <typename T, typename U>
 struct is_trivially_assignable : __detail::__trait<__is_trivially_assignable(T, U)> {
-    static constexpr bool value = __is_trivially_assignable(T, U); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_trivially_assignable(T, U); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2151,7 +2150,7 @@ struct is_trivially_assignable : __detail::__trait<__is_trivially_assignable(T, 
  */
 template <typename T>
 struct is_trivially_copy_assignable : __detail::__trait<__is_trivially_assignable(add_lvalue_reference_t<T>, add_lvalue_reference_t<const T>)> {
-    static constexpr bool value = __is_trivially_assignable(add_lvalue_reference_t<T>, add_lvalue_reference_t<const T>); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_trivially_assignable(add_lvalue_reference_t<T>, add_lvalue_reference_t<const T>); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2160,7 +2159,7 @@ struct is_trivially_copy_assignable : __detail::__trait<__is_trivially_assignabl
  */
 template <typename T>
 struct is_trivially_move_assignable : __detail::__trait<__is_trivially_assignable(add_lvalue_reference_t<T>, add_rvalue_reference_t<T>)> {
-    static constexpr bool value = __is_trivially_assignable(add_lvalue_reference_t<T>, add_rvalue_reference_t<T>); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_trivially_assignable(add_lvalue_reference_t<T>, add_rvalue_reference_t<T>); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2169,7 +2168,7 @@ struct is_trivially_move_assignable : __detail::__trait<__is_trivially_assignabl
  */
 template <typename T>
 struct is_trivially_destructible : __detail::__trait<__is_trivially_destructible(T)> {
-    static constexpr bool value = __is_trivially_destructible(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_trivially_destructible(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2178,7 +2177,7 @@ struct is_trivially_destructible : __detail::__trait<__is_trivially_destructible
  */
 template <typename T>
 struct is_empty : __detail::__trait<__is_empty(T)> {
-    static constexpr bool value = __is_empty(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_empty(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2187,7 +2186,7 @@ struct is_empty : __detail::__trait<__is_empty(T)> {
  */
 template <typename T>
 struct is_polymorphic : __detail::__trait<__is_polymorphic(T)> {
-    static constexpr bool value = __is_polymorphic(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_polymorphic(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2196,7 +2195,7 @@ struct is_polymorphic : __detail::__trait<__is_polymorphic(T)> {
  */
 template <typename T>
 struct is_abstract : __detail::__trait<__is_abstract(T)> {
-    static constexpr bool value = __is_abstract(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_abstract(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2205,7 +2204,7 @@ struct is_abstract : __detail::__trait<__is_abstract(T)> {
  */
 template <typename T>
 struct is_final : __detail::__trait<__is_final(T)> {
-    static constexpr bool value = __is_final(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_final(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2214,7 +2213,7 @@ struct is_final : __detail::__trait<__is_final(T)> {
  */
 template <typename T>
 struct has_virtual_destructor : __detail::__trait<__has_virtual_destructor(T)> {
-    static constexpr bool value = __has_virtual_destructor(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __has_virtual_destructor(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2224,7 +2223,7 @@ struct has_virtual_destructor : __detail::__trait<__has_virtual_destructor(T)> {
  */
 template <typename Base, typename Derived>
 struct is_base_of : __detail::__trait<__is_base_of(Base, Derived)> {
-    static constexpr bool value = __is_base_of(Base, Derived); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_base_of(Base, Derived); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2242,7 +2241,7 @@ struct underlying_type {
  */
 template <typename T>
 struct is_scoped_enum : __detail::__trait<__is_scoped_enum(T)> {
-    static constexpr bool value = __is_scoped_enum(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_scoped_enum(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2252,7 +2251,7 @@ struct is_scoped_enum : __detail::__trait<__is_scoped_enum(T)> {
  */
 template <typename T, typename U>
 struct reference_constructs_from_temporary : __detail::__trait<__reference_constructs_from_temporary(T, U)> {
-    static constexpr bool value = __reference_constructs_from_temporary(T, U); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __reference_constructs_from_temporary(T, U); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2262,7 +2261,7 @@ struct reference_constructs_from_temporary : __detail::__trait<__reference_const
  */
 template <typename T, typename U>
 struct reference_converts_from_temporary : __detail::__trait<__reference_converts_from_temporary(T, U)> {
-    static constexpr bool value = __reference_converts_from_temporary(T, U); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __reference_converts_from_temporary(T, U); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2272,7 +2271,7 @@ struct reference_converts_from_temporary : __detail::__trait<__reference_convert
  */
 template <typename T, typename U>
 struct is_layout_compatible : __detail::__trait<__is_layout_compatible(T, U)> {
-    static constexpr bool value = __is_layout_compatible(T, U); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_layout_compatible(T, U); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2282,7 +2281,7 @@ struct is_layout_compatible : __detail::__trait<__is_layout_compatible(T, U)> {
  */
 template <typename Base, typename Derived>
 struct is_pointer_interconvertible_base_of : __detail::__trait<__is_pointer_interconvertible_base_of(Base, Derived)> {
-    static constexpr bool value = __is_pointer_interconvertible_base_of(Base, Derived); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __is_pointer_interconvertible_base_of(Base, Derived); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -2291,17 +2290,17 @@ struct is_pointer_interconvertible_base_of : __detail::__trait<__is_pointer_inte
  */
 template <typename T>
 struct is_implicit_lifetime : __detail::__trait<__builtin_is_implicit_lifetime(T)> {
-    static constexpr bool value = __builtin_is_implicit_lifetime(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __builtin_is_implicit_lifetime(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
-#if POSIXCC_STDLIB_HAS_IS_WITHIN_LIFETIME
+#if CENTURION_STDLIB_HAS_IS_WITHIN_LIFETIME
 /**
  * @brief Check whether an object of type T is within its lifetime (builtin-backed).
  * @tparam T Object type.
  */
 template <typename T>
 struct is_within_lifetime : __detail::__trait<__builtin_is_within_lifetime(declval<T*>())> {
-    static constexpr bool value = __builtin_is_within_lifetime(declval<T*>()); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __builtin_is_within_lifetime(declval<T*>()); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 #else
 /**
@@ -2327,7 +2326,7 @@ struct is_within_lifetime : false_type {
  */
 template <typename T>
 struct is_implicit_lifetime : false_type {
-    // The builtin hard-errors on incomplete T; mirror that on the posixcc path
+    // The builtin hard-errors on incomplete T; mirror that on the Centurion path
     // so negative conformance tests observe the same diagnostic.
     static constexpr bool value = sizeof(T) == 0 ? true : false;
 };
@@ -2345,46 +2344,81 @@ struct is_within_lifetime : false_type {
  * @brief Check whether T is a trivial type (fallback: false, see gap G5-004).
  * @tparam T Candidate type.
  */
+#if CENTURION_STDLIB_HAS_CORE_TYPE_BUILTINS
+template <typename T>
+struct is_trivial : __detail::__trait<__is_trivial(T)> {
+    static constexpr bool value = __is_trivial(T);
+};
+#else
 template <typename T>
 struct is_trivial : false_type {
     static constexpr bool value = false;
 };
+#endif
 
 /**
  * @brief Check whether T is trivially copyable (fallback: false, see gap G5-004).
  * @tparam T Candidate type.
  */
+#if CENTURION_STDLIB_HAS_CORE_TYPE_BUILTINS
+template <typename T>
+struct is_trivially_copyable : __detail::__trait<__is_trivially_copyable(T)> {
+    static constexpr bool value = __is_trivially_copyable(T);
+};
+#else
 template <typename T>
 struct is_trivially_copyable : false_type {
     static constexpr bool value = false;
 };
+#endif
 
 /**
  * @brief Check whether T is a POD type (fallback: false, see gap G5-004).
  * @tparam T Candidate type.
  */
+#if CENTURION_STDLIB_HAS_CORE_TYPE_BUILTINS
+template <typename T>
+struct is_pod : __detail::__trait<__is_pod(T)> {
+    static constexpr bool value = __is_pod(T);
+};
+#else
 template <typename T>
 struct is_pod : false_type {
     static constexpr bool value = false;
 };
+#endif
 
 /**
  * @brief Check whether T is a standard-layout type (fallback: false, see gap G5-004).
  * @tparam T Candidate type.
  */
+#if CENTURION_STDLIB_HAS_CORE_TYPE_BUILTINS
+template <typename T>
+struct is_standard_layout : __detail::__trait<__is_standard_layout(T)> {
+    static constexpr bool value = __is_standard_layout(T);
+};
+#else
 template <typename T>
 struct is_standard_layout : false_type {
     static constexpr bool value = false;
 };
+#endif
 
 /**
  * @brief Check whether T is an aggregate type (fallback: false, see gap G5-004).
  * @tparam T Candidate type.
  */
+#if CENTURION_STDLIB_HAS_CORE_TYPE_BUILTINS
+template <typename T>
+struct is_aggregate : __detail::__trait<__is_aggregate(T)> {
+    static constexpr bool value = __is_aggregate(T);
+};
+#else
 template <typename T>
 struct is_aggregate : false_type {
     static constexpr bool value = false;
 };
+#endif
 
 /**
  * @brief Check whether T is trivially constructible (fallback: false, see gap G5-004).
@@ -2457,63 +2491,105 @@ struct is_trivially_move_assignable : false_type {
  */
 template <typename T>
 struct is_trivially_destructible : is_nothrow_destructible<T> {
-    static constexpr bool value = is_nothrow_destructible<T>::value; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = is_nothrow_destructible<T>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
  * @brief Check whether T is an empty class type (fallback: false, see gap G5-004).
  * @tparam T Candidate type.
  */
+#if CENTURION_STDLIB_HAS_CORE_TYPE_BUILTINS
+template <typename T>
+struct is_empty : __detail::__trait<__is_empty(T)> {
+    static constexpr bool value = __is_empty(T);
+};
+#else
 template <typename T>
 struct is_empty : false_type {
     static constexpr bool value = false;
 };
+#endif
 
 /**
  * @brief Check whether T is a polymorphic class type (fallback: false, see gap G5-004).
  * @tparam T Candidate type.
  */
+#if CENTURION_STDLIB_HAS_CORE_TYPE_BUILTINS
+template <typename T>
+struct is_polymorphic : __detail::__trait<__is_polymorphic(T)> {
+    static constexpr bool value = __is_polymorphic(T);
+};
+#else
 template <typename T>
 struct is_polymorphic : false_type {
     static constexpr bool value = false;
 };
+#endif
 
 /**
  * @brief Check whether T is an abstract class type (fallback: false, see gap G5-004).
  * @tparam T Candidate type.
  */
+#if CENTURION_STDLIB_HAS_CORE_TYPE_BUILTINS
+template <typename T>
+struct is_abstract : __detail::__trait<__is_abstract(T)> {
+    static constexpr bool value = __is_abstract(T);
+};
+#else
 template <typename T>
 struct is_abstract : false_type {
     static constexpr bool value = false;
 };
+#endif
 
 /**
  * @brief Check whether T is a final class type (fallback: false, see gap G5-004).
  * @tparam T Candidate type.
  */
+#if CENTURION_STDLIB_HAS_CORE_TYPE_BUILTINS
+template <typename T>
+struct is_final : __detail::__trait<__is_final(T)> {
+    static constexpr bool value = __is_final(T);
+};
+#else
 template <typename T>
 struct is_final : false_type {
     static constexpr bool value = false;
 };
+#endif
 
 /**
  * @brief Check whether T has a virtual destructor (fallback: false, see gap G5-004).
  * @tparam T Candidate type.
  */
+#if CENTURION_STDLIB_HAS_CORE_TYPE_BUILTINS
+template <typename T>
+struct has_virtual_destructor : __detail::__trait<__has_virtual_destructor(T)> {
+    static constexpr bool value = __has_virtual_destructor(T);
+};
+#else
 template <typename T>
 struct has_virtual_destructor : false_type {
     static constexpr bool value = false;
 };
+#endif
 
 /**
  * @brief Check whether Base is a base class of Derived (fallback: same-type only).
  * @tparam Base Base type.
  * @tparam Derived Derived type.
  */
+#if CENTURION_STDLIB_HAS_CORE_TYPE_BUILTINS
+template <typename Base, typename Derived>
+struct is_base_of : __detail::__trait<__is_base_of(Base, Derived)> {
+    static constexpr bool value = __is_base_of(Base, Derived);
+};
+#else
 template <typename Base, typename Derived>
 struct is_base_of : is_same<remove_cv_t<Base>, remove_cv_t<Derived>> {
     static constexpr bool value = is_same<remove_cv_t<Base>, remove_cv_t<Derived>>::value;
 };
+#endif
 
 /**
  * @brief Underlying type of enumeration T (unavailable without builtins, gap G5-004).
@@ -2527,10 +2603,17 @@ struct underlying_type {
  * @brief Check whether T is a scoped enumeration (fallback: false, see gap G5-004).
  * @tparam T Candidate type.
  */
+#if CENTURION_STDLIB_HAS_CORE_TYPE_BUILTINS
+template <typename T>
+struct is_scoped_enum : __detail::__trait<__is_scoped_enum(T)> {
+    static constexpr bool value = __is_scoped_enum(T);
+};
+#else
 template <typename T>
 struct is_scoped_enum : false_type {
     static constexpr bool value = false;
 };
+#endif
 
 /**
  * @brief Reference-to-temporary binding query (fallback: false, see gap G5-004).
@@ -2658,7 +2741,7 @@ using underlying_type_t = typename underlying_type<T>::type;
 template <typename T>
 inline constexpr bool is_scoped_enum_v = is_scoped_enum<T>::value;
 
-#if POSIXCC_STDLIB_HAS_TYPE_BUILTINS
+#if CENTURION_STDLIB_HAS_TYPE_BUILTINS
 
 /**
  * @brief Check whether T has unique object representations (builtin-backed).
@@ -2666,7 +2749,7 @@ inline constexpr bool is_scoped_enum_v = is_scoped_enum<T>::value;
  */
 template <typename T>
 struct has_unique_object_representations : __detail::__trait<__has_unique_object_representations(T)> {
-    static constexpr bool value = __has_unique_object_representations(T); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __has_unique_object_representations(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 #else
@@ -2807,9 +2890,9 @@ struct invoke_result<T C::*, U, Rest...> {
     using type = decltype(__detail::__invoke_mop(declval<U>(), declval<T C::*>())); ///< Member access result.
 };
 
-// [gap G5-011] posixcc cannot match partial specializations on member function
+// [gap G5-011] Centurion cannot match partial specializations on member function
 // pointer types R (C::*)(Ps...); host path only.
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 /**
  * @brief Invocation result for a member function pointer R (C::*)(Ps...).
  * @tparam R Return type.
@@ -2850,7 +2933,7 @@ namespace __detail {
  */
 template <typename F, typename... Args>
 struct is_invocable : __detail::__trait<__detail::__invocable_expr<F, Args...>> {
-    static constexpr bool value = __detail::__invocable_expr<F, Args...>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = __detail::__invocable_expr<F, Args...>; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_invocable.
@@ -2875,7 +2958,7 @@ namespace __detail {
      */
     template <typename R, typename F, bool Invocable, typename... Args>
     struct is_invocable_r_impl : __detail::__trait<is_convertible_v<typename invoke_result<F, Args...>::type, R>> {
-        static constexpr bool value = is_convertible_v<typename invoke_result<F, Args...>::type, R>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+        static constexpr bool value = is_convertible_v<typename invoke_result<F, Args...>::type, R>; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
     };
 
     /**
@@ -2898,7 +2981,7 @@ namespace __detail {
      */
     template <typename R, typename F, bool NothrowInvocable, typename... Args>
     struct is_nothrow_invocable_r_impl : __detail::__trait<is_convertible_v<typename invoke_result<F, Args...>::type, R>> {
-        static constexpr bool value = is_convertible_v<typename invoke_result<F, Args...>::type, R>; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+        static constexpr bool value = is_convertible_v<typename invoke_result<F, Args...>::type, R>; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
     };
 
     /**
@@ -2939,7 +3022,7 @@ namespace __detail {
      */
     template <typename F, bool Invocable, typename... Args>
     struct is_nothrow_invocable_impl : __detail::__trait<__noexcept_invoke<F, Args...>()> {
-        static constexpr bool value = __noexcept_invoke<F, Args...>(); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+        static constexpr bool value = __noexcept_invoke<F, Args...>(); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
     };
 
     /**
@@ -3060,12 +3143,12 @@ namespace __detail {
     struct __common_ref_lvalue {
     };
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     // [ISO/IEC 14882:2024 §21.3.8.6] The conditional operator between two
     // lvalue references of different types yields an lvalue reference to
     // their common type (reference collapsing), e.g. const int& for
     // (const int&, int&).
-    // [gap G5-023] posixcc cannot evaluate the conditional-operator probe.
+    // [gap G5-023] Centurion cannot evaluate the conditional-operator probe.
     template <typename T, typename U>
     struct __common_ref_lvalue<T, U, void_t<decltype(false ? declval<T&>() : declval<U&>())>> {
         using type = decltype(false ? declval<T&>() : declval<U&>()); ///< Conditional common reference.
@@ -3081,7 +3164,7 @@ namespace __detail {
         using type = conditional_t<is_rvalue_reference_v<__cond>, __cond, typename __common_ref_lvalue<T, U>::type>; ///< Rvalue result or lvalue common reference.
     };
 #else
-    // posixcc fallback: lvalue reference to the common type when both
+    // Centurion fallback: lvalue reference to the common type when both
     // referenced types convert to it.
     template <typename T, typename U>
     struct __common_ref_lvalue<T, U, void_t<add_lvalue_reference_t<common_type_t<T, U>>>>
@@ -3110,9 +3193,9 @@ template <typename T, typename U>
 struct common_reference<T&, U&> : __detail::__common_ref_lvalue<T, U> {
 };
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 // [gap G5-023] the rvalue and mixed reference specializations rely on the
-// conditional-operator probe, which posixcc cannot evaluate.
+// conditional-operator probe, which Centurion cannot evaluate.
 /**
  * @brief Common reference of two rvalue references.
  * @tparam T First referenced type.
@@ -3197,7 +3280,7 @@ template <typename T>
     swap(a, b);
 }>
 {
-    static constexpr bool value = requires(T& a, T& b) { swap(a, b); }; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = requires(T& a, T& b) { swap(a, b); }; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_swappable.
@@ -3216,7 +3299,7 @@ template <typename T, typename U>
     swap(declval<T>(), declval<U>());
 } && requires { swap(declval<U>(), declval<T>()); }>
 {
-    static constexpr bool value = requires { swap(declval<T>(), declval<U>()); } && requires { swap(declval<U>(), declval<T>()); }; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = requires { swap(declval<T>(), declval<U>()); } && requires { swap(declval<U>(), declval<T>()); }; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_swappable_with.
@@ -3307,10 +3390,10 @@ inline constexpr bool is_nothrow_swappable_v = is_nothrow_swappable<T>::value;
  * @brief Check whether the current evaluation is a constant expression.
  * @return True during constant evaluation.
  */
-// [gap G5-019] posixcc emits this inline function with an exception landing pad
-// in freestanding mode, breaking kernel links; it is omitted on the posixcc path.
-#if !defined(__POSIXCC__)
-#if POSIXCC_STDLIB_HAS_TYPE_BUILTINS
+// [gap G5-019] Centurion emits this inline function with an exception landing pad
+// in freestanding mode, breaking kernel links; it is omitted on the Centurion path.
+#if !defined(__CENTURION__)
+#if CENTURION_STDLIB_HAS_TYPE_BUILTINS
 inline constexpr bool is_constant_evaluated() noexcept
 {
     return __builtin_is_constant_evaluated();

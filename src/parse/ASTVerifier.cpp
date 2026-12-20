@@ -69,6 +69,9 @@ namespace {
             return te->isRethrow ? true : verifyExpr(te->value, diag);
         }
         if (const auto* ne = dynamic_cast<const NewExpr*>(expr)) {
+            if (ne->placementAddr != nullptr && !verifyExpr(ne->placementAddr, diag)) {
+                return false;
+            }
             if (ne->isArray && !verifyExpr(ne->arrayCount, diag)) {
                 return false;
             }
@@ -141,7 +144,8 @@ namespace {
         if (const auto* pe = dynamic_cast<const PackExpansionExpr*>(expr)) {
             return verifyExpr(pe->pattern, diag);
         }
-        if (dynamic_cast<const AlignofExpr*>(expr) != nullptr) {
+        if (dynamic_cast<const AlignofExpr*>(expr) != nullptr
+            || dynamic_cast<const TypeTraitExpr*>(expr) != nullptr) {
             return true;
         }
         if (const auto* bva = dynamic_cast<const BuiltinVaExpr*>(expr)) {

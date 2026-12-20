@@ -1,7 +1,7 @@
-package StandardAbiIsaElfRequirements {
+package CenturionAbiIsaElfRequirements {
     doc /* Normative ABI, HIR, SSA, x86-64 ISA encoding, and ELF64 requirements. */
-    private import StandardNormativeRef::*;
-    private import StandardPipeline::*;
+    private import CenturionNormativeRef::*;
+    private import CenturionPipeline::*;
 
     requirement def <'REQ-SYSV-3.2.3-01'> SysVAmd64ParameterAndAggregateAbi {
         @NormativeRef {
@@ -47,7 +47,7 @@ package StandardAbiIsaElfRequirements {
 
     requirement def <'REQ-ARCH-HIR-01'> HirLoweringAndStructuralVerifier {
         @NormativeRef {
-            'standard' = "STANDARD-ARCH";
+            'standard' = "CENTURION-ARCH";
             volume = "HIR";
             clause = "1";
             normType = "shall";
@@ -61,7 +61,7 @@ package StandardAbiIsaElfRequirements {
 
     requirement def <'REQ-ARCH-SSA-01'> SsaConstructionAndDominanceVerifier {
         @NormativeRef {
-            'standard' = "STANDARD-ARCH";
+            'standard' = "CENTURION-ARCH";
             volume = "SSA";
             clause = "1";
             normType = "shall";
@@ -75,7 +75,7 @@ package StandardAbiIsaElfRequirements {
 
     requirement def <'REQ-ARCH-OPT-01'> SsaOptimizationPassesRefinement {
         @NormativeRef {
-            'standard' = "STANDARD-ARCH";
+            'standard' = "CENTURION-ARCH";
             volume = "SSAOptimizer";
             clause = "1";
             normType = "shall";

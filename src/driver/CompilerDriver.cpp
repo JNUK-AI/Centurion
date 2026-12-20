@@ -1,6 +1,6 @@
 /**
  * @file CompilerDriver.cpp
- * @brief End-to-end compilation pipeline orchestration for posixcc.
+ * @brief End-to-end compilation pipeline orchestration for Centurion.
  */
 #include "compiler/driver/CompilerDriver.hpp"
 
@@ -172,7 +172,7 @@ namespace {
         if (moduleName.empty() || symbolsToIsolate.empty()) {
             return source;
         }
-        std::string modPrefix = "__posixcc_mod_";
+        std::string modPrefix = "__centurion_mod_";
         for (char c : moduleName) {
             if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
                 modPrefix.push_back(c);
@@ -373,9 +373,9 @@ namespace {
     }
 
     /**
-     * @brief Locate the prebuilt C++23 ABI runtime object posixcc_cxxabi.o.
+     * @brief Locate the prebuilt C++23 ABI runtime object cc23_cxxabi.o.
      * @param options Compilation options with optional runtimeObjPath.
-     * @return Path to posixcc_cxxabi.o when present, otherwise empty.
+     * @return Path to cc23_cxxabi.o when present, otherwise empty.
      */
     std::filesystem::path resolveRuntimeObj(const CompileOptions& options)
     {
@@ -392,7 +392,7 @@ namespace {
             return builtObj;
         }
 #endif
-        const std::filesystem::path localObj = std::filesystem::current_path() / "posixcc_cxxabi.o";
+        const std::filesystem::path localObj = std::filesystem::current_path() / "cc23_cxxabi.o";
         if (std::filesystem::is_regular_file(localObj, ec)) {
             return localObj;
         }
@@ -415,6 +415,12 @@ namespace {
         for (const EncodedGlobal& g : encoded.globals) {
             defined.insert(g.symbolName);
         }
+        // [System V AMD64 ABI] Treat COMDAT .text functions as locally defined for static executables.
+        for (const EncodedComdatSection& cs : encoded.comdatSections) {
+            if (cs.section == X64Section::Text && !cs.bytes.empty()) {
+                defined.insert(cs.groupSymbol);
+            }
+        }
         for (const X64Relocation& rel : encoded.relocations) {
             if (!defined.contains(rel.symbolName)) {
                 return true;
@@ -423,6 +429,16 @@ namespace {
         for (const X64DataRelocEntry& rel : encoded.rodataRelocations) {
             if (!defined.contains(rel.symbolName)) {
                 return true;
+            }
+        }
+        for (const EncodedComdatSection& cs : encoded.comdatSections) {
+            if (cs.section != X64Section::Text || cs.bytes.empty()) {
+                continue;
+            }
+            for (const X64Relocation& rel : cs.textRelocations) {
+                if (!defined.contains(rel.symbolName)) {
+                    return true;
+                }
             }
         }
         return false;
@@ -655,7 +671,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
 
     // Stage 0: Translation phase 4 preprocessing.
     Preprocessor preprocessor(diagnostics, target.isFreestanding);
-    preprocessor.defineMacro("__POSIXCC__", "1");
+    preprocessor.defineMacro("__CENTURION__", "1");
     preprocessor.defineMacro("__ATOMIC_RELAXED", "0");
     preprocessor.defineMacro("__ATOMIC_CONSUME", "1");
     preprocessor.defineMacro("__ATOMIC_ACQUIRE", "2");
@@ -946,7 +962,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
         if (!objBytes.empty()) {
             std::error_code ec;
             const auto tmpBase = std::filesystem::temp_directory_path()
-                / ("posixcc_so_" + std::to_string(::getpid()));
+                / ("cc23_so_" + std::to_string(::getpid()));
             const auto tmpObj = tmpBase.string() + ".o";
             const auto tmpOut = tmpBase.string() + ".so";
             if (ELF64Writer::writeToFile(tmpObj, objBytes, false)) {
@@ -1010,7 +1026,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
             const std::vector<uint8_t> objBytes = ELF64Writer::writeObject(encoded);
             if (!objBytes.empty()) {
                 const auto tmpBase = std::filesystem::temp_directory_path()
-                    / ("posixcc_link_" + std::to_string(::getpid()));
+                    / ("cc23_link_" + std::to_string(::getpid()));
                 const auto tmpObj = tmpBase.string() + ".o";
                 const auto tmpOut = tmpBase.string() + ".out";
                 if (ELF64Writer::writeToFile(tmpObj, objBytes, false)) {

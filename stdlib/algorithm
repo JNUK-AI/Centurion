@@ -2712,7 +2712,7 @@ constexpr void shuffle(It first, It last, URBG&& g)
 }
 
 // [ISO/IEC 14882:2024 §27.3.2] ranges:: result-returning algorithm CPOs.
-// The CPO operator() templates are parse-only on posixcc (G5-026: posixcc
+// The CPO operator() templates are parse-only on Centurion (G5-026: Centurion
 // cannot call member function templates); they are fully functional on host.
 
 namespace ranges {

@@ -1,8 +1,8 @@
-package StandardTargetDiagRequirements {
+package CenturionTargetDiagRequirements {
     doc /* Normative requirements for target ABI layout, module DAG, diagnostics, and source locations. */
     private import ScalarValues::*;
-    private import StandardNormativeRef::*;
-    private import StandardPipeline::*;
+    private import CenturionNormativeRef::*;
+    private import CenturionPipeline::*;
 
     requirement def <'REQ-SYSV-3.1.2-01'> Lp64PrimitiveDataLayout {
         @NormativeRef {
@@ -49,7 +49,7 @@ package StandardTargetDiagRequirements {
 
     requirement def <'REQ-ARCH-DAG-01'> StrictModuleDependencyDag {
         @NormativeRef {
-            'standard' = "STANDARD-ARCH";
+            'standard' = "CENTURION-ARCH";
             volume = "Pipeline";
             clause = "1";
             normType = "shall";
@@ -63,7 +63,7 @@ package StandardTargetDiagRequirements {
 
     requirement def <'REQ-ARCH-DIAG-01'> Ste100DiagnosticEngineAndRollback {
         @NormativeRef {
-            'standard' = "STANDARD-ARCH";
+            'standard' = "CENTURION-ARCH";
             volume = "Diagnostics";
             clause = "1";
             normType = "shall";
@@ -78,7 +78,7 @@ package StandardTargetDiagRequirements {
 
     requirement def <'REQ-ARCH-SRC-01'> SourceBufferRegistryAndLocationResolution {
         @NormativeRef {
-            'standard' = "STANDARD-ARCH";
+            'standard' = "CENTURION-ARCH";
             volume = "SourceManager";
             clause = "1";
             normType = "shall";

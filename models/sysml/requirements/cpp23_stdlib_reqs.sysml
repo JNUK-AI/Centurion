@@ -1,7 +1,7 @@
-package StandardCpp23StdlibRequirements {
+package CenturionCpp23StdlibRequirements {
     doc /* Normative ISO/IEC 14882:2024 requirements covering all 59 sovereign stdlib headers. */
-    private import StandardNormativeRef::*;
-    private import StandardPipeline::*;
+    private import CenturionNormativeRef::*;
+    private import CenturionPipeline::*;
 
     requirement def <'REQ-CPP23-17-01'> StdlibLanguageSupport {
         @NormativeRef {

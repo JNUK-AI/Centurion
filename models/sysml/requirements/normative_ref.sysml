@@ -1,4 +1,4 @@
-package StandardNormativeRef {
+package CenturionNormativeRef {
     doc /* Metadata definitions for normative citations and formal verification traceability. */
     private import ScalarValues::*;
 

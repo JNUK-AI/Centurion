@@ -36,7 +36,7 @@ std::string findStdlibPath()
 int runElfExecutable(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
     const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("posixcc_phase2_" + tag + "_" + std::to_string(getpid()));
+        / ("cc23_phase2_" + tag + "_" + std::to_string(getpid()));
     if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }

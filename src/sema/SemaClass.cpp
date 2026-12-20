@@ -247,6 +247,109 @@ bool Sema::isDerivedFrom(const std::string& derivedStruct, const std::string& ba
     return false;
 }
 
+bool Sema::evaluateTypeTrait(TypeTraitKind kind, const Type& lhs, const Type& rhs)
+{
+    auto isScalarLike = [](const Type& t) -> bool {
+        return t.isPointer() || (!t.isReference && (t.isArithmetic() || t.base == BaseTypeKind::Enum || t.base == BaseTypeKind::NullPtr));
+    };
+    auto findRecord = [&](const Type& t) -> StructDecl* {
+        if (t.isPointer() || t.isReference || t.base != BaseTypeKind::Struct || t.structName.empty()) {
+            return nullptr;
+        }
+        const auto it = structs_.find(t.structName);
+        if (it == structs_.end() || it->second == nullptr) {
+            return nullptr;
+        }
+        if (!it->second->isForwardDecl) {
+            layoutStruct(it->second);
+        }
+        return it->second;
+    };
+    auto findEnum = [&](const Type& t) -> EnumDecl* {
+        if (t.isPointer() || t.isReference || t.base != BaseTypeKind::Enum || t.structName.empty()) {
+            return nullptr;
+        }
+        const auto it = enums_.find(t.structName);
+        return (it != enums_.end()) ? it->second : nullptr;
+    };
+
+    switch (kind) {
+    case TypeTraitKind::IsClass: {
+        const StructDecl* sd = findRecord(lhs);
+        return sd != nullptr && !sd->isUnion;
+    }
+    case TypeTraitKind::IsUnion: {
+        const StructDecl* sd = findRecord(lhs);
+        return sd != nullptr && sd->isUnion;
+    }
+    case TypeTraitKind::IsEnum:
+        return findEnum(lhs) != nullptr;
+    case TypeTraitKind::IsScopedEnum: {
+        const EnumDecl* ed = findEnum(lhs);
+        return ed != nullptr && ed->isScoped;
+    }
+    case TypeTraitKind::IsTrivial: {
+        // [ISO/IEC 14882:2024 §6.8/10] Scalar types and trivial records qualify.
+        if (isScalarLike(lhs)) {
+            return true;
+        }
+        const StructDecl* sd = findRecord(lhs);
+        return sd != nullptr && sd->isPodForLayout && !sd->isPolymorphic && !sd->hasUserDeclaredCtor;
+    }
+    case TypeTraitKind::IsTriviallyCopyable:
+    case TypeTraitKind::IsPod: {
+        if (isScalarLike(lhs)) {
+            return true;
+        }
+        const StructDecl* sd = findRecord(lhs);
+        return sd != nullptr && sd->isPodForLayout && !sd->isPolymorphic;
+    }
+    case TypeTraitKind::IsStandardLayout: {
+        if (isScalarLike(lhs)) {
+            return true;
+        }
+        const StructDecl* sd = findRecord(lhs);
+        return sd != nullptr && !sd->isPolymorphic && sd->virtualBases.empty();
+    }
+    case TypeTraitKind::IsEmpty: {
+        const StructDecl* sd = findRecord(lhs);
+        return sd != nullptr && !sd->isUnion && sd->isEmpty;
+    }
+    case TypeTraitKind::IsPolymorphic: {
+        const StructDecl* sd = findRecord(lhs);
+        return sd != nullptr && sd->isPolymorphic;
+    }
+    case TypeTraitKind::IsAbstract: {
+        const StructDecl* sd = findRecord(lhs);
+        return sd != nullptr && sd->isAbstract;
+    }
+    case TypeTraitKind::IsFinal: {
+        const StructDecl* sd = findRecord(lhs);
+        return sd != nullptr && sd->isFinal;
+    }
+    case TypeTraitKind::IsAggregate: {
+        if (lhs.isArray()) {
+            return true;
+        }
+        const StructDecl* sd = findRecord(lhs);
+        return sd != nullptr && sd->bases.empty() && !sd->isPolymorphic && !sd->hasUserDeclaredCtor;
+    }
+    case TypeTraitKind::HasVirtualDestructor: {
+        const StructDecl* sd = findRecord(lhs);
+        return sd != nullptr && sd->destructor != nullptr && sd->destructor->isVirtual;
+    }
+    case TypeTraitKind::IsBaseOf: {
+        const StructDecl* baseSd = findRecord(lhs);
+        const StructDecl* derSd = findRecord(rhs);
+        if (baseSd == nullptr || derSd == nullptr || baseSd->isUnion || derSd->isUnion) {
+            return false;
+        }
+        return baseSd->qualifiedName == derSd->qualifiedName || isDerivedFrom(derSd->qualifiedName, baseSd->qualifiedName);
+    }
+    }
+    return false;
+}
+
 bool Sema::findBaseSubobjectOffset(
     const std::string& derivedStruct,
     const std::string& baseStruct,
@@ -315,6 +418,90 @@ bool Sema::resolveFieldLookup(
     outAmbiguous = false;
     if (sd == nullptr || memberName.empty()) {
         return false;
+    }
+
+    // [ISO/IEC 14882:2024 §6.5.2] Qualified member lookup through base class or base alias.
+    if (const size_t qualSep = memberName.rfind("::"); qualSep != std::string::npos) {
+        const std::string qual = memberName.substr(0, qualSep);
+        const std::string leaf = memberName.substr(qualSep + 2);
+        if (qual.empty() || leaf.empty()) {
+            return false;
+        }
+        std::string targetStructName;
+        auto tryAliasStruct = [&](const std::string& key) -> bool {
+            const auto ait = aliases_.find(key);
+            if (ait != aliases_.end() && ait->second.base == BaseTypeKind::Struct
+                && !ait->second.isPointer() && !ait->second.isReference
+                && structs_.contains(ait->second.structName)) {
+                targetStructName = ait->second.structName;
+                return true;
+            }
+            return false;
+        };
+        if (!tryAliasStruct(sd->qualifiedName + "::" + qual)) {
+            for (const BaseSubobjectInfo& sub : sd->baseSubobjects) {
+                if (tryAliasStruct(sub.baseQualifiedName + "::" + qual)) {
+                    break;
+                }
+            }
+        }
+        if (targetStructName.empty()) {
+            if (const auto sit = structs_.find(qual); sit != structs_.end() && sit->second != nullptr) {
+                targetStructName = sit->second->qualifiedName;
+            } else {
+                tryAliasStruct(qual);
+            }
+        }
+        if (targetStructName.empty()) {
+            if (qual == sd->qualifiedName || qual == sd->name || qual == leafName(sd->qualifiedName)) {
+                targetStructName = sd->qualifiedName;
+            } else {
+                for (const BaseSubobjectInfo& sub : sd->baseSubobjects) {
+                    if (qual == sub.baseQualifiedName || qual == leafName(sub.baseQualifiedName)) {
+                        targetStructName = sub.baseQualifiedName;
+                        break;
+                    }
+                }
+            }
+        }
+        if (targetStructName.empty()) {
+            for (const BaseSubobjectInfo& vb : sd->virtualBases) {
+                if (qual == vb.baseQualifiedName || qual == leafName(vb.baseQualifiedName)) {
+                    targetStructName = vb.baseQualifiedName;
+                    break;
+                }
+            }
+        }
+        const auto tit = structs_.find(targetStructName);
+        if (tit == structs_.end() || tit->second == nullptr) {
+            return false;
+        }
+        if (targetStructName == sd->qualifiedName) {
+            return resolveFieldLookup(sd, leaf, outField, outAmbiguous);
+        }
+        uint64_t baseOffset = 0;
+        AccessSpecifier baseAccess = AccessSpecifier::Public;
+        bool baseAmbig = false;
+        if (!findBaseSubobjectOffset(sd->qualifiedName, targetStructName, baseOffset, baseAmbig, baseAccess)) {
+            if (baseAmbig) {
+                outAmbiguous = true;
+            }
+            return false;
+        }
+        StructField baseField;
+        bool baseFieldAmbig = false;
+        if (!resolveFieldLookup(tit->second, leaf, baseField, baseFieldAmbig)) {
+            if (baseFieldAmbig) {
+                outAmbiguous = true;
+            }
+            return false;
+        }
+        outField = baseField;
+        outField.offsetBytes += baseOffset;
+        if (outField.ownerStruct.empty()) {
+            outField.ownerStruct = targetStructName;
+        }
+        return true;
     }
 
     // 1. [ISO/IEC 14882:2024 §6.5.2] Own fields hide base class fields of the same name.
@@ -418,6 +605,9 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
     if (sd == nullptr) {
         return false;
     }
+    if (sd->isForwardDecl) {
+        return true;
+    }
 
     // 1. Resolve all declared bases and validate inheritance constraints.
     if (sd->bases.empty() && !sd->baseStructName.empty()) {
@@ -438,14 +628,16 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
             return nullptr;
         }
         // [ISO/IEC 14882:2024 §6.5.2] Search enclosing scopes from innermost to outermost before global fallback.
-        size_t nsSep = sd->qualifiedName.rfind("::");
+        const size_t tmplPos = sd->qualifiedName.find('<');
+        const std::string outerName = (tmplPos == std::string::npos) ? sd->qualifiedName : sd->qualifiedName.substr(0, tmplPos);
+        size_t nsSep = outerName.rfind("::");
         while (nsSep != std::string::npos) {
-            const auto bit = structs_.find(sd->qualifiedName.substr(0, nsSep + 2) + ioName);
+            const auto bit = structs_.find(outerName.substr(0, nsSep + 2) + ioName);
             if (bit != structs_.end() && bit->second != nullptr) {
                 ioName = bit->second->qualifiedName;
                 return bit->second;
             }
-            nsSep = (nsSep == 0) ? std::string::npos : sd->qualifiedName.rfind("::", nsSep - 1);
+            nsSep = (nsSep == 0) ? std::string::npos : outerName.rfind("::", nsSep - 1);
         }
         const auto bit = structs_.find(ioName);
         if (bit == structs_.end() || bit->second == nullptr) {
@@ -709,6 +901,21 @@ bool Sema::layoutStruct(StructDecl* sd)
     for (StructField& field : ownFields) {
         field.ownerStruct = sd->qualifiedName;
         field.type = resolveType(field.type, fieldScopeHints);
+        if (field.type.arrayLength == 0 && field.type.arrayLengthExpr != nullptr) {
+            const auto savedNs = activeNamespaces_;
+            const std::string savedStruct = activeStruct_;
+            activeNamespaces_ = fieldScopeHints;
+            activeStruct_ = sd->qualifiedName;
+            if (analyzeExpr(field.type.arrayLengthExpr)) {
+                int64_t arrLen = 0;
+                if (evalConstExpr(field.type.arrayLengthExpr, arrLen) && arrLen > 0) {
+                    field.type.arrayLength = static_cast<uint64_t>(arrLen);
+                }
+            }
+            activeNamespaces_ = savedNs;
+            activeStruct_ = savedStruct;
+            field.type.arrayLengthExpr = nullptr;
+        }
         if (field.type.base == BaseTypeKind::Struct && !field.type.isPointer() && !field.type.isReference) {
             if (const auto fit = structs_.find(field.type.structName); fit != structs_.end() && fit->second != nullptr) {
                 layoutStruct(fit->second);

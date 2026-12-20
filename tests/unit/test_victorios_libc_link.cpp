@@ -112,7 +112,7 @@ int main()
     COMPILER_EXPECT_FALSE(res.elfBytes.empty());
 
     const std::filesystem::path tmpElf = std::filesystem::temp_directory_path()
-        / ("posixcc_victorios_smoke_" + std::to_string(::getpid()) + ".elf");
+        / ("cc23_victorios_smoke_" + std::to_string(::getpid()) + ".elf");
     COMPILER_EXPECT_TRUE(compiler::ELF64Writer::writeToFile(tmpElf.string(), res.elfBytes, true));
 
     std::string readelfOut;

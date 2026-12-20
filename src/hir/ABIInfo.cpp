@@ -401,7 +401,11 @@ namespace {
                 return out;
             } else {
                 const std::string& full = func.qualifiedName.empty() ? func.name : func.qualifiedName;
-                out.append(encodeName(full, func.isMemberMethod && func.isConstMethod, func.isMemberMethod && func.isVolatileMethod));
+                out.append(encodeName(
+                    full,
+                    func.isMemberMethod && func.isConstMethod,
+                    func.isMemberMethod && func.isVolatileMethod,
+                    func.isMemberMethod ? func.refQualifier : RefQualifier::None));
             }
 
             if (func.params.empty() && !func.isVariadic) {
@@ -466,10 +470,10 @@ namespace {
                 code = "j";
                 break;
             case BaseTypeKind::Int64:
-                code = "l";
+                code = t.isLongLong ? "x" : "l";
                 break;
             case BaseTypeKind::UInt64:
-                code = "m";
+                code = t.isLongLong ? "y" : "m";
                 break;
             default:
                 break;
@@ -554,7 +558,11 @@ namespace {
          * @param isVolatileMethod True when trailing volatile applies to nested member name.
          * @return Encoded name substring.
          */
-        std::string encodeName(std::string_view qname, bool isConstMethod, bool isVolatileMethod)
+        std::string encodeName(
+            std::string_view qname,
+            bool isConstMethod,
+            bool isVolatileMethod,
+            RefQualifier refQual = RefQualifier::None)
         {
             const std::vector<std::string> parts = splitQualifiedRespectingTemplates(qname);
             if (parts.size() <= 1u) {
@@ -563,7 +571,8 @@ namespace {
             }
 
             // [Itanium C++ ABI §5.1.8] Unscoped std::foo encodes as St3foo without N...E.
-            if (parts.size() == 2u && parts[0] == "std" && !isConstMethod && !isVolatileMethod) {
+            if (parts.size() == 2u && parts[0] == "std" && !isConstMethod && !isVolatileMethod
+                && refQual == RefQualifier::None) {
                 return "St" + encodeComponentWithTemplate(parts[1]);
             }
 
@@ -573,6 +582,12 @@ namespace {
             }
             if (isVolatileMethod) {
                 out.push_back('V');
+            }
+            // [Itanium C++ ABI §5.1.5.2] Encode member function ref-qualifiers (& -> R, && -> O).
+            if (refQual == RefQualifier::LValue) {
+                out.push_back('R');
+            } else if (refQual == RefQualifier::RValue) {
+                out.push_back('O');
             }
             std::string prefixKey;
             for (size_t i = 0; i < parts.size(); ++i) {
@@ -854,9 +869,9 @@ namespace {
             case BaseTypeKind::UInt32:
                 return "j";
             case BaseTypeKind::Int64:
-                return "l";
+                return type.isLongLong ? "x" : "l";
             case BaseTypeKind::UInt64:
-                return "m";
+                return type.isLongLong ? "y" : "m";
             case BaseTypeKind::Float32:
                 return "f";
             case BaseTypeKind::Float64:

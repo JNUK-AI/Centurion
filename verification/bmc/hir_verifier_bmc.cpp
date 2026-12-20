@@ -14,24 +14,24 @@ uint32_t __VERIFIER_nondet_uint(void);
 extern "C" void __VERIFIER_assume(int condition);
 extern "C" void __VERIFIER_assert(int condition);
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
+#define CENTURION_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
+#define CENTURION_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
 #elif defined(CPROVER)
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
+#define CENTURION_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
+#define CENTURION_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
 #else
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) \
+#define CENTURION_VERIFY_ASSUME(condition) \
     do {                                  \
         if (!(condition))                 \
             return;                       \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) assert(condition)
+#define CENTURION_VERIFY_ASSERT(condition) assert(condition)
 #endif
 
 /// @brief Verify HIRVerifier slot-bound, return-type, and catch-handler invariants.
@@ -50,13 +50,13 @@ static void verifyHirInvariants()
     const bool retValid = (fnIsVoid && !retHasValue) || (!fnIsVoid && retHasValue);
     const bool catchValid = !catchHasLocal || (catchLocalIndex < localCount);
 
-    STANDARD_VERIFY_ASSUME(fnValid && slotValid && retValid && catchValid);
+    CENTURION_VERIFY_ASSUME(fnValid && slotValid && retValid && catchValid);
 
-    STANDARD_VERIFY_ASSERT(localCount >= paramCount);
-    STANDARD_VERIFY_ASSERT(slotIndex < localCount);
-    STANDARD_VERIFY_ASSERT(fnIsVoid == !retHasValue);
+    CENTURION_VERIFY_ASSERT(localCount >= paramCount);
+    CENTURION_VERIFY_ASSERT(slotIndex < localCount);
+    CENTURION_VERIFY_ASSERT(fnIsVoid == !retHasValue);
     if (catchHasLocal) {
-        STANDARD_VERIFY_ASSERT(catchLocalIndex < localCount);
+        CENTURION_VERIFY_ASSERT(catchLocalIndex < localCount);
     }
 }
 
@@ -65,8 +65,8 @@ static void verifyHirInvariants()
 int main()
 {
     verifyHirInvariants();
-#ifdef STANDARD_BMC_VACUITY_PROBE
-    STANDARD_VERIFY_ASSERT(false);
+#ifdef CENTURION_BMC_VACUITY_PROBE
+    CENTURION_VERIFY_ASSERT(false);
 #endif
     return 0;
 }

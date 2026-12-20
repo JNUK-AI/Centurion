@@ -988,6 +988,7 @@ namespace {
             }
             const bool returnsRefAddr = argExpr->richType.isReference
                 && (dynamic_cast<const CallExpr*>(argExpr) != nullptr
+                    || dynamic_cast<const CastExpr*>(argExpr) != nullptr
                     || dynamic_cast<const BinaryExpr*>(argExpr) != nullptr
                     || dynamic_cast<const IncDecExpr*>(argExpr) != nullptr);
             if (returnsRefAddr) {
@@ -1421,7 +1422,15 @@ namespace {
             }
             if (const auto* cast = dynamic_cast<const CastExpr*>(expr)) {
                 if (cast->expr != nullptr && (cast->richType.isReference || cast->expr->richType.isReference)) {
-                    return lowerLValueAddr(cast->expr);
+                    auto addr = lowerLValueAddr(cast->expr);
+                    if (addr != nullptr) {
+                        if (cast->baseOffsetDelta != 0) {
+                            addr = adjustPtrStatic(std::move(addr), cast->baseOffsetDelta, false);
+                        } else {
+                            addr = adjustStructPtrConversion(std::move(addr), cast->expr->richType, cast->targetType, false);
+                        }
+                    }
+                    return addr;
                 }
             }
             if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {
@@ -2054,6 +2063,13 @@ namespace {
                 node->value = static_cast<int64_t>(al->computedAlign);
                 return node;
             }
+            if (const auto* tt = dynamic_cast<const TypeTraitExpr*>(expr)) {
+                auto node = std::make_unique<HIRIntConst>();
+                node->type = TypeKind::Bool;
+                node->richType = tt->richType;
+                node->value = tt->computedValue ? 1 : 0;
+                return node;
+            }
             if (const auto* off = dynamic_cast<const OffsetofExpr*>(expr)) {
                 auto node = std::make_unique<HIRIntConst>();
                 node->type = TypeKind::Int64;
@@ -2062,9 +2078,26 @@ namespace {
                 return node;
             }
             if (const auto* cast = dynamic_cast<const CastExpr*>(expr)) {
+                // [ISO/IEC 14882:2024 §7.6.1.9] Reference cast of lvalue preserves object address.
+                if (cast->richType.isReference && cast->expr != nullptr) {
+                    if (auto addr = lowerLValueAddr(cast->expr)) {
+                        if (cast->baseOffsetDelta != 0) {
+                            addr = adjustPtrStatic(std::move(addr), cast->baseOffsetDelta, false);
+                        } else {
+                            addr = adjustStructPtrConversion(std::move(addr), cast->expr->richType, cast->targetType, false);
+                        }
+                        addr->type = TypeKind::Int64;
+                        addr->richType = cast->richType;
+                        return addr;
+                    }
+                }
                 auto node = std::make_unique<HIRCastExpr>();
                 node->type = cast->richType.toTypeKind();
                 node->richType = cast->richType;
+                if (cast->richType.isReference) {
+                    node->richType.isReference = false;
+                    node->richType.isRvalueRef = false;
+                }
                 auto inner = lowerExpr(cast->expr);
                 if (inner != nullptr && inner->richType.isReference && !cast->richType.isReference
                     && (inner->richType.base != BaseTypeKind::Struct || inner->richType.isPointer())) {
@@ -2237,6 +2270,13 @@ namespace {
                 return store;
             }
             if (const auto* mem = dynamic_cast<const MemberExpr*>(expr)) {
+                if (mem->hasConstValue) {
+                    auto c = std::make_unique<HIRIntConst>();
+                    c->type = mem->inferredType;
+                    c->richType = mem->richType;
+                    c->value = mem->constValue;
+                    return c;
+                }
                 if (mem->isBitfield) {
                     Type u64T { };
                     u64T.base = BaseTypeKind::UInt64;
@@ -2248,6 +2288,17 @@ namespace {
                     load->isSigned = false;
                     load->isVolatile = mem->richType.isVolatile;
                     return emitExtractBitfield(std::move(load), mem->bitOffset, mem->bitWidth, mem->richType);
+                }
+                // [ISO/IEC 14882:2024 §7.3.3] Array member decays to pointer to first element.
+                if (mem->richType.isArray()) {
+                    auto addr = lowerLValueAddr(mem);
+                    if (addr != nullptr) {
+                        addr->type = TypeKind::Int64;
+                        addr->richType = mem->richType;
+                        addr->richType.isReference = false;
+                        addr->richType.isRvalueRef = false;
+                    }
+                    return addr;
                 }
                 auto load = std::make_unique<HIRLoadMemExpr>();
                 load->type = mem->inferredType;
@@ -2436,7 +2487,10 @@ namespace {
                 }
                 if (binary->op == BinaryOp::Assign || binary->op >= BinaryOp::CompoundAdd) {
                     auto makeRhs = [&](std::unique_ptr<HIRExpr> curLhs) -> std::unique_ptr<HIRExpr> {
-                        auto rhsVal = lowerExpr(binary->rhs);
+                        // [ISO/IEC 14882:2024 §7.3.3] Array-to-pointer conversion on assignment rhs.
+                        auto rhsVal = (binary->op == BinaryOp::Assign && binary->rhs->richType.isArray())
+                            ? lowerLValueAddr(binary->rhs)
+                            : lowerExpr(binary->rhs);
                         Type lhsValT = binary->lhs->richType;
                         lhsValT.isReference = false;
                         if (binary->op == BinaryOp::Assign) {
@@ -2478,6 +2532,34 @@ namespace {
                             break;
                         }
                         Type opCommonT = lhsValT;
+                        if ((binary->op == BinaryOp::CompoundAdd || binary->op == BinaryOp::CompoundSub)
+                            && lhsValT.isPointer()) {
+                            // [ISO/IEC 14882:2024 §7.6.19] Pointer arithmetic scaling on compound assignment.
+                            Type pointee = lhsValT;
+                            --pointee.pointerDepth;
+                            const uint64_t elemSz = sizeOfType(pointee);
+                            auto scaledRhs = wrapImplicitCast(std::move(rhsVal), Type::fromTypeKind(TypeKind::Int64));
+                            if (elemSz > 1) {
+                                auto szConst = std::make_unique<HIRIntConst>();
+                                szConst->type = TypeKind::Int64;
+                                szConst->richType.base = BaseTypeKind::Int64;
+                                szConst->value = static_cast<int64_t>(elemSz);
+                                auto mul = std::make_unique<HIRBinaryExpr>();
+                                mul->type = TypeKind::Int64;
+                                mul->richType.base = BaseTypeKind::Int64;
+                                mul->op = BinaryOp::Mul;
+                                mul->lhs = std::move(scaledRhs);
+                                mul->rhs = std::move(szConst);
+                                scaledRhs = std::move(mul);
+                            }
+                            auto comb = std::make_unique<HIRBinaryExpr>();
+                            comb->type = lhsValT.toTypeKind();
+                            comb->richType = lhsValT;
+                            comb->op = arith;
+                            comb->lhs = std::move(curLhs);
+                            comb->rhs = std::move(scaledRhs);
+                            return comb;
+                        }
                         if (lhsValT.isFloatingPoint() || binary->rhs->richType.isFloatingPoint()) {
                             opCommonT = (lhsValT.base == BaseTypeKind::Float64 || binary->rhs->richType.base == BaseTypeKind::Float64)
                                 ? Type::fromTypeKind(TypeKind::Float64)
@@ -3363,18 +3445,21 @@ namespace {
                     return seq;
                 }
 
-                auto allocCall = std::make_unique<HIRCallExpr>();
-                allocCall->type = TypeKind::Int64;
-                allocCall->richType = ne->richType;
-                allocCall->calleeSymbol = "_Znwm";
-                allocCall->args.push_back(makeU64(elemSz));
-
                 const uint32_t ptrSlot = declareLocal("__new_ptr_" + std::to_string(func_.localTypes.size()), ne->richType);
                 auto ptrDecl = std::make_unique<HIRVarDeclStmt>();
                 ptrDecl->localIndex = ptrSlot;
                 ptrDecl->type = TypeKind::Int64;
                 ptrDecl->richType = ne->richType;
-                ptrDecl->initializer = std::move(allocCall);
+                if (ne->placementAddr != nullptr) {
+                    ptrDecl->initializer = lowerExpr(ne->placementAddr);
+                } else {
+                    auto allocCall = std::make_unique<HIRCallExpr>();
+                    allocCall->type = TypeKind::Int64;
+                    allocCall->richType = ne->richType;
+                    allocCall->calleeSymbol = "_Znwm";
+                    allocCall->args.push_back(makeU64(elemSz));
+                    ptrDecl->initializer = std::move(allocCall);
+                }
                 seq->stmts.push_back(std::move(ptrDecl));
 
                 if (ne->allocType.base == BaseTypeKind::Struct && !ne->allocType.isPointer()) {
@@ -3399,7 +3484,10 @@ namespace {
                             if (ne->resolvedCtorDecl != nullptr && i < ne->resolvedCtorDecl->params.size()) {
                                 ctorCall->args.push_back(lowerArgForParam(arg, ne->resolvedCtorDecl->params[i].richType));
                             } else {
-                                ctorCall->args.push_back(lowerExpr(arg));
+                                Type valT = arg->richType;
+                                valT.isReference = false;
+                                valT.isRvalueRef = false;
+                                ctorCall->args.push_back(wrapImplicitCast(lowerExpr(arg), valT));
                             }
                         }
                         auto cs = std::make_unique<HIRExprStmt>();
@@ -3833,6 +3921,8 @@ namespace {
                 return seq;
             }
             if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {
+                // [ISO/IEC 14882:2024 §11.9.3] Claim destination address before lowering nested args.
+                std::unique_ptr<HIRExpr> outerDest = std::move(directStructDest_);
                 if (call->hasConstevalValue) {
                     auto c = std::make_unique<HIRIntConst>();
                     c->type = call->inferredType;
@@ -3849,7 +3939,7 @@ namespace {
                     return fc;
                 }
                 const std::string& targetName = !call->resolvedCallee.empty() ? call->resolvedCallee : call->callee;
-                if (targetName == "__posixcc_coro_call" && call->args.size() == 2) {
+                if (targetName == "__centurion_coro_call" && call->args.size() == 2) {
                     auto icall = std::make_unique<HIRCallIndirectExpr>();
                     icall->type = TypeKind::Void;
                     icall->richType = Type::fromTypeKind(TypeKind::Void);
@@ -4031,20 +4121,26 @@ namespace {
                             uint32_t aggRetSlot = 0;
                             bool hasAggRet = false;
                             if (retAggABI.isAggregate) {
-                                hasAggRet = true;
-                                Type retObjT = call->richType;
-                                retObjT.isReference = false;
-                                aggRetSlot = declareLocal("__vcall_ret_" + std::to_string(func_.localTypes.size()), retObjT);
-                                auto retAddr = std::make_unique<HIRAddrOfLocalExpr>();
-                                retAddr->type = TypeKind::Int64;
-                                retAddr->richType.base = BaseTypeKind::UInt64;
-                                retAddr->localIndex = aggRetSlot;
-                                if (icall->callHasSret) {
-                                    icall->args.push_back(std::move(retAddr));
-                                    SysVParamABI ptrAbi;
-                                    icall->callArgABIs.push_back(ptrAbi);
+                                if (icall->callHasSret && outerDest != nullptr) {
+                                    icall->args.push_back(std::move(outerDest));
+                                    icall->callArgABIs.push_back(SysVParamABI { });
+                                    directStructConsumed_ = true;
                                 } else {
-                                    icall->aggRetDest = std::move(retAddr);
+                                    hasAggRet = true;
+                                    Type retObjT = call->richType;
+                                    retObjT.isReference = false;
+                                    aggRetSlot = declareLocal("__vcall_ret_" + std::to_string(func_.localTypes.size()), retObjT);
+                                    auto retAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                                    retAddr->type = TypeKind::Int64;
+                                    retAddr->richType.base = BaseTypeKind::UInt64;
+                                    retAddr->localIndex = aggRetSlot;
+                                    if (icall->callHasSret) {
+                                        icall->args.push_back(std::move(retAddr));
+                                        SysVParamABI ptrAbi;
+                                        icall->callArgABIs.push_back(ptrAbi);
+                                    } else {
+                                        icall->aggRetDest = std::move(retAddr);
+                                    }
                                 }
                             }
 
@@ -4095,6 +4191,32 @@ namespace {
                     : findFunctionDecl(tu_, targetName);
 
                 if ((calleeDecl != nullptr && calleeDecl->isConstructor) || targetName.starts_with("__ctor_default:")) {
+                    if (outerDest != nullptr) {
+                        // [ISO/IEC 14882:2024 §11.9.3] Guaranteed copy elision constructs directly into outerDest.
+                        if (calleeDecl != nullptr) {
+                            auto ccall = std::make_unique<HIRCallExpr>();
+                            ccall->type = TypeKind::Void;
+                            ccall->richType = Type::fromTypeKind(TypeKind::Void);
+                            ccall->calleeSymbol = abi_.mangleItaniumSymbol(*calleeDecl);
+                            ccall->args.push_back(std::move(outerDest));
+                            for (size_t i = 0; i < call->args.size(); ++i) {
+                                const Expr* arg = call->args[i];
+                                if (i < calleeDecl->params.size()) {
+                                    ccall->args.push_back(lowerArgForParam(arg, calleeDecl->params[i].richType));
+                                } else {
+                                    ccall->args.push_back(lowerExpr(arg));
+                                }
+                            }
+                            directStructConsumed_ = true;
+                            return ccall;
+                        }
+                        auto dummy = std::make_unique<HIRIntConst>();
+                        dummy->type = TypeKind::Int32;
+                        dummy->richType = Type::fromTypeKind(TypeKind::Int32);
+                        dummy->value = 0;
+                        directStructConsumed_ = true;
+                        return dummy;
+                    }
                     const uint32_t tmpSlot = declareLocal(
                         "__tmp_ctor_" + std::to_string(func_.localTypes.size()),
                         call->richType);
@@ -4166,27 +4288,34 @@ namespace {
                 std::unique_ptr<HIRSeqExpr> lamSeq;
                 uint32_t aggRetSlot = 0;
                 if (retAggABI.isAggregate) {
-                    Type retObjT = call->richType;
-                    retObjT.isReference = false;
-                    aggRetSlot = declareLocal("__call_ret_" + std::to_string(func_.localTypes.size()), retObjT);
-                    lamSeq = std::make_unique<HIRSeqExpr>();
-                    lamSeq->type = TypeKind::Int64;
-                    lamSeq->richType = call->richType;
-                    auto retDecl = std::make_unique<HIRVarDeclStmt>();
-                    retDecl->localIndex = aggRetSlot;
-                    retDecl->type = TypeKind::Int64;
-                    retDecl->richType = retObjT;
-                    lamSeq->stmts.push_back(std::move(retDecl));
-
-                    auto retAddr = std::make_unique<HIRAddrOfLocalExpr>();
-                    retAddr->type = TypeKind::Int64;
-                    retAddr->richType.base = BaseTypeKind::UInt64;
-                    retAddr->localIndex = aggRetSlot;
-                    if (node->callHasSret) {
-                        node->args.push_back(std::move(retAddr));
+                    if (node->callHasSret && outerDest != nullptr) {
+                        // [ISO/IEC 14882:2024 §11.9.3] Forward caller sret pointer directly without temp copy.
+                        node->args.push_back(std::move(outerDest));
                         node->callArgABIs.push_back(SysVParamABI { });
+                        directStructConsumed_ = true;
                     } else {
-                        node->aggRetDest = std::move(retAddr);
+                        Type retObjT = call->richType;
+                        retObjT.isReference = false;
+                        aggRetSlot = declareLocal("__call_ret_" + std::to_string(func_.localTypes.size()), retObjT);
+                        lamSeq = std::make_unique<HIRSeqExpr>();
+                        lamSeq->type = TypeKind::Int64;
+                        lamSeq->richType = call->richType;
+                        auto retDecl = std::make_unique<HIRVarDeclStmt>();
+                        retDecl->localIndex = aggRetSlot;
+                        retDecl->type = TypeKind::Int64;
+                        retDecl->richType = retObjT;
+                        lamSeq->stmts.push_back(std::move(retDecl));
+
+                        auto retAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                        retAddr->type = TypeKind::Int64;
+                        retAddr->richType.base = BaseTypeKind::UInt64;
+                        retAddr->localIndex = aggRetSlot;
+                        if (node->callHasSret) {
+                            node->args.push_back(std::move(retAddr));
+                            node->callArgABIs.push_back(SysVParamABI { });
+                        } else {
+                            node->aggRetDest = std::move(retAddr);
+                        }
                     }
                 }
 
@@ -4214,6 +4343,9 @@ namespace {
                             recPtr = lowerExpr(mem->base);
                         } else if (mem->base->isLValue) {
                             recPtr = lowerLValueAddr(mem->base);
+                        } else if (mem->base->richType.base == BaseTypeKind::Struct && !mem->base->richType.isPointer()) {
+                            // [ISO/IEC 14882:2024 §7.3.5] Struct prvalue already lowers to its materialized storage address.
+                            recPtr = lowerExpr(mem->base);
                         } else {
                             Type tmpT = mem->base->richType;
                             tmpT.isReference = false;
@@ -4536,6 +4668,32 @@ namespace {
                         dstAddr->type = TypeKind::Int64;
                         dstAddr->richType.base = BaseTypeKind::UInt64;
                         dstAddr->localIndex = slotIdx;
+                        if (!varDecl->initializer->isLValue && !varDecl->initializer->richType.isReference
+                            && dynamic_cast<const CallExpr*>(varDecl->initializer) != nullptr) {
+                            // [ISO/IEC 14882:2024 §11.9.3] Construct prvalue directly into local slot.
+                            directStructDest_ = std::move(dstAddr);
+                            directStructConsumed_ = false;
+                            auto initExpr = lowerExpr(varDecl->initializer);
+                            directStructDest_.reset();
+                            if (directStructConsumed_) {
+                                auto es = std::make_unique<HIRExprStmt>();
+                                es->expr = std::move(initExpr);
+                                block->stmts.push_back(std::move(es));
+                                trackDestructor();
+                                return block;
+                            }
+                            dstAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                            dstAddr->type = TypeKind::Int64;
+                            dstAddr->richType.base = BaseTypeKind::UInt64;
+                            dstAddr->localIndex = slotIdx;
+                            emitCopyBytes(
+                                std::move(dstAddr),
+                                std::move(initExpr),
+                                sizeOfType(varDecl->richType),
+                                block->stmts);
+                            trackDestructor();
+                            return block;
+                        }
                         emitCopyBytes(
                             std::move(dstAddr),
                             lowerStructAddr(varDecl->initializer),
@@ -4898,15 +5056,81 @@ namespace {
                 const bool needScopeCleanup = hasActiveDtors() || (currentDtorStruct_ != nullptr);
                 if (hasSretLocal_ && ret->value != nullptr) {
                     auto block = std::make_unique<HIRBlockStmt>();
-                    auto sretPtr = std::make_unique<HIRLocalRef>();
-                    sretPtr->type = TypeKind::Int64;
-                    sretPtr->richType.base = BaseTypeKind::UInt64;
-                    sretPtr->localIndex = sretLocalSlot_;
-                    emitCopyBytes(
-                        std::move(sretPtr),
-                        lowerStructAddr(ret->value),
-                        sizeOfType(func_.returnRichType),
-                        block->stmts);
+                    auto makeSretPtr = [&]() {
+                        auto p = std::make_unique<HIRLocalRef>();
+                        p->type = TypeKind::Int64;
+                        p->richType.base = BaseTypeKind::UInt64;
+                        p->localIndex = sretLocalSlot_;
+                        return p;
+                    };
+                    bool emittedSret = false;
+                    if (!ret->value->isLValue && !ret->value->richType.isReference
+                        && dynamic_cast<const CallExpr*>(ret->value) != nullptr) {
+                        // [ISO/IEC 14882:2024 §11.9.3] Guaranteed copy elision constructs prvalue into sret slot.
+                        directStructDest_ = makeSretPtr();
+                        directStructConsumed_ = false;
+                        auto retExpr = lowerExpr(ret->value);
+                        directStructDest_.reset();
+                        if (directStructConsumed_) {
+                            auto es = std::make_unique<HIRExprStmt>();
+                            es->expr = std::move(retExpr);
+                            block->stmts.push_back(std::move(es));
+                            emittedSret = true;
+                        } else {
+                            emitCopyBytes(
+                                makeSretPtr(),
+                                std::move(retExpr),
+                                sizeOfType(func_.returnRichType),
+                                block->stmts);
+                            emittedSret = true;
+                        }
+                    } else {
+                        const StructDecl* retSd = findStructDecl(tu_, func_.returnRichType.structName);
+                        if (retSd != nullptr && abi_.isNonTrivialForCalls(retSd, &tu_)) {
+                            // [ISO/IEC 14882:2024 §11.9.5.3] Prefer move constructor when returning local object.
+                            const bool preferMove = (dynamic_cast<const DeclRefExpr*>(ret->value) != nullptr)
+                                || !ret->value->isLValue;
+                            const FunctionDecl* moveCtor = nullptr;
+                            const FunctionDecl* copyCtor = nullptr;
+                            for (const FunctionDecl* m : retSd->methods) {
+                                if (m == nullptr || !m->isConstructor || m->isDeleted || m->params.size() != 1u) {
+                                    continue;
+                                }
+                                const Type& p0 = m->params[0].richType;
+                                if (p0.base == BaseTypeKind::Struct && !p0.isPointer()
+                                    && p0.structName == retSd->qualifiedName && p0.isReference) {
+                                    if (p0.isRvalueRef) {
+                                        moveCtor = m;
+                                    } else {
+                                        copyCtor = m;
+                                    }
+                                }
+                            }
+                            const FunctionDecl* chosenCtor = (preferMove && moveCtor != nullptr) ? moveCtor : copyCtor;
+                            if (chosenCtor == nullptr) {
+                                chosenCtor = moveCtor;
+                            }
+                            if (chosenCtor != nullptr) {
+                                auto cc = std::make_unique<HIRCallExpr>();
+                                cc->type = TypeKind::Void;
+                                cc->richType = Type::fromTypeKind(TypeKind::Void);
+                                cc->calleeSymbol = abi_.mangleCtorSymbol(*chosenCtor, CtorDtorVariant::Complete);
+                                cc->args.push_back(makeSretPtr());
+                                cc->args.push_back(lowerStructAddr(ret->value));
+                                auto es = std::make_unique<HIRExprStmt>();
+                                es->expr = std::move(cc);
+                                block->stmts.push_back(std::move(es));
+                                emittedSret = true;
+                            }
+                        }
+                    }
+                    if (!emittedSret) {
+                        emitCopyBytes(
+                            makeSretPtr(),
+                            lowerStructAddr(ret->value),
+                            sizeOfType(func_.returnRichType),
+                            block->stmts);
+                    }
                     emitDestroyScopesDownTo(0u, block->stmts);
                     if (currentDtorStruct_ != nullptr) {
                         emitDestroyStructMembersAndBase(currentDtorStruct_, block->stmts);
@@ -5919,6 +6143,8 @@ namespace {
         const FunctionDecl* activeFuncDecl_ { nullptr }; ///< Active AST FunctionDecl for static-local mangling.
         uint32_t sretLocalSlot_ { 0 }; ///< Local slot holding hidden sret destination pointer.
         bool hasSretLocal_ { false }; ///< True when current function uses hidden sret pointer.
+        std::unique_ptr<HIRExpr> directStructDest_; ///< Destination address for guaranteed copy elision.
+        bool directStructConsumed_ { false }; ///< True when prvalue constructed directly into directStructDest_.
         std::unordered_set<uint32_t> nonTrivialParamSlots_; ///< Parameter slots storing invisible object pointers.
         std::unordered_map<std::string, std::string> staticLocalSymbols_; ///< Local static variable symbol map.
         std::unordered_map<std::string, uint32_t> staticLocalDisambig_; ///< Static local name disambiguator counts.
@@ -7446,12 +7672,10 @@ namespace {
             hirFn.isVariadic = fn->isVariadic;
             hirFn.isNoexcept = fn->isNoexcept;
 
-            if ((fn->isInline || fn->isTemplateInstantiation || fn->isConstructor || fn->isDestructor)
-                && fn->name != "main" && fn->linkage != LinkageKind::ExternC && !fn->ownerStruct.empty()) {
-                hirFn.comdatGroup = hirFn.symbolName;
-                hirFn.isWeak = true;
-            } else if ((fn->isInline || fn->isTemplateInstantiation)
+            if ((fn->isInline || fn->isTemplateInstantiation || fn->isConstructor || fn->isDestructor
+                    || (!fn->ownerStruct.empty() && !fn->isDeclarationOnly && fn->body != nullptr))
                 && fn->name != "main" && fn->linkage != LinkageKind::ExternC) {
+                // [ISO/IEC 14882:2024 §11.4.2] Inline and class-defined functions use COMDAT weak linkage.
                 hirFn.comdatGroup = hirFn.symbolName;
                 hirFn.isWeak = true;
             }
@@ -7571,6 +7795,30 @@ namespace {
                                     calleeSym = abi.mangleCtorSymbol(*ctorDecl, bVar);
                                 }
                                 if (calleeSym.empty()) {
+                                    // [ISO/IEC 14882:2024 §11.9.3] Initialize base NSDMIs when base has no user constructor.
+                                    for (const StructField& bf : bSd->fields) {
+                                        if (bf.defaultInit == nullptr || bf.type.isArray()
+                                            || (bf.type.base == BaseTypeKind::Struct && !bf.type.isPointer())
+                                            || dynamic_cast<const InitListExpr*>(bf.defaultInit) != nullptr) {
+                                            continue;
+                                        }
+                                        auto basePtr = std::make_unique<HIRLocalRef>();
+                                        basePtr->type = TypeKind::Int64;
+                                        basePtr->richType.base = BaseTypeKind::UInt64;
+                                        basePtr->localIndex = 0;
+                                        auto store = std::make_unique<HIRStoreMemExpr>();
+                                        store->type = bf.type.toTypeKind();
+                                        store->richType = bf.type;
+                                        store->address = state.adjustPtrStatic(
+                                            std::move(basePtr),
+                                            static_cast<int64_t>(bOff + bf.offsetBytes),
+                                            false);
+                                        store->value = state.wrapImplicitCast(state.lowerExpr(bf.defaultInit), bf.type);
+                                        store->sizeBytes = static_cast<uint8_t>(bf.type.scalarSizeBytes());
+                                        auto es = std::make_unique<HIRExprStmt>();
+                                        es->expr = std::move(store);
+                                        hirFn.body.push_back(std::move(es));
+                                    }
                                     return;
                                 }
                                 auto bCall = std::make_unique<HIRCallExpr>();
@@ -7752,7 +8000,10 @@ namespace {
                                             es->expr = std::move(mCall);
                                             outVec.push_back(std::move(es));
                                         } else if (mi.value != nullptr) {
-                                            state.emitCopyBytes(std::move(dstAddr), state.lowerStructAddr(mi.value), state.sizeOfType(field.type), outVec);
+                                            auto srcAddr = state.lowerStructAddr(mi.value);
+                                            if (srcAddr != nullptr && dynamic_cast<const HIRIntConst*>(srcAddr.get()) == nullptr) {
+                                                state.emitCopyBytes(std::move(dstAddr), std::move(srcAddr), state.sizeOfType(field.type), outVec);
+                                            }
                                         }
                                     } else if (mi.value != nullptr) {
                                         auto store = std::make_unique<HIRStoreMemExpr>();
@@ -7787,6 +8038,36 @@ namespace {
                                     selfRef(selfRef, miIdx + 1u, outVec);
                                 }
                             };
+                            // [ISO/IEC 14882:2024 §11.9.3] Emit NSDMIs for own scalar/pointer fields omitted from member-initializer list.
+                            std::unordered_set<std::string> explicitMembers;
+                            for (const MemberInit& mi : fn->memberInits) {
+                                explicitMembers.insert(mi.memberName);
+                            }
+                            for (size_t fi = ownStart; fi < ownEnd; ++fi) {
+                                const StructField& field = ownerSd->fields[fi];
+                                if (field.defaultInit == nullptr || explicitMembers.contains(field.name)
+                                    || field.type.isArray()
+                                    || (field.type.base == BaseTypeKind::Struct && !field.type.isPointer())
+                                    || dynamic_cast<const InitListExpr*>(field.defaultInit) != nullptr) {
+                                    continue;
+                                }
+                                auto basePtr = std::make_unique<HIRLocalRef>();
+                                basePtr->type = TypeKind::Int64;
+                                basePtr->richType.base = BaseTypeKind::UInt64;
+                                basePtr->localIndex = 0;
+                                auto store = std::make_unique<HIRStoreMemExpr>();
+                                store->type = field.type.toTypeKind();
+                                store->richType = field.type;
+                                store->address = state.adjustPtrStatic(
+                                    std::move(basePtr),
+                                    static_cast<int64_t>(field.offsetBytes),
+                                    false);
+                                store->value = state.wrapImplicitCast(state.lowerExpr(field.defaultInit), field.type);
+                                store->sizeBytes = static_cast<uint8_t>(field.type.scalarSizeBytes());
+                                auto es = std::make_unique<HIRExprStmt>();
+                                es->expr = std::move(store);
+                                hirFn.body.push_back(std::move(es));
+                            }
                             lowerMemberInitsAndBody(lowerMemberInitsAndBody, 0u, hirFn.body);
                         }
                     }
@@ -8341,6 +8622,23 @@ HIRModule HIRLowerer::lower(const TranslationUnit& tu, const ABIInfo& abi)
 
     // 3. Lower struct methods, hidden friend functions, and free functions.
     for (const StructDecl* sd : tu.structs) {
+        if (sd == nullptr) {
+            continue;
+        }
+        bool isDependentNested = false;
+        if (!sd->isTemplateInstantiation) {
+            for (const TemplateDecl* td : tu.templates) {
+                if (td != nullptr && td->templatedStruct != nullptr
+                    && !td->templatedStruct->qualifiedName.empty()
+                    && sd->qualifiedName.starts_with(td->templatedStruct->qualifiedName + "::")) {
+                    isDependentNested = true;
+                    break;
+                }
+            }
+        }
+        if (isDependentNested) {
+            continue;
+        }
         for (const FunctionDecl* method : sd->methods) {
             lowerFunctionDecl(method, tu, module, globalSymbols, abi, emittedRtti);
         }
@@ -8357,8 +8655,8 @@ HIRModule HIRLowerer::lower(const TranslationUnit& tu, const ABIInfo& abi)
     // 4. Synthesize .init_array dynamic global initializer and __cxa_atexit registrations.
     if (!dynamicGlobals.empty()) {
         HIRFunction initFn;
-        initFn.sourceName = "__posixcc_global_init";
-        initFn.symbolName = "__posixcc_global_init";
+        initFn.sourceName = "__centurion_global_init";
+        initFn.symbolName = "__centurion_global_init";
         initFn.returnType = TypeKind::Void;
         initFn.returnRichType = Type::fromTypeKind(TypeKind::Void);
         initFn.hasBody = true;
@@ -8452,8 +8750,257 @@ HIRModule HIRLowerer::lower(const TranslationUnit& tu, const ABIInfo& abi)
         initArr.sizeBytes = 8u;
         initArr.alignBytes = 8u;
         initArr.bytes.assign(8u, 0u);
-        initArr.relocations.push_back(HIRDataReloc { 0u, "__posixcc_global_init", 0 });
+        initArr.relocations.push_back(HIRDataReloc { 0u, "__centurion_global_init", 0 });
         module.globals.push_back(std::move(initArr));
+    }
+
+    // [ISO/IEC 14882:2024 §6.3] Omit unreferenced inline/comdat functions that are not ODR-used.
+    {
+        struct HIRRefCollector {
+            std::unordered_set<std::string> refs;
+
+            void visitExpr(const HIRExpr* e)
+            {
+                if (e == nullptr) {
+                    return;
+                }
+                if (const auto* g = dynamic_cast<const HIRGlobalAddrExpr*>(e)) {
+                    refs.insert(g->symbolName);
+                    return;
+                }
+                if (const auto* c = dynamic_cast<const HIRCallExpr*>(e)) {
+                    refs.insert(c->calleeSymbol);
+                    for (const auto& a : c->args) {
+                        visitExpr(a.get());
+                    }
+                    visitExpr(c->aggRetDest.get());
+                    return;
+                }
+                if (const auto* ci = dynamic_cast<const HIRCallIndirectExpr*>(e)) {
+                    visitExpr(ci->calleeAddr.get());
+                    for (const auto& a : ci->args) {
+                        visitExpr(a.get());
+                    }
+                    visitExpr(ci->aggRetDest.get());
+                    return;
+                }
+                if (const auto* at = dynamic_cast<const HIRAtomicExpr*>(e)) {
+                    visitExpr(at->ptr.get());
+                    visitExpr(at->value.get());
+                    visitExpr(at->expectedPtr.get());
+                    return;
+                }
+                if (const auto* ld = dynamic_cast<const HIRLoadMemExpr*>(e)) {
+                    visitExpr(ld->address.get());
+                    return;
+                }
+                if (const auto* st = dynamic_cast<const HIRStoreMemExpr*>(e)) {
+                    visitExpr(st->address.get());
+                    visitExpr(st->value.get());
+                    return;
+                }
+                if (const auto* ca = dynamic_cast<const HIRCastExpr*>(e)) {
+                    visitExpr(ca->value.get());
+                    return;
+                }
+                if (const auto* un = dynamic_cast<const HIRUnaryExpr*>(e)) {
+                    visitExpr(un->operand.get());
+                    return;
+                }
+                if (const auto* bn = dynamic_cast<const HIRBinaryExpr*>(e)) {
+                    visitExpr(bn->lhs.get());
+                    visitExpr(bn->rhs.get());
+                    return;
+                }
+                if (const auto* lg = dynamic_cast<const HIRLogicalExpr*>(e)) {
+                    visitExpr(lg->lhs.get());
+                    visitExpr(lg->rhs.get());
+                    return;
+                }
+                if (const auto* tr = dynamic_cast<const HIRTernaryExpr*>(e)) {
+                    visitExpr(tr->condition.get());
+                    visitExpr(tr->thenExpr.get());
+                    visitExpr(tr->elseExpr.get());
+                    return;
+                }
+                if (const auto* as = dynamic_cast<const HIRAssignExpr*>(e)) {
+                    visitExpr(as->value.get());
+                    return;
+                }
+                if (const auto* va = dynamic_cast<const HIRVaStartExpr*>(e)) {
+                    visitExpr(va->vaListAddr.get());
+                    return;
+                }
+                if (const auto* dc = dynamic_cast<const HIRDynCastExpr*>(e)) {
+                    visitExpr(dc->srcPtr.get());
+                    return;
+                }
+                if (const auto* th = dynamic_cast<const HIRThrowExpr*>(e)) {
+                    visitExpr(th->value.get());
+                    return;
+                }
+                if (const auto* sq = dynamic_cast<const HIRSeqExpr*>(e)) {
+                    for (const auto& s : sq->stmts) {
+                        visitStmt(s.get());
+                    }
+                    visitExpr(sq->result.get());
+                    return;
+                }
+            }
+
+            void visitStmt(const HIRStmt* s)
+            {
+                if (s == nullptr) {
+                    return;
+                }
+                if (const auto* vd = dynamic_cast<const HIRVarDeclStmt*>(s)) {
+                    visitExpr(vd->initializer.get());
+                    for (const auto& iv : vd->initValues) {
+                        visitExpr(iv.get());
+                    }
+                    return;
+                }
+                if (const auto* rt = dynamic_cast<const HIRReturnStmt*>(s)) {
+                    visitExpr(rt->value.get());
+                    return;
+                }
+                if (const auto* es = dynamic_cast<const HIRExprStmt*>(s)) {
+                    visitExpr(es->expr.get());
+                    return;
+                }
+                if (const auto* ifs = dynamic_cast<const HIRIfStmt*>(s)) {
+                    visitExpr(ifs->condition.get());
+                    for (const auto& cs : ifs->thenStmts) {
+                        visitStmt(cs.get());
+                    }
+                    for (const auto& cs : ifs->elseStmts) {
+                        visitStmt(cs.get());
+                    }
+                    return;
+                }
+                if (const auto* ws = dynamic_cast<const HIRWhileStmt*>(s)) {
+                    visitExpr(ws->condition.get());
+                    for (const auto& cs : ws->body) {
+                        visitStmt(cs.get());
+                    }
+                    return;
+                }
+                if (const auto* fs = dynamic_cast<const HIRForStmt*>(s)) {
+                    visitStmt(fs->init.get());
+                    visitExpr(fs->condition.get());
+                    visitExpr(fs->increment.get());
+                    for (const auto& cs : fs->body) {
+                        visitStmt(cs.get());
+                    }
+                    return;
+                }
+                if (const auto* dw = dynamic_cast<const HIRDoWhileStmt*>(s)) {
+                    for (const auto& cs : dw->body) {
+                        visitStmt(cs.get());
+                    }
+                    visitExpr(dw->condition.get());
+                    return;
+                }
+                if (const auto* sw = dynamic_cast<const HIRSwitchStmt*>(s)) {
+                    visitExpr(sw->condition.get());
+                    for (const auto& sc : sw->cases) {
+                        for (const auto& cs : sc.body) {
+                            visitStmt(cs.get());
+                        }
+                    }
+                    return;
+                }
+                if (const auto* lb = dynamic_cast<const HIRLabelStmt*>(s)) {
+                    visitStmt(lb->stmt.get());
+                    return;
+                }
+                if (const auto* am = dynamic_cast<const HIRAsmStmt*>(s)) {
+                    for (const auto& oa : am->outputAddrs) {
+                        visitExpr(oa.get());
+                    }
+                    for (const auto& ia : am->inputs) {
+                        visitExpr(ia.get());
+                    }
+                    return;
+                }
+                if (const auto* ts = dynamic_cast<const HIRTryStmt*>(s)) {
+                    for (const auto& cs : ts->tryBody) {
+                        visitStmt(cs.get());
+                    }
+                    for (const auto& h : ts->handlers) {
+                        for (const auto& cs : h.body) {
+                            visitStmt(cs.get());
+                        }
+                    }
+                    for (const auto& cs : ts->cleanupBody) {
+                        visitStmt(cs.get());
+                    }
+                    return;
+                }
+                if (const auto* bl = dynamic_cast<const HIRBlockStmt*>(s)) {
+                    for (const auto& cs : bl->stmts) {
+                        visitStmt(cs.get());
+                    }
+                    return;
+                }
+            }
+        };
+
+        std::unordered_map<std::string, std::vector<size_t>> symToFnIdx;
+        for (size_t i = 0; i < module.functions.size(); ++i) {
+            if (module.functions[i].hasBody) {
+                symToFnIdx[module.functions[i].symbolName].push_back(i);
+            }
+        }
+        std::unordered_set<std::string> reachable;
+        std::vector<std::string> worklist;
+        bool hasStrongRoot = false;
+        auto markRoot = [&](const std::string& sym) {
+            if (!sym.empty() && reachable.insert(sym).second) {
+                worklist.push_back(sym);
+            }
+        };
+        for (const HIRFunction& fn : module.functions) {
+            if (fn.hasBody && !fn.isWeak) {
+                hasStrongRoot = true;
+                markRoot(fn.symbolName);
+            }
+        }
+        for (const HIRGlobal& gl : module.globals) {
+            for (const HIRDataReloc& rel : gl.relocations) {
+                if (!rel.symbolName.empty()) {
+                    hasStrongRoot = true;
+                    markRoot(rel.symbolName);
+                }
+            }
+        }
+        if (hasStrongRoot) {
+            while (!worklist.empty()) {
+                const std::string sym = std::move(worklist.back());
+                worklist.pop_back();
+                const auto it = symToFnIdx.find(sym);
+                if (it == symToFnIdx.end()) {
+                    continue;
+                }
+                HIRRefCollector collector;
+                for (const size_t idx : it->second) {
+                    for (const auto& st : module.functions[idx].body) {
+                        collector.visitStmt(st.get());
+                    }
+                }
+                for (const std::string& ref : collector.refs) {
+                    markRoot(ref);
+                }
+            }
+            std::vector<HIRFunction> kept;
+            kept.reserve(module.functions.size());
+            for (HIRFunction& fn : module.functions) {
+                if (!fn.hasBody || !fn.isWeak || reachable.contains(fn.symbolName)) {
+                    kept.push_back(std::move(fn));
+                }
+            }
+            module.functions = std::move(kept);
+        }
     }
 
     return module;

@@ -177,6 +177,7 @@ struct Token {
     bool isHex { false }; ///< True if literal used 0x or 0b prefix.
     bool isUnsigned { false }; ///< True if integer literal has u/U suffix.
     bool isLong { false }; ///< True if integer literal has l/L suffix.
+    bool isLongLong { false }; ///< True if integer literal has ll or LL suffix.
     double floatValue { 0.0 }; ///< Parsed IEEE-754 floating-point literal value.
     bool isFloat32 { false }; ///< True if floating-point literal has f/F suffix.
     LiteralEncoding encoding { LiteralEncoding::Ordinary }; ///< Literal encoding prefix.

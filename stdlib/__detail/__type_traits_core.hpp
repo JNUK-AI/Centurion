@@ -8,10 +8,10 @@
 
 // [ISO/IEC 14882:2024 §21.3] Compile-time type traits and transformations.
 
-// [gap G5-018] posixcc cannot resolve qualified names through using-declarations
-// (std::is_same<...>::value fails to look up), so on posixcc the core primitives
+// [gap G5-018] Centurion cannot resolve qualified names through using-declarations
+// (std::is_same<...>::value fails to look up), so on Centurion the core primitives
 // are defined directly in namespace std instead of std::__detail.
-#if defined(__POSIXCC__)
+#if defined(__CENTURION__)
 namespace std {
 #else
 namespace __detail {
@@ -26,8 +26,8 @@ template <typename T, T v>
 struct integral_constant {
     static constexpr T value = v; ///< Stored compile-time constant value.
     using value_type = T; ///< Type of the stored constant.
-#if !defined(__POSIXCC__)
-    // [gap G5-019] posixcc emits this conversion operator with an exception
+#if !defined(__CENTURION__)
+    // [gap G5-019] Centurion emits this conversion operator with an exception
     // landing pad in freestanding mode, breaking kernel links; omit it there.
     /// Read the stored constant value.
     constexpr operator T() const noexcept
@@ -40,7 +40,7 @@ struct integral_constant {
 /**
  * @brief Trait wrapper around a compile-time boolean constant B.
  * @tparam B Compile-time boolean value.
- * @note value is redeclared directly (not only inherited) because posixcc
+ * @note value is redeclared directly (not only inherited) because Centurion
  *       cannot read static members inherited from a base [gap G5-007].
  */
 template <bool B>
@@ -65,7 +65,7 @@ struct false_type : bool_constant<false> {
  */
 template <typename T, typename U>
 struct is_same : false_type {
-    static constexpr bool value = false; ///< False for differing types (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = false; ///< False for differing types (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -74,7 +74,7 @@ struct is_same : false_type {
  */
 template <typename T>
 struct is_same<T, T> : true_type {
-    static constexpr bool value = true; ///< True for identical types (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr bool value = true; ///< True for identical types (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -292,7 +292,7 @@ using enable_if_t = typename enable_if<B, T>::type;
 template <bool B, typename T, typename U>
 using conditional_t = typename conditional<B, T, U>::type;
 
-#if defined(__POSIXCC__)
+#if defined(__CENTURION__)
 } // namespace std
 #else
 } // namespace __detail

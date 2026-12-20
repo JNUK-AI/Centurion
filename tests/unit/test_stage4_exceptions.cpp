@@ -58,7 +58,7 @@ compiler::CompileResult compileHosted(
 int runElfRawStatus(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
     const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("posixcc_m42_" + tag + "_" + std::to_string(::getpid()));
+        / ("cc23_m42_" + tag + "_" + std::to_string(::getpid()));
     if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
@@ -93,7 +93,7 @@ int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 std::string runReadelf(const std::vector<uint8_t>& objBytes, const std::string& flags, const std::string& tag)
 {
     const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
-        / ("posixcc_m42_obj_" + tag + "_" + std::to_string(::getpid()) + ".o");
+        / ("cc23_m42_obj_" + tag + "_" + std::to_string(::getpid()) + ".o");
     if (!compiler::ELF64Writer::writeToFile(tmpObj.string(), objBytes, false)) {
         return "";
     }

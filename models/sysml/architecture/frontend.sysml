@@ -1,6 +1,6 @@
-package StandardFrontendArchitecture {
+package CenturionFrontendArchitecture {
     doc /* Detailed architectural units and actions for lex, parse, and sema modules. */
-    private import StandardCompilerIr::*;
+    private import CenturionCompilerIr::*;
 
     action def TokenizeTranslationUnit {
         doc /* Scan UTF-8 source text into ISO C++23 preprocessing tokens. */

@@ -1,4 +1,4 @@
-package StandardX64ElfAbi {
+package CenturionX64ElfAbi {
     doc /* x86-64 machine register, width, condition, relocation, and ELF64 output constants. */
     private import ScalarValues::*;
 

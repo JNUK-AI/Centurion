@@ -18,24 +18,24 @@ uint32_t __VERIFIER_nondet_uint(void);
 extern "C" void __VERIFIER_assume(int condition);
 extern "C" void __VERIFIER_assert(int condition);
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
+#define CENTURION_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
+#define CENTURION_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
 #elif defined(CPROVER)
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
+#define CENTURION_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
+#define CENTURION_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
 #else
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) \
+#define CENTURION_VERIFY_ASSUME(condition) \
     do {                                  \
         if (!(condition))                 \
             return;                       \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) assert(condition)
+#define CENTURION_VERIFY_ASSERT(condition) assert(condition)
 #endif
 
 /// @brief Verify BMI1 binary module header encoding, flags, and truncation checks.
@@ -46,14 +46,14 @@ static void verifyBmiWireHeader()
     const bool isHeaderUnit = __VERIFIER_nondet_bool();
     const uint32_t version = __VERIFIER_nondet_uint();
     const uint8_t symKind = __VERIFIER_nondet_uchar();
-    STANDARD_VERIFY_ASSUME(symKind <= 6U);
+    CENTURION_VERIFY_ASSUME(symKind <= 6U);
 
     const uint8_t flags = static_cast<uint8_t>(
         (isInterface ? 1U : 0U) | (isPartition ? 2U : 0U) | (isHeaderUnit ? 4U : 0U));
-    STANDARD_VERIFY_ASSERT(((flags & 1U) != 0U) == isInterface);
-    STANDARD_VERIFY_ASSERT(((flags & 2U) != 0U) == isPartition);
-    STANDARD_VERIFY_ASSERT(((flags & 4U) != 0U) == isHeaderUnit);
-    STANDARD_VERIFY_ASSERT((flags & 0xF8U) == 0U);
+    CENTURION_VERIFY_ASSERT(((flags & 1U) != 0U) == isInterface);
+    CENTURION_VERIFY_ASSERT(((flags & 2U) != 0U) == isPartition);
+    CENTURION_VERIFY_ASSERT(((flags & 4U) != 0U) == isHeaderUnit);
+    CENTURION_VERIFY_ASSERT((flags & 0xF8U) == 0U);
 
     uint8_t header[9] = { 'B', 'M', 'I', '1', 0, 0, 0, 0, flags };
     for (uint32_t i = 0; i < 4; ++i) {
@@ -63,16 +63,16 @@ static void verifyBmiWireHeader()
         | (static_cast<uint32_t>(header[5]) << 8U)
         | (static_cast<uint32_t>(header[6]) << 16U)
         | (static_cast<uint32_t>(header[7]) << 24U);
-    STANDARD_VERIFY_ASSERT(header[0] == 'B' && header[1] == 'M' && header[2] == 'I' && header[3] == '1');
-    STANDARD_VERIFY_ASSERT(decodedVersion == version);
-    STANDARD_VERIFY_ASSERT(header[8] == flags);
+    CENTURION_VERIFY_ASSERT(header[0] == 'B' && header[1] == 'M' && header[2] == 'I' && header[3] == '1');
+    CENTURION_VERIFY_ASSERT(decodedVersion == version);
+    CENTURION_VERIFY_ASSERT(header[8] == flags);
 
     const uint32_t rawSize = __VERIFIER_nondet_uint();
     const uint32_t pos = __VERIFIER_nondet_uint();
     const uint32_t len = __VERIFIER_nondet_uint();
-    STANDARD_VERIFY_ASSUME(pos <= rawSize && len <= (rawSize - pos));
-    STANDARD_VERIFY_ASSERT(pos + len <= rawSize);
-    STANDARD_VERIFY_ASSERT(pos + len >= pos);
+    CENTURION_VERIFY_ASSUME(pos <= rawSize && len <= (rawSize - pos));
+    CENTURION_VERIFY_ASSERT(pos + len <= rawSize);
+    CENTURION_VERIFY_ASSERT(pos + len >= pos);
 }
 
 /// @brief Bounded model checking entry point for BMI1 module serialization.
@@ -80,8 +80,8 @@ static void verifyBmiWireHeader()
 int main()
 {
     verifyBmiWireHeader();
-#ifdef STANDARD_BMC_VACUITY_PROBE
-    STANDARD_VERIFY_ASSERT(false);
+#ifdef CENTURION_BMC_VACUITY_PROBE
+    CENTURION_VERIFY_ASSERT(false);
 #endif
     return 0;
 }

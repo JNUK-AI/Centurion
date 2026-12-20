@@ -12,7 +12,7 @@
 #include <utility>
 #include <version>
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 #include <compare>
 #endif
 
@@ -309,10 +309,10 @@ template <typename... Types>
 class variant {
     static_assert(sizeof...(Types) > 0, "std::variant requires at least one alternative");
 
-    /// Number of alternatives (named constant: posixcc cannot see the class pack inside member templates).
+    /// Number of alternatives (named constant: Centurion cannot see the class pack inside member templates).
     static constexpr size_t __size = sizeof...(Types);
 
-    // [gap G5-024] posixcc requires data members to be declared before use.
+    // [gap G5-024] Centurion requires data members to be declared before use.
     __detail::var_storage<Types...> storage_; ///< Alternative storage.
     size_t index_; ///< Active alternative index (variant_size_v when valueless).
 
@@ -553,7 +553,7 @@ public:
         return equal_active(rhs, make_index_sequence<variant_size_v<variant>> { });
     }
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     /**
      * @brief Three-way compare two variants.
      * @param rhs Right-hand variant.
@@ -782,7 +782,7 @@ private:
         return false;
     }
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     /**
      * @brief Three-way compare helper dispatching on the active alternative.
      * @tparam Is Index sequence.
@@ -1102,7 +1102,7 @@ constexpr void swap(variant<Types...>& lhs, variant<Types...>& rhs)
     lhs.swap(rhs);
 }
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 /**
  * @brief Hash functor for variants.
  * @tparam Types Alternative types.

@@ -20,24 +20,24 @@ uint32_t __VERIFIER_nondet_uint(void);
 extern "C" void __VERIFIER_assume(int condition);
 extern "C" void __VERIFIER_assert(int condition);
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
+#define CENTURION_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
+#define CENTURION_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
 #elif defined(CPROVER)
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
+#define CENTURION_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
+#define CENTURION_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
 #else
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) \
+#define CENTURION_VERIFY_ASSUME(condition) \
     do {                                  \
         if (!(condition))                 \
             return;                       \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) assert(condition)
+#define CENTURION_VERIFY_ASSERT(condition) assert(condition)
 #endif
 
 /// @brief Map ELFOutputKind to standard ELF64 e_type constant.
@@ -57,22 +57,22 @@ static uint16_t elfTypeForKind(compiler::ELFOutputKind kind)
 /// @brief Verify ELF64 header mapping, table bounds, and LE64 round-trip.
 static void verifyElf64Invariants()
 {
-    STANDARD_VERIFY_ASSERT(elfTypeForKind(compiler::ELFOutputKind::RelocatableObject) == 1U);
-    STANDARD_VERIFY_ASSERT(elfTypeForKind(compiler::ELFOutputKind::StaticExecutable) == 2U);
-    STANDARD_VERIFY_ASSERT(elfTypeForKind(compiler::ELFOutputKind::SharedLibrary) == 3U);
+    CENTURION_VERIFY_ASSERT(elfTypeForKind(compiler::ELFOutputKind::RelocatableObject) == 1U);
+    CENTURION_VERIFY_ASSERT(elfTypeForKind(compiler::ELFOutputKind::StaticExecutable) == 2U);
+    CENTURION_VERIFY_ASSERT(elfTypeForKind(compiler::ELFOutputKind::SharedLibrary) == 3U);
 
     const uint64_t fileSize = __VERIFIER_nondet_ulong();
     const uint64_t shoff = __VERIFIER_nondet_ulong();
     const uint16_t shnum = __VERIFIER_nondet_ushort();
     const uint64_t shBytes = static_cast<uint64_t>(shnum) * 64ULL;
-    STANDARD_VERIFY_ASSUME(shnum > 0U && shoff <= fileSize && shBytes <= (fileSize - shoff));
-    STANDARD_VERIFY_ASSERT(shoff + shBytes <= fileSize);
-    STANDARD_VERIFY_ASSERT(shoff + shBytes >= shoff);
+    CENTURION_VERIFY_ASSUME(shnum > 0U && shoff <= fileSize && shBytes <= (fileSize - shoff));
+    CENTURION_VERIFY_ASSERT(shoff + shBytes <= fileSize);
+    CENTURION_VERIFY_ASSERT(shoff + shBytes >= shoff);
 
     const uint64_t shSize = __VERIFIER_nondet_ulong();
     const uint32_t shLink = __VERIFIER_nondet_uint();
-    STANDARD_VERIFY_ASSUME(shLink < shnum && shSize >= 8ULL && (shSize % 8ULL) == 0ULL);
-    STANDARD_VERIFY_ASSERT((shSize & 7ULL) == 0ULL);
+    CENTURION_VERIFY_ASSUME(shLink < shnum && shSize >= 8ULL && (shSize % 8ULL) == 0ULL);
+    CENTURION_VERIFY_ASSERT((shSize & 7ULL) == 0ULL);
 
     const uint64_t val = __VERIFIER_nondet_ulong();
     uint8_t buf[8] = { 0 };
@@ -83,7 +83,7 @@ static void verifyElf64Invariants()
     for (uint32_t i = 0; i < 8; ++i) {
         rebuilt |= static_cast<uint64_t>(buf[i]) << (i * 8U);
     }
-    STANDARD_VERIFY_ASSERT(rebuilt == val);
+    CENTURION_VERIFY_ASSERT(rebuilt == val);
 }
 
 /// @brief Bounded model checking entry point for ELF64Writer invariants.
@@ -91,8 +91,8 @@ static void verifyElf64Invariants()
 int main()
 {
     verifyElf64Invariants();
-#ifdef STANDARD_BMC_VACUITY_PROBE
-    STANDARD_VERIFY_ASSERT(false);
+#ifdef CENTURION_BMC_VACUITY_PROBE
+    CENTURION_VERIFY_ASSERT(false);
 #endif
     return 0;
 }

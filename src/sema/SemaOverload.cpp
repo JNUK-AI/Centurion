@@ -231,7 +231,8 @@ ImplicitConversionSequence Sema::buildICS(
         return ics;
     }
 
-    const bool argIsRValue = argType.isRvalueRef || (argExpr != nullptr && !argExpr->isLValue);
+    // [ISO/IEC 14882:2024 §7.2.1] Named rvalue-reference id-expression is an lvalue.
+    const bool argIsRValue = (argExpr != nullptr) ? !argExpr->isLValue : argType.isRvalueRef;
     const bool paramIsLValueRef = paramType.isReference && !paramType.isRvalueRef;
     const bool paramIsRValueRef = paramType.isReference && paramType.isRvalueRef;
 
@@ -541,7 +542,7 @@ ImplicitConversionSequence Sema::buildICS(
     }
 
     // Same scalar base type.
-    if (argType.base == paramType.base) {
+    if (argType.base == paramType.base && argType.isLongLong == paramType.isLongLong) {
         ics.rank = ConversionRank::ExactMatch;
         ics.primaryKind = ConversionKind::Identity;
         if (paramType.isReference) {
@@ -1130,6 +1131,77 @@ int Sema::resolveBinaryComparison(BinaryExpr* binary)
         return 0;
     }
 
+    // [ISO/IEC 14882:2024 §12.2.2.3] Materialize user-defined operand conversions for overloaded comparison.
+    auto applyUserConvToOperand = [&](Expr*& operand, const ImplicitConversionSequence& ics, const Type& paramType) -> bool {
+        if (ics.rank != ConversionRank::UserDefined || ics.userConvDecl == nullptr) {
+            return true;
+        }
+        if (ics.isUserConvCtor) {
+            Type targetT = paramType;
+            targetT.isReference = false;
+            targetT.isRvalueRef = false;
+            targetT.isConst = false;
+            targetT.isPointeeConst = false;
+
+            auto ctorCall = std::make_unique<CallExpr>();
+            ctorCall->location = operand->location;
+            ctorCall->callee = targetT.structName;
+            ctorCall->args.push_back(operand);
+            for (size_t k = 1; k < ics.userConvDecl->params.size(); ++k) {
+                Expr* defCopy = cloneDefaultArgExpr(ics.userConvDecl->params[k].defaultValue);
+                if (defCopy == nullptr || !analyzeExpr(defCopy)) {
+                    return false;
+                }
+                ctorCall->args.push_back(defCopy);
+            }
+            ctorCall->resolvedDecl = ics.userConvDecl;
+            ctorCall->resolvedCallee = targetT.structName + "::__ctor";
+            ctorCall->richType = targetT;
+            ctorCall->inferredType = TypeKind::Int64;
+            operand = ctorCall.get();
+            tu_->synthesizedNodes.push_back(std::move(ctorCall));
+            return true;
+        }
+        auto memOwned = std::make_unique<MemberExpr>();
+        memOwned->location = operand->location;
+        memOwned->base = operand;
+        memOwned->memberName = ics.userConvDecl->name;
+        memOwned->isArrow = false;
+        MemberExpr* memRaw = memOwned.get();
+        tu_->synthesizedNodes.push_back(std::move(memOwned));
+
+        auto convCall = std::make_unique<CallExpr>();
+        convCall->location = operand->location;
+        convCall->callee = ics.userConvDecl->name;
+        convCall->calleeExpr = memRaw;
+        convCall->resolvedDecl = ics.userConvDecl;
+        convCall->resolvedCallee = ics.userConvDecl->qualifiedName;
+        convCall->richType = ics.userConvDecl->returnRichType;
+        convCall->inferredType = ics.userConvDecl->returnRichType.toTypeKind();
+        operand = convCall.get();
+        tu_->synthesizedNodes.push_back(std::move(convCall));
+        return true;
+    };
+    if (winner->decl != nullptr) {
+        Expr*& effL = winner->isReversed ? binary->rhs : binary->lhs;
+        Expr*& effR = winner->isReversed ? binary->lhs : binary->rhs;
+        if (winner->decl->isMemberMethod) {
+            if (!winner->icsList.empty() && !winner->decl->params.empty()
+                && !applyUserConvToOperand(effR, winner->icsList[0], winner->decl->params[0].richType)) {
+                return -1;
+            }
+        } else {
+            if (winner->icsList.size() >= 1 && winner->decl->params.size() >= 1
+                && !applyUserConvToOperand(effL, winner->icsList[0], winner->decl->params[0].richType)) {
+                return -1;
+            }
+            if (winner->icsList.size() >= 2 && winner->decl->params.size() >= 2
+                && !applyUserConvToOperand(effR, winner->icsList[1], winner->decl->params[1].richType)) {
+                return -1;
+            }
+        }
+    }
+
     binary->resolvedDecl = winner->decl;
     binary->isRewrittenReversed = winner->isReversed;
     binary->isRewrittenNegated = (binary->op == BinaryOp::Ne && winner->decl != nullptr && winner->decl->name == "operator==");
@@ -1163,6 +1235,94 @@ int Sema::resolveBinaryComparison(BinaryExpr* binary)
         binary->inferredType = binary->richType.toTypeKind();
     }
     return 1;
+}
+
+void Sema::synthesizeDefaultedAssign(FunctionDecl* fn, const std::string& structName)
+{
+    if (fn == nullptr || !fn->isDefaulted || !fn->isMemberMethod || fn->name != "operator="
+        || (fn->body != nullptr && !fn->body->statements.empty()) || tu_ == nullptr) {
+        return;
+    }
+    const auto sit = structs_.find(structName);
+    if (sit == structs_.end() || sit->second == nullptr) {
+        return;
+    }
+    StructDecl* sd = sit->second;
+    if (!fn->params.empty() && fn->params[0].name.empty()) {
+        fn->params[0].name = "__rhs";
+    }
+
+    auto bodyOwned = std::make_unique<CompoundStmt>();
+    bodyOwned->location = fn->location;
+    if (!fn->params.empty()) {
+        const std::string& rhsName = fn->params[0].name;
+        for (const StructField& fld : sd->fields) {
+            auto thisOwned = std::make_unique<ThisExpr>();
+            thisOwned->location = fn->location;
+            ThisExpr* thisRaw = thisOwned.get();
+            tu_->synthesizedNodes.push_back(std::move(thisOwned));
+
+            auto lhsMemOwned = std::make_unique<MemberExpr>();
+            lhsMemOwned->location = fn->location;
+            lhsMemOwned->base = thisRaw;
+            lhsMemOwned->memberName = fld.name;
+            lhsMemOwned->isArrow = true;
+            MemberExpr* lhsMemRaw = lhsMemOwned.get();
+            tu_->synthesizedNodes.push_back(std::move(lhsMemOwned));
+
+            auto rhsRefOwned = std::make_unique<DeclRefExpr>();
+            rhsRefOwned->location = fn->location;
+            rhsRefOwned->name = rhsName;
+            DeclRefExpr* rhsRefRaw = rhsRefOwned.get();
+            tu_->synthesizedNodes.push_back(std::move(rhsRefOwned));
+
+            auto rhsMemOwned = std::make_unique<MemberExpr>();
+            rhsMemOwned->location = fn->location;
+            rhsMemOwned->base = rhsRefRaw;
+            rhsMemOwned->memberName = fld.name;
+            rhsMemOwned->isArrow = false;
+            MemberExpr* rhsMemRaw = rhsMemOwned.get();
+            tu_->synthesizedNodes.push_back(std::move(rhsMemOwned));
+
+            auto assignOwned = std::make_unique<BinaryExpr>();
+            assignOwned->location = fn->location;
+            assignOwned->op = BinaryOp::Assign;
+            assignOwned->lhs = lhsMemRaw;
+            assignOwned->rhs = rhsMemRaw;
+            BinaryExpr* assignRaw = assignOwned.get();
+            tu_->synthesizedNodes.push_back(std::move(assignOwned));
+
+            auto esOwned = std::make_unique<ExprStmt>();
+            esOwned->location = fn->location;
+            esOwned->expr = assignRaw;
+            ExprStmt* esRaw = esOwned.get();
+            tu_->synthesizedNodes.push_back(std::move(esOwned));
+            bodyOwned->statements.push_back(esRaw);
+        }
+    }
+
+    auto retThisOwned = std::make_unique<ThisExpr>();
+    retThisOwned->location = fn->location;
+    ThisExpr* retThisRaw = retThisOwned.get();
+    tu_->synthesizedNodes.push_back(std::move(retThisOwned));
+
+    auto derefOwned = std::make_unique<UnaryExpr>();
+    derefOwned->location = fn->location;
+    derefOwned->op = UnaryOp::Deref;
+    derefOwned->operand = retThisRaw;
+    UnaryExpr* derefRaw = derefOwned.get();
+    tu_->synthesizedNodes.push_back(std::move(derefOwned));
+
+    auto retOwned = std::make_unique<ReturnStmt>();
+    retOwned->location = fn->location;
+    retOwned->value = derefRaw;
+    ReturnStmt* retRaw = retOwned.get();
+    tu_->synthesizedNodes.push_back(std::move(retOwned));
+    bodyOwned->statements.push_back(retRaw);
+
+    fn->body = bodyOwned.get();
+    fn->isDeclarationOnly = false;
+    tu_->synthesizedNodes.push_back(std::move(bodyOwned));
 }
 
 bool Sema::synthesizeDefaultedComparison(FunctionDecl* fn, const std::string& ownerStruct)

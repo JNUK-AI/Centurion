@@ -9,7 +9,7 @@
 #include <type_traits>
 #include <utility>
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 using std::literals::operator""s;
 using std::literals::operator""sv;
 #endif
@@ -29,7 +29,7 @@ static_assert(std::string_view("hello").substr(1, 3) == std::string_view("ell"))
 static_assert(std::string_view().empty());
 static_assert(std::string_view("abc") == std::string_view("abc"));
 static_assert(std::string_view("abc") != std::string_view("abd"));
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 static_assert("hello"sv.starts_with("he"));
 static_assert("hello"sv.ends_with("lo"));
 static_assert(std::ranges::borrowed_range<std::string_view>);
@@ -157,7 +157,7 @@ constexpr bool rao_test()
 static_assert(rao_test());
 
 // --- hash (runtime; hash is not constexpr-usable with loops pre-C++26 in tests) ---
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 static_assert(std::is_same_v<decltype(std::hash<std::string_view> { }("abc")), size_t>);
 #endif
 
@@ -168,7 +168,7 @@ int main()
 {
     bool ok = string_view_test() && string_basic_test() && string_range_test() && conversions_test()
         && erase_test() && string_move_test() && rao_test();
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     try {
         std::string("ab").at(5);
         ok = false;

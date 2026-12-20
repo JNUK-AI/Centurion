@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Standard-specific verification hooks invoked by Vanguard."""
+"""Centurion-specific verification hooks invoked by Vanguard."""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _parse_lp64_cpp(text: str) -> dict[str, int]:
 
 
 def extra_abi_checks(source_root: pathlib.Path, abi_counts: dict[str, int]) -> None:
-    """Verify DataLayout::lp64 constants match StandardTargetAbi::Lp64DataLayoutConstants."""
+    """Verify DataLayout::lp64 constants match CenturionTargetAbi::Lp64DataLayoutConstants."""
     vanguard_root = str(source_root / "tools" / "vanguard")
     if vanguard_root not in sys.path:
         sys.path.insert(0, vanguard_root)

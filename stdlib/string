@@ -17,8 +17,8 @@
 #include <utility>
 #include <version>
 
-#if !defined(__POSIXCC__)
-// [gap G5-039] <compare> pulls exception-runtime refs into freestanding posixcc TUs.
+#if !defined(__CENTURION__)
+// [gap G5-039] <compare> pulls exception-runtime refs into freestanding Centurion TUs.
 #include <compare>
 #endif
 
@@ -32,12 +32,7 @@ namespace std {
  * @tparam Traits Character traits.
  * @tparam Alloc Allocator type.
  */
-// [gap G5-043] posixcc rejects a dependent template-id as a default template argument.
-#if !defined(__POSIXCC__)
 template <typename CharT, typename Traits = char_traits<CharT>, typename Alloc = allocator<CharT>>
-#else
-template <typename CharT, typename Traits, typename Alloc>
-#endif
 class basic_string {
 public:
     // [ISO/IEC 14882:2024 §23.4.3] CharT must match the traits char_type.
@@ -77,13 +72,13 @@ private:
     /// Small-string buffer capacity in characters.
     static constexpr size_t sso_cap_ = (2UL * sizeof(size_t) - 1UL) / sizeof(CharT);
 
-    // [gap G5-045] posixcc rejects `sso_()` array value-init inside template ctor init lists; use NSDMI.
+    // [gap G5-045] Centurion rejects `sso_()` array value-init inside template ctor init lists; use NSDMI.
     CharT sso_[sso_cap_ + 1UL] = { }; ///< Small-string buffer (always null-terminated).
     CharT* ptr_; ///< Active character buffer (sso_ when local).
     size_type size_; ///< Active character count excluding terminator.
     size_type cap_; ///< Allocated capacity excluding terminator.
     bool heap_; ///< True when this->ptr_ is heap-allocated.
-    // [gap G5-032] posixcc rejects `this->alloc_()` dependent functional cast in init lists; use NSDMI.
+    // [gap G5-032] Centurion rejects `this->alloc_()` dependent functional cast in init lists; use NSDMI.
     Alloc alloc_ = Alloc(); ///< Allocator instance.
 
     /**
@@ -1371,7 +1366,7 @@ public:
         return this->size_ == other.size_ && Traits::compare(this->buf(), other.buf(), this->size_) == 0;
     }
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     /**
      * @brief Three-way compare two strings lexicographically.
      * @param other Other string.
@@ -1391,8 +1386,6 @@ public:
 #endif
 };
 
-// [gap G5-044] posixcc mis-instantiates `char_traits<char>` used as a template argument; aliases host-only.
-#if !defined(__POSIXCC__)
 /// Narrow dynamic string type.
 using string = basic_string<char, char_traits<char>, allocator<char>>;
 /// Wide dynamic string type.
@@ -1544,8 +1537,8 @@ constexpr void erase_if(string& s, Pred pred)
     erase(s, pred);
 }
 
-// [gap G5-046] posixcc rejects constexpr forward declarations ("identifier already exists"); host-only.
-#if !defined(__POSIXCC__)
+// [gap G5-046] Centurion rejects constexpr forward declarations ("identifier already exists"); host-only.
+#if !defined(__CENTURION__)
 constexpr long stol(const string& str, size_t* idx, int base);
 constexpr double stod(const string& str, size_t* idx);
 constexpr string to_string(long long v);
@@ -1912,8 +1905,8 @@ constexpr wstring to_wstring(double v)
     return r;
 }
 
-// [gap G5-042] posixcc does not parse user-defined literal operator declarations.
-#if !defined(__POSIXCC__)
+// [gap G5-042] Centurion does not parse user-defined literal operator declarations.
+#if !defined(__CENTURION__)
 namespace literals {
 
     /**
@@ -1980,6 +1973,5 @@ struct hash<string> {
     }
 };
 
-#endif
 
 } // namespace std

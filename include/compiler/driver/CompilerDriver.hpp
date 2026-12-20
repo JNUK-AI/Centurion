@@ -1,6 +1,6 @@
 /**
  * @file CompilerDriver.hpp
- * @brief End-to-end compilation pipeline coordinator for posixcc.
+ * @brief End-to-end compilation pipeline coordinator for Centurion.
  */
 #pragma once
 
@@ -96,7 +96,7 @@ struct CompileOptions {
     std::string targetTriple { "x86_64-unknown-victorios" }; ///< Target triple string.
     std::string victoriosRoot; ///< Optional path to victorios root containing libc/include and build/libc.
     std::string stdlibDir; ///< Optional path to C++23 stdlib header directory.
-    std::string runtimeObjPath; ///< Optional path to prebuilt posixcc_cxxabi.o runtime object.
+    std::string runtimeObjPath; ///< Optional path to prebuilt cc23_cxxabi.o runtime object.
     std::string linkerPath; ///< Optional path to ld.lld linker binary.
     std::vector<std::string> extraObjectPaths; ///< Extra ELF64 object or archive paths linked into output.
     bool isPic { false }; ///< True when -fPIC or -fpic is active.

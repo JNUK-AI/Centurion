@@ -10,8 +10,8 @@
 
 // [ISO/IEC 14882:2024 §17.9] Exception handling support library.
 
-#if defined(__POSIXCC__)
-// [gap G5-023] posixcc rejects attributes on template declarations.
+#if defined(__CENTURION__)
+// [gap G5-023] Centurion rejects attributes on template declarations.
 #define __EXC_NORETURN
 #else
 #define __EXC_NORETURN [[noreturn]]
@@ -22,16 +22,16 @@ extern "C" {
 void __cxa_increment_exception_refcount(void* thrownObj);
 void __cxa_decrement_exception_refcount(void* thrownObj);
 int __cxa_uncaught_exceptions();
-void __posixcc_set_terminate(void* handler);
-void* __posixcc_get_terminate();
-void __posixcc_terminate();
-void* __posixcc_current_exception_object();
-void __posixcc_rethrow_exception(void* thrownObj);
+void __centurion_set_terminate(void* handler);
+void* __centurion_get_terminate();
+void __centurion_terminate();
+void* __centurion_current_exception_object();
+void __centurion_rethrow_exception(void* thrownObj);
 }
 #else
 // Host (clang/gcc) path: libstdc++ does not export the libc++abi primary
 // exception hooks, so current_exception() is a null stub on the host path;
-// the posixcc path uses the sovereign runtime hooks above.
+// the Centurion path uses the sovereign runtime hooks above.
 extern "C" {
 void __cxa_increment_exception_refcount(void* thrownObj);
 void __cxa_decrement_exception_refcount(void* thrownObj);
@@ -109,8 +109,8 @@ using terminate_handler = void*;
 inline terminate_handler set_terminate(terminate_handler f) noexcept
 {
 #if !defined(__clang__) && !defined(__GNUC__)
-    terminate_handler prev = __posixcc_get_terminate();
-    __posixcc_set_terminate(f);
+    terminate_handler prev = __centurion_get_terminate();
+    __centurion_set_terminate(f);
     return prev;
 #else
     (void)f;
@@ -125,7 +125,7 @@ inline terminate_handler set_terminate(terminate_handler f) noexcept
 inline terminate_handler get_terminate() noexcept
 {
 #if !defined(__clang__) && !defined(__GNUC__)
-    return __posixcc_get_terminate();
+    return __centurion_get_terminate();
 #else
     return nullptr;
 #endif
@@ -137,7 +137,7 @@ inline terminate_handler get_terminate() noexcept
 inline void terminate() noexcept
 {
 #if !defined(__clang__) && !defined(__GNUC__)
-    __posixcc_terminate();
+    __centurion_terminate();
 #endif
     std::abort();
 }
@@ -332,13 +332,13 @@ inline bool operator!=(const exception_ptr& lhs, const exception_ptr& rhs) noexc
 inline exception_ptr current_exception() noexcept
 {
 #if !defined(__clang__) && !defined(__GNUC__)
-    void* obj = __posixcc_current_exception_object();
+    void* obj = __centurion_current_exception_object();
     if (obj != nullptr) {
         __cxa_increment_exception_refcount(obj);
     }
     return exception_ptr::__from_raw(obj);
 #else
-    // Host path: null stub (see hook declarations above); posixcc runtime
+    // Host path: null stub (see hook declarations above); Centurion runtime
     // provides the real object.
     return exception_ptr();
 #endif
@@ -351,7 +351,7 @@ inline exception_ptr current_exception() noexcept
 inline void rethrow_exception(exception_ptr p)
 {
 #if !defined(__clang__) && !defined(__GNUC__)
-    __posixcc_rethrow_exception(p.__raw());
+    __centurion_rethrow_exception(p.__raw());
     std::abort();
 #else
     // Host path: no portable primary-exception rethrow on libstdc++.

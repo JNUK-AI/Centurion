@@ -167,6 +167,7 @@ private:
      * @param outInstDecls Output vector receiving surviving instantiated FunctionDecl pointers.
      * @param outAmbiguous Output flag set true on ambiguous partial ordering or overloads.
      * @param callLoc Optional call-site source location for diagnostics.
+     * @param suppressConstraintDiag Suppress constraint diagnostics when non-template overloads exist.
      * @return True when one or more viable specializations were instantiated.
      */
     bool resolveFunctionTemplateCall(
@@ -175,7 +176,8 @@ private:
         const std::vector<Expr*>& callArgs,
         std::vector<FunctionDecl*>& outInstDecls,
         bool& outAmbiguous,
-        SourceLocation callLoc = { });
+        SourceLocation callLoc = { },
+        bool suppressConstraintDiag = false);
 
     /**
      * @brief Deduce class template arguments with explicit deduction guides or constructors.
@@ -222,6 +224,15 @@ private:
      * @return True when derivedStruct equals or derives from baseStruct.
      */
     bool isDerivedFrom(const std::string& derivedStruct, const std::string& baseStruct) const;
+
+    /**
+     * @brief Evaluate a builtin compiler type-trait intrinsic on resolved types.
+     * @param kind Selected trait selector.
+     * @param lhs Primary resolved operand type.
+     * @param rhs Secondary resolved operand type for binary traits.
+     * @return True when the trait predicate holds.
+     */
+    bool evaluateTypeTrait(TypeTraitKind kind, const Type& lhs, const Type& rhs);
 
     /**
      * @brief Compute unique subobject byte offset and effective path access from derived to base.
@@ -367,6 +378,13 @@ private:
      * @return True when synthesis succeeds.
      */
     bool synthesizeDefaultedComparison(FunctionDecl* fn, const std::string& ownerStruct);
+
+    /**
+     * @brief Synthesize field-wise assignment body for a defaulted operator=.
+     * @param fn Defaulted assignment operator declaration.
+     * @param structName Qualified name of the enclosing struct or class.
+     */
+    void synthesizeDefaultedAssign(FunctionDecl* fn, const std::string& structName);
 
     /**
      * @brief Clone an AST expression inside the active TranslationUnit arena.

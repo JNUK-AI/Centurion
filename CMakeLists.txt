@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(posixcc LANGUAGES CXX)
+project(Centurion LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -96,28 +96,28 @@ target_link_libraries(compiler_driver PUBLIC
 )
 target_compile_definitions(compiler_driver PRIVATE
     COMPILER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
-    COMPILER_RUNTIME_OBJ_PATH="${CMAKE_CURRENT_BINARY_DIR}/posixcc_cxxabi.o"
+    COMPILER_RUNTIME_OBJ_PATH="${CMAKE_CURRENT_BINARY_DIR}/cc23_cxxabi.o"
 )
 
-add_executable(posixcc src/driver/main.cpp)
-target_link_libraries(posixcc PRIVATE compiler_driver)
+add_executable(cc23 src/driver/main.cpp)
+target_link_libraries(cc23 PRIVATE compiler_driver)
 
 add_custom_command(
-    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/posixcc_cxxabi.o"
-    COMMAND $<TARGET_FILE:posixcc>
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cc23_cxxabi.o"
+    COMMAND $<TARGET_FILE:cc23>
         --mode=hosted
         --target=x86_64-unknown-victorios
         -mno-red-zone
         -nostdlibinc
         -O2
         -c "${CMAKE_CURRENT_SOURCE_DIR}/runtime/cxxabi_runtime.cpp"
-        -o "${CMAKE_CURRENT_BINARY_DIR}/posixcc_cxxabi.o"
-    DEPENDS posixcc "${CMAKE_CURRENT_SOURCE_DIR}/runtime/cxxabi_runtime.cpp"
-    COMMENT "Building sovereign C++23 ABI runtime object (posixcc_cxxabi.o)"
+        -o "${CMAKE_CURRENT_BINARY_DIR}/cc23_cxxabi.o"
+    DEPENDS cc23 "${CMAKE_CURRENT_SOURCE_DIR}/runtime/cxxabi_runtime.cpp"
+    COMMENT "Building Centurion C++23 ABI runtime object (cc23_cxxabi.o)"
     VERBATIM
 )
-add_custom_target(posixcc_runtime ALL
-    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/posixcc_cxxabi.o"
+add_custom_target(cc23_runtime ALL
+    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/cc23_cxxabi.o"
 )
 
 enable_testing()
@@ -150,19 +150,19 @@ add_test(NAME unit.sema_hir COMMAND test_sema_hir)
 add_executable(test_sema_lookup_overload tests/unit/test_sema_lookup_overload.cpp)
 target_link_libraries(test_sema_lookup_overload PRIVATE compiler_driver)
 target_compile_definitions(test_sema_lookup_overload PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
-add_dependencies(test_sema_lookup_overload posixcc_runtime)
+add_dependencies(test_sema_lookup_overload cc23_runtime)
 add_test(NAME unit.sema_lookup_overload COMMAND test_sema_lookup_overload)
 
 add_executable(test_sema_class_model tests/unit/test_sema_class_model.cpp)
 target_link_libraries(test_sema_class_model PRIVATE compiler_driver)
 target_compile_definitions(test_sema_class_model PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
-add_dependencies(test_sema_class_model posixcc_runtime)
+add_dependencies(test_sema_class_model cc23_runtime)
 add_test(NAME unit.sema_class_model COMMAND test_sema_class_model)
 
 add_executable(test_sema_templates_concepts tests/unit/test_sema_templates_concepts.cpp)
 target_link_libraries(test_sema_templates_concepts PRIVATE compiler_driver)
 target_compile_definitions(test_sema_templates_concepts PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
-add_dependencies(test_sema_templates_concepts posixcc_runtime)
+add_dependencies(test_sema_templates_concepts cc23_runtime)
 add_test(NAME unit.sema_templates_concepts COMMAND test_sema_templates_concepts)
 
 add_executable(test_sema_consteval tests/unit/test_sema_consteval.cpp)
@@ -196,7 +196,7 @@ add_test(NAME unit.phase2_cpp23_frontend COMMAND test_phase2_cpp23_frontend)
 
 add_executable(test_phase2_itanium_abi tests/unit/test_phase2_itanium_abi.cpp)
 target_link_libraries(test_phase2_itanium_abi PRIVATE compiler_driver)
-add_dependencies(test_phase2_itanium_abi posixcc_runtime)
+add_dependencies(test_phase2_itanium_abi cc23_runtime)
 add_test(NAME unit.phase2_itanium_abi COMMAND test_phase2_itanium_abi)
 
 add_executable(test_phase3_ssa_optimizer tests/unit/test_phase3_ssa_optimizer.cpp)
@@ -302,51 +302,51 @@ add_test(NAME clauses.iso14882_2024 COMMAND test_iso_clauses)
 
 add_executable(test_victorios_libc_link tests/unit/test_victorios_libc_link.cpp)
 target_link_libraries(test_victorios_libc_link PRIVATE compiler_driver)
-add_dependencies(test_victorios_libc_link posixcc_runtime)
+add_dependencies(test_victorios_libc_link cc23_runtime)
 add_test(NAME unit.victorios_libc_link COMMAND test_victorios_libc_link)
 
 add_executable(test_stage4_abi tests/unit/test_stage4_abi.cpp)
 target_link_libraries(test_stage4_abi PRIVATE compiler_driver)
 target_compile_definitions(test_stage4_abi PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
-add_dependencies(test_stage4_abi posixcc_runtime)
+add_dependencies(test_stage4_abi cc23_runtime)
 add_test(NAME unit.stage4_abi COMMAND test_stage4_abi)
 
 add_executable(test_stage4_exceptions tests/unit/test_stage4_exceptions.cpp)
 target_link_libraries(test_stage4_exceptions PRIVATE compiler_driver)
 target_compile_definitions(test_stage4_exceptions PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
-add_dependencies(test_stage4_exceptions posixcc_runtime)
+add_dependencies(test_stage4_exceptions cc23_runtime)
 add_test(NAME unit.stage4_exceptions COMMAND test_stage4_exceptions)
 
 add_executable(test_stage4_coroutines_modules tests/unit/test_stage4_coroutines_modules.cpp)
 target_link_libraries(test_stage4_coroutines_modules PRIVATE compiler_driver)
 target_compile_definitions(test_stage4_coroutines_modules PRIVATE
     COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
-    COMPILER_RUNTIME_OBJ_PATH="${CMAKE_CURRENT_BINARY_DIR}/posixcc_cxxabi.o"
+    COMPILER_RUNTIME_OBJ_PATH="${CMAKE_CURRENT_BINARY_DIR}/cc23_cxxabi.o"
 )
-add_dependencies(test_stage4_coroutines_modules posixcc_runtime)
+add_dependencies(test_stage4_coroutines_modules cc23_runtime)
 add_test(NAME unit.stage4_coroutines_modules COMMAND test_stage4_coroutines_modules)
 
 add_executable(test_stage4_x64_backend tests/unit/test_stage4_x64_backend.cpp)
 target_link_libraries(test_stage4_x64_backend PRIVATE compiler_driver)
 target_compile_definitions(test_stage4_x64_backend PRIVATE
-    COMPILER_RUNTIME_OBJ_PATH="${CMAKE_CURRENT_BINARY_DIR}/posixcc_cxxabi.o"
+    COMPILER_RUNTIME_OBJ_PATH="${CMAKE_CURRENT_BINARY_DIR}/cc23_cxxabi.o"
 )
-add_dependencies(test_stage4_x64_backend posixcc_runtime)
+add_dependencies(test_stage4_x64_backend cc23_runtime)
 add_test(NAME unit.stage4_x64_backend COMMAND test_stage4_x64_backend)
 
 add_test(
     NAME differential.clang_gcc_oracle
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/differential/run_differential.py $<TARGET_FILE:posixcc>
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/differential/run_differential.py $<TARGET_FILE:cc23>
 )
 
 add_test(
     NAME freestanding.victorios_kernel_smoke
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/test_freestanding_smoke.py $<TARGET_FILE:posixcc>
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/test_freestanding_smoke.py $<TARGET_FILE:cc23>
 )
 
 add_test(
     NAME conformance.runner_unit
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/test_conformance_runner.py $<TARGET_FILE:posixcc>
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/test_conformance_runner.py $<TARGET_FILE:cc23>
 )
 
 add_test(

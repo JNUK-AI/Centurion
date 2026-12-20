@@ -1,7 +1,7 @@
-package StandardCpp23LexPpRequirements {
+package CenturionCpp23LexPpRequirements {
     doc /* Normative ISO/IEC 14882:2024 requirements for lexer and preprocessor modules. */
-    private import StandardNormativeRef::*;
-    private import StandardPipeline::*;
+    private import CenturionNormativeRef::*;
+    private import CenturionPipeline::*;
 
     requirement def <'REQ-CPP23-5-01'> LexicalPhasesAndTokenization {
         @NormativeRef {

@@ -579,7 +579,7 @@ constexpr OutIt adjacent_difference(InIt first, InIt last, OutIt d_first, Binary
     return d_first;
 }
 
-// [ISO/IEC 14882:2024 §27.10] ranges:: numeric CPOs (parse-only on posixcc, G5-026).
+// [ISO/IEC 14882:2024 §27.10] ranges:: numeric CPOs (parse-only on Centurion, G5-026).
 
 namespace ranges {
 

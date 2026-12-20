@@ -1124,8 +1124,22 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
 
 bool Preprocessor::isMacroDefined(std::string_view name) const
 {
-    return name == "__has_include" || name == "__has_cpp_attribute" || name == "__FILE__"
-        || name == "__LINE__" || name == "__COUNTER__" || macros_.contains(std::string(name));
+    return name == "__has_include" || name == "__has_cpp_attribute" || name == "__has_builtin"
+        || name == "__FILE__" || name == "__LINE__" || name == "__COUNTER__" || macros_.contains(std::string(name));
+}
+
+int64_t Preprocessor::evalBuiltinProbe(std::string_view builtinName)
+{
+    const std::string_view clean = trimSpaces(builtinName);
+    if (clean == "__is_trivial" || clean == "__is_trivially_copyable" || clean == "__is_pod"
+        || clean == "__is_standard_layout" || clean == "__is_class" || clean == "__is_union"
+        || clean == "__is_enum" || clean == "__is_scoped_enum" || clean == "__is_empty"
+        || clean == "__is_polymorphic" || clean == "__is_abstract" || clean == "__is_final"
+        || clean == "__is_aggregate" || clean == "__has_virtual_destructor" || clean == "__is_base_of"
+        || clean == "__builtin_offsetof") {
+        return 1;
+    }
+    return 0;
 }
 
 int64_t Preprocessor::evalCppAttribute(std::string_view attrName)
@@ -1304,6 +1318,28 @@ bool Preprocessor::evaluateCondition(std::string_view expr, std::string_view cur
                     ++j;
                 }
                 withDefined.append(std::to_string(evalCppAttribute(attrName)));
+                i = j;
+                continue;
+            }
+        }
+        if (!inStr && !inChar && expr.substr(i).starts_with("__has_builtin")
+            && (i == 0 || !isIdentChar(expr[i - 1]))
+            && (i + 13 >= expr.size() || !isIdentChar(expr[i + 13]))) {
+            size_t j = i + 13;
+            while (j < expr.size() && (expr[j] == ' ' || expr[j] == '\t')) {
+                ++j;
+            }
+            if (j < expr.size() && expr[j] == '(') {
+                ++j;
+                const size_t bStart = j;
+                while (j < expr.size() && expr[j] != ')') {
+                    ++j;
+                }
+                const std::string_view builtinName = expr.substr(bStart, j - bStart);
+                if (j < expr.size() && expr[j] == ')') {
+                    ++j;
+                }
+                withDefined.append(std::to_string(evalBuiltinProbe(builtinName)));
                 i = j;
                 continue;
             }

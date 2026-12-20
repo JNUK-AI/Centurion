@@ -18,24 +18,24 @@ uint32_t __VERIFIER_nondet_uint(void);
 extern "C" void __VERIFIER_assume(int condition);
 extern "C" void __VERIFIER_assert(int condition);
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
+#define CENTURION_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
+#define CENTURION_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
 #elif defined(CPROVER)
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
+#define CENTURION_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
+#define CENTURION_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
 #else
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) \
+#define CENTURION_VERIFY_ASSUME(condition) \
     do {                                  \
         if (!(condition))                 \
             return;                       \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) assert(condition)
+#define CENTURION_VERIFY_ASSERT(condition) assert(condition)
 #endif
 
 /// @brief Verify LP64 layout, stack alignment, and red-zone policy.
@@ -43,16 +43,16 @@ static void verifyTargetLayout()
 {
     const bool disableRedZone = __VERIFIER_nondet_bool();
     const compiler::DataLayout layout = compiler::DataLayout::lp64(disableRedZone);
-    STANDARD_VERIFY_ASSERT(layout.pointerSizeBytes == 8U);
-    STANDARD_VERIFY_ASSERT(layout.pointerAlignBytes == 8U);
-    STANDARD_VERIFY_ASSERT(layout.intSizeBytes == 4U);
-    STANDARD_VERIFY_ASSERT(layout.intAlignBytes == 4U);
-    STANDARD_VERIFY_ASSERT(layout.longSizeBytes == 8U);
-    STANDARD_VERIFY_ASSERT(layout.longAlignBytes == 8U);
-    STANDARD_VERIFY_ASSERT(layout.boolSizeBytes == 1U);
-    STANDARD_VERIFY_ASSERT(layout.boolAlignBytes == 1U);
-    STANDARD_VERIFY_ASSERT(layout.stackAlignBytes == 16U);
-    STANDARD_VERIFY_ASSERT(layout.redZoneBytes == (disableRedZone ? 0U : 128U));
+    CENTURION_VERIFY_ASSERT(layout.pointerSizeBytes == 8U);
+    CENTURION_VERIFY_ASSERT(layout.pointerAlignBytes == 8U);
+    CENTURION_VERIFY_ASSERT(layout.intSizeBytes == 4U);
+    CENTURION_VERIFY_ASSERT(layout.intAlignBytes == 4U);
+    CENTURION_VERIFY_ASSERT(layout.longSizeBytes == 8U);
+    CENTURION_VERIFY_ASSERT(layout.longAlignBytes == 8U);
+    CENTURION_VERIFY_ASSERT(layout.boolSizeBytes == 1U);
+    CENTURION_VERIFY_ASSERT(layout.boolAlignBytes == 1U);
+    CENTURION_VERIFY_ASSERT(layout.stackAlignBytes == 16U);
+    CENTURION_VERIFY_ASSERT(layout.redZoneBytes == (disableRedZone ? 0U : 128U));
 }
 
 /// @brief Verify SourceLocation validity and bounded offset clamping arithmetic.
@@ -61,17 +61,17 @@ static void verifySourceLocationAndClamp()
     const uint32_t fileId = __VERIFIER_nondet_uint();
     compiler::SourceLocation loc { };
     loc.fileId = fileId;
-    STANDARD_VERIFY_ASSERT(loc.isValid() == (fileId != 0U));
+    CENTURION_VERIFY_ASSERT(loc.isValid() == (fileId != 0U));
 
     const uint32_t contentLen = __VERIFIER_nondet_uint();
     const uint32_t offset = __VERIFIER_nondet_uint();
     const uint32_t lineStart = __VERIFIER_nondet_uint();
-    STANDARD_VERIFY_ASSUME(contentLen < 0xFFFFFFFFU);
+    CENTURION_VERIFY_ASSUME(contentLen < 0xFFFFFFFFU);
     const uint32_t clamped = (offset <= contentLen) ? offset : contentLen;
-    STANDARD_VERIFY_ASSUME(lineStart <= clamped);
+    CENTURION_VERIFY_ASSUME(lineStart <= clamped);
     const uint32_t column = (clamped - lineStart) + 1U;
-    STANDARD_VERIFY_ASSERT(clamped <= contentLen);
-    STANDARD_VERIFY_ASSERT(column >= 1U);
+    CENTURION_VERIFY_ASSERT(clamped <= contentLen);
+    CENTURION_VERIFY_ASSERT(column >= 1U);
 }
 
 /// @brief Verify bounded snapshot and restore error-count invariant.
@@ -81,13 +81,13 @@ static void verifyDiagnosticsRollbackInvariant()
     const uint32_t errCount = __VERIFIER_nondet_uint();
     const uint32_t target = __VERIFIER_nondet_uint();
     const bool backIsError = __VERIFIER_nondet_bool();
-    STANDARD_VERIFY_ASSUME(errCount <= size);
-    STANDARD_VERIFY_ASSUME(target < size);
+    CENTURION_VERIFY_ASSUME(errCount <= size);
+    CENTURION_VERIFY_ASSUME(target < size);
 
     const uint32_t newSize = size - 1U;
     const uint32_t newErrCount = (backIsError && errCount > 0U) ? (errCount - 1U) : errCount;
-    STANDARD_VERIFY_ASSERT(newErrCount <= errCount);
-    STANDARD_VERIFY_ASSERT(newSize >= target);
+    CENTURION_VERIFY_ASSERT(newErrCount <= errCount);
+    CENTURION_VERIFY_ASSERT(newSize >= target);
 }
 
 /// @brief Bounded model checking entry point for target and diag modules.
@@ -97,8 +97,8 @@ int main()
     verifyTargetLayout();
     verifySourceLocationAndClamp();
     verifyDiagnosticsRollbackInvariant();
-#ifdef STANDARD_BMC_VACUITY_PROBE
-    STANDARD_VERIFY_ASSERT(false);
+#ifdef CENTURION_BMC_VACUITY_PROBE
+    CENTURION_VERIFY_ASSERT(false);
 #endif
     return 0;
 }

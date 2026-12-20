@@ -437,9 +437,9 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
             textBytes.push_back(0x90u);
         }
         ehRegStubOff = textBytes.size();
-        // 48 8B 05 00 00 00 00 : mov rax, [rip + __posixcc_register_eh_frame@GOTPCREL]
+        // 48 8B 05 00 00 00 00 : mov rax, [rip + __centurion_register_eh_frame@GOTPCREL]
         textBytes.insert(textBytes.end(), { 0x48u, 0x8Bu, 0x05u, 0x00u, 0x00u, 0x00u, 0x00u });
-        textRelocs.push_back(X64Relocation { ehRegStubOff + 3u, "__posixcc_register_eh_frame", RelocationKind::GotPcRel, -4 });
+        textRelocs.push_back(X64Relocation { ehRegStubOff + 3u, "__centurion_register_eh_frame", RelocationKind::GotPcRel, -4 });
         // 48 85 C0 : test rax, rax
         textBytes.insert(textBytes.end(), { 0x48u, 0x85u, 0xC0u });
         // 74 09 : jz +9 (.done)
@@ -447,7 +447,7 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
         // 48 8D 3D 00 00 00 00 : lea rdi, [rip + .eh_frame]
         const uint64_t leaOff = textBytes.size();
         textBytes.insert(textBytes.end(), { 0x48u, 0x8Du, 0x3Du, 0x00u, 0x00u, 0x00u, 0x00u });
-        textRelocs.push_back(X64Relocation { leaOff + 3u, ".L__posixcc_eh_frame_start", RelocationKind::PC32, -4 });
+        textRelocs.push_back(X64Relocation { leaOff + 3u, ".L__centurion_eh_frame_start", RelocationKind::PC32, -4 });
         // FF E0 : jmp rax
         textBytes.insert(textBytes.end(), { 0xFFu, 0xE0u });
         // C3 : ret
@@ -457,7 +457,7 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
         for (int b = 0; b < 8; ++b) {
             initArrayBytes.push_back(0u);
         }
-        initArrayRelocs.push_back(X64DataRelocEntry { initOff, ".L__posixcc_eh_reg", 0 });
+        initArrayRelocs.push_back(X64DataRelocEntry { initOff, ".L__centurion_eh_reg", 0 });
     }
 
     sections[1].size = textBytes.size();
@@ -538,16 +538,16 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
     // [ELF64 Specification §1.6] Place all STB_LOCAL symbols before first STB_GLOBAL/STB_WEAK index in sh_info.
     std::unordered_map<std::string, uint32_t> symIndices;
     const uint32_t textSecSymIdx = static_cast<uint32_t>(symbols.size());
-    symIndices[".L__posixcc_text_sec"] = textSecSymIdx;
+    symIndices[".L__centurion_text_sec"] = textSecSymIdx;
     symbols.push_back(SymEntry { 0u, static_cast<uint8_t>((kStbLocal << 4) | kSttSection), 1u, 0u, 0u });
     if (emitEhStub) {
-        symIndices[".L__posixcc_eh_frame_start"] = static_cast<uint32_t>(symbols.size());
+        symIndices[".L__centurion_eh_frame_start"] = static_cast<uint32_t>(symbols.size());
         symbols.push_back(SymEntry { 0u, static_cast<uint8_t>((kStbLocal << 4) | 3u), 5u, 0u, 0u });
-        symIndices[".L__posixcc_eh_reg"] = static_cast<uint32_t>(symbols.size());
-        symbols.push_back(SymEntry { addStr(strtab, ".L__posixcc_eh_reg"), static_cast<uint8_t>((kStbLocal << 4) | kSttFunc), 1u, ehRegStubOff, 22u });
+        symIndices[".L__centurion_eh_reg"] = static_cast<uint32_t>(symbols.size());
+        symbols.push_back(SymEntry { addStr(strtab, ".L__centurion_eh_reg"), static_cast<uint8_t>((kStbLocal << 4) | kSttFunc), 1u, ehRegStubOff, 22u });
     }
     if (hasAnyRegularLsda) {
-        symIndices[".L__posixcc_gcc_except_table"] = static_cast<uint32_t>(symbols.size());
+        symIndices[".L__centurion_gcc_except_table"] = static_cast<uint32_t>(symbols.size());
         symbols.push_back(SymEntry { 0u, static_cast<uint8_t>((kStbLocal << 4) | 3u), gccExceptSecIdx, 0u, 0u });
     }
     for (size_t ci = 0; ci < encoded.comdatSections.size(); ++ci) {
@@ -588,7 +588,7 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
     }
 
     for (const EncodedFunction& fn : encoded.functions) {
-        if (fn.symbolName != "__posixcc_global_init" || symIndices.contains(fn.symbolName)) {
+        if (fn.symbolName != "__centurion_global_init" || symIndices.contains(fn.symbolName)) {
             continue;
         }
         const uint32_t nameOff = addStr(strtab, fn.symbolName);
@@ -680,7 +680,7 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
     };
 
     for (const X64Relocation& rel : textRelocs) {
-        const uint8_t bind = (rel.symbolName == "__posixcc_register_eh_frame") ? kStbWeak : kStbGlobal;
+        const uint8_t bind = (rel.symbolName == "__centurion_register_eh_frame") ? kStbWeak : kStbGlobal;
         const uint8_t stype = (rel.kind == RelocationKind::Tpoff32) ? kSttTls : kSttFunc;
         ensureUndefSym(rel.symbolName, stype, bind);
     }
@@ -880,7 +880,7 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
                 continue;
             }
             const bool hasLsda = !fn.lsda.callSites.empty();
-            const uint64_t lsdaSym = hasLsda ? symIndices.at(".L__posixcc_gcc_except_table") : 0u;
+            const uint64_t lsdaSym = hasLsda ? symIndices.at(".L__centurion_gcc_except_table") : 0u;
             const uint64_t lsdaOff = hasLsda ? fnLsdaOffsets.at(fn.symbolName) : 0u;
             emitFde(textSecSymIdx, fn.byteSize, hasLsda, lsdaSym, lsdaOff, static_cast<int64_t>(fn.textOffset));
         }
@@ -1141,7 +1141,7 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
     // [DWARF v4] Emit .debug_info, .debug_abbrev, .debug_str, and .rela.debug_info when -g is active.
     if (encoded.emitDebugInfo) {
         std::vector<uint8_t> debugStr;
-        const uint32_t producerOff = addStr(debugStr, "posixcc C++23");
+        const uint32_t producerOff = addStr(debugStr, "Centurion C++23");
         const std::string srcPath = encoded.sourceFileName.empty() ? "input.cpp" : encoded.sourceFileName;
         const uint32_t fileOff = addStr(debugStr, srcPath);
 
@@ -1280,9 +1280,27 @@ std::vector<uint8_t> ELF64Writer::writeExecutable(const EncodedModule& encoded, 
 
     std::vector<uint8_t> textBytes = encoded.textBytes;
     std::unordered_map<std::string, uint64_t> symOffsets = encoded.symbolOffsets;
+    // [System V AMD64 ABI] Merge COMDAT .text sections into static executable image.
+    std::vector<X64Relocation> allRelocs = encoded.relocations;
+    for (const EncodedComdatSection& cs : encoded.comdatSections) {
+        if (cs.section != X64Section::Text || cs.bytes.empty() || symOffsets.contains(cs.groupSymbol)) {
+            continue;
+        }
+        while ((textBytes.size() & 15u) != 0u) {
+            textBytes.push_back(0x90u);
+        }
+        const uint64_t baseOff = textBytes.size();
+        symOffsets[cs.groupSymbol] = baseOff;
+        textBytes.insert(textBytes.end(), cs.bytes.begin(), cs.bytes.end());
+        for (const X64Relocation& crel : cs.textRelocations) {
+            X64Relocation shifted = crel;
+            shifted.offsetInText += baseOff;
+            allRelocs.push_back(std::move(shifted));
+        }
+    }
     bool needNew = false;
     bool needDelete = false;
-    for (const X64Relocation& rel : encoded.relocations) {
+    for (const X64Relocation& rel : allRelocs) {
         if (rel.symbolName == "_Znwm" && !symOffsets.contains("_Znwm")) {
             needNew = true;
         } else if (rel.symbolName == "_ZdlPv" && !symOffsets.contains("_ZdlPv")) {
@@ -1360,7 +1378,7 @@ std::vector<uint8_t> ELF64Writer::writeExecutable(const EncodedModule& encoded, 
         }
     }
 
-    for (const X64Relocation& rel : encoded.relocations) {
+    for (const X64Relocation& rel : allRelocs) {
         if (!localOffsets.contains(rel.symbolName)) {
             return { };
         }
@@ -1419,7 +1437,7 @@ std::vector<uint8_t> ELF64Writer::writeExecutable(const EncodedModule& encoded, 
     elf.insert(elf.end(), encoded.dataBytes.begin(), encoded.dataBytes.end());
 
     // Patch resolved intra-module PC32 and PLT32 relocations directly in the executable image.
-    for (const X64Relocation& rel : encoded.relocations) {
+    for (const X64Relocation& rel : allRelocs) {
         const uint64_t patchFileOff = kTextOffset + rel.offsetInText;
         const uint64_t targetFileOff = localOffsets[rel.symbolName];
         const int64_t disp = static_cast<int64_t>(targetFileOff) - static_cast<int64_t>(patchFileOff + 4u);

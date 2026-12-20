@@ -1,7 +1,7 @@
-package StandardCpp23SemaRequirements {
+package CenturionCpp23SemaRequirements {
     doc /* Normative ISO/IEC 14882:2024 requirements for semantic analysis modules. */
-    private import StandardNormativeRef::*;
-    private import StandardPipeline::*;
+    private import CenturionNormativeRef::*;
+    private import CenturionPipeline::*;
 
     requirement def <'REQ-CPP23-6.5-01'> ScopeGraphAndQualifiedAdlLookup {
         @NormativeRef {
@@ -75,7 +75,7 @@ package StandardCpp23SemaRequirements {
 
     requirement def <'REQ-ARCH-SEMA-01'> SemanticAnalysisCoordinator {
         @NormativeRef {
-            'standard' = "STANDARD-ARCH";
+            'standard' = "CENTURION-ARCH";
             volume = "Sema";
             clause = "1";
             normType = "shall";

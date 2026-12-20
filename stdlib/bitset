@@ -21,12 +21,12 @@ namespace std {
  */
 template <size_t N>
 class bitset {
-    // [gap G5-051] posixcc rejects arithmetic array bounds; use a named constant.
+    // [gap G5-051] Centurion rejects arithmetic array bounds; use a named constant.
     static constexpr size_t __words = (N + 64ULL) / 64ULL;
     unsigned long long words_[__words]; ///< Bit storage words.
 
     /**
-     * @brief Zero all storage words (posixcc rejects brace NSDMI on array members).
+     * @brief Zero all storage words (Centurion rejects brace NSDMI on array members).
      */
     constexpr void __clear() noexcept
     {
@@ -577,7 +577,7 @@ constexpr bitset<N> operator^(const bitset<N>& lhs, const bitset<N>& rhs) noexce
     return r;
 }
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 /**
  * @brief Hash functor for bitsets.
  * @tparam N Bit count.

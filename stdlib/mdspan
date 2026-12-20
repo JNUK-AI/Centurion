@@ -29,7 +29,7 @@ inline constexpr full_extent_t full_extent { };
  */
 template <typename IndexType, size_t... Exts>
 struct extents {
-    std::array<IndexType, sizeof...(Exts)> vals_; ///< Extent values per dimension (declared first: posixcc G5-024).
+    std::array<IndexType, sizeof...(Exts)> vals_; ///< Extent values per dimension (declared first: Centurion G5-024).
 
     static constexpr size_t rank() noexcept { return sizeof...(Exts); } ///< Number of dimensions.
 
@@ -69,8 +69,8 @@ struct extents {
      * @brief Construct from dynamic extent values (in dimension order).
      * @param es Dynamic extent values.
      */
-#if !defined(__POSIXCC__)
-    // [gap G5-021] posixcc rejects pack expansion in call arguments
+#if !defined(__CENTURION__)
+    // [gap G5-021] Centurion rejects pack expansion in call arguments
     template <typename... Args>
     constexpr explicit extents(Args... es)
         : vals_(static_array())
@@ -128,7 +128,7 @@ private:
      * @param first Current value.
      * @param rest Remaining values.
      */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <typename First, typename... Rest>
     static constexpr void assign_dyn(std::array<IndexType, sizeof...(Exts)>& vals, size_t& dyn_idx, First first, Rest... rest)
     {
@@ -161,8 +161,8 @@ private:
  * @tparam IndexType Index type.
  * @tparam Rank Number of dimensions.
  */
-#if !defined(__POSIXCC__)
-// [gap G5-021] posixcc rejects pack expansion producing NTTP arguments
+#if !defined(__CENTURION__)
+// [gap G5-021] Centurion rejects pack expansion producing NTTP arguments
 namespace __detail {
     /**
      * @brief Helper building an extents type with Rank dynamic extents.
@@ -185,7 +185,7 @@ using dextents = decltype(__detail::dextents_impl<IndexType, Rank>(std::make_ind
 #endif
 
 // Note: dextents via pack expansion of dynamic_extent is host-only friendly;
-// see gap note if posixcc rejects.
+// see gap note if Centurion rejects.
 
 /**
  * @brief Row-major (layout_left) mapping policy.
@@ -214,8 +214,8 @@ struct layout_left {
          * @param indices Per-dimension indices.
          * @return Linear offset.
          */
-#if !defined(__POSIXCC__)
-        // [gap G5-021] posixcc rejects pack expansion in braced-init lists
+#if !defined(__CENTURION__)
+        // [gap G5-021] Centurion rejects pack expansion in braced-init lists
         template <typename... Indices>
         constexpr size_t operator()(Indices... indices) const
         {
@@ -257,8 +257,8 @@ struct layout_right {
          * @param indices Per-dimension indices.
          * @return Linear offset.
          */
-#if !defined(__POSIXCC__)
-        // [gap G5-021] posixcc rejects pack expansion in braced-init lists
+#if !defined(__CENTURION__)
+        // [gap G5-021] Centurion rejects pack expansion in braced-init lists
         template <typename... Indices>
         constexpr size_t operator()(Indices... indices) const
         {
@@ -303,8 +303,8 @@ struct layout_stride {
          * @param indices Per-dimension indices.
          * @return Linear offset.
          */
-#if !defined(__POSIXCC__)
-        // [gap G5-021] posixcc rejects pack expansion in braced-init lists
+#if !defined(__CENTURION__)
+        // [gap G5-021] Centurion rejects pack expansion in braced-init lists
         template <typename... Indices>
         constexpr size_t operator()(Indices... indices) const
         {
@@ -354,11 +354,11 @@ public:
     using extents_type = Extents; ///< Extents type.
     using layout_type = LayoutPolicy; ///< Layout policy.
     using accessor_type = Accessor; ///< Accessor type.
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     using mapping_type = typename LayoutPolicy::template mapping<Extents>; ///< Mapping type.
 #else
-    // [gap G5-034] posixcc rejects `::template` qualified dependent template-id; bare form parses.
-    using mapping_type = typename LayoutPolicy::mapping<Extents>; ///< Mapping type (posixcc).
+    // [gap G5-034] Centurion rejects `::template` qualified dependent template-id; bare form parses.
+    using mapping_type = typename LayoutPolicy::mapping<Extents>; ///< Mapping type (Centurion).
 #endif
 
     /**

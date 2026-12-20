@@ -1,7 +1,7 @@
-package StandardMiddleendArchitecture {
+package CenturionMiddleendArchitecture {
     doc /* Detailed architectural units and actions for hir and ssa modules. */
-    private import StandardSysVItaniumAbi::*;
-    private import StandardCompilerIr::*;
+    private import CenturionSysVItaniumAbi::*;
+    private import CenturionCompilerIr::*;
 
     action def ComputeItaniumLayoutAndSysVClass {
         doc /* Compute Itanium class layout, mangled symbols, and SysV argument classes. */

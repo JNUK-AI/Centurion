@@ -1254,6 +1254,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
     knownTypeNames_.push_back(sd->qualifiedName);
 
     if (match(TokenKind::Semicolon)) {
+        sd->isForwardDecl = true;
         return sd;
     }
 
@@ -2831,6 +2832,7 @@ bool Parser::parseType(Type& outType, Expr** outPlaceholderConstraint)
             qt = context_.types().getBuiltin(sawUnsigned ? BuiltinTypeKind::UShort : BuiltinTypeKind::Short);
         } else if (longCount > 0) {
             outType.base = sawUnsigned ? BaseTypeKind::UInt64 : BaseTypeKind::Int64;
+            outType.isLongLong = (longCount >= 2);
             if (longCount >= 2) {
                 qt = context_.types().getBuiltin(sawUnsigned ? BuiltinTypeKind::ULongLong : BuiltinTypeKind::LongLong);
             } else {
@@ -3115,6 +3117,7 @@ bool Parser::parseDeclarator(
                     if (lenExpr == nullptr) {
                         return false;
                     }
+                    arr.arrayLengthExpr = lenExpr;
                     if (const auto* il = dynamic_cast<const IntLiteralExpr*>(lenExpr)) {
                         arr.arrayLength = static_cast<uint64_t>(il->value);
                     }
@@ -3231,6 +3234,7 @@ void Parser::applyDeclaratorChunks(Type& baseType, const std::vector<DeclaratorC
             qt = context_.types().getArrayOf(qt, ch.arrayLength, ch.arrayLengthParam);
             baseType.arrayLength = ch.arrayLength;
             baseType.arrayLengthParam = ch.arrayLengthParam;
+            baseType.arrayLengthExpr = ch.arrayLengthExpr;
             break;
         case DeclaratorChunkKind::Function: {
             QualType retQt = qt;
@@ -4821,7 +4825,25 @@ Expr* Parser::parseUnary()
     if (match(TokenKind::KwNew)) {
         auto* ne = context_.create<NewExpr>();
         ne->location = current().location;
-        if (!parseType(ne->allocType)) {
+        if (check(TokenKind::LParen)) {
+            const size_t savedPlace = cursor_;
+            const bool oldProbe = silentProbe_;
+            silentProbe_ = true;
+            advance(); // '('
+            Expr* placeExpr = parseExpression();
+            Type candType;
+            const bool okPlace = (placeExpr != nullptr) && match(TokenKind::RParen) && parseType(candType);
+            silentProbe_ = oldProbe;
+            if (okPlace) {
+                ne->placementAddr = placeExpr;
+                ne->allocType = std::move(candType);
+            } else {
+                cursor_ = savedPlace;
+                if (!parseType(ne->allocType)) {
+                    return nullptr;
+                }
+            }
+        } else if (!parseType(ne->allocType)) {
             return nullptr;
         }
         if (match(TokenKind::LBracket)) {
@@ -5026,6 +5048,67 @@ Expr* Parser::parseUnary()
             return nullptr;
         }
         return al;
+    }
+
+    if (check(TokenKind::Identifier)) {
+        const std::string_view tname = current().lexeme;
+        TypeTraitKind traitKind = TypeTraitKind::IsTrivial;
+        bool isTrait = true;
+        bool isBinary = false;
+        if (tname == "__is_trivial") {
+            traitKind = TypeTraitKind::IsTrivial;
+        } else if (tname == "__is_trivially_copyable") {
+            traitKind = TypeTraitKind::IsTriviallyCopyable;
+        } else if (tname == "__is_pod") {
+            traitKind = TypeTraitKind::IsPod;
+        } else if (tname == "__is_standard_layout") {
+            traitKind = TypeTraitKind::IsStandardLayout;
+        } else if (tname == "__is_class") {
+            traitKind = TypeTraitKind::IsClass;
+        } else if (tname == "__is_union") {
+            traitKind = TypeTraitKind::IsUnion;
+        } else if (tname == "__is_enum") {
+            traitKind = TypeTraitKind::IsEnum;
+        } else if (tname == "__is_scoped_enum") {
+            traitKind = TypeTraitKind::IsScopedEnum;
+        } else if (tname == "__is_empty") {
+            traitKind = TypeTraitKind::IsEmpty;
+        } else if (tname == "__is_polymorphic") {
+            traitKind = TypeTraitKind::IsPolymorphic;
+        } else if (tname == "__is_abstract") {
+            traitKind = TypeTraitKind::IsAbstract;
+        } else if (tname == "__is_final") {
+            traitKind = TypeTraitKind::IsFinal;
+        } else if (tname == "__is_aggregate") {
+            traitKind = TypeTraitKind::IsAggregate;
+        } else if (tname == "__has_virtual_destructor") {
+            traitKind = TypeTraitKind::HasVirtualDestructor;
+        } else if (tname == "__is_base_of") {
+            traitKind = TypeTraitKind::IsBaseOf;
+            isBinary = true;
+        } else {
+            isTrait = false;
+        }
+        if (isTrait) {
+            const SourceLocation loc = advance().location;
+            if (!expect(TokenKind::LParen, "(")) {
+                return nullptr;
+            }
+            auto* tt = context_.create<TypeTraitExpr>();
+            tt->location = loc;
+            tt->kind = traitKind;
+            tt->hasRhsType = isBinary;
+            if (!parseTypeId(tt->lhsType)) {
+                return nullptr;
+            }
+            if (isBinary && (!expect(TokenKind::Comma, ",") || !parseTypeId(tt->rhsType))) {
+                return nullptr;
+            }
+            if (!expect(TokenKind::RParen, ")")) {
+                return nullptr;
+            }
+            return tt;
+        }
     }
 
     if (check(TokenKind::Identifier) && current().lexeme == "__builtin_offsetof") {
@@ -5282,6 +5365,7 @@ Expr* Parser::parsePrimary()
         lit->location = tok.location;
         lit->value = tok.intValue;
         lit->isUnsigned = tok.isUnsigned;
+        lit->isLongLong = tok.isLongLong;
         const uint64_t uval = static_cast<uint64_t>(tok.intValue);
         lit->is64Bit = tok.isLong || (!tok.isUnsigned && (tok.intValue > std::numeric_limits<int32_t>::max() || tok.intValue < std::numeric_limits<int32_t>::min()))
             || (tok.isUnsigned && uval > std::numeric_limits<uint32_t>::max());

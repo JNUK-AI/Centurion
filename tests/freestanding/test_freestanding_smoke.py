@@ -14,7 +14,7 @@ def run_cmd(cmd: list[str], timeout: int = 30) -> subprocess.CompletedProcess[st
     return subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout)
 
 
-def verify_phase0_kernel_object(posixcc: pathlib.Path, tmp_dir: pathlib.Path) -> int:
+def verify_phase0_kernel_object(cc23: pathlib.Path, tmp_dir: pathlib.Path) -> int:
     src = tmp_dir / "kernel_smoke.cpp"
     src.write_text(
         "extern \"C\" long kernel_add_pages(long base, long count) {\n"
@@ -28,7 +28,7 @@ def verify_phase0_kernel_object(posixcc: pathlib.Path, tmp_dir: pathlib.Path) ->
     )
 
     obj = tmp_dir / "kernel_smoke.o"
-    comp = run_cmd([str(posixcc), "--mode=freestanding", "--emit-obj", str(src), "-o", str(obj)])
+    comp = run_cmd([str(cc23), "--mode=freestanding", "--emit-obj", str(src), "-o", str(obj)])
     if comp.returncode != 0:
         print(f"Freestanding compile failed: {comp.stderr}", file=sys.stderr)
         return 1
@@ -58,7 +58,7 @@ def verify_phase0_kernel_object(posixcc: pathlib.Path, tmp_dir: pathlib.Path) ->
     return 0
 
 
-def verify_phase1_qemu_boot(posixcc: pathlib.Path, repo_root: pathlib.Path, tmp_dir: pathlib.Path) -> int:
+def verify_phase1_qemu_boot(cc23: pathlib.Path, repo_root: pathlib.Path, tmp_dir: pathlib.Path) -> int:
     freestanding_dir = repo_root / "tests" / "freestanding"
     stdlib_dir = repo_root / "stdlib"
     kernel_src = freestanding_dir / "victorios_kernel.cpp"
@@ -68,7 +68,7 @@ def verify_phase1_qemu_boot(posixcc: pathlib.Path, repo_root: pathlib.Path, tmp_
     kernel_obj = tmp_dir / "victorios_kernel.o"
     comp = run_cmd(
         [
-            str(posixcc),
+            str(cc23),
             "-ffreestanding",
             "-mno-red-zone",
             "-mcmodel=kernel",
@@ -187,20 +187,20 @@ def verify_phase1_qemu_boot(posixcc: pathlib.Path, repo_root: pathlib.Path, tmp_
 
 def main() -> int:
     if len(sys.argv) < 2:
-        print("Usage: test_freestanding_smoke.py <posixcc_path>", file=sys.stderr)
+        print("Usage: test_freestanding_smoke.py <cc23_path>", file=sys.stderr)
         return 2
 
-    posixcc = pathlib.Path(sys.argv[1])
-    if not posixcc.exists():
-        print(f"posixcc not found: {posixcc}", file=sys.stderr)
+    cc23 = pathlib.Path(sys.argv[1])
+    if not cc23.exists():
+        print(f"cc23 not found: {cc23}", file=sys.stderr)
         return 2
 
     repo_root = pathlib.Path(__file__).resolve().parents[2]
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = pathlib.Path(tmp)
-        if verify_phase0_kernel_object(posixcc, tmp_dir) != 0:
+        if verify_phase0_kernel_object(cc23, tmp_dir) != 0:
             return 1
-        if verify_phase1_qemu_boot(posixcc, repo_root, tmp_dir) != 0:
+        if verify_phase1_qemu_boot(cc23, repo_root, tmp_dir) != 0:
             return 1
 
     return 0

@@ -139,6 +139,13 @@ private:
     static int64_t evalCppAttribute(std::string_view attrName);
 
     /**
+     * @brief Evaluate a compiler __has_builtin feature query.
+     * @param builtinName Intrinsic identifier inside parentheses.
+     * @return One when supported, zero otherwise.
+     */
+    static int64_t evalBuiltinProbe(std::string_view builtinName);
+
+    /**
      * @brief Evaluate a C++23 preprocessor constant expression.
      * @param expr Condition expression after conditional directive.
      * @param currentFile Path of the file containing the directive.

@@ -1,7 +1,7 @@
-package StandardBackendRuntimeArchitecture {
+package CenturionBackendRuntimeArchitecture {
     doc /* Detailed architectural units and actions for x64, driver, runtime, and stdlib. */
-    private import StandardX64ElfAbi::*;
-    private import StandardSysVItaniumAbi::*;
+    private import CenturionX64ElfAbi::*;
+    private import CenturionSysVItaniumAbi::*;
 
     action def SelectInstructionsAndAllocateRegisters {
         doc /* Select x86-64 MIR instructions, allocate registers, and lower frames. */

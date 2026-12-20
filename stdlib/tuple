@@ -57,7 +57,7 @@ namespace __detail {
     /**
      * @brief Compile-time successor of a storage index.
      * @tparam N Index.
-     * @note [gap G5-021] posixcc cannot parse an arithmetic expression such as
+     * @note [gap G5-021] Centurion cannot parse an arithmetic expression such as
      * I + 1 as a non-type template argument, so the successor goes through this
      * trait.
      */
@@ -111,8 +111,8 @@ namespace __detail {
          * @param u First element value.
          * @param us Remaining element values.
          */
-#if !defined(__POSIXCC__)
-        // [gap G5-021] posixcc cannot parse a pack expansion in a ctor init list;
+#if !defined(__CENTURION__)
+        // [gap G5-021] Centurion cannot parse a pack expansion in a ctor init list;
         // the element-wise constructor exists only on the host path.
         template <typename U, typename... Us>
         constexpr __tuple_data(U&& u, Us&&... us)
@@ -171,7 +171,7 @@ namespace __detail {
     template <size_t I, typename... Ts>
     using __leaf_at_t = typename __leaf_at<I, Ts...>::type;
 
-    // [gap G5-021] posixcc cannot parse static_cast to a type whose template
+    // [gap G5-021] Centurion cannot parse static_cast to a type whose template
     // arguments contain a pack expansion, so element access recurses through the
     // member chain instead of casting to a leaf base.
     /**
@@ -228,7 +228,7 @@ namespace __detail {
  * @param b Right tuple.
  * @return Comparison result of the first differing element.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <typename R, typename Tup, size_t I, size_t N>
     constexpr R __tuple_cmp_rec(const Tup& a, const Tup& b)
     {
@@ -363,8 +363,8 @@ public:
      * @tparam Us Source element types.
      * @param us Element values.
      */
-#if !defined(__POSIXCC__)
-    // [gap G5-021] posixcc cannot parse explicit(sizeof...) or a pack expansion
+#if !defined(__CENTURION__)
+    // [gap G5-021] Centurion cannot parse explicit(sizeof...) or a pack expansion
     // in a base-class initializer; element-wise constructors are host-only.
     template <typename... Us>
         requires(sizeof...(Us) == sizeof...(Ts))
@@ -379,7 +379,7 @@ public:
      * @tparam Us Source element types.
      * @param rhs Source tuple.
      */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <typename... Us>
         requires(sizeof...(Us) == sizeof...(Ts))
     constexpr tuple(const tuple<Us...>& rhs)
@@ -393,7 +393,7 @@ public:
      * @tparam Us Source element types.
      * @param rhs Source tuple.
      */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <typename... Us>
         requires(sizeof...(Us) == sizeof...(Ts))
     constexpr tuple(tuple<Us...>&& rhs)
@@ -412,8 +412,8 @@ public:
         return __eq(rhs, make_index_sequence<sizeof...(Ts)> { });
     }
 
-#if !defined(__POSIXCC__)
-    // [gap G5-013] the posixcc <compare> path has no common_comparison_category.
+#if !defined(__CENTURION__)
+    // [gap G5-013] the Centurion <compare> path has no common_comparison_category.
     /**
      * @brief Three-way lexicographic comparison of two tuples.
      * @param rhs Right-hand tuple.
@@ -434,7 +434,7 @@ private:
      * @param rhs Source tuple.
      * @param Indices Index sequence.
      */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <typename... Us, size_t... I>
     constexpr tuple(__detail::__tuple_convert_tag, const tuple<Us...>& rhs, index_sequence<I...>)
         : __base(std::get<I>(rhs)...)
@@ -450,7 +450,7 @@ private:
      * @param rhs Source tuple.
      * @param Indices Index sequence.
      */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <typename... Us, size_t... I>
     constexpr tuple(__detail::__tuple_convert_tag, tuple<Us...>&& rhs, index_sequence<I...>)
         : __base(std::get<I>(static_cast<tuple<Us...>&&>(rhs))...)
@@ -504,7 +504,7 @@ private:
      * @param Indices Index sequence.
      * @return Common comparison category result.
      */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <size_t... I>
     constexpr auto __cmp(const tuple& rhs, index_sequence<I...>) const
     {
@@ -520,7 +520,7 @@ private:
  */
 template <typename... Ts>
 struct tuple_size<tuple<Ts...>> {
-    static constexpr size_t value = sizeof...(Ts); ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr size_t value = sizeof...(Ts); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
@@ -591,7 +591,7 @@ constexpr const __detail::__leaf_at_t<I, Ts...>&& get(const tuple<Ts...>&& t) no
  * @param ts Values to bind.
  * @return Tuple of lvalue references.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 template <typename... Ts>
 constexpr tuple<Ts&...> tie(Ts&... ts) noexcept
 {
@@ -605,7 +605,7 @@ constexpr tuple<Ts&...> tie(Ts&... ts) noexcept
  * @param ts Values.
  * @return Tuple of decayed copies.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 template <typename... Ts>
 constexpr tuple<decay_t<Ts>...> make_tuple(Ts&&... ts)
 {
@@ -619,7 +619,7 @@ constexpr tuple<decay_t<Ts>...> make_tuple(Ts&&... ts)
  * @param ts Values.
  * @return Tuple of forwarding references.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 template <typename... Ts>
 constexpr tuple<Ts&&...> forward_as_tuple(Ts&&... ts) noexcept
 {
@@ -639,7 +639,7 @@ namespace __detail {
  * @param b Second tuple.
  * @return Concatenated tuple.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <typename T1, typename T2, size_t... I, size_t... J>
     constexpr auto __merge_tuples(T1&& a, T2&& b, index_sequence<I...>, index_sequence<J...>)
     {
@@ -653,7 +653,7 @@ namespace __detail {
  * @param t Source tuple.
  * @return Value tuple with the same elements.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <typename Tup>
     constexpr auto __tuple_to_values(Tup&& t);
 
@@ -663,7 +663,7 @@ namespace __detail {
  * @param t1 Source tuple.
  * @return Value tuple with the same elements.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <typename T1>
     constexpr auto __cat_rec(T1&& t1)
     {
@@ -683,7 +683,7 @@ namespace __detail {
  * @param rest Remaining tuples.
  * @return Concatenated value tuple.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <typename T1, typename T2, typename... Rest>
     constexpr auto __cat_rec(T1&& t1, T2&& t2, Rest&&... rest)
     {
@@ -703,7 +703,7 @@ namespace __detail {
  * @param Indices Index sequence.
  * @return Result of the invocation.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <typename F, typename Tuple, size_t... I>
     constexpr decltype(auto) __apply_impl(F&& f, Tuple&& t, index_sequence<I...>)
     {
@@ -748,7 +748,7 @@ namespace __detail {
  * @param ts Tuples to concatenate.
  * @return Concatenated tuple.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 template <typename... Tuples>
 constexpr auto tuple_cat(Tuples&&... ts)
 {
@@ -768,7 +768,7 @@ constexpr auto tuple_cat(Tuples&&... ts)
  * @param t Tuple of arguments.
  * @return Result of the invocation.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 template <typename F, typename Tuple>
 constexpr decltype(auto) apply(F&& f, Tuple&& t)
 {
@@ -783,7 +783,7 @@ constexpr decltype(auto) apply(F&& f, Tuple&& t)
  * @param t Tuple of constructor arguments.
  * @return T constructed from the tuple elements.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 template <typename T, typename Tuple>
 constexpr T make_from_tuple(Tuple&& t)
 {

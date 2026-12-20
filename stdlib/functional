@@ -363,10 +363,10 @@ struct bit_not {
 };
 
 // --- transparent (void) specializations ----------------------------------------------------------
-// [gap G5-009] posixcc lacks noexcept(expr); the void specs omit noexcept probes.
+// [gap G5-009] Centurion lacks noexcept(expr); the void specs omit noexcept probes.
 
 /// Stamp a transparent binary void specialization for a functor using operator OP.
-#define __POSIXCC_TRANSPARENT_BINARY_VOID(FUNCTOR, OP)                                 \
+#define __CENTURION_TRANSPARENT_BINARY_VOID(FUNCTOR, OP)                                 \
     template <>                                                                        \
     struct FUNCTOR<void> {                                                             \
         /**                                                                            \
@@ -387,7 +387,7 @@ struct bit_not {
     }
 
 /// Stamp a transparent unary void specialization for a functor using operator OP.
-#define __POSIXCC_TRANSPARENT_UNARY_VOID(FUNCTOR, OP)                                  \
+#define __CENTURION_TRANSPARENT_UNARY_VOID(FUNCTOR, OP)                                  \
     template <>                                                                        \
     struct FUNCTOR<void> {                                                             \
         /**                                                                            \
@@ -404,27 +404,27 @@ struct bit_not {
         using is_transparent = void; /**< Marks this specialization as transparent. */ \
     }
 
-__POSIXCC_TRANSPARENT_BINARY_VOID(plus, +);
-__POSIXCC_TRANSPARENT_BINARY_VOID(minus, -);
-__POSIXCC_TRANSPARENT_BINARY_VOID(multiplies, *);
-__POSIXCC_TRANSPARENT_BINARY_VOID(divides, /);
-__POSIXCC_TRANSPARENT_BINARY_VOID(modulus, %);
-__POSIXCC_TRANSPARENT_UNARY_VOID(negate, -);
-__POSIXCC_TRANSPARENT_BINARY_VOID(equal_to, ==);
-__POSIXCC_TRANSPARENT_BINARY_VOID(not_equal_to, !=);
-__POSIXCC_TRANSPARENT_BINARY_VOID(less_equal, <=);
-__POSIXCC_TRANSPARENT_BINARY_VOID(greater, >);
-__POSIXCC_TRANSPARENT_BINARY_VOID(greater_equal, >=);
-__POSIXCC_TRANSPARENT_BINARY_VOID(logical_and, &&);
-__POSIXCC_TRANSPARENT_BINARY_VOID(logical_or, ||);
-__POSIXCC_TRANSPARENT_UNARY_VOID(logical_not, !);
-__POSIXCC_TRANSPARENT_BINARY_VOID(bit_and, &);
-__POSIXCC_TRANSPARENT_BINARY_VOID(bit_or, |);
-__POSIXCC_TRANSPARENT_BINARY_VOID(bit_xor, ^);
-__POSIXCC_TRANSPARENT_UNARY_VOID(bit_not, ~);
+__CENTURION_TRANSPARENT_BINARY_VOID(plus, +);
+__CENTURION_TRANSPARENT_BINARY_VOID(minus, -);
+__CENTURION_TRANSPARENT_BINARY_VOID(multiplies, *);
+__CENTURION_TRANSPARENT_BINARY_VOID(divides, /);
+__CENTURION_TRANSPARENT_BINARY_VOID(modulus, %);
+__CENTURION_TRANSPARENT_UNARY_VOID(negate, -);
+__CENTURION_TRANSPARENT_BINARY_VOID(equal_to, ==);
+__CENTURION_TRANSPARENT_BINARY_VOID(not_equal_to, !=);
+__CENTURION_TRANSPARENT_BINARY_VOID(less_equal, <=);
+__CENTURION_TRANSPARENT_BINARY_VOID(greater, >);
+__CENTURION_TRANSPARENT_BINARY_VOID(greater_equal, >=);
+__CENTURION_TRANSPARENT_BINARY_VOID(logical_and, &&);
+__CENTURION_TRANSPARENT_BINARY_VOID(logical_or, ||);
+__CENTURION_TRANSPARENT_UNARY_VOID(logical_not, !);
+__CENTURION_TRANSPARENT_BINARY_VOID(bit_and, &);
+__CENTURION_TRANSPARENT_BINARY_VOID(bit_or, |);
+__CENTURION_TRANSPARENT_BINARY_VOID(bit_xor, ^);
+__CENTURION_TRANSPARENT_UNARY_VOID(bit_not, ~);
 
-#undef __POSIXCC_TRANSPARENT_BINARY_VOID
-#undef __POSIXCC_TRANSPARENT_UNARY_VOID
+#undef __CENTURION_TRANSPARENT_BINARY_VOID
+#undef __CENTURION_TRANSPARENT_UNARY_VOID
 
 /**
  * @brief Identity projection function object returning its input unchanged.
@@ -515,7 +515,7 @@ public:
     template <typename... Args>
     constexpr decltype(auto) operator()(Args&&... args) const
     {
-        // [gap G5-024] posixcc: inline the deref; sibling get() call avoided.
+        // [gap G5-024] Centurion: inline the deref; sibling get() call avoided.
         // decltype(auto) keeps the call expression out of the declaration so
         // non-callable T does not break class instantiation.
         return (*ptr_)(static_cast<Args&&>(args)...);
@@ -612,7 +612,7 @@ namespace __detail {
     template <typename U>
     constexpr U& __unwrap(reference_wrapper<U> t) noexcept
     {
-        // [gap G5-024] posixcc: member call on a dependent type fails; the
+        // [gap G5-024] Centurion: member call on a dependent type fails; the
         // overload above pins U so the call is on a concrete type.
         return t.get();
     }
@@ -629,7 +629,7 @@ namespace __detail {
     template <typename C, typename PM, typename T>
     constexpr decltype(auto) __invoke_mop(PM C::* pm, T&& t)
     {
-        // [gap G5-024] posixcc: is_base_of is not constant-evaluable; dispatch on
+        // [gap G5-024] Centurion: is_base_of is not constant-evaluable; dispatch on
         // pointer / reference_wrapper traits instead.
         if constexpr (is_pointer_v<remove_reference_t<T>>) {
             return (*static_cast<T&&>(t)).*pm;
@@ -707,7 +707,7 @@ constexpr decltype(auto) invoke(F&& f, Args&&... args)
     } else if constexpr (is_member_function_pointer_v<D>) {
         return __detail::__invoke_mfp(static_cast<F&&>(f), static_cast<Args&&>(args)...);
     } else {
-        // [gap G5-026] posixcc: calling a static_cast expression directly is
+        // [gap G5-026] Centurion: calling a static_cast expression directly is
         // rejected; bind to a local reference first.
         F&& g = static_cast<F&&>(f);
         return g(static_cast<Args&&>(args)...);
@@ -1054,7 +1054,7 @@ namespace __detail {
         constexpr __bind(G&& g, B&&... b)
             : f_(static_cast<G&&>(g))
         {
-            // [gap G5-021] posixcc: no pack expansion in a ctor init list.
+            // [gap G5-021] Centurion: no pack expansion in a ctor init list.
             this->args_ = tuple<Bound...>(static_cast<B&&>(b)...);
         }
 
@@ -1082,7 +1082,7 @@ namespace __detail {
     template <typename F, typename... Args>
     constexpr auto __make_bind(F&& f, Args&&... args)
     {
-        // [gap G5-021] posixcc: no pack expansion inside a template-id at the call site.
+        // [gap G5-021] Centurion: no pack expansion inside a template-id at the call site.
         return __bind<__decay_call_t<F>, decay_t<Args>...>(static_cast<F&&>(f), static_cast<Args&&>(args)...);
     }
 
@@ -1166,7 +1166,7 @@ namespace __detail {
         constexpr __bind_front_impl(G&& g, B&&... b)
             : f_(static_cast<G&&>(g))
         {
-            // [gap G5-021] posixcc: no pack expansion in a ctor init list.
+            // [gap G5-021] Centurion: no pack expansion in a ctor init list.
             this->args_ = tuple<Bound...>(static_cast<B&&>(b)...);
         }
 
@@ -1205,7 +1205,7 @@ namespace __detail {
         constexpr __bind_back_impl(G&& g, B&&... b)
             : f_(static_cast<G&&>(g))
         {
-            // [gap G5-021] posixcc: no pack expansion in a ctor init list.
+            // [gap G5-021] Centurion: no pack expansion in a ctor init list.
             this->args_ = tuple<Bound...>(static_cast<B&&>(b)...);
         }
 
@@ -1338,7 +1338,7 @@ namespace __detail {
     template <typename T>
     void* __func_copy(const void* src)
     {
-        // [gap G5-026] posixcc: plain new/delete only; no placement new.
+        // [gap G5-026] Centurion: plain new/delete only; no placement new.
         return new T(*static_cast<const T*>(src));
     }
 
@@ -1738,7 +1738,7 @@ public:
 };
 
 // --- ranges comparison CPOs [ISO/IEC 14882:2024 §22.10.9] ------------------------------------------
-// [gap G5-016] posixcc: qualified calls like ranges::less(a, b) on these inline
+// [gap G5-016] Centurion: qualified calls like ranges::less(a, b) on these inline
 // constexpr objects are rejected; unqualified-after-using works.
 
 namespace ranges {

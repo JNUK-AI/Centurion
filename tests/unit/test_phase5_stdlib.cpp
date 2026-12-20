@@ -34,7 +34,7 @@ std::string findStdlibPath()
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
     const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("posixcc_phase5_stdlib_" + tag + "_" + std::to_string(getpid()));
+        / ("cc23_phase5_stdlib_" + tag + "_" + std::to_string(getpid()));
     if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }

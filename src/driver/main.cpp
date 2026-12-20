@@ -1,6 +1,6 @@
 /**
  * @file main.cpp
- * @brief Command-line interface for the posixcc C++23 x86-64 compiler.
+ * @brief Command-line interface for the Centurion C++23 x86-64 compiler.
  */
 #include "compiler/driver/CompilerDriver.hpp"
 
@@ -114,7 +114,7 @@ int main(int argc, char** argv)
     }
 
     if (!hasInput) {
-        std::cerr << "Usage: posixcc [options] <input.cpp> -o <output>\n";
+        std::cerr << "Usage: cc23 [options] <input.cpp> -o <output>\n";
         return 2;
     }
 

@@ -41,6 +41,7 @@ public:
         std::string memberClass; ///< Owning class name for MemberPointer chunks.
         uint64_t arrayLength { 0 }; ///< Fixed element count for Array chunks.
         std::string arrayLengthParam; ///< Symbolic template parameter array length name.
+        Expr* arrayLengthExpr { nullptr }; ///< Unevaluated constant-expression array bound.
         std::vector<ParamDecl> params; ///< Parsed parameters for Function chunks.
         bool isVariadic { false }; ///< True if function parameter list ends in '...'.
         bool isNoexcept { false }; ///< True if function chunk specifies noexcept.

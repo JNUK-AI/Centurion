@@ -4,8 +4,8 @@
  */
 #pragma once
 
-// [gap G5-039] posixcc emits exception-runtime refs for <compare> comparison categories in freestanding TUs.
-#if !defined(__POSIXCC__)
+// [gap G5-039] Centurion emits exception-runtime refs for <compare> comparison categories in freestanding TUs.
+#if !defined(__CENTURION__)
 #include <compare>
 #endif
 #include <cstddef>
@@ -251,7 +251,7 @@ constexpr void swap(array<T, N>& a, array<T, N>& b) noexcept
  * @param b Second array.
  * @return Ordering of a vs b.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 template <typename T, size_t N>
 constexpr auto operator<=>(const array<T, N>& a, const array<T, N>& b)
 {

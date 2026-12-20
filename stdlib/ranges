@@ -47,8 +47,8 @@ namespace ranges {
             {
                 return r.begin();
             }
-#if !defined(__POSIXCC__)
-            // [gap G5-010] posixcc mis-selects reference-to-array overloads.
+#if !defined(__CENTURION__)
+            // [gap G5-010] Centurion mis-selects reference-to-array overloads.
             template <typename T, size_t N>
             constexpr T* operator()(T (&a)[N]) const noexcept
             {
@@ -76,7 +76,7 @@ namespace ranges {
             {
                 return r.end();
             }
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
             template <typename T, size_t N>
             constexpr T* operator()(T (&a)[N]) const noexcept
             {
@@ -126,7 +126,7 @@ namespace ranges {
             {
                 return r.rbegin();
             }
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
             template <typename T, size_t N>
             constexpr std::reverse_iterator<T*> operator()(T (&a)[N]) const noexcept
             {
@@ -149,7 +149,7 @@ namespace ranges {
             {
                 return r.rend();
             }
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
             template <typename T, size_t N>
             constexpr std::reverse_iterator<T*> operator()(T (&a)[N]) const noexcept
             {
@@ -232,8 +232,8 @@ namespace ranges {
      * @tparam T Element type.
      * @tparam N Extent.
      */
-#if !defined(__POSIXCC__)
-    // [gap G5-010] posixcc rejects partial specialization on array types
+#if !defined(__CENTURION__)
+    // [gap G5-010] Centurion rejects partial specialization on array types
     template <typename T, size_t N>
     inline constexpr bool enable_borrowed_range<array<T, N>> = true;
 #endif
@@ -406,7 +406,7 @@ namespace ranges {
      * @tparam S Sentinel type.
      * @tparam K Size hint: sized (with size) or unsized.
      */
-    // [gap G5-037] posixcc cannot use the `dynamic_extent` variable as a default NTTP; use the cast literal.
+    // [gap G5-037] Centurion cannot use the `dynamic_extent` variable as a default NTTP; use the cast literal.
     template <typename I, typename S = I, size_t K = static_cast<size_t>(-1)>
     struct subrange;
     /**
@@ -415,13 +415,13 @@ namespace ranges {
      * @tparam S Sentinel type.
      * @tparam K Extent.
      */
-#if !defined(__POSIXCC__)
-    // [gap G5-033] posixcc rejects variable-template partial specializations here
+#if !defined(__CENTURION__)
+    // [gap G5-033] Centurion rejects variable-template partial specializations here
     template <typename I, typename S, size_t K>
     inline constexpr bool enable_borrowed_range<subrange<I, S, K>> = true;
 #endif
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     /**
      * @brief span iterators outlive the span object.
      * @tparam T Element type.
@@ -499,7 +499,7 @@ namespace ranges {
         constexpr decltype(auto) back()
         {
             auto last = std::end(static_cast<D&>(*this));
-            last += -1; // [gap G5-032] posixcc rejects -- on dependent locals
+            last += -1; // [gap G5-032] Centurion rejects -- on dependent locals
             return *last;
         }
         /**
@@ -515,8 +515,8 @@ namespace ranges {
          * @brief Element count of a sized view.
          * @return Number of elements.
          */
-#if !defined(__POSIXCC__)
-        // [gap G5-032] posixcc rejects binary - on dependent values
+#if !defined(__CENTURION__)
+        // [gap G5-032] Centurion rejects binary - on dependent values
         constexpr ptrdiff_t size()
         {
             return std::end(static_cast<D&>(*this)) - std::begin(static_cast<D&>(*this));
@@ -525,7 +525,7 @@ namespace ranges {
     };
 
     // [ISO/IEC 14882:2024 §24.7.3] subrange implementation.
-    // A single primary template is used because posixcc rejects partial
+    // A single primary template is used because Centurion rejects partial
     // specializations on non-type template arguments (gap G5-010 pattern).
 
     /**
@@ -604,8 +604,8 @@ namespace ranges {
             if (K != dynamic_extent) {
                 return size_;
             }
-#if !defined(__POSIXCC__)
-            // [gap G5-032] posixcc rejects binary - on dependent members
+#if !defined(__CENTURION__)
+            // [gap G5-032] Centurion rejects binary - on dependent members
             if constexpr (sized_sentinel_for<S, I>) {
                 return static_cast<size_t>(last_ - first_);
             }
@@ -872,7 +872,7 @@ namespace ranges {
              */
             constexpr iterator& operator++()
             {
-                value_ += 1; // [gap G5-032] posixcc rejects ++ on dependent members
+                value_ += 1; // [gap G5-032] Centurion rejects ++ on dependent members
                 return *this;
             }
             /**
@@ -890,8 +890,8 @@ namespace ranges {
              * @param o Other iterator.
              * @return True when values match.
              */
-#if !defined(__POSIXCC__)
-            // [gap G5-032] posixcc rejects binary == on dependent members
+#if !defined(__CENTURION__)
+            // [gap G5-032] Centurion rejects binary == on dependent members
             constexpr bool operator==(const iterator& o) const { return value_ == o.value_; }
 #endif
         };
@@ -910,8 +910,8 @@ namespace ranges {
          * @brief Return element count when bounded.
          * @return last_ - first_.
          */
-#if !defined(__POSIXCC__)
-        // [gap G5-032] posixcc rejects binary - on dependent members
+#if !defined(__CENTURION__)
+        // [gap G5-032] Centurion rejects binary - on dependent members
         constexpr ptrdiff_t size() const { return static_cast<ptrdiff_t>(last_) - static_cast<ptrdiff_t>(first_); }
 #endif
     };
@@ -1051,8 +1051,8 @@ namespace ranges {
             using value_type = remove_cvref_t<reference>; ///< Value type.
             using pointer = void; ///< Pointer type.
             using iterator_category = input_iterator_tag; ///< Iterator category.
-            sentinel_t<R> end_ = sentinel_t<R>(); ///< Base end (stored: posixcc G5-024).
-            Pred* pred_ = nullptr; ///< Predicate (stored pointer: posixcc G5-024).
+            sentinel_t<R> end_ = sentinel_t<R>(); ///< Base end (stored: Centurion G5-024).
+            Pred* pred_ = nullptr; ///< Predicate (stored pointer: Centurion G5-024).
             iterator_t<R> current_ = iterator_t<R>(); ///< Current base iterator.
 
             /**
@@ -1152,7 +1152,7 @@ namespace ranges {
             using value_type = remove_cvref_t<reference>; ///< Value type.
             using pointer = void; ///< Pointer type.
             using iterator_category = input_iterator_tag; ///< Iterator category.
-            F* fun_ = nullptr; ///< Function (stored pointer: posixcc G5-024).
+            F* fun_ = nullptr; ///< Function (stored pointer: Centurion G5-024).
             iterator_t<R> current_ = iterator_t<R>(); ///< Current base iterator.
 
             /**
@@ -1349,7 +1349,7 @@ namespace ranges {
             using value_type = remove_cvref_t<reference>; ///< Value type.
             using pointer = void; ///< Pointer type.
             using iterator_category = input_iterator_tag; ///< Iterator category.
-            Pred* pred_ = nullptr; ///< Predicate (stored pointer: posixcc G5-024).
+            Pred* pred_ = nullptr; ///< Predicate (stored pointer: Centurion G5-024).
             iterator_t<R> current_ = iterator_t<R>(); ///< Current base iterator.
 
             /**
@@ -1451,7 +1451,7 @@ namespace ranges {
         constexpr iterator_t<R> begin() const
         {
             auto it = std::begin(this->base_);
-            it += this->count_; // compound assign: posixcc-safe (G5-032) and g++-constexpr-safe
+            it += this->count_; // compound assign: Centurion-safe (G5-032) and g++-constexpr-safe
             return it;
         }
         /**

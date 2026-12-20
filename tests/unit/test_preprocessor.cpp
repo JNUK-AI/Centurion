@@ -12,7 +12,7 @@
 
 int main()
 {
-    const auto tmpRoot = std::filesystem::temp_directory_path() / "posixcc_pp_test";
+    const auto tmpRoot = std::filesystem::temp_directory_path() / "cc23_pp_test";
     std::filesystem::create_directories(tmpRoot / "sys");
 
     {

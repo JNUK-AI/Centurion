@@ -50,8 +50,8 @@ struct pointer_traits {
      * @brief Rebind the pointer to another element type.
      * @tparam U New element type.
      */
-#if !defined(__POSIXCC__)
-    // [gap G5-026] posixcc: dependent template-id alias not supported; raw rebind fallback.
+#if !defined(__CENTURION__)
+    // [gap G5-026] Centurion: dependent template-id alias not supported; raw rebind fallback.
     template <typename U>
     using rebind = typename P::template rebind<U>;
 #else
@@ -66,8 +66,8 @@ struct pointer_traits {
      */
     static constexpr pointer pointer_to(element_type& r) noexcept
     {
-#if !defined(__POSIXCC__)
-        // [gap G5-026] posixcc: dependent qualified call; host path only.
+#if !defined(__CENTURION__)
+        // [gap G5-026] Centurion: dependent qualified call; host path only.
         return P::pointer_to(r);
 #else
         (void)r;
@@ -141,14 +141,7 @@ constexpr auto to_address(const P& p) noexcept
 template <typename T, typename... Args>
 constexpr T* construct_at(T* ptr, Args&&... args)
 {
-#if !defined(__POSIXCC__)
-    // [gap G5-026] posixcc: no placement new; host path only.
     return new (ptr) T(static_cast<Args&&>(args)...);
-#else
-    (void)ptr;
-    (void)sizeof...(Args);
-    return ptr;
-#endif
 }
 
 /**
@@ -159,7 +152,7 @@ constexpr T* construct_at(T* ptr, Args&&... args)
 template <typename T>
 constexpr void destroy_at(T* ptr) noexcept
 {
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     ptr->~T();
 #else
     (void)ptr;
@@ -220,8 +213,8 @@ struct default_delete {
  * @brief Default deletion policy for array types (delete[] via element pointer).
  * @tparam T Array element type.
  */
-// [gap G5-010] posixcc rejects array partial specializations; host path only.
-#if !defined(__POSIXCC__)
+// [gap G5-010] Centurion rejects array partial specializations; host path only.
+#if !defined(__CENTURION__)
 template <typename T>
 struct default_delete<T[]> {
     /**
@@ -503,8 +496,8 @@ public:
  * @tparam T Array element type.
  * @tparam Deleter Callable deletion policy type.
  */
-// [gap G5-010] posixcc rejects array partial specializations; host path only.
-#if !defined(__POSIXCC__)
+// [gap G5-010] Centurion rejects array partial specializations; host path only.
+#if !defined(__CENTURION__)
 template <typename T, typename Deleter>
 class unique_ptr<T[], Deleter> {
     T* ptr_; ///< Owned raw array pointer.
@@ -769,7 +762,7 @@ inline unique_ptr<T> make_unique(A0 a0, A1 a1)
  * @param n Element count.
  * @return Owning unique_ptr<T[]>.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 template <typename T, enable_if_t<is_array_v<T>, int> = 0>
 inline unique_ptr<T> make_unique(size_t n)
 {
@@ -843,12 +836,12 @@ struct allocator {
             return nullptr;
         }
         if consteval {
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
             // Raw storage: element lifetimes are started by construct_at,
             // so plain new T[] (which would start them) is wrong here.
             return static_cast<T*>(::operator new(count * sizeof(T)));
 #else
-            // [gap G5-026] posixcc cannot call ::operator new directly
+            // [gap G5-026] Centurion cannot call ::operator new directly
             return new T[count];
 #endif
         } else {
@@ -861,7 +854,7 @@ struct allocator {
      * @param count Minimum number of elements.
      * @return Allocated storage and the count actually reserved.
      */
-    // [gap G5-038] posixcc rejects a trailing `decltype(allocate(count))` self-reference on instantiation.
+    // [gap G5-038] Centurion rejects a trailing `decltype(allocate(count))` self-reference on instantiation.
     constexpr inline T* allocate_at_least(size_t count)
     {
         return this->allocate(count);
@@ -879,7 +872,7 @@ struct allocator {
             return;
         }
         if consteval {
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
             ::operator delete(ptr);
 #else
             delete[] ptr;
@@ -1661,8 +1654,8 @@ public:
         return this->cb_;
     }
 
-#if !defined(__POSIXCC__)
-    // [gap G5-026] posixcc: friend template declarations unsupported.
+#if !defined(__CENTURION__)
+    // [gap G5-026] Centurion: friend template declarations unsupported.
     template <typename U>
     friend class enable_shared_from_this;
 #endif
@@ -1762,8 +1755,8 @@ public:
         this->__cb_ = cb;
     }
 
-#if !defined(__POSIXCC__)
-    // [gap G5-026] posixcc: friend template declarations unsupported.
+#if !defined(__CENTURION__)
+    // [gap G5-026] Centurion: friend template declarations unsupported.
     template <typename U>
     friend class weak_ptr;
 #endif
@@ -2258,7 +2251,7 @@ T* uninitialized_construct_using_allocator(T* p, const Alloc& a, Args&&... args)
 template <size_t N, typename T>
 constexpr T* assume_aligned(T* p) noexcept
 {
-#if !defined(__POSIXCC__) && defined(__GNUC__)
+#if !defined(__CENTURION__) && defined(__GNUC__)
     return reinterpret_cast<T*>(__builtin_assume_aligned(p, N));
 #else
     return p;

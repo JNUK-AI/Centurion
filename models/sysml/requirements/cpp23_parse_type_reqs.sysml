@@ -1,7 +1,7 @@
-package StandardCpp23ParseTypeRequirements {
+package CenturionCpp23ParseTypeRequirements {
     doc /* Normative requirements for TypeSystem, Parser, AST, and ASTVerifier. */
-    private import StandardNormativeRef::*;
-    private import StandardPipeline::*;
+    private import CenturionNormativeRef::*;
+    private import CenturionPipeline::*;
 
     requirement def <'REQ-CPP23-6.8-01'> CanonicalRecursiveTypeSystem {
         @NormativeRef {
@@ -33,7 +33,7 @@ package StandardCpp23ParseTypeRequirements {
 
     requirement def <'REQ-ARCH-AST-01'> AstStructuralVerifier {
         @NormativeRef {
-            'standard' = "STANDARD-ARCH";
+            'standard' = "CENTURION-ARCH";
             volume = "Parser";
             clause = "1";
             normType = "shall";

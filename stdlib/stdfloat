@@ -14,24 +14,24 @@
 // a type spelling, so on GCC the underlying _FloatN / __float128 types are used
 // directly; Clang expands the macros to the type.
 #if defined(__GNUC__) && !defined(__clang__)
-#define __POSIXCC_STDFLOAT_TYPE_16 _Float16
-#define __POSIXCC_STDFLOAT_TYPE_32 _Float32
-#define __POSIXCC_STDFLOAT_TYPE_64 _Float64
-#define __POSIXCC_STDFLOAT_TYPE_128 __float128
-#define __POSIXCC_STDFLOAT_TYPE_BF16 __bf16
+#define __CENTURION_STDFLOAT_TYPE_16 _Float16
+#define __CENTURION_STDFLOAT_TYPE_32 _Float32
+#define __CENTURION_STDFLOAT_TYPE_64 _Float64
+#define __CENTURION_STDFLOAT_TYPE_128 __float128
+#define __CENTURION_STDFLOAT_TYPE_BF16 __bf16
 #else
-#define __POSIXCC_STDFLOAT_TYPE_16 __STDCPP_FLOAT16_T__
-#define __POSIXCC_STDFLOAT_TYPE_32 __STDCPP_FLOAT32_T__
-#define __POSIXCC_STDFLOAT_TYPE_64 __STDCPP_FLOAT64_T__
-#define __POSIXCC_STDFLOAT_TYPE_128 __STDCPP_FLOAT128_T__
-#define __POSIXCC_STDFLOAT_TYPE_BF16 __STDCPP_BFLOAT16_T__
+#define __CENTURION_STDFLOAT_TYPE_16 __STDCPP_FLOAT16_T__
+#define __CENTURION_STDFLOAT_TYPE_32 __STDCPP_FLOAT32_T__
+#define __CENTURION_STDFLOAT_TYPE_64 __STDCPP_FLOAT64_T__
+#define __CENTURION_STDFLOAT_TYPE_128 __STDCPP_FLOAT128_T__
+#define __CENTURION_STDFLOAT_TYPE_BF16 __STDCPP_BFLOAT16_T__
 #endif
 
 #ifdef __STDCPP_FLOAT16_T__
 namespace std {
 
 /// 16-bit IEEE 754 binary16 floating-point type.
-using float16_t = __POSIXCC_STDFLOAT_TYPE_16;
+using float16_t = __CENTURION_STDFLOAT_TYPE_16;
 
 } // namespace std
 #endif
@@ -40,7 +40,7 @@ using float16_t = __POSIXCC_STDFLOAT_TYPE_16;
 namespace std {
 
 /// 32-bit IEEE 754 binary32 floating-point type.
-using float32_t = __POSIXCC_STDFLOAT_TYPE_32;
+using float32_t = __CENTURION_STDFLOAT_TYPE_32;
 
 } // namespace std
 #endif
@@ -49,7 +49,7 @@ using float32_t = __POSIXCC_STDFLOAT_TYPE_32;
 namespace std {
 
 /// 64-bit IEEE 754 binary64 floating-point type.
-using float64_t = __POSIXCC_STDFLOAT_TYPE_64;
+using float64_t = __CENTURION_STDFLOAT_TYPE_64;
 
 } // namespace std
 #endif
@@ -58,7 +58,7 @@ using float64_t = __POSIXCC_STDFLOAT_TYPE_64;
 namespace std {
 
 /// 128-bit IEEE 754 binary128 floating-point type.
-using float128_t = __POSIXCC_STDFLOAT_TYPE_128;
+using float128_t = __CENTURION_STDFLOAT_TYPE_128;
 
 } // namespace std
 #endif
@@ -67,7 +67,7 @@ using float128_t = __POSIXCC_STDFLOAT_TYPE_128;
 namespace std {
 
 /// 16-bit brain floating-point type.
-using bfloat16_t = __POSIXCC_STDFLOAT_TYPE_BF16;
+using bfloat16_t = __CENTURION_STDFLOAT_TYPE_BF16;
 
 } // namespace std
 #endif

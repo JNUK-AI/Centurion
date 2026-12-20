@@ -1,4 +1,4 @@
-package StandardSysVItaniumAbi {
+package CenturionSysVItaniumAbi {
     doc /* System V AMD64, Itanium C++ ABI, section placement, and BMI1 symbol kind constants. */
     private import ScalarValues::*;
 

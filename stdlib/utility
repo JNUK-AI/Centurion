@@ -6,8 +6,8 @@
 
 #include "__detail/__swap.hpp"
 
-// [gap G5-039] posixcc emits exception-runtime refs for <compare> categories in freestanding TUs.
-#if !defined(__POSIXCC__)
+// [gap G5-039] Centurion emits exception-runtime refs for <compare> categories in freestanding TUs.
+#if !defined(__CENTURION__)
 #include <compare>
 #endif
 #include <cstddef>
@@ -134,8 +134,8 @@ void as_const(const T&&) = delete;
  * @param value Enumeration value.
  * @return Underlying integer value.
  */
-// [gap G5-004] posixcc defines __GNUC__ but has no __underlying_type builtin.
-#if (defined(__clang__) || defined(__GNUC__)) && !defined(__POSIXCC__)
+// [gap G5-004] Centurion defines __GNUC__ but has no __underlying_type builtin.
+#if (defined(__clang__) || defined(__GNUC__)) && !defined(__CENTURION__)
 template <typename Enum>
 constexpr __underlying_type(Enum) to_underlying(Enum value) noexcept
 {
@@ -152,15 +152,15 @@ constexpr int to_underlying(Enum value) noexcept
 /**
  * @brief Invoke undefined behavior to mark unreachable execution paths.
  */
-// [gap G5-040] posixcc emits exception-runtime refs for noexcept functions in freestanding TUs.
-#if defined(__POSIXCC__)
+// [gap G5-040] Centurion emits exception-runtime refs for noexcept functions in freestanding TUs.
+#if defined(__CENTURION__)
 [[noreturn]] inline void unreachable()
 #else
 [[noreturn]] inline void unreachable() noexcept
 #endif
 {
-    // [gap G5-014] posixcc defines __GNUC__ but has no __builtin_unreachable.
-#if (defined(__clang__) || defined(__GNUC__)) && !defined(__POSIXCC__)
+    // [gap G5-014] Centurion defines __GNUC__ but has no __builtin_unreachable.
+#if (defined(__clang__) || defined(__GNUC__)) && !defined(__CENTURION__)
     __builtin_unreachable();
 #else
     for (;;) {
@@ -446,8 +446,8 @@ namespace __detail {
  * @param t Source tuple-like object.
  * @return T constructed from the tuple elements.
  */
-// [gap G5-021] posixcc cannot parse a functional cast with a pack argument.
-#if !defined(__POSIXCC__)
+// [gap G5-021] Centurion cannot parse a functional cast with a pack argument.
+#if !defined(__CENTURION__)
     template <typename T, typename Tuple, size_t... I>
     constexpr T __construct_from_tuple(Tuple&& t, index_sequence<I...>)
     {
@@ -525,8 +525,8 @@ struct pair {
      * @param a First value.
      * @param b Second value.
      */
-#if !defined(__POSIXCC__)
-    // [gap G5-021] posixcc cannot parse explicit(<expr>); the constrained
+#if !defined(__CENTURION__)
+    // [gap G5-021] Centurion cannot parse explicit(<expr>); the constrained
     // forwarding constructor exists only on the host path.
     template <typename U1, typename U2>
         requires(is_constructible_v<T1, U1> && is_constructible_v<T2, U2>)
@@ -543,7 +543,7 @@ struct pair {
      * @tparam U2 Source second type.
      * @param rhs Source pair.
      */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <typename U1, typename U2>
         requires(is_constructible_v<T1, const U1&> && is_constructible_v<T2, const U2&>)
     constexpr explicit(!is_convertible_v<const U1&, T1> || !is_convertible_v<const U2&, T2>) pair(const pair<U1, U2>& rhs)
@@ -559,7 +559,7 @@ struct pair {
      * @tparam U2 Source second type.
      * @param rhs Source pair.
      */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <typename U1, typename U2>
         requires(is_constructible_v<T1, U1> && is_constructible_v<T2, U2>)
     constexpr explicit(!is_convertible_v<U1, T1> || !is_convertible_v<U2, T2>) pair(pair<U1, U2>&& rhs)
@@ -577,9 +577,9 @@ struct pair {
      * @param a First member arguments.
      * @param b Second member arguments.
      */
-    // [gap G5-021] posixcc cannot parse pack expansion in a ctor init list;
+    // [gap G5-021] Centurion cannot parse pack expansion in a ctor init list;
     // the piecewise constructor exists only on the host path.
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <typename U1, typename U2>
     constexpr pair(piecewise_construct_t pc, U1&& a, U2&& b)
         : first(__detail::__construct_from_tuple<T1>(static_cast<U1&&>(a), make_index_sequence<tuple_size_v<remove_reference_t<U1>>> { }))
@@ -598,8 +598,8 @@ struct pair {
         return first == rhs.first && second == rhs.second;
     }
 
-#if !defined(__POSIXCC__)
-    // [gap G5-013] the posixcc <compare> path has no common_comparison_category.
+#if !defined(__CENTURION__)
+    // [gap G5-013] the Centurion <compare> path has no common_comparison_category.
     // The deduced return type plus the requires-clause keep the declaration
     // inert for member types without operator<=> [ISO/IEC 14882:2024 §22.3.3].
     /**
@@ -635,7 +635,7 @@ struct pair {
  */
 template <typename T1, typename T2>
 struct tuple_size<pair<T1, T2>> {
-    static constexpr size_t value = 2; ///< Direct value member (posixcc cannot read inherited statics, gap G5-007).
+    static constexpr size_t value = 2; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**

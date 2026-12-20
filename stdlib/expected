@@ -175,7 +175,7 @@ private:
  */
 template <typename T, typename E>
 class expected {
-    // [gap G5-024] posixcc requires data members to be declared before use;
+    // [gap G5-024] Centurion requires data members to be declared before use;
     // named union so dependent-object member access works.
     union storage_u {
         /**
@@ -731,7 +731,7 @@ public:
  */
 template <typename E>
 class expected<void, E> {
-    // [gap G5-024] posixcc requires data members to be declared before use.
+    // [gap G5-024] Centurion requires data members to be declared before use.
     union storage_uv {
         /**
          * @brief Construct placeholder storage.

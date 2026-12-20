@@ -1,11 +1,11 @@
-package StandardPipeline {
+package CenturionPipeline {
     doc /* Top-level compiler module architecture and single-source-of-truth dependency DAG. */
     private import ScalarValues::*;
-    private import StandardTargetAbi::*;
-    private import StandardCompilerIr::*;
-    private import StandardFrontendArchitecture::*;
-    private import StandardMiddleendArchitecture::*;
-    private import StandardBackendRuntimeArchitecture::*;
+    private import CenturionTargetAbi::*;
+    private import CenturionCompilerIr::*;
+    private import CenturionFrontendArchitecture::*;
+    private import CenturionMiddleendArchitecture::*;
+    private import CenturionBackendRuntimeArchitecture::*;
 
     port def TargetInfoPort {
         doc /* Provides target triple, code model, and LP64 layout configuration. */

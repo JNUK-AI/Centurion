@@ -44,7 +44,7 @@ RunOutput runAndCapture(const std::vector<uint8_t>& elfBytes, const std::string&
 {
     RunOutput out;
     const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("posixcc_phase3_host_" + tag + "_" + std::to_string(getpid()));
+        / ("cc23_phase3_host_" + tag + "_" + std::to_string(getpid()));
     if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return out;
     }
@@ -93,8 +93,8 @@ int main()
                 dyn[0] = p.first + p.second;
                 dyn[1] = nums[1];
 
-                std::string_view tag("posixcc-hosted-ok");
-                if (tag.starts_with("posixcc") && tag.length() == 17UL) {
+                std::string_view tag("cc23-hosted-ok");
+                if (tag.starts_with("cc23") && tag.length() == 14UL) {
                     std::puts(tag.data());
                 }
 
@@ -116,14 +116,14 @@ int main()
         COMPILER_EXPECT_TRUE(res.success);
 
         const RunOutput run = runAndCapture(res.elfBytes, "hosted_stdlib");
-        COMPILER_EXPECT_EQ(run.stdoutText, std::string("posixcc-hosted-ok\n"));
+        COMPILER_EXPECT_EQ(run.stdoutText, std::string("cc23-hosted-ok\n"));
         // 30 + 5 + 20 = 55.
         COMPILER_EXPECT_EQ(run.exitCode, 55);
     }
 
     // 2. Deterministic Stage-1 -> Stage-2 self-hosting native compiler binary smoke test.
     {
-        // A clean-room hosted mini-compiler built by posixcc -O2 that lexes an expression,
+        // A clean-room hosted mini-compiler built by cc23 -O2 that lexes an expression,
         // folds AST ops to native code output via std::puts, and evaluates exit code cleanly.
         const std::string stage1MiniCompilerSrc = R"cpp(
             #include <array>

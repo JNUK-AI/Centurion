@@ -1028,7 +1028,19 @@ void Sema::collectCallCandidates(
         return;
     }
 
-    // [ISO/IEC 14882:2024 §6.5.2 + §6.5.4] Combine unqualified lookup and ADL when no local variable hides the name.
+    // [ISO/IEC 14882:2024 §6.5.2 + §6.5.4] Search enclosing class static members, unqualified lookup, and ADL.
+    if (!activeStruct_.empty()) {
+        if (const auto sit = overloads_.find(activeStruct_ + "::" + lookupName); sit != overloads_.end()) {
+            for (const FunctionSignature& sig : sit->second) {
+                if (sig.decl != nullptr && sig.decl->isStatic && !sig.decl->isFriend) {
+                    outDecls.push_back(sig.decl);
+                }
+            }
+            if (!outDecls.empty()) {
+                return;
+            }
+        }
+    }
     scopeGraph_.collectUnqualifiedFunctions(lookupName, activeNamespaces_, blockUsings_, outDecls);
     const bool hasBlockDeclShadow = std::any_of(
         scopes_.rbegin(),

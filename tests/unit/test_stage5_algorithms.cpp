@@ -277,7 +277,7 @@ constexpr bool num_test()
 static_assert(num_test());
 
 // --- ranges::* overloads (host path) ---------------------------------------------
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 static_assert(std::ranges::is_sorted(std::array { 1, 2, 3 }));
 static_assert(*std::ranges::find(std::array { 1, 2, 3 }, 2) == 2);
 static_assert(std::ranges::count(std::array { 1, 2, 2 }, 2) == 2);

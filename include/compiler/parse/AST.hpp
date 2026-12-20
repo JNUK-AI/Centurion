@@ -142,6 +142,7 @@ struct IntLiteralExpr : Expr {
     int64_t value { 0 }; ///< Parsed 64-bit integer payload.
     bool is64Bit { false }; ///< True if literal requires 64-bit integer width.
     bool isUnsigned { false }; ///< True if literal had unsigned suffix.
+    bool isLongLong { false }; ///< True if literal had ll or LL suffix.
 };
 
 /**
@@ -304,6 +305,38 @@ struct PackExpansionExpr : Expr {
 };
 
 /**
+ * @brief Builtin compiler type-trait intrinsic selector.
+ */
+enum class TypeTraitKind {
+    IsTrivial, ///< __is_trivial(T) query.
+    IsTriviallyCopyable, ///< __is_trivially_copyable(T) query.
+    IsPod, ///< __is_pod(T) query.
+    IsStandardLayout, ///< __is_standard_layout(T) query.
+    IsClass, ///< __is_class(T) query.
+    IsUnion, ///< __is_union(T) query.
+    IsEnum, ///< __is_enum(T) query.
+    IsScopedEnum, ///< __is_scoped_enum(T) query.
+    IsEmpty, ///< __is_empty(T) query.
+    IsPolymorphic, ///< __is_polymorphic(T) query.
+    IsAbstract, ///< __is_abstract(T) query.
+    IsFinal, ///< __is_final(T) query.
+    IsAggregate, ///< __is_aggregate(T) query.
+    HasVirtualDestructor, ///< __has_virtual_destructor(T) query.
+    IsBaseOf ///< __is_base_of(Base, Derived) query.
+};
+
+/**
+ * @brief Compile-time builtin type-trait query expression.
+ */
+struct TypeTraitExpr : Expr {
+    TypeTraitKind kind { TypeTraitKind::IsTrivial }; ///< Selected builtin trait kind.
+    Type lhsType; ///< Primary operand type.
+    Type rhsType; ///< Secondary operand type for binary traits.
+    bool hasRhsType { false }; ///< True when trait takes two type operands.
+    bool computedValue { false }; ///< Boolean result populated by Sema.
+};
+
+/**
  * @brief Compile-time alignof(Type) query.
  */
 struct AlignofExpr : Expr {
@@ -324,6 +357,8 @@ struct MemberExpr : Expr {
     uint32_t bitOffset { 0 }; ///< Bit offset inside the bit-field storage unit.
     uint32_t bitWidth { 0 }; ///< Bit-field width in bits.
     uint64_t bitStorageSizeBytes { 0 }; ///< Backing storage unit byte size.
+    bool hasConstValue { false }; ///< True when member names a static constexpr constant.
+    int64_t constValue { 0 }; ///< Constant integer value when hasConstValue is true.
 };
 
 /**
@@ -766,6 +801,7 @@ struct LambdaExpr : Expr {
 struct NewExpr : Expr {
     Type allocType; ///< Allocated element or object type.
     std::vector<Expr*> args; ///< Optional constructor or scalar initializer arguments.
+    Expr* placementAddr { nullptr }; ///< Optional placement storage pointer for placement new.
     Expr* arrayCount { nullptr }; ///< Element count expression when isArray is true.
     bool isArray { false }; ///< True for array allocation new T[n].
     std::string resolvedCtor; ///< Resolved constructor qualified name, if any.
@@ -931,6 +967,7 @@ struct StructDecl : ASTNode {
     uint64_t sizeBytes { 0 }; ///< Total SysV ABI struct size in bytes.
     uint64_t alignBytes { 1 }; ///< Struct alignment requirement in bytes.
     bool isTemplateInstantiation { false }; ///< True for instantiated templates.
+    bool isForwardDecl { false }; ///< True when declared without a class body.
     bool isExported { false }; ///< True when declaration is exported from a C++23 module.
 };
 

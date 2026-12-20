@@ -1,5 +1,5 @@
 [project]
-name = "standard"
+name = "centurion"
 
 [toolchain]
 lock_file = "verification/toolchain.lock"
@@ -20,7 +20,7 @@ tcb_files = ["verification/tcb_assumptions.md"]
 tcb_path_regex = '`((?:include/compiler|src|runtime|stdlib)/[^`\s]+)`'
 ratcheted_modules = ["target", "diag", "x64", "driver", "hir", "ssa"]
 module_path_regex = '(?:^|/)(?:include/compiler|src)/([a-z0-9_]+)/'
-satisfies_id_regex = '\b(?:REQ-[A-Z0-9.\-]+|STANDARD-TCB-\d{3})\b'
+satisfies_id_regex = '\b(?:REQ-[A-Z0-9.\-]+|CENTURION-TCB-\d{3})\b'
 
 [[abi.enums]]
 label = "TargetMode"
@@ -189,10 +189,10 @@ smt_dirs = ["verification/smt"]
 tla_dirs = ["verification/tla"]
 bmc_dirs = ["verification/bmc"]
 bmc_include_dirs = ["include"]
-vacuity_macro = "STANDARD_BMC_VACUITY_PROBE"
+vacuity_macro = "CENTURION_BMC_VACUITY_PROBE"
 
 [hooks]
-module = "tools/standard_verify_hooks.py"
+module = "tools/centurion_verify_hooks.py"
 
 [format]
 style = "WebKit"

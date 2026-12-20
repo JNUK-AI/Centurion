@@ -40,7 +40,7 @@ compiler::CompileResult compileHosted(const std::string& src)
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
     const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("posixcc_m33_" + tag + "_" + std::to_string(getpid()));
+        / ("cc23_m33_" + tag + "_" + std::to_string(getpid()));
     if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
@@ -504,6 +504,376 @@ int main() { return choose(5); }
 )";
         const auto resNonSub = compileHosted(nonSubsumingMapSrc);
         COMPILER_EXPECT_TRUE(!resNonSub.success);
+    }
+
+    // Group 5: Clean-room stdlib-enabling C++23 features (zero fallback stubs).
+    {
+        const std::string stdlibFeaturesSrc = R"(
+#if !__has_builtin(__is_trivial) || !__has_builtin(__is_base_of)
+#error missing type trait builtins
+#endif
+
+struct Base {};
+struct Derived : Base {};
+static_assert(__is_trivial(int), "int is trivial");
+static_assert(__is_trivially_copyable(int), "int is trivially copyable");
+static_assert(__is_base_of(Base, Derived), "Derived inherits Base");
+static_assert(!__is_base_of(Derived, Base), "Base does not inherit Derived");
+
+int pickIntKind(long) { return 3; }
+int pickIntKind(long long) { return 7; }
+
+template <typename T>
+struct Traits;
+
+template <>
+struct Traits<char> {
+    using int_type = int;
+    static constexpr int_type eof() noexcept { return -1; }
+    static constexpr int_type not_eof(int_type c) noexcept {
+        return c == eof() ? int_type(0) : c;
+    }
+};
+
+struct View {
+    int len;
+    constexpr View(int n) : len(n) {}
+};
+
+template <typename C>
+struct MyStrT {
+    static constexpr unsigned long cap = 7UL;
+    C buf[cap + 1UL] = { };
+    C* ptr;
+    unsigned long sz;
+
+    constexpr MyStrT() noexcept : ptr(buf), sz(0UL) {
+        this->ptr = this->buf;
+        this->buf[0] = 'x';
+    }
+    constexpr MyStrT(const C* s) noexcept : ptr(buf), sz(0UL) {
+        this->ptr = this->buf;
+        while (s[this->sz] != 0) {
+            this->buf[this->sz] = s[this->sz];
+            ++this->sz;
+        }
+        this->buf[this->sz] = 0;
+    }
+    constexpr operator View() const noexcept {
+        return View(static_cast<int>(this->sz));
+    }
+    constexpr bool operator==(const MyStrT& other) const noexcept {
+        if (this->sz != other.sz) {
+            return false;
+        }
+        for (unsigned long i = 0UL; i < this->sz; ++i) {
+            if (this->ptr[i] != other.ptr[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+};
+using MyStr = MyStrT<char>;
+
+template <typename T>
+struct Box {
+    static constexpr unsigned long kCap = 3UL;
+    T data[kCap + 1UL] = { };
+    unsigned long count = 0UL;
+    T* cur = nullptr;
+
+    constexpr Box() : cur(data) {}
+    constexpr Box(T v) : cur(data) {
+        this->data[0] = v;
+        this->count = 1UL;
+    }
+    constexpr Box makeCopy() const {
+        return Box(this->data[0]);
+    }
+    template <typename U>
+        requires(!__is_base_of(Base, U))
+    constexpr void assign(U first, U last) {
+        this->count = 0UL;
+        while (first != last) {
+            this->data[this->count] = *first;
+            ++this->count;
+            ++first;
+        }
+    }
+    constexpr void assign(unsigned long n, const T& val) {
+        this->count = n;
+        for (unsigned long i = 0UL; i < n; ++i) {
+            this->data[i] = val;
+        }
+    }
+};
+
+template <typename T>
+constexpr void mySwap(T& a, T& b) {
+    T tmp = static_cast<T&&>(a);
+    a = static_cast<T&&>(b);
+    b = static_cast<T&&>(tmp);
+}
+
+template <typename T>
+constexpr T& myMove(T& x) noexcept {
+    return static_cast<T&>(x);
+}
+
+constexpr int takeRVal(int&& x) {
+    return myMove(x) + 1;
+}
+
+consteval int evalSelfRefPrvalue() {
+    MyStr a("ok");
+    MyStr b = MyStr("ok");
+    View v1(a);
+    View v2 = b;
+    Box<int> bx;
+    int arr[2] = { 4, 5 };
+    bx.assign(arr, arr + 2);
+    return (a == "ok" && a == b) ? (v1.len + v2.len + bx.data[0] + bx.data[1]) : 0;
+}
+
+static_assert(evalSelfRefPrvalue() == 13, "consteval self-ref prvalue failed");
+static_assert(Traits<char>::not_eof(Traits<char>::eof()) == 0, "char_traits not_eof failed");
+
+int main() {
+    int k = pickIntKind(1L) + pickIntKind(1LL);
+    int x = 2;
+    int y = 5;
+    mySwap(x, y);
+    Box<int> b(6);
+    Box<int> c = b.makeCopy();
+    MyStr picked = x > y ? MyStr("abc") : MyStr("de");
+    int tern = static_cast<int>(picked.sz);
+    return k + x + c.data[0] + takeRVal(3) + evalSelfRefPrvalue() + tern;
+}
+)";
+        const auto res = compileHosted(stdlibFeaturesSrc);
+        COMPILER_EXPECT_TRUE(res.success);
+        // k=10, x=5, c.data[0]=6, takeRVal(3)=4, evalSelfRefPrvalue()=13, tern=3 -> 41.
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "stdlib_features"), 41);
+    }
+
+    // Group 6: Templated constructors, polymorphic template overrides, base NSDMIs, and callable members.
+    {
+        const std::string smartPtrPatternsSrc = R"(
+struct PureBase {
+    virtual int req() const = 0;
+};
+
+template <typename T>
+struct PureImpl : PureBase {
+    T val;
+    PureImpl(T v) : val(v) {}
+    int req() const override { return static_cast<int>(this->val); }
+};
+
+static_assert(__is_abstract(PureBase), "PureBase is abstract");
+static_assert(!__is_abstract(PureImpl<int>), "PureImpl<int> is concrete");
+
+struct CtrlBase {
+    int count = 1;
+    virtual int ping() const { return 0; }
+};
+
+template <typename T>
+struct CtrlImpl : CtrlBase {
+    T val;
+    CtrlImpl(T v) : val(v) {}
+    int ping() const override { return this->count + static_cast<int>(this->val); }
+};
+
+struct Adder {
+    int bias;
+    Adder(int b) : bias(b) {}
+    int operator()(int x) const { return this->bias + x; }
+};
+
+struct Holder {
+    Adder fn;
+    Holder(int b) : fn(b) {}
+    int run(int x) const { return this->fn(x); }
+};
+
+template <typename T>
+struct Ptr {
+    T* p = nullptr;
+    Ptr() = default;
+    template <typename Y>
+    Ptr(Y* raw) : p(raw) {}
+    template <typename Y>
+    Ptr(const Ptr<Y>& other) : p(other.p) {}
+    T& operator*() const { return *this->p; }
+};
+
+int main() {
+    CtrlImpl<int> ci(5);
+    CtrlBase* cb = &ci;
+    Holder h(10);
+    int v = 7;
+    Ptr<int> p1(&v);
+    Ptr<int> p2(p1);
+    Ptr<int> p3 = Ptr<int>(&v);
+    return cb->ping() + h.run(3) + *p2 + *p3;
+}
+)";
+        const auto res = compileHosted(smartPtrPatternsSrc);
+        COMPILER_EXPECT_TRUE(res.success);
+        // (1+5) + (10+3) + 7 + 7 = 33.
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "smart_ptr_patterns"), 33);
+    }
+
+    // Group 7: Guaranteed copy elision, non-trivial sret, and struct-prvalue member calls.
+    {
+        const std::string copyElisionSrc = R"(
+struct SelfRef {
+    char buf[16] = { };
+    char* ptr;
+    unsigned long len;
+    unsigned long pad;
+
+    SelfRef(int v) : ptr(buf), len(1UL), pad(0UL) {
+        this->ptr = this->buf;
+        this->buf[0] = static_cast<char>(v);
+    }
+    SelfRef(const SelfRef& other) : ptr(buf), len(other.len), pad(0UL) {
+        this->ptr = this->buf;
+        this->buf[0] = other.ptr[0];
+    }
+    SelfRef(SelfRef&& other) noexcept : ptr(buf), len(other.len), pad(0UL) {
+        this->ptr = this->buf;
+        this->buf[0] = other.ptr[0];
+    }
+    ~SelfRef() {}
+    int first() const { return static_cast<int>(this->ptr[0]); }
+};
+
+struct TempView {
+    int a;
+    int b;
+    TempView(int x, int y) : a(x), b(y) {}
+    int sum() const { return this->a + this->b; }
+};
+
+SelfRef makePrvalue(int v) {
+    return SelfRef(v);
+}
+
+SelfRef makeLocal(int v) {
+    SelfRef r(v);
+    return r;
+}
+
+int main() {
+    SelfRef a = makePrvalue(9);
+    SelfRef b = makeLocal(11);
+    int selfOk = (a.ptr == a.buf && b.ptr == b.buf) ? 10 : 0;
+    return selfOk + a.first() + b.first() + TempView(4, 7).sum();
+}
+)";
+        const auto res = compileHosted(copyElisionSrc);
+        COMPILER_EXPECT_TRUE(res.success);
+        // 10 + 9 + 11 + 11 = 41.
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "copy_elision_sret"), 41);
+    }
+
+    // Group 8: Pointer += scaling, template default args, base-alias lookup, nested template union,
+    // block-local using shadowing, member ref-qualifiers, and ODR pruning of uncalled inline helpers.
+    {
+        const std::string group8Src = R"(
+namespace util {
+template <typename T>
+inline void swap_val(T& a, T& b) {
+    T tmp = a;
+    a = b;
+    b = tmp;
+}
+template <typename T>
+inline T forward_only_helper(T x);
+}
+
+template <typename T>
+T step_add(T x, int delta = 3) {
+    return x + delta;
+}
+
+template <typename T>
+struct OptBase {
+    T val_;
+    OptBase() : val_(0) {}
+    explicit OptBase(T v) : val_(v) {}
+};
+
+template <typename T>
+struct OptDerived : public OptBase<T> {
+    using base = OptBase<T>;
+    OptDerived() : base() {}
+    explicit OptDerived(T v) : base() { this->base::val_ = v; }
+    T read_from(const OptDerived& other) const { return other.base::val_; }
+    void swap(OptDerived& other) {
+        using util::swap_val;
+        swap_val(this->base::val_, other.base::val_);
+    }
+    T unused_call() { return util::forward_only_helper<T>(this->base::val_); }
+};
+
+template <typename T, typename E>
+struct Box {
+    union Store {
+        T val;
+        E err;
+        Store() : val(0) {}
+    };
+    Store s_;
+    bool ok_;
+    explicit Box(T v) : s_(), ok_(true) { this->s_.val = v; }
+    T value() const { return this->s_.val; }
+};
+
+template <typename T>
+struct RefQual {
+    T v_;
+    explicit RefQual(T v) : v_(v) {}
+    T get() & { return this->v_; }
+    T get() const& { return this->v_ + 100; }
+    T get() && { return this->v_ + 5; }
+};
+
+int advance_and_read(int*& p) {
+    p += 2;
+    p -= 1;
+    return *p;
+}
+
+int main() {
+    int arr[4] = { 10, 20, 30, 40 };
+    int* p = arr;
+    int ptrRes = advance_and_read(p);
+
+    int defRes = step_add(4);
+
+    OptDerived<int> a(7);
+    OptDerived<int> b(13);
+    a.swap(b);
+    int baseRes = a.read_from(a) + b.read_from(b);
+
+    Box<int, char> bx(9);
+    int boxRes = bx.value();
+
+    RefQual<int> lq(3);
+    int rqL = lq.get();
+    int rqR = RefQual<int>(2).get();
+
+    // 20 + 7 + 20 + 9 + 3 + 7 = 66.
+    return ptrRes + defRes + baseRes + boxRes + rqL + rqR;
+}
+)";
+        const auto res = compileHosted(group8Src);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "group8_regressions"), 66);
     }
 
     return 0;

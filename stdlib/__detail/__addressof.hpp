@@ -12,7 +12,7 @@
 
 namespace __detail {
 
-#if POSIXCC_STDLIB_HAS_BUILTIN_ADDRESSOF
+#if CENTURION_STDLIB_HAS_BUILTIN_ADDRESSOF
 
 /**
  * @brief Return the address of an object through the compiler intrinsic.

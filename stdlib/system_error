@@ -202,7 +202,7 @@ public:
     /**
      * @brief Reset to zero in the generic category.
      */
-    // [G5-024] posixcc: direct member writes instead of calling assign() here.
+    // [G5-024] Centurion: direct member writes instead of calling assign() here.
     constexpr void clear() noexcept
     {
         __val = 0;
@@ -225,7 +225,7 @@ public:
      * @brief Return the message string for this condition.
      * @return Human-readable message.
      */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     string message() const;
 #else
     string message() const { return string(); }
@@ -339,7 +339,7 @@ public:
     /**
      * @brief Reset to zero in the system category.
      */
-    // [G5-024] posixcc: direct member writes instead of calling assign() here.
+    // [G5-024] Centurion: direct member writes instead of calling assign() here.
     constexpr void clear() noexcept
     {
         __val = 0;
@@ -493,7 +493,7 @@ namespace __detail {
             default:
                 return "Unknown error";
             }
-            return "Unknown error"; // unreachable; satisfies posixcc path analysis
+            return "Unknown error"; // unreachable; satisfies Centurion path analysis
         }
     };
 
@@ -532,17 +532,17 @@ inline const error_category& system_category() noexcept
     return instance;
 }
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 inline string error_condition::message() const { return __cat->message(__val); }
 #endif
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 #endif
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 #endif
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 #endif
 
 /**
@@ -550,7 +550,7 @@ inline string error_condition::message() const { return __cat->message(__val); }
  * error_condition is complete).
  * @return error_condition.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 #endif
 
 /**

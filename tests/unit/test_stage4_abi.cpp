@@ -59,7 +59,7 @@ compiler::CompileResult compileHosted(const std::string& src, compiler::ELFOutpu
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
     const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("posixcc_m41_" + tag + "_" + std::to_string(::getpid()));
+        / ("cc23_m41_" + tag + "_" + std::to_string(::getpid()));
     if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
@@ -473,7 +473,7 @@ int main()
         const auto objRes = compileHosted(tuSrc, compiler::ELFOutputKind::RelocatableObject);
         COMPILER_EXPECT_TRUE(objRes.success);
         const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
-            / ("posixcc_m41_comdat_" + std::to_string(::getpid()) + ".o");
+            / ("cc23_m41_comdat_" + std::to_string(::getpid()) + ".o");
         COMPILER_EXPECT_TRUE(compiler::ELF64Writer::writeToFile(tmpObj.string(), objRes.elfBytes, false));
 
         std::string readelfOut;

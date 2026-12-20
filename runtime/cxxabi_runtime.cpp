@@ -441,7 +441,7 @@ static void* gTerminateHandler = nullptr;
  * @brief Register a compiled translation unit's .eh_frame section.
  * @param ehFrame Base address of the .eh_frame section.
  */
-extern "C" void __posixcc_register_eh_frame(const void* ehFrame)
+extern "C" void __centurion_register_eh_frame(const void* ehFrame)
 {
     if (ehFrame != nullptr && gEhFrameCount < 256U) {
         for (unsigned int i = 0U; i < gEhFrameCount; ++i) {
@@ -925,17 +925,17 @@ extern "C" __cxa_eh_globals* __cxa_get_globals()
     return &gEhGlobals;
 }
 
-extern "C" void __posixcc_set_terminate(void* handler)
+extern "C" void __centurion_set_terminate(void* handler)
 {
     gTerminateHandler = handler;
 }
 
-extern "C" void* __posixcc_get_terminate()
+extern "C" void* __centurion_get_terminate()
 {
     return gTerminateHandler;
 }
 
-extern "C" void __posixcc_terminate()
+extern "C" void __centurion_terminate()
 {
     if (gTerminateHandler != nullptr) {
         void* fn = gTerminateHandler;
@@ -968,19 +968,19 @@ extern "C" void __cxa_throw(void* thrownObj, const void* tinfo, void* dest)
     header->unwindHeader.exception_cleanup = nullptr;
     gEhGlobals.uncaughtExceptions += 1U;
     (void)_Unwind_RaiseException(&header->unwindHeader);
-    __posixcc_terminate();
+    __centurion_terminate();
 }
 
 extern "C" void __cxa_rethrow()
 {
     __cxa_exception* header = gEhGlobals.caughtExceptions;
     if (header == nullptr) {
-        __posixcc_terminate();
+        __centurion_terminate();
     }
     header->handlerCount = -header->handlerCount;
     gEhGlobals.uncaughtExceptions += 1U;
     (void)_Unwind_RaiseException(&header->unwindHeader);
-    __posixcc_terminate();
+    __centurion_terminate();
 }
 
 extern "C" void* __cxa_get_exception_ptr(void* excPtr)
@@ -1066,22 +1066,22 @@ extern "C" const void* __cxa_current_exception_type()
     return header != nullptr ? header->exceptionType : nullptr;
 }
 
-extern "C" void* __posixcc_current_exception_object()
+extern "C" void* __centurion_current_exception_object()
 {
     __cxa_exception* header = gEhGlobals.caughtExceptions;
     return header != nullptr ? static_cast<void*>(header + 1) : nullptr;
 }
 
-extern "C" void __posixcc_rethrow_exception(void* thrownObj)
+extern "C" void __centurion_rethrow_exception(void* thrownObj)
 {
     if (thrownObj == nullptr) {
-        __posixcc_terminate();
+        __centurion_terminate();
     }
     __cxa_exception* header = static_cast<__cxa_exception*>(thrownObj) - 1;
     header->referenceCount += 1UL;
     gEhGlobals.uncaughtExceptions += 1U;
     (void)_Unwind_RaiseException(&header->unwindHeader);
-    __posixcc_terminate();
+    __centurion_terminate();
 }
 
 /**

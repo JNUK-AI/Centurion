@@ -5,7 +5,7 @@
  * Two implementations are selected at preprocessing time:
  * - host compilers (clang++/g++) get the full ISO/IEC 14882:2024 §17.11
  *   implementation with class-type category constants;
- * - posixcc gets the reduced Phase 5.0 implementation, because posixcc cannot
+ * - Centurion gets the reduced Phase 5.0 implementation, because Centurion cannot
  *   parse out-of-line class member definitions or self-type static members
  *   [gaps G5-012/G5-013] and miscompiles the restructured class layout.
  */
@@ -14,9 +14,9 @@
 #include <cstdint>
 #include <version>
 
-#if defined(__POSIXCC__)
+#if defined(__CENTURION__)
 
-// [ISO/IEC 14882:2024 §17.11] Comparisons support header (posixcc path).
+// [ISO/IEC 14882:2024 §17.11] Comparisons support header (Centurion path).
 
 namespace std {
 
@@ -348,9 +348,9 @@ class partial_ordering;
  */
 class strong_ordering {
 public:
-    // [gap G5-013] posixcc cannot declare static members of the enclosing class
+    // [gap G5-013] Centurion cannot declare static members of the enclosing class
     // type; category constants exist only on the host path.
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     static const strong_ordering less; ///< Value indicating strictly less than.
     static const strong_ordering equal; ///< Value indicating exact equality.
     static const strong_ordering equivalent; ///< Alias for strong_ordering::equal.
@@ -498,9 +498,9 @@ private:
  */
 class weak_ordering {
 public:
-    // [gap G5-013] posixcc cannot declare static members of the enclosing class
+    // [gap G5-013] Centurion cannot declare static members of the enclosing class
     // type; category constants exist only on the host path.
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     static const weak_ordering less; ///< Value indicating less than.
     static const weak_ordering equivalent; ///< Value indicating weakly equivalent.
     static const weak_ordering greater; ///< Value indicating greater than.
@@ -659,9 +659,9 @@ public:
     // [ISO/IEC 14882:2024 §17.11.1] Category constants as values of the class
     // type so the compiler builtin <=> can synthesize results. Declared here
     // and defined out-of-line because the class is incomplete inside its body.
-    // [gap G5-013] posixcc cannot declare or define static data members of the
+    // [gap G5-013] Centurion cannot declare or define static data members of the
     // enclosing class type, so the constants exist only on the host path.
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     static const partial_ordering less; ///< Value indicating less than.
     static const partial_ordering equivalent; ///< Value indicating equivalent.
     static const partial_ordering greater; ///< Value indicating greater than.
@@ -822,11 +822,11 @@ private:
     friend class strong_ordering;
 };
 
-// [gap G5-012/G5-013] posixcc cannot parse out-of-line definitions of class
+// [gap G5-012/G5-013] Centurion cannot parse out-of-line definitions of class
 // members (functions or static data), so the category constants are defined
 // out-of-line only on the host path. On both paths, internal detail constants
 // of complete class type are provided for the CPO implementations.
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 // Out-of-line definitions of the category constants [ISO/IEC 14882:2024 §17.11.1].
 inline constexpr partial_ordering partial_ordering::less = partial_ordering(-1);
 inline constexpr partial_ordering partial_ordering::equivalent = partial_ordering(0);
@@ -890,8 +890,8 @@ namespace __detail {
          */
         template <typename T, typename U>
         constexpr auto operator()(T&& t, U&& u) const
-#if defined(__POSIXCC__)
-            // [gap G5-009] posixcc lacks the noexcept(expr) operator.
+#if defined(__CENTURION__)
+            // [gap G5-009] Centurion lacks the noexcept(expr) operator.
             noexcept
 #else
             noexcept(noexcept(static_cast<T&&>(t) <=> static_cast<U&&>(u)))

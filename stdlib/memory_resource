@@ -230,7 +230,7 @@ public:
      */
     ~monotonic_buffer_resource() override
     {
-        // [gap G5-026] posixcc: while-form loop; the two-local form is rejected.
+        // [gap G5-026] Centurion: while-form loop; the two-local form is rejected.
         while (this->chunks_ != nullptr) {
             __chunk* c = static_cast<__chunk*>(this->chunks_);
             this->chunks_ = c->next_;

@@ -57,7 +57,7 @@ compiler::CompileResult compileHosted(
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
     const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("posixcc_m43_" + tag + "_" + std::to_string(::getpid()));
+        / ("cc23_m43_" + tag + "_" + std::to_string(::getpid()));
     if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
@@ -79,9 +79,9 @@ int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 int linkAndRunWithHost(const std::vector<uint8_t>& objBytes, const std::string& tag)
 {
     const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
-        / ("posixcc_m43_" + tag + "_" + std::to_string(::getpid()) + ".o");
+        / ("cc23_m43_" + tag + "_" + std::to_string(::getpid()) + ".o");
     const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("posixcc_m43_" + tag + "_" + std::to_string(::getpid()) + ".out");
+        / ("cc23_m43_" + tag + "_" + std::to_string(::getpid()) + ".out");
     if (!compiler::ELF64Writer::writeToFile(tmpObj.string(), objBytes, false)) {
         return -1;
     }
@@ -444,7 +444,7 @@ int main()
     // 8. Header unit import ("header_unit.hpp").
     {
         const std::filesystem::path hdrDir = std::filesystem::temp_directory_path()
-            / ("posixcc_hu_" + std::to_string(::getpid()));
+            / ("cc23_hu_" + std::to_string(::getpid()));
         std::filesystem::create_directories(hdrDir);
         const std::filesystem::path hdrPath = hdrDir / "hu_math.hpp";
         {

@@ -1,27 +1,27 @@
-package StandardTcbAssumptions {
+package CenturionTcbAssumptions {
     doc /* Explicit Trusted Computing Base (TCB) assumptions outside automated proofs. */
-    private import StandardNormativeRef::*;
+    private import CenturionNormativeRef::*;
 
-    requirement def <'STANDARD-TCB-001'> HostBootstrapToolchainTcb {
+    requirement def <'CENTURION-TCB-001'> HostBootstrapToolchainTcb {
         @NormativeRef {
-            'standard' = "STANDARD-TCB";
+            'standard' = "CENTURION-TCB";
             volume = "Host";
-            clause = "STANDARD-TCB-001";
+            clause = "CENTURION-TCB-001";
             normType = "shall";
         }
         doc /*
          * Host clang++, g++, ld.lld, host OS kernel, and runtime libraries
-         * compile and execute posixcc outside automated proofs.
+         * compile and execute cc23 outside automated proofs.
          */
         assume constraint hostCompilerCorrectness;
         assume constraint hostLinkerAndRuntimeIntegrity;
     }
 
-    requirement def <'STANDARD-TCB-002'> TargetHardwareAndQemuTcb {
+    requirement def <'CENTURION-TCB-002'> TargetHardwareAndQemuTcb {
         @NormativeRef {
-            'standard' = "STANDARD-TCB";
+            'standard' = "CENTURION-TCB";
             volume = "Hardware";
-            clause = "STANDARD-TCB-002";
+            clause = "CENTURION-TCB-002";
             normType = "shall";
         }
         doc /*
@@ -32,11 +32,11 @@ package StandardTcbAssumptions {
         assume constraint qemuEmulationFidelity;
     }
 
-    requirement def <'STANDARD-TCB-003'> ExternalDifferentialOraclesTcb {
+    requirement def <'CENTURION-TCB-003'> ExternalDifferentialOraclesTcb {
         @NormativeRef {
-            'standard' = "STANDARD-TCB";
+            'standard' = "CENTURION-TCB";
             volume = "Oracles";
-            clause = "STANDARD-TCB-003";
+            clause = "CENTURION-TCB-003";
             normType = "shall";
         }
         doc /*
@@ -47,11 +47,11 @@ package StandardTcbAssumptions {
         assume constraint disassemblerAccuracy;
     }
 
-    requirement def <'STANDARD-TCB-004'> NormativeProseTranslationTcb {
+    requirement def <'CENTURION-TCB-004'> NormativeProseTranslationTcb {
         @NormativeRef {
-            'standard' = "STANDARD-TCB";
+            'standard' = "CENTURION-TCB";
             volume = "Specification";
-            clause = "STANDARD-TCB-004";
+            clause = "CENTURION-TCB-004";
             normType = "shall";
         }
         doc /*

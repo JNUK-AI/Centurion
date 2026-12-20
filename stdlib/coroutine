@@ -10,8 +10,8 @@
 
 // [ISO/IEC 14882:2024 §17.12] Coroutine support library header.
 
-#ifdef __POSIXCC__
-extern "C" void __posixcc_coro_call(void* fn_ptr, void* frame_ptr);
+#ifdef __CENTURION__
+extern "C" void __centurion_coro_call(void* fn_ptr, void* frame_ptr);
 #endif
 
 namespace std {
@@ -129,7 +129,7 @@ public:
         if (addr_ == nullptr) {
             return true;
         }
-#ifdef __POSIXCC__
+#ifdef __CENTURION__
         return *reinterpret_cast<void**>(addr_) == nullptr;
 #else
         return __builtin_coro_done(addr_);
@@ -144,10 +144,10 @@ public:
         if (addr_ == nullptr) {
             return;
         }
-#ifdef __POSIXCC__
+#ifdef __CENTURION__
         void* fn = *reinterpret_cast<void**>(addr_);
         if (fn != nullptr) {
-            __posixcc_coro_call(fn, addr_);
+            __centurion_coro_call(fn, addr_);
         }
 #else
         __builtin_coro_resume(addr_);
@@ -170,10 +170,10 @@ public:
         if (addr_ == nullptr) {
             return;
         }
-#ifdef __POSIXCC__
+#ifdef __CENTURION__
         void* fn = *(reinterpret_cast<void**>(addr_) + 1);
         if (fn != nullptr) {
-            __posixcc_coro_call(fn, addr_);
+            __centurion_coro_call(fn, addr_);
         }
 #else
         __builtin_coro_destroy(addr_);
@@ -254,7 +254,7 @@ public:
         if (addr_ == nullptr) {
             return true;
         }
-#ifdef __POSIXCC__
+#ifdef __CENTURION__
         return *reinterpret_cast<void**>(addr_) == nullptr;
 #else
         return __builtin_coro_done(addr_);
@@ -269,10 +269,10 @@ public:
         if (addr_ == nullptr) {
             return;
         }
-#ifdef __POSIXCC__
+#ifdef __CENTURION__
         void* fn = *reinterpret_cast<void**>(addr_);
         if (fn != nullptr) {
-            __posixcc_coro_call(fn, addr_);
+            __centurion_coro_call(fn, addr_);
         }
 #else
         __builtin_coro_resume(addr_);
@@ -295,10 +295,10 @@ public:
         if (addr_ == nullptr) {
             return;
         }
-#ifdef __POSIXCC__
+#ifdef __CENTURION__
         void* fn = *(reinterpret_cast<void**>(addr_) + 1);
         if (fn != nullptr) {
-            __posixcc_coro_call(fn, addr_);
+            __centurion_coro_call(fn, addr_);
         }
 #else
         __builtin_coro_destroy(addr_);
@@ -342,14 +342,14 @@ namespace detail {
 /**
  * @brief No-op callback used as resume and destroy entry points for noop_coroutine.
  */
-inline void __posixcc_noop_coro_fn(void*) noexcept
+inline void __centurion_noop_coro_fn(void*) noexcept
 {
 }
 
 /**
  * @brief Static two-pointer header representing the singleton noop coroutine frame.
  */
-struct __posixcc_noop_frame_t {
+struct __centurion_noop_frame_t {
     void* resume_fn; ///< Resume stub pointer.
     void* destroy_fn; ///< Destroy stub pointer.
 };
@@ -358,9 +358,9 @@ struct __posixcc_noop_frame_t {
  * @brief Return pointer to the static noop coroutine frame singleton.
  * @return Non-null frame pointer whose resume and destroy functions are no-ops.
  */
-inline void* __posixcc_noop_frame_addr() noexcept
+inline void* __centurion_noop_frame_addr() noexcept
 {
-    static __posixcc_noop_frame_t frame { nullptr, nullptr };
+    static __centurion_noop_frame_t frame { nullptr, nullptr };
     return &frame;
 }
 
@@ -376,7 +376,7 @@ public:
      */
     noop_coroutine_handle() noexcept
     {
-        addr_ = detail::__posixcc_noop_frame_addr();
+        addr_ = detail::__centurion_noop_frame_addr();
     }
 
     /**

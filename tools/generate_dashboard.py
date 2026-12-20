@@ -196,7 +196,7 @@ def collect_gcov_metrics(build_cov: pathlib.Path, root: pathlib.Path) -> dict:
     target_dirs = [
         p
         for p in sorted((build_cov / "CMakeFiles").glob("*.dir"))
-        if p.name.startswith("compiler_") or p.name == "posixcc.dir"
+        if p.name.startswith("compiler_") or p.name == "cc23.dir"
     ]
     gcno_files: list[pathlib.Path] = []
     for tdir in target_dirs:
@@ -435,7 +435,7 @@ def build_combined_metrics(
     generated_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
     return {
-        "project": "Sovereign C++23 x86-64 Compiler (posixcc)",
+        "project": "Centurion — Sovereign C++23 x86-64 Compiler (cc23)",
         "target_triple": "x86_64-unknown-victorios",
         "git_sha": git_sha,
         "generated_utc": generated_utc,
@@ -1111,13 +1111,13 @@ document.querySelectorAll('th[data-fsort]').forEach(th => {{
 document.getElementById('fileSearch').addEventListener('input', renderFiles);
 
 const themeBtn = document.getElementById('themeBtn');
-const savedTheme = localStorage.getItem('posixcc_dash_theme');
+const savedTheme = localStorage.getItem('centurion_dash_theme');
 if (savedTheme) document.documentElement.setAttribute('data-theme', savedTheme);
 themeBtn.addEventListener('click', () => {{
   const cur = document.documentElement.getAttribute('data-theme');
   const nxt = cur === 'dark' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', nxt);
-  localStorage.setItem('posixcc_dash_theme', nxt);
+  localStorage.setItem('centurion_dash_theme', nxt);
 }});
 
 let activeConfSuite = null;

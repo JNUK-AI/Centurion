@@ -12,11 +12,11 @@
 
 // [ISO/IEC 14882:2024 §24.7.2] Contiguous non-owning sequence view std::span.
 
-// [gap G5-040] posixcc emits exception-runtime refs for POSIXCC_SPAN_NOEXCEPT functions in freestanding TUs.
-#if defined(__POSIXCC__)
-#define POSIXCC_SPAN_NOEXCEPT
+// [gap G5-040] Centurion emits exception-runtime refs for CENTURION_SPAN_NOEXCEPT functions in freestanding TUs.
+#if defined(__CENTURION__)
+#define CENTURION_SPAN_NOEXCEPT
 #else
-#define POSIXCC_SPAN_NOEXCEPT noexcept
+#define CENTURION_SPAN_NOEXCEPT noexcept
 #endif
 
 namespace std {
@@ -29,7 +29,7 @@ inline constexpr size_t dynamic_extent = 18446744073709551615UL;
  * @tparam T Element type.
  * @tparam Extent Element count, or dynamic_extent for runtime size.
  */
-// [gap G5-037] posixcc cannot use the `dynamic_extent` variable as a default NTTP; use the cast literal.
+// [gap G5-037] Centurion cannot use the `dynamic_extent` variable as a default NTTP; use the cast literal.
 template <typename T, size_t Extent = static_cast<size_t>(-1)>
 class span {
 public:
@@ -44,7 +44,7 @@ public:
     /**
      * @brief Construct an empty span with null data pointer and zero length.
      */
-    constexpr span() POSIXCC_SPAN_NOEXCEPT
+    constexpr span() CENTURION_SPAN_NOEXCEPT
         : data_(nullptr),
           size_(0UL)
     {
@@ -67,7 +67,7 @@ public:
      * @param a C array.
      */
     template <size_t N>
-    constexpr span(T (&a)[N]) POSIXCC_SPAN_NOEXCEPT
+    constexpr span(T (&a)[N]) CENTURION_SPAN_NOEXCEPT
         : data_(a),
           size_(N)
     {
@@ -79,7 +79,7 @@ public:
      * @param a Array.
      */
     template <size_t N>
-    constexpr span(std::array<value_type, N>& a) POSIXCC_SPAN_NOEXCEPT
+    constexpr span(std::array<value_type, N>& a) CENTURION_SPAN_NOEXCEPT
         : data_(a.data()),
           size_(N)
     {
@@ -91,7 +91,7 @@ public:
      * @param a Const array.
      */
     template <size_t N>
-    constexpr span(const std::array<value_type, N>& a) POSIXCC_SPAN_NOEXCEPT
+    constexpr span(const std::array<value_type, N>& a) CENTURION_SPAN_NOEXCEPT
         : data_(a.data()),
           size_(N)
     {
@@ -104,7 +104,7 @@ public:
      * @param other Source span.
      */
     template <typename U, size_t E>
-    constexpr span(const span<U, E>& other) POSIXCC_SPAN_NOEXCEPT
+    constexpr span(const span<U, E>& other) CENTURION_SPAN_NOEXCEPT
         : data_(other.data()),
           size_(other.size())
     {
@@ -114,48 +114,48 @@ public:
      * @brief Return pointer to the first element.
      * @return Data pointer.
      */
-    constexpr T* data() const POSIXCC_SPAN_NOEXCEPT { return data_; }
+    constexpr T* data() const CENTURION_SPAN_NOEXCEPT { return data_; }
     /**
      * @brief Return the element count.
      * @return Size.
      */
-    constexpr size_t size() const POSIXCC_SPAN_NOEXCEPT { return size_; }
+    constexpr size_t size() const CENTURION_SPAN_NOEXCEPT { return size_; }
     /**
      * @brief Return the size in bytes.
      * @return size() * sizeof(T).
      */
-    constexpr size_t size_bytes() const POSIXCC_SPAN_NOEXCEPT { return size_ * sizeof(T); }
+    constexpr size_t size_bytes() const CENTURION_SPAN_NOEXCEPT { return size_ * sizeof(T); }
     /**
      * @brief Whether the span is empty.
      * @return True when size() == 0.
      */
-    constexpr bool empty() const POSIXCC_SPAN_NOEXCEPT { return size_ == 0UL; }
+    constexpr bool empty() const CENTURION_SPAN_NOEXCEPT { return size_ == 0UL; }
     /**
      * @brief Access element at idx.
      * @param idx Index.
      * @return Reference to element.
      */
-    constexpr T& operator[](size_t idx) const POSIXCC_SPAN_NOEXCEPT { return data_[idx]; }
+    constexpr T& operator[](size_t idx) const CENTURION_SPAN_NOEXCEPT { return data_[idx]; }
     /**
      * @brief First element.
      * @return Reference to front element.
      */
-    constexpr T& front() const POSIXCC_SPAN_NOEXCEPT { return data_[0]; }
+    constexpr T& front() const CENTURION_SPAN_NOEXCEPT { return data_[0]; }
     /**
      * @brief Last element.
      * @return Reference to back element.
      */
-    constexpr T& back() const POSIXCC_SPAN_NOEXCEPT { return data_[size_ - 1UL]; }
+    constexpr T& back() const CENTURION_SPAN_NOEXCEPT { return data_[size_ - 1UL]; }
     /**
      * @brief Begin iterator.
      * @return Data pointer.
      */
-    constexpr T* begin() const POSIXCC_SPAN_NOEXCEPT { return data_; }
+    constexpr T* begin() const CENTURION_SPAN_NOEXCEPT { return data_; }
     /**
      * @brief End iterator.
      * @return Data pointer past the end.
      */
-    constexpr T* end() const POSIXCC_SPAN_NOEXCEPT { return data_ + size_; }
+    constexpr T* end() const CENTURION_SPAN_NOEXCEPT { return data_ + size_; }
 
     /**
      * @brief First count elements as a span.
@@ -198,7 +198,7 @@ private:
  * @return Span of const std::byte covering s's bytes.
  */
 template <typename T>
-constexpr span<const std::byte> as_bytes(span<T> s) POSIXCC_SPAN_NOEXCEPT
+constexpr span<const std::byte> as_bytes(span<T> s) CENTURION_SPAN_NOEXCEPT
 {
     return span<const std::byte>(reinterpret_cast<const std::byte*>(s.data()), s.size_bytes());
 }
@@ -210,11 +210,11 @@ constexpr span<const std::byte> as_bytes(span<T> s) POSIXCC_SPAN_NOEXCEPT
  * @return Span of std::byte covering s's bytes.
  */
 template <typename T>
-constexpr span<std::byte> as_writable_bytes(span<T> s) POSIXCC_SPAN_NOEXCEPT
+constexpr span<std::byte> as_writable_bytes(span<T> s) CENTURION_SPAN_NOEXCEPT
 {
     return span<std::byte>(reinterpret_cast<std::byte*>(s.data()), s.size_bytes());
 }
 
 } // namespace std
 
-#undef POSIXCC_SPAN_NOEXCEPT
+#undef CENTURION_SPAN_NOEXCEPT

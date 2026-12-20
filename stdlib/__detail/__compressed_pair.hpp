@@ -19,13 +19,13 @@ namespace __detail {
  */
 template <typename First, typename Second>
 struct compressed_pair {
-    POSIXCC_STDLIB_NO_UNIQUE_ADDRESS First first_; ///< First stored value.
-    POSIXCC_STDLIB_NO_UNIQUE_ADDRESS Second second_; ///< Second stored value.
+    CENTURION_STDLIB_NO_UNIQUE_ADDRESS First first_; ///< First stored value.
+    CENTURION_STDLIB_NO_UNIQUE_ADDRESS Second second_; ///< Second stored value.
 
     /**
      * @brief Default construct both stored values.
      * @note The exception specification is computed implicitly. An explicit
-     *       nested noexcept-specifier is rejected by the posixcc parser [gap G5-003].
+     *       nested noexcept-specifier is rejected by the Centurion parser [gap G5-003].
      */
     constexpr compressed_pair() = default;
 

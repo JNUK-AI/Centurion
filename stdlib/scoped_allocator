@@ -88,7 +88,7 @@ public:
     scoped_allocator_adaptor(Outer outer, Inner... inner)
         : allocs_()
     {
-        // [gap G5-021] posixcc: no pack expansion in a ctor init list.
+        // [gap G5-021] Centurion: no pack expansion in a ctor init list.
         this->allocs_ = tuple<Outer, Inner...>(static_cast<Outer&&>(outer), static_cast<Inner&&>(inner)...);
     }
 

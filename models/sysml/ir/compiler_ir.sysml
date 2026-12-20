@@ -1,4 +1,4 @@
-package StandardCompilerIr {
+package CenturionCompilerIr {
     doc /* Compiler diagnostic, scope, overload, ConstEval, and SSA opcode enumerator constants. */
     private import ScalarValues::*;
 

@@ -21,24 +21,24 @@ int64_t __VERIFIER_nondet_long(void);
 extern "C" void __VERIFIER_assume(int condition);
 extern "C" void __VERIFIER_assert(int condition);
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
+#define CENTURION_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
+#define CENTURION_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
 #elif defined(CPROVER)
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
+#define CENTURION_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
+#define CENTURION_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
 #else
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) \
+#define CENTURION_VERIFY_ASSUME(condition) \
     do {                                  \
         if (!(condition))                 \
             return;                       \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) assert(condition)
+#define CENTURION_VERIFY_ASSERT(condition) assert(condition)
 #endif
 
 /// @brief Verify MIR memory-operand red-zone and RBP frame-depth rules.
@@ -50,17 +50,17 @@ static void verifyMemoryOperandRules()
     const bool disableRedZone = __VERIFIER_nondet_bool();
     const uint32_t frameSizeBytes = __VERIFIER_nondet_uint();
     const int64_t imm = __VERIFIER_nondet_long();
-    STANDARD_VERIFY_ASSUME(imm != (-9223372036854775807LL - 1LL));
+    CENTURION_VERIFY_ASSUME(imm != (-9223372036854775807LL - 1LL));
 
     const bool badRedZone = isMem && isRsp && imm < 0 && disableRedZone;
     const bool badRbpDepth = isMem && isRbp && imm < 0 && ((-imm) > static_cast<int64_t>(frameSizeBytes));
     const bool accepted = !badRedZone && !badRbpDepth;
 
     if (accepted && isMem && isRsp && disableRedZone) {
-        STANDARD_VERIFY_ASSERT(imm >= 0);
+        CENTURION_VERIFY_ASSERT(imm >= 0);
     }
     if (accepted && isMem && isRbp && imm < 0) {
-        STANDARD_VERIFY_ASSERT((-imm) <= static_cast<int64_t>(frameSizeBytes));
+        CENTURION_VERIFY_ASSERT((-imm) <= static_cast<int64_t>(frameSizeBytes));
     }
 }
 
@@ -75,17 +75,17 @@ static void verifyFunctionAndRelocRules()
 
     const bool aligned = (frameSizeBytes % 16U) == 0U;
     const bool relocOk = !(isKernel && isAbs32) && (!isAddTpoff32 || isTpoff32);
-    STANDARD_VERIFY_ASSUME(aligned && relocOk);
+    CENTURION_VERIFY_ASSUME(aligned && relocOk);
 
-    STANDARD_VERIFY_ASSERT((frameSizeBytes & 0xFU) == 0U);
+    CENTURION_VERIFY_ASSERT((frameSizeBytes & 0xFU) == 0U);
     if (isKernel) {
-        STANDARD_VERIFY_ASSERT(!isAbs32);
+        CENTURION_VERIFY_ASSERT(!isAbs32);
     }
     if (isAddTpoff32) {
-        STANDARD_VERIFY_ASSERT(isTpoff32);
+        CENTURION_VERIFY_ASSERT(isTpoff32);
     }
-    STANDARD_VERIFY_ASSERT(static_cast<uint8_t>(compiler::X64Register::RSP) == 4U);
-    STANDARD_VERIFY_ASSERT(static_cast<uint8_t>(compiler::X64Register::RBP) == 5U);
+    CENTURION_VERIFY_ASSERT(static_cast<uint8_t>(compiler::X64Register::RSP) == 4U);
+    CENTURION_VERIFY_ASSERT(static_cast<uint8_t>(compiler::X64Register::RBP) == 5U);
 }
 
 /// @brief Bounded model checking entry point for MIRVerifier invariants.
@@ -94,8 +94,8 @@ int main()
 {
     verifyMemoryOperandRules();
     verifyFunctionAndRelocRules();
-#ifdef STANDARD_BMC_VACUITY_PROBE
-    STANDARD_VERIFY_ASSERT(false);
+#ifdef CENTURION_BMC_VACUITY_PROBE
+    CENTURION_VERIFY_ASSERT(false);
 #endif
     return 0;
 }

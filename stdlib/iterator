@@ -13,8 +13,8 @@
 
 // [ISO/IEC 14882:2024 §25] Iterators library.
 
-#if defined(__POSIXCC__)
-// [gap G5-023] posixcc rejects attributes on template declarations.
+#if defined(__CENTURION__)
+// [gap G5-023] Centurion rejects attributes on template declarations.
 #define __ITER_NODISCARD
 #else
 #define __ITER_NODISCARD [[nodiscard]]
@@ -52,8 +52,8 @@ struct contiguous_iterator_tag : public random_access_iterator_tag {
 
 namespace __detail {
 
-#if defined(__POSIXCC__)
-    // [gap G5-001] posixcc has no __builtin_addressof; plain & is used instead.
+#if defined(__CENTURION__)
+    // [gap G5-001] Centurion has no __builtin_addressof; plain & is used instead.
     template <typename T>
     constexpr T* __addressof(T& r) noexcept
     {
@@ -68,7 +68,7 @@ namespace __detail {
 #endif
 
     // Member detectors for iterator_traits.
-    // [gap G5-007] posixcc cannot read statics inherited from a base, so every
+    // [gap G5-007] Centurion cannot read statics inherited from a base, so every
     // detector also declares a direct value member.
     template <typename T, typename = void>
     struct __mem_diff : false_type {
@@ -210,8 +210,8 @@ struct indirectly_readable_traits<In, enable_if_t<!__detail::__mem_value<In>::va
     using value_type = remove_cv_t<typename In::element_type>; ///< Decayed element type.
 };
 
-#if !defined(__POSIXCC__)
-// [gap G5-010] posixcc rejects array partial specializations at declaration.
+#if !defined(__CENTURION__)
+// [gap G5-010] Centurion rejects array partial specializations at declaration.
 /**
  * @brief Arrays yield their element type.
  * @tparam T Element type.
@@ -253,7 +253,7 @@ namespace ranges {
             template <typename T>
             constexpr decltype(auto) operator()(T&& t) const
             {
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
                 // The unqualified call finds only ADL hooks: no __iter_move is
                 // declared in any enclosing scope of this sovereign header.
                 if constexpr (requires { __iter_move(static_cast<T&&>(t)); }) {
@@ -282,7 +282,7 @@ namespace ranges {
             template <typename T, typename U>
             constexpr void operator()(T&& a, U&& b) const
             {
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
                 if constexpr (requires { __iter_swap(static_cast<T&&>(a), static_cast<U&&>(b)); }) {
                     __iter_swap(static_cast<T&&>(a), static_cast<U&&>(b));
                 } else
@@ -332,9 +332,9 @@ using iter_value_t = typename indirectly_readable_traits<remove_cvref_t<In>>::va
 template <typename In>
 using iter_const_reference_t = common_reference_t<const iter_value_t<In>&, iter_reference_t<const In>>;
 
-#if defined(__POSIXCC__)
-// [gap G5-016] posixcc cannot call the inline constexpr CPO through qualified
-// syntax, so the posixcc path calls the CPO type directly.
+#if defined(__CENTURION__)
+// [gap G5-016] Centurion cannot call the inline constexpr CPO through qualified
+// syntax, so the Centurion path calls the CPO type directly.
 /**
  * @brief Rvalue reference type produced by ranges::iter_move.
  * @tparam In Iterator type.
@@ -408,9 +408,9 @@ namespace __detail {
 
 namespace __detail {
 
-    // [gap G5-023] posixcc reports enable_if-tagged partial specializations of
+    // [gap G5-023] Centurion reports enable_if-tagged partial specializations of
     // iterator_traits as ambiguous, so the selection uses bool non-type
-    // parameters (which posixcc resolves correctly) instead.
+    // parameters (which Centurion resolves correctly) instead.
 
     /**
      * @brief Empty fallback: no iterator member types at all.
@@ -488,7 +488,7 @@ struct iterator_traits : __detail::__itraits_pick<Iter> {
  * @brief Iterator traits specialization for mutable raw pointers T*.
  * @tparam T Pointed element type.
  */
-// [gap G5-023] posixcc matches both T* and const T* specializations for any
+// [gap G5-023] Centurion matches both T* and const T* specializations for any
 // pointer, so a single spec handles cv through the pointed type.
 /**
  * @brief Iterator traits specialization for raw pointers T* (any cv).
@@ -957,7 +957,7 @@ public:
     }
 
     constexpr bool operator==(const reverse_iterator& rhs) const { return __current == rhs.__current; }
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     constexpr auto operator<=>(const reverse_iterator& rhs) const { return rhs.__current <=> __current; }
 #endif
 };
@@ -1233,7 +1233,7 @@ public:
     }
 
     constexpr bool operator==(const counted_iterator& rhs) const { return __count == rhs.__count; }
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     constexpr auto operator<=>(const counted_iterator& rhs) const { return __count <=> rhs.__count; }
 #endif
 };
@@ -1450,7 +1450,7 @@ public:
     }
 
     constexpr bool operator==(const basic_const_iterator& rhs) const { return __current == rhs.__current; }
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     constexpr auto operator<=>(const basic_const_iterator& rhs) const { return __current <=> rhs.__current; }
 #endif
 };
@@ -1922,8 +1922,8 @@ constexpr auto end(const C& c) -> decltype(c.end())
     return c.end();
 }
 
-#if !defined(__POSIXCC__)
-// [gap G5-010] posixcc mis-selects reference-to-array function overloads.
+#if !defined(__CENTURION__)
+// [gap G5-010] Centurion mis-selects reference-to-array function overloads.
 template <typename T, size_t N>
 constexpr T* begin(T (&a)[N]) noexcept
 {
@@ -1965,7 +1965,7 @@ __ITER_NODISCARD constexpr auto size(const C& c)
  * @param a Array reference.
  * @return Element count.
  */
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 template <typename T, size_t N>
 constexpr size_t size(const T (&)[N]) noexcept
 {
@@ -1985,7 +1985,7 @@ __ITER_NODISCARD constexpr ptrdiff_t ssize(const C& c)
     return static_cast<ptrdiff_t>(c.size());
 }
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 template <typename T, size_t N>
 constexpr ptrdiff_t ssize(const T (&)[N]) noexcept
 {
@@ -2005,7 +2005,7 @@ __ITER_NODISCARD constexpr bool empty(const C& c)
     return c.empty();
 }
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 template <typename T, size_t N>
 constexpr bool empty(const T (&)[N]) noexcept
 {
@@ -2031,7 +2031,7 @@ __ITER_NODISCARD constexpr auto data(const C& c)
     return c.data();
 }
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 template <typename T, size_t N>
 constexpr T* data(T (&a)[N]) noexcept
 {
@@ -2058,7 +2058,7 @@ namespace ranges {
         return std::size(r);
     }
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     template <typename T, size_t N>
     constexpr size_t size(const T (&a)[N]) noexcept
     {

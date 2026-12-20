@@ -11,27 +11,27 @@
 
 // [ISO/IEC 14882:2024 §17.3.5] numeric_limits class template.
 
-#if !defined(__POSIXCC__)
-// [gap G5-004] posixcc lacks the huge_val/nan builtins; the posixcc path uses 0.
-#define __POSIXCC_INFINITY(T) __builtin_huge_val()
-#define __POSIXCC_QUIET_NAN(T) __builtin_nan("")
-#define __POSIXCC_SIGNALING_NAN(T) __builtin_nans("")
+#if !defined(__CENTURION__)
+// [gap G5-004] Centurion lacks the huge_val/nan builtins; the Centurion path uses 0.
+#define __CENTURION_INFINITY(T) __builtin_huge_val()
+#define __CENTURION_QUIET_NAN(T) __builtin_nan("")
+#define __CENTURION_SIGNALING_NAN(T) __builtin_nans("")
 #else
-#define __POSIXCC_INFINITY(T) T(0)
-#define __POSIXCC_QUIET_NAN(T) T(0)
-#define __POSIXCC_SIGNALING_NAN(T) T(0)
+#define __CENTURION_INFINITY(T) T(0)
+#define __CENTURION_QUIET_NAN(T) T(0)
+#define __CENTURION_SIGNALING_NAN(T) T(0)
 #endif
 
-#if !defined(__POSIXCC_WCHAR_MAX)
+#if !defined(__CENTURION_WCHAR_MAX)
 #if defined(__WCHAR_MAX__)
-#define __POSIXCC_WCHAR_MAX __WCHAR_MAX__
+#define __CENTURION_WCHAR_MAX __WCHAR_MAX__
 #else
-#define __POSIXCC_WCHAR_MAX 2147483647
+#define __CENTURION_WCHAR_MAX 2147483647
 #endif
 #if defined(__WCHAR_MIN__)
-#define __POSIXCC_WCHAR_MIN __WCHAR_MIN__
+#define __CENTURION_WCHAR_MIN __WCHAR_MIN__
 #else
-#define __POSIXCC_WCHAR_MIN (-2147483647 - 1)
+#define __CENTURION_WCHAR_MIN (-2147483647 - 1)
 #endif
 #endif
 
@@ -97,7 +97,7 @@ struct numeric_limits {
     static constexpr T denorm_min() noexcept { return T(); } ///< Default value.
 };
 
-// [gap G5-007] posixcc cannot read static members inherited from a base class,
+// [gap G5-007] Centurion cannot read static members inherited from a base class,
 // so each specialization stamps the full member set directly via these macros.
 /**
  * @brief Stamp a full integer numeric_limits specialization.
@@ -108,7 +108,7 @@ struct numeric_limits {
  * @param DIGITS10 Radix-10 digits.
  * @param SIGNED Signedness flag.
  */
-#define __POSIXCC_INT_LIMITS(T, MINV, MAXV, DIGITS, DIGITS10, SIGNED)             \
+#define __CENTURION_INT_LIMITS(T, MINV, MAXV, DIGITS, DIGITS10, SIGNED)             \
     template <>                                                                   \
     struct numeric_limits<T> {                                                    \
         static constexpr bool is_specialized = true;                              \
@@ -147,7 +147,7 @@ struct numeric_limits {
 /**
  * @brief Stamp a full floating-point numeric_limits specialization.
  */
-#define __POSIXCC_FLOAT_LIMITS(T, DIGITS, DIGITS10, MAXD10, MINV, LOWV, MAXV, EPS, MINEXP, MINEXP10, MAXEXP, MAXEXP10) \
+#define __CENTURION_FLOAT_LIMITS(T, DIGITS, DIGITS10, MAXD10, MINV, LOWV, MAXV, EPS, MINEXP, MINEXP10, MAXEXP, MAXEXP10) \
     template <>                                                                                                        \
     struct numeric_limits<T> {                                                                                         \
         static constexpr bool is_specialized = true;                                                                   \
@@ -178,37 +178,37 @@ struct numeric_limits {
         static constexpr T epsilon() noexcept { return EPS; }                                                          \
         static constexpr T round_error() noexcept { return static_cast<T>(0.5L); }                                     \
         static constexpr T denorm_min() noexcept { return MINV * EPS; }                                                \
-        static constexpr T infinity() noexcept { return __POSIXCC_INFINITY(T); }                                       \
-        static constexpr T quiet_NaN() noexcept { return __POSIXCC_QUIET_NAN(T); }                                     \
-        static constexpr T signaling_NaN() noexcept { return __POSIXCC_SIGNALING_NAN(T); }                             \
+        static constexpr T infinity() noexcept { return __CENTURION_INFINITY(T); }                                       \
+        static constexpr T quiet_NaN() noexcept { return __CENTURION_QUIET_NAN(T); }                                     \
+        static constexpr T signaling_NaN() noexcept { return __CENTURION_SIGNALING_NAN(T); }                             \
     };
 
-__POSIXCC_INT_LIMITS(bool, false, true, 1, 0, false)
-__POSIXCC_INT_LIMITS(char, CHAR_MIN, CHAR_MAX, 7, 2, true)
-__POSIXCC_INT_LIMITS(signed char, SCHAR_MIN, SCHAR_MAX, 7, 2, true)
-__POSIXCC_INT_LIMITS(unsigned char, 0, UCHAR_MAX, 8, 2, false)
-__POSIXCC_INT_LIMITS(wchar_t, __POSIXCC_WCHAR_MIN, __POSIXCC_WCHAR_MAX, 31, 9, true)
-__POSIXCC_INT_LIMITS(char8_t, 0, UCHAR_MAX, 8, 2, false)
-__POSIXCC_INT_LIMITS(char16_t, 0, 65535, 16, 4, false)
-__POSIXCC_INT_LIMITS(char32_t, 0, 4294967295u, 32, 9, false)
-__POSIXCC_INT_LIMITS(short, SHRT_MIN, SHRT_MAX, 15, 4, true)
-__POSIXCC_INT_LIMITS(unsigned short, 0, USHRT_MAX, 16, 4, false)
-__POSIXCC_INT_LIMITS(int, INT_MIN, INT_MAX, 31, 9, true)
-__POSIXCC_INT_LIMITS(unsigned int, 0u, UINT_MAX, 32, 9, false)
-__POSIXCC_INT_LIMITS(long, LONG_MIN, LONG_MAX, 63, 18, true)
-__POSIXCC_INT_LIMITS(unsigned long, 0ul, ULONG_MAX, 64, 19, false)
-__POSIXCC_INT_LIMITS(long long, LLONG_MIN, LLONG_MAX, 63, 18, true)
-__POSIXCC_INT_LIMITS(unsigned long long, 0ull, ULLONG_MAX, 64, 19, false)
-__POSIXCC_FLOAT_LIMITS(float, FLT_MANT_DIG, FLT_DIG, FLT_DECIMAL_DIG, FLT_MIN, -FLT_MAX, FLT_MAX, FLT_EPSILON, FLT_MIN_EXP, FLT_MIN_10_EXP, FLT_MAX_EXP, FLT_MAX_10_EXP)
-__POSIXCC_FLOAT_LIMITS(double, DBL_MANT_DIG, DBL_DIG, DBL_DECIMAL_DIG, DBL_MIN, -DBL_MAX, DBL_MAX, DBL_EPSILON, DBL_MIN_EXP, DBL_MIN_10_EXP, DBL_MAX_EXP, DBL_MAX_10_EXP)
-__POSIXCC_FLOAT_LIMITS(long double, LDBL_MANT_DIG, LDBL_DIG, LDBL_DECIMAL_DIG, LDBL_MIN, -LDBL_MAX, LDBL_MAX, LDBL_EPSILON, LDBL_MIN_EXP, LDBL_MIN_10_EXP, LDBL_MAX_EXP, LDBL_MAX_10_EXP)
+__CENTURION_INT_LIMITS(bool, false, true, 1, 0, false)
+__CENTURION_INT_LIMITS(char, CHAR_MIN, CHAR_MAX, 7, 2, true)
+__CENTURION_INT_LIMITS(signed char, SCHAR_MIN, SCHAR_MAX, 7, 2, true)
+__CENTURION_INT_LIMITS(unsigned char, 0, UCHAR_MAX, 8, 2, false)
+__CENTURION_INT_LIMITS(wchar_t, __CENTURION_WCHAR_MIN, __CENTURION_WCHAR_MAX, 31, 9, true)
+__CENTURION_INT_LIMITS(char8_t, 0, UCHAR_MAX, 8, 2, false)
+__CENTURION_INT_LIMITS(char16_t, 0, 65535, 16, 4, false)
+__CENTURION_INT_LIMITS(char32_t, 0, 4294967295u, 32, 9, false)
+__CENTURION_INT_LIMITS(short, SHRT_MIN, SHRT_MAX, 15, 4, true)
+__CENTURION_INT_LIMITS(unsigned short, 0, USHRT_MAX, 16, 4, false)
+__CENTURION_INT_LIMITS(int, INT_MIN, INT_MAX, 31, 9, true)
+__CENTURION_INT_LIMITS(unsigned int, 0u, UINT_MAX, 32, 9, false)
+__CENTURION_INT_LIMITS(long, LONG_MIN, LONG_MAX, 63, 18, true)
+__CENTURION_INT_LIMITS(unsigned long, 0ul, ULONG_MAX, 64, 19, false)
+__CENTURION_INT_LIMITS(long long, LLONG_MIN, LLONG_MAX, 63, 18, true)
+__CENTURION_INT_LIMITS(unsigned long long, 0ull, ULLONG_MAX, 64, 19, false)
+__CENTURION_FLOAT_LIMITS(float, FLT_MANT_DIG, FLT_DIG, FLT_DECIMAL_DIG, FLT_MIN, -FLT_MAX, FLT_MAX, FLT_EPSILON, FLT_MIN_EXP, FLT_MIN_10_EXP, FLT_MAX_EXP, FLT_MAX_10_EXP)
+__CENTURION_FLOAT_LIMITS(double, DBL_MANT_DIG, DBL_DIG, DBL_DECIMAL_DIG, DBL_MIN, -DBL_MAX, DBL_MAX, DBL_EPSILON, DBL_MIN_EXP, DBL_MIN_10_EXP, DBL_MAX_EXP, DBL_MAX_10_EXP)
+__CENTURION_FLOAT_LIMITS(long double, LDBL_MANT_DIG, LDBL_DIG, LDBL_DECIMAL_DIG, LDBL_MIN, -LDBL_MAX, LDBL_MAX, LDBL_EPSILON, LDBL_MIN_EXP, LDBL_MIN_10_EXP, LDBL_MAX_EXP, LDBL_MAX_10_EXP)
 
-#undef __POSIXCC_INT_LIMITS
-#undef __POSIXCC_FLOAT_LIMITS
-#undef __POSIXCC_INFINITY
-#undef __POSIXCC_QUIET_NAN
-#undef __POSIXCC_SIGNALING_NAN
-#undef __POSIXCC_WCHAR_MAX
-#undef __POSIXCC_WCHAR_MIN
+#undef __CENTURION_INT_LIMITS
+#undef __CENTURION_FLOAT_LIMITS
+#undef __CENTURION_INFINITY
+#undef __CENTURION_QUIET_NAN
+#undef __CENTURION_SIGNALING_NAN
+#undef __CENTURION_WCHAR_MAX
+#undef __CENTURION_WCHAR_MIN
 
 } // namespace std

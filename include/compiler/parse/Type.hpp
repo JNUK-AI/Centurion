@@ -194,6 +194,7 @@ enum class BaseTypeKind {
  */
 struct Type {
     BaseTypeKind base { BaseTypeKind::Int32 }; ///< Fundamental base type kind.
+    bool isLongLong { false }; ///< True specifically for long long and unsigned long long.
     uint8_t pointerDepth { 0 }; ///< Indirection depth (0 for value, >=1 for pointer).
     bool isReference { false }; ///< True for reference types T& or T&&.
     bool isRvalueRef { false }; ///< True specifically for rvalue reference T&&.
@@ -208,6 +209,7 @@ struct Type {
     bool isPackExpansion { false }; ///< True when type pattern expands a parameter pack.
     uint64_t arrayLength { 0 }; ///< Non-zero fixed array element count.
     std::string arrayLengthParam; ///< Optional non-type template parameter name for array length.
+    Expr* arrayLengthExpr { nullptr }; ///< Optional unevaluated constant-expression array bound.
     Expr* nonTypeExpr { nullptr }; ///< Optional non-type template argument expression AST node.
     bool hasConstVal { false }; ///< True when carrying a constant integer non-type template argument.
     int64_t constVal { 0 }; ///< Constant integer value for non-type template arguments.
@@ -404,7 +406,7 @@ struct Type {
      */
     bool operator==(const Type& other) const
     {
-        return base == other.base && pointerDepth == other.pointerDepth && isReference == other.isReference
+        return base == other.base && isLongLong == other.isLongLong && pointerDepth == other.pointerDepth && isReference == other.isReference
             && isRvalueRef == other.isRvalueRef && isConst == other.isConst && isVolatile == other.isVolatile
             && isPointeeConst == other.isPointeeConst && isPointeeVolatile == other.isPointeeVolatile
             && structName == other.structName && memberTypeName == other.memberTypeName

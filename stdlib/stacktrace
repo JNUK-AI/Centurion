@@ -124,12 +124,12 @@ public:
         constexpr size_t max_depth = 64;
         Alloc a = alloc;
         __data = a.allocate(max_depth);
-        // [G5-024] posixcc: capture inlined in the member body; qualified
+        // [G5-024] Centurion: capture inlined in the member body; qualified
         // helper calls from member bodies are unreliable in the current parser.
         __size = 0;
         if (max_depth != 0) {
-#if !defined(__POSIXCC__)
-            // [gap G5-004] posixcc lacks the frame builtins; reduced path captures none.
+#if !defined(__CENTURION__)
+            // [gap G5-004] Centurion lacks the frame builtins; reduced path captures none.
             __data[0] = stacktrace_entry(reinterpret_cast<uintptr_t>(__builtin_return_address(0)));
             __size = 1;
 #else
@@ -148,7 +148,7 @@ public:
     static basic_stacktrace current() { return basic_stacktrace(Alloc()); }
     static basic_stacktrace current(size_t skip)
     {
-        // [G5-024] posixcc: no sibling member call (no complete-class context).
+        // [G5-024] Centurion: no sibling member call (no complete-class context).
         (void)skip;
         return basic_stacktrace(Alloc());
     }
@@ -196,10 +196,10 @@ using stacktrace = basic_stacktrace<allocator<stacktrace_entry>>;
 inline string to_string(const stacktrace& st)
 {
     static const char hex[] = "0123456789abcdef";
-    // [G5-024] posixcc: subscript via pointer, not array decay.
+    // [G5-024] Centurion: subscript via pointer, not array decay.
     const char* hexp = hex;
     string r;
-    // [G5-024] posixcc: index loop over begin() pointer instead of range-for.
+    // [G5-024] Centurion: index loop over begin() pointer instead of range-for.
     const stacktrace_entry* p = st.begin();
     for (size_t i = 0; i < st.size(); ++i) {
         uintptr_t a = p[i].native_handle();
@@ -226,7 +226,7 @@ struct hash<basic_stacktrace<Alloc>> {
     size_t operator()(const basic_stacktrace<Alloc>& st) const noexcept
     {
         size_t h = 14695981039346656037ull;
-        // [G5-024] posixcc: index loop over begin() pointer instead of range-for.
+        // [G5-024] Centurion: index loop over begin() pointer instead of range-for.
         const stacktrace_entry* p = st.begin();
         for (size_t i = 0; i < st.size(); ++i) {
             size_t eh = p[i].hash_code();

@@ -11,7 +11,7 @@
 #include <utility>
 #include <version>
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 #include <compare>
 #endif
 
@@ -601,7 +601,7 @@ public:
         return !this->has_value_;
     }
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     /**
      * @brief Three-way compare two optional objects.
      * @param rhs Right-hand optional.
@@ -706,7 +706,7 @@ constexpr void swap(optional<T>& lhs, optional<T>& rhs) noexcept(is_nothrow_swap
     lhs.swap(rhs);
 }
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
 /**
  * @brief Hash functor for optional objects.
  * @tparam T Contained value type.

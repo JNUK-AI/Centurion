@@ -42,7 +42,7 @@ SPLIT_FILE_MODULE_RUN_RE = re.compile(
 )
 DIAG_LINE_RE = re.compile(r"^([^:\n]+):(\d+):(\d+):\s*(.+)$")
 
-POSIXCC_SYNTAX_TEMPLATES = (
+CC23_SYNTAX_TEMPLATES = (
     "Input contains an unexpected character.",
     "Block comment has no closing delimiter.",
     "Parser requires the expected token.",
@@ -77,7 +77,7 @@ class TestSpec:
     bucket: str
     path: pathlib.Path
     kind: str  # positive_compile | positive_run | negative | skip
-    mode: str  # posixcc | host-header-audit
+    mode: str  # cc23 | host-header-audit
     expected_error_lines: tuple[int, ...] = ()
     allows_syntax_error: bool = False
     allows_any_line: bool = False
@@ -235,7 +235,7 @@ def parse_clang_test(
     path: pathlib.Path,
     test_id: str = "",
     bucket: str = "",
-    mode: str = "posixcc",
+    mode: str = "cc23",
 ) -> TestSpec:
     """Classify a Clang CXX test file from its lit/verify directives."""
     tid = test_id or f"clang-cxx::{path.name}"
@@ -308,7 +308,7 @@ def parse_gcc_test(
     path: pathlib.Path,
     test_id: str = "",
     bucket: str = "",
-    mode: str = "posixcc",
+    mode: str = "cc23",
 ) -> TestSpec:
     """Classify a GCC g++.dg test file from its DejaGnu directives."""
     tid = test_id or f"gcc-cpp23::{path.name}"
@@ -362,7 +362,7 @@ def parse_libcxx_test(
     path: pathlib.Path,
     test_id: str = "",
     bucket: str = "",
-    mode: str = "posixcc",
+    mode: str = "cc23",
 ) -> TestSpec:
     """Classify a libc++ test file from its filename convention and lit headers."""
     suite_name = f"libcxx-stdlib[{mode}]"
@@ -553,8 +553,8 @@ def map_libcxx_header_bucket(
     return None
 
 
-def _is_posixcc_syntax_diag(msg: str) -> bool:
-    return any(msg.startswith(tmpl) for tmpl in POSIXCC_SYNTAX_TEMPLATES)
+def _is_cc23_syntax_diag(msg: str) -> bool:
+    return any(msg.startswith(tmpl) for tmpl in CC23_SYNTAX_TEMPLATES)
 
 
 def _parse_stderr_diags(stderr_text: str) -> list[tuple[str, int, str]]:
@@ -597,8 +597,8 @@ def classify_process_result(
         if compile_rc == 1:
             if stderr_text.strip():
                 diags = _parse_stderr_diags(stderr_text)
-                if spec.mode == "posixcc" and not spec.allows_syntax_error:
-                    if diags and all(_is_posixcc_syntax_diag(msg) for _, _, msg in diags):
+                if spec.mode == "cc23" and not spec.allows_syntax_error:
+                    if diags and all(_is_cc23_syntax_diag(msg) for _, _, msg in diags):
                         return Outcome(
                             "FAIL",
                             crash=False,
@@ -619,7 +619,7 @@ def classify_process_result(
                     valid_hit = False
                     for _, ln, msg in matched_diags:
                         if any(abs(ln - exp) <= 1 for exp in spec.expected_error_lines):
-                            if spec.mode == "posixcc" and not spec.allows_syntax_error and _is_posixcc_syntax_diag(msg):
+                            if spec.mode == "cc23" and not spec.allows_syntax_error and _is_cc23_syntax_diag(msg):
                                 continue
                             valid_hit = True
                             break
@@ -654,7 +654,7 @@ def classify_process_result(
 
 def execute_single_test(
     spec: TestSpec,
-    posixcc: pathlib.Path,
+    cc23: pathlib.Path,
     host_cxx: pathlib.Path,
     stdlib_dir: pathlib.Path,
     cache_dir: pathlib.Path,
@@ -666,7 +666,7 @@ def execute_single_test(
 
     libcxx_support = cache_dir / "llvm-project" / "libcxx" / "test" / "support"
 
-    with tempfile.TemporaryDirectory(prefix="posixcc_conf_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="cc23_conf_") as tmp:
         tmp_dir = pathlib.Path(tmp)
         is_compile_only = spec.kind in {"positive_compile", "negative"}
         out_path = tmp_dir / ("out.o" if is_compile_only else "out.exe")
@@ -728,7 +728,7 @@ def execute_single_test(
             cmd.extend([str(source_path), "-o", str(out_path)])
         else:
             cmd = [
-                str(posixcc),
+                str(cc23),
                 "--mode=hosted",
                 "--target=x86_64-unknown-linux-gnu",
                 "-std=c++23",
@@ -820,7 +820,7 @@ def discover_tests(
                     continue
                 rel = path.relative_to(cxx_root).as_posix()
                 bucket = rel.split("/")[0] if "/" in rel else "root"
-                accept_spec(parse_clang_test(path, test_id=f"clang-cxx::{rel}", bucket=bucket, mode="posixcc"))
+                accept_spec(parse_clang_test(path, test_id=f"clang-cxx::{rel}", bucket=bucket, mode="cc23"))
 
     if "gcc-cpp23" in suites:
         dg_root = cache_dir / "gcc" / "gcc" / "testsuite" / "g++.dg"
@@ -833,12 +833,12 @@ def discover_tests(
                     if not path.is_file() or path.suffix not in CPP_SOURCE_SUFFIXES:
                         continue
                     rel = path.relative_to(dg_root).as_posix()
-                    accept_spec(parse_gcc_test(path, test_id=f"gcc-cpp23::{rel}", bucket=subdir, mode="posixcc"))
+                    accept_spec(parse_gcc_test(path, test_id=f"gcc-cpp23::{rel}", bucket=subdir, mode="cc23"))
 
     if "libcxx-stdlib" in suites:
         std_root = cache_dir / "llvm-project" / "libcxx" / "test" / "std"
         if std_root.exists():
-            modes = ["host-header-audit", "posixcc"] if libcxx_mode == "both" else [libcxx_mode]
+            modes = ["host-header-audit", "cc23"] if libcxx_mode == "both" else [libcxx_mode]
             for path in sorted(std_root.rglob("*.cpp")):
                 if not path.is_file():
                     continue
@@ -875,7 +875,7 @@ def parse_suites_arg(raw: str) -> set[str]:
 def build_report(
     results: list[TestResult],
     baseline_passing: dict[str, set[str]],
-    posixcc: pathlib.Path,
+    cc23: pathlib.Path,
     cache_dir: pathlib.Path,
     root: pathlib.Path,
 ) -> dict:
@@ -1031,7 +1031,7 @@ def build_report(
 
     return {
         "generated_utc": generated_utc,
-        "posixcc": str(posixcc),
+        "cc23": str(cc23),
         "git_sha": git_sha,
         "manifest": manifest,
         "totals": totals,
@@ -1050,7 +1050,7 @@ def render_markdown(report: dict) -> str:
         "",
         f"- **Generated (UTC):** {report['generated_utc']}",
         f"- **Git SHA:** `{report['git_sha']}`",
-        f"- **Compiler:** `{report['posixcc']}`",
+        f"- **Compiler:** `{report['cc23']}`",
         f"- **Overall Evaluated:** {t['passed']} / {t['evaluated']} ({t['pass_pct']:.2f}%) | Positive Pass: {t['positive_passed']} / {t['positive_evaluated']} ({t['positive_pass_pct']:.2f}%) | Negative Pass: {t['negative_passed']} / {t['negative_evaluated']} ({t['negative_pass_pct']:.2f}%) | XFAIL: {t['xfail']} | Regressions: {t['regressions']} | Crashes: {t['crashes']} | Skipped: {t['skipped']}",
         "",
         "## Suite Summary",
@@ -1137,13 +1137,13 @@ def save_baseline(path: pathlib.Path, results: list[TestResult], cache_dir: path
 def main() -> int:
     """Parse CLI arguments, execute conformance suites, and emit scorecards."""
     parser = argparse.ArgumentParser(description="Run Layer 1 + Layer 2 C++23 conformance suites")
-    parser.add_argument("--posixcc", default="build/posixcc", help="Path to posixcc compiler binary")
+    parser.add_argument("--cc23", default="build/cc23", help="Path to cc23 compiler binary")
     parser.add_argument("--cache-dir", default=".conformance-cache", help="External suite cache directory")
     parser.add_argument("--stdlib-dir", default="stdlib", help="Sovereign C++23 stdlib header directory")
     parser.add_argument("--suites", default="all", help="Comma-separated: clang-cxx,gcc-cpp23,libcxx-stdlib or all")
     parser.add_argument("--gcc-subdirs", default="cpp23", help="Comma-separated subdirs under g++.dg/")
     parser.add_argument("--all-gcc-subdirs", action="store_true", help="Evaluate all fetched GCC subdirs (cpp23,cpp2a,cpp2b,concepts,coroutines)")
-    parser.add_argument("--libcxx-mode", default="both", choices=["posixcc", "host-header-audit", "both"], help="libc++ evaluation mode")
+    parser.add_argument("--libcxx-mode", default="both", choices=["cc23", "host-header-audit", "both"], help="libc++ evaluation mode")
     parser.add_argument("--host-cxx", default="/usr/bin/clang++", help="Host C++ compiler for header audit")
     parser.add_argument("--baseline", default="tests/conformance/baseline.json", help="Baseline passing test manifest")
     parser.add_argument("--update-baseline", action="store_true", help="Overwrite baseline with current passing tests")
@@ -1162,7 +1162,7 @@ def main() -> int:
         p = pathlib.Path(raw)
         return p if p.is_absolute() else (root / p).resolve()
 
-    posixcc = resolve_path(args.posixcc)
+    cc23 = resolve_path(args.cc23)
     cache_dir = resolve_path(args.cache_dir)
     stdlib_dir = resolve_path(args.stdlib_dir)
     host_cxx = pathlib.Path(args.host_cxx)
@@ -1170,8 +1170,8 @@ def main() -> int:
     out_json = resolve_path(args.out_json)
     out_md = resolve_path(args.out_md)
 
-    if not posixcc.exists():
-        print(f"Error: posixcc binary not found at {posixcc}", file=sys.stderr)
+    if not cc23.exists():
+        print(f"Error: cc23 binary not found at {cc23}", file=sys.stderr)
         return 2
 
     try:
@@ -1208,7 +1208,7 @@ def main() -> int:
     exec_results: list[TestResult] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         futures = [
-            pool.submit(execute_single_test, spec, posixcc, host_cxx, stdlib_dir, cache_dir, args.timeout)
+            pool.submit(execute_single_test, spec, cc23, host_cxx, stdlib_dir, cache_dir, args.timeout)
             for spec in active_specs
         ]
         for fut in concurrent.futures.as_completed(futures):
@@ -1223,7 +1223,7 @@ def main() -> int:
     else:
         baseline_passing = load_baseline(baseline_path)
 
-    report = build_report(all_results, baseline_passing, posixcc, cache_dir, root)
+    report = build_report(all_results, baseline_passing, cc23, cache_dir, root)
 
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

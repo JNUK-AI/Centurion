@@ -1,7 +1,7 @@
-package StandardCpp23EhCoroModRequirements {
+package CenturionCpp23EhCoroModRequirements {
     doc /* Normative requirements for coroutines, modules, exceptions, and compiler driver. */
-    private import StandardNormativeRef::*;
-    private import StandardPipeline::*;
+    private import CenturionNormativeRef::*;
+    private import CenturionPipeline::*;
 
     requirement def <'REQ-CPP23-9.5.4-01'> StacklessCoroutinesLowering {
         @NormativeRef {
@@ -47,7 +47,7 @@ package StandardCpp23EhCoroModRequirements {
 
     requirement def <'REQ-ARCH-DRV-01'> DriverCliAndPipelineOrchestration {
         @NormativeRef {
-            'standard' = "STANDARD-ARCH";
+            'standard' = "CENTURION-ARCH";
             volume = "Driver";
             clause = "1";
             normType = "shall";

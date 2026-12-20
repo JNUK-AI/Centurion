@@ -689,7 +689,7 @@ public:
 
     using value_type = bool; ///< Element type.
     using size_type = size_t; ///< Size type.
-    // [gap G5-035] posixcc rejects self-qualified `vector<bool, Alloc>::reference`; use plain nested name.
+    // [gap G5-035] Centurion rejects self-qualified `vector<bool, Alloc>::reference`; use plain nested name.
     using reference = bit_reference; ///< Bit proxy reference.
     using const_reference = bool; ///< Const bit reference.
 
@@ -715,7 +715,7 @@ public:
     {
         size_t nw = (count + 63UL) / 64UL;
         if (nw > 0UL) {
-            // [gap G5-036] posixcc rejects `new T[n]()`; plain array-new plus explicit zero-fill.
+            // [gap G5-036] Centurion rejects `new T[n]()`; plain array-new plus explicit zero-fill.
             this->words_ = new unsigned long[nw];
             this->words_cap_ = nw;
             this->size_ = count;
@@ -801,7 +801,7 @@ public:
             w &= ~bit;
         }
         this->words_[wi] = w;
-        this->size_ += 1; // [gap G5-032] posixcc rejects ++ on dependent members
+        this->size_ += 1; // [gap G5-032] Centurion rejects ++ on dependent members
     }
 
     /**

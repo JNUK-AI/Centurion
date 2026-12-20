@@ -278,10 +278,11 @@ namespace {
      * @param suf Candidate suffix string.
      * @param outUnsigned Set true for u/U suffix.
      * @param outLong Set true for l/L/z/Z suffix.
+     * @param outLongLong Set true for ll or LL suffix.
      * @param outSize Set true for C++23 z/Z suffix.
      * @return True when suf is a standard C++23 integer suffix.
      */
-    bool parseBuiltinIntSuffix(std::string_view suf, bool& outUnsigned, bool& outLong, bool& outSize)
+    bool parseBuiltinIntSuffix(std::string_view suf, bool& outUnsigned, bool& outLong, bool& outLongLong, bool& outSize)
     {
         if (suf.empty()) {
             return true;
@@ -290,46 +291,48 @@ namespace {
             std::string_view text;
             bool u;
             bool l;
+            bool ll;
             bool z;
         };
         static constexpr IntSufSpec kSpecs[] = {
-            { "u", true, false, false },
-            { "U", true, false, false },
-            { "l", false, true, false },
-            { "L", false, true, false },
-            { "ll", false, true, false },
-            { "LL", false, true, false },
-            { "ul", true, true, false },
-            { "uL", true, true, false },
-            { "Ul", true, true, false },
-            { "UL", true, true, false },
-            { "lu", true, true, false },
-            { "Lu", true, true, false },
-            { "lU", true, true, false },
-            { "LU", true, true, false },
-            { "ull", true, true, false },
-            { "uLL", true, true, false },
-            { "Ull", true, true, false },
-            { "ULL", true, true, false },
-            { "llu", true, true, false },
-            { "llU", true, true, false },
-            { "LLu", true, true, false },
-            { "LLU", true, true, false },
-            { "z", false, true, true },
-            { "Z", false, true, true },
-            { "uz", true, true, true },
-            { "uZ", true, true, true },
-            { "Uz", true, true, true },
-            { "UZ", true, true, true },
-            { "zu", true, true, true },
-            { "zU", true, true, true },
-            { "Zu", true, true, true },
-            { "ZU", true, true, true },
+            { "u", true, false, false, false },
+            { "U", true, false, false, false },
+            { "l", false, true, false, false },
+            { "L", false, true, false, false },
+            { "ll", false, true, true, false },
+            { "LL", false, true, true, false },
+            { "ul", true, true, false, false },
+            { "uL", true, true, false, false },
+            { "Ul", true, true, false, false },
+            { "UL", true, true, false, false },
+            { "lu", true, true, false, false },
+            { "Lu", true, true, false, false },
+            { "lU", true, true, false, false },
+            { "LU", true, true, false, false },
+            { "ull", true, true, true, false },
+            { "uLL", true, true, true, false },
+            { "Ull", true, true, true, false },
+            { "ULL", true, true, true, false },
+            { "llu", true, true, true, false },
+            { "llU", true, true, true, false },
+            { "LLu", true, true, true, false },
+            { "LLU", true, true, true, false },
+            { "z", false, true, false, true },
+            { "Z", false, true, false, true },
+            { "uz", true, true, false, true },
+            { "uZ", true, true, false, true },
+            { "Uz", true, true, false, true },
+            { "UZ", true, true, false, true },
+            { "zu", true, true, false, true },
+            { "zU", true, true, false, true },
+            { "Zu", true, true, false, true },
+            { "ZU", true, true, false, true },
         };
         for (const auto& s : kSpecs) {
             if (s.text == suf) {
                 outUnsigned = s.u;
                 outLong = s.l;
+                outLongLong = s.ll;
                 outSize = s.z;
                 return true;
             }
@@ -1301,9 +1304,10 @@ Token Lexer::scanNumericLiteral(size_t start, char firstChar, const SourceLocati
 
     bool isUnsigned = false;
     bool isLong = false;
+    bool isLongLong = false;
     bool isSizeSuffix = false;
     std::string udlSuffix;
-    if (!parseBuiltinIntSuffix(suffix, isUnsigned, isLong, isSizeSuffix)) {
+    if (!parseBuiltinIntSuffix(suffix, isUnsigned, isLong, isLongLong, isSizeSuffix)) {
         udlSuffix = suffix;
     }
 
@@ -1312,6 +1316,7 @@ Token Lexer::scanNumericLiteral(size_t start, char firstChar, const SourceLocati
     tok.isHex = isHex;
     tok.isUnsigned = isUnsigned;
     tok.isLong = isLong;
+    tok.isLongLong = isLongLong;
     tok.isSizeSuffix = isSizeSuffix;
     tok.udlSuffix = std::move(udlSuffix);
     return tok;

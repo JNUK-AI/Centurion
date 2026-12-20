@@ -47,8 +47,8 @@ struct type_info {
         return __name != other.__name;
     }
 
-#if !defined(__POSIXCC__)
-    // [gap G5-013] posixcc <compare> path has no operator<=> support here.
+#if !defined(__CENTURION__)
+    // [gap G5-013] Centurion <compare> path has no operator<=> support here.
     /**
      * @brief Three-way comparison of type names [ISO/IEC 14882:2024 §17.7.3].
      * @param other Right-hand type_info descriptor.

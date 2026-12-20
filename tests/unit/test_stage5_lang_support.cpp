@@ -99,7 +99,7 @@ bool nested_test()
             std::throw_with_nested(std::logic_error("inner"));
         } catch (const std::nested_exception& ne) {
             // Host path of current_exception() is a documented null stub
-            // (libstdc++ lacks the libc++abi hooks); posixcc runtime provides it.
+            // (libstdc++ lacks the libc++abi hooks); Centurion runtime provides it.
             if (ne.nested_ptr()) {
                 bool rethrown = false;
                 try {

@@ -20,24 +20,24 @@ uint64_t __VERIFIER_nondet_ulong(void);
 extern "C" void __VERIFIER_assume(int condition);
 extern "C" void __VERIFIER_assert(int condition);
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
+#define CENTURION_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
+#define CENTURION_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
 #elif defined(CPROVER)
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
+#define CENTURION_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
+#define CENTURION_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
 #else
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
-#define STANDARD_VERIFY_ASSUME(condition) \
+#define CENTURION_VERIFY_ASSUME(condition) \
     do {                                  \
         if (!(condition))                 \
             return;                       \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
-#define STANDARD_VERIFY_ASSERT(condition) assert(condition)
+#define CENTURION_VERIFY_ASSERT(condition) assert(condition)
 #endif
 
 /// @brief Merge two SysV AMD64 eightbyte classes (0=NoClass, 1=SSE, 2=Integer, 3=Memory).
@@ -79,25 +79,25 @@ static void verifyAbiInvariants()
 {
     const uint8_t a = __VERIFIER_nondet_uchar();
     const uint8_t b = __VERIFIER_nondet_uchar();
-    STANDARD_VERIFY_ASSUME(a <= 3U && b <= 3U);
-    STANDARD_VERIFY_ASSERT(mergeClass(a, b) == mergeClass(b, a));
-    STANDARD_VERIFY_ASSERT(mergeClass(a, a) == a);
-    STANDARD_VERIFY_ASSERT(mergeClass(a, 0U) == a);
-    STANDARD_VERIFY_ASSERT(mergeClass(a, 3U) == 3U);
-    STANDARD_VERIFY_ASSERT(mergeClass(2U, 1U) == 2U);
+    CENTURION_VERIFY_ASSUME(a <= 3U && b <= 3U);
+    CENTURION_VERIFY_ASSERT(mergeClass(a, b) == mergeClass(b, a));
+    CENTURION_VERIFY_ASSERT(mergeClass(a, a) == a);
+    CENTURION_VERIFY_ASSERT(mergeClass(a, 0U) == a);
+    CENTURION_VERIFY_ASSERT(mergeClass(a, 3U) == 3U);
+    CENTURION_VERIFY_ASSERT(mergeClass(2U, 1U) == 2U);
 
-    STANDARD_VERIFY_ASSERT(static_cast<int>(compiler::CtorDtorVariant::Complete) == 0);
-    STANDARD_VERIFY_ASSERT(static_cast<int>(compiler::CtorDtorVariant::Base) == 1);
-    STANDARD_VERIFY_ASSERT(static_cast<int>(compiler::CtorDtorVariant::Deleting) == 2);
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::CtorDtorVariant::Complete) == 0);
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::CtorDtorVariant::Base) == 1);
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::CtorDtorVariant::Deleting) == 2);
 
     const uint64_t offset = __VERIFIER_nondet_ulong();
     const uint64_t align = __VERIFIER_nondet_ulong();
-    STANDARD_VERIFY_ASSUME(align >= 1ULL && align <= 4096ULL && (align & (align - 1ULL)) == 0ULL);
-    STANDARD_VERIFY_ASSUME(offset <= (1ULL << 40));
+    CENTURION_VERIFY_ASSUME(align >= 1ULL && align <= 4096ULL && (align & (align - 1ULL)) == 0ULL);
+    CENTURION_VERIFY_ASSUME(offset <= (1ULL << 40));
     const uint64_t aligned = alignUp(offset, align);
-    STANDARD_VERIFY_ASSERT(aligned >= offset);
-    STANDARD_VERIFY_ASSERT((aligned & (align - 1ULL)) == 0ULL);
-    STANDARD_VERIFY_ASSERT(aligned < offset + align);
+    CENTURION_VERIFY_ASSERT(aligned >= offset);
+    CENTURION_VERIFY_ASSERT((aligned & (align - 1ULL)) == 0ULL);
+    CENTURION_VERIFY_ASSERT(aligned < offset + align);
 }
 
 /// @brief Bounded model checking entry point for ABIInfo invariants.
@@ -105,8 +105,8 @@ static void verifyAbiInvariants()
 int main()
 {
     verifyAbiInvariants();
-#ifdef STANDARD_BMC_VACUITY_PROBE
-    STANDARD_VERIFY_ASSERT(false);
+#ifdef CENTURION_BMC_VACUITY_PROBE
+    CENTURION_VERIFY_ASSERT(false);
 #endif
     return 0;
 }

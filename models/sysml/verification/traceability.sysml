@@ -1,14 +1,14 @@
-package StandardTraceability {
+package CenturionTraceability {
     doc /* Verification traceability cases linking every requirement to proofs and tests. */
-    private import StandardNormativeRef::*;
-    private import StandardTargetDiagRequirements::*;
-    private import StandardTcbAssumptions::*;
-    private import StandardCpp23LexPpRequirements::*;
-    private import StandardCpp23ParseTypeRequirements::*;
-    private import StandardCpp23SemaRequirements::*;
-    private import StandardCpp23EhCoroModRequirements::*;
-    private import StandardAbiIsaElfRequirements::*;
-    private import StandardCpp23StdlibRequirements::*;
+    private import CenturionNormativeRef::*;
+    private import CenturionTargetDiagRequirements::*;
+    private import CenturionTcbAssumptions::*;
+    private import CenturionCpp23LexPpRequirements::*;
+    private import CenturionCpp23ParseTypeRequirements::*;
+    private import CenturionCpp23SemaRequirements::*;
+    private import CenturionCpp23EhCoroModRequirements::*;
+    private import CenturionAbiIsaElfRequirements::*;
+    private import CenturionCpp23StdlibRequirements::*;
 
     verification def TraceSysv31201 {
         doc /* Traces REQ-SYSV-3.1.2-01 to target layout code, proofs, and unit tests. */
@@ -119,9 +119,9 @@ package StandardTraceability {
     }
 
     verification def TraceTcb001 {
-        doc /* Traces STANDARD-TCB-001 host bootstrap toolchain assumption. */
+        doc /* Traces CENTURION-TCB-001 host bootstrap toolchain assumption. */
         @VerificationTrace {
-            requirementId = "STANDARD-TCB-001";
+            requirementId = "CENTURION-TCB-001";
             subsystem = "TCB";
             status = "audited_tcb";
             targetPhase = "Phase 0";
@@ -137,9 +137,9 @@ package StandardTraceability {
     }
 
     verification def TraceTcb002 {
-        doc /* Traces STANDARD-TCB-002 target hardware and QEMU assumption. */
+        doc /* Traces CENTURION-TCB-002 target hardware and QEMU assumption. */
         @VerificationTrace {
-            requirementId = "STANDARD-TCB-002";
+            requirementId = "CENTURION-TCB-002";
             subsystem = "TCB";
             status = "audited_tcb";
             targetPhase = "Phase 0";
@@ -155,9 +155,9 @@ package StandardTraceability {
     }
 
     verification def TraceTcb003 {
-        doc /* Traces STANDARD-TCB-003 external differential oracle assumption. */
+        doc /* Traces CENTURION-TCB-003 external differential oracle assumption. */
         @VerificationTrace {
-            requirementId = "STANDARD-TCB-003";
+            requirementId = "CENTURION-TCB-003";
             subsystem = "TCB";
             status = "audited_tcb";
             targetPhase = "Phase 0";
@@ -173,9 +173,9 @@ package StandardTraceability {
     }
 
     verification def TraceTcb004 {
-        doc /* Traces STANDARD-TCB-004 normative prose-to-model fidelity assumption. */
+        doc /* Traces CENTURION-TCB-004 normative prose-to-model fidelity assumption. */
         @VerificationTrace {
-            requirementId = "STANDARD-TCB-004";
+            requirementId = "CENTURION-TCB-004";
             subsystem = "TCB";
             status = "audited_tcb";
             targetPhase = "Phase 0";

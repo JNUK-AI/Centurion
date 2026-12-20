@@ -50,7 +50,7 @@ std::string captureCommandOutput(const std::string& cmd)
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
     const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("posixcc_m44_" + tag + "_" + std::to_string(::getpid()));
+        / ("cc23_m44_" + tag + "_" + std::to_string(::getpid()));
     if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
@@ -72,7 +72,7 @@ int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 std::string objdumpIntel(const std::vector<uint8_t>& objBytes, const std::string& tag)
 {
     const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
-        / ("posixcc_m44_" + tag + "_" + std::to_string(::getpid()) + ".o");
+        / ("cc23_m44_" + tag + "_" + std::to_string(::getpid()) + ".o");
     if (!compiler::ELF64Writer::writeToFile(tmpObj.string(), objBytes, false)) {
         return "";
     }
@@ -92,7 +92,7 @@ std::string objdumpIntel(const std::vector<uint8_t>& objBytes, const std::string
 std::string runReadelf(const std::vector<uint8_t>& elfBytes, const std::string& flags, const std::string& tag)
 {
     const std::filesystem::path tmpFile = std::filesystem::temp_directory_path()
-        / ("posixcc_m44_" + tag + "_" + std::to_string(::getpid()) + ".elf");
+        / ("cc23_m44_" + tag + "_" + std::to_string(::getpid()) + ".elf");
     if (!compiler::ELF64Writer::writeToFile(tmpFile.string(), elfBytes, false)) {
         return "";
     }
@@ -111,9 +111,9 @@ std::string runReadelf(const std::vector<uint8_t>& elfBytes, const std::string& 
 int linkAndRunWithHost(const std::vector<uint8_t>& objBytes, const std::string& tag)
 {
     const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
-        / ("posixcc_m44_" + tag + "_" + std::to_string(::getpid()) + ".o");
+        / ("cc23_m44_" + tag + "_" + std::to_string(::getpid()) + ".o");
     const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("posixcc_m44_" + tag + "_" + std::to_string(::getpid()) + ".out");
+        / ("cc23_m44_" + tag + "_" + std::to_string(::getpid()) + ".out");
     if (!compiler::ELF64Writer::writeToFile(tmpObj.string(), objBytes, false)) {
         return -1;
     }
@@ -366,7 +366,7 @@ int main()
 
         const std::string info = runReadelf(dbgRes.elfBytes, "--debug-dump=info", "dbg_info");
         COMPILER_EXPECT_TRUE(info.find("DW_TAG_compile_unit") != std::string::npos);
-        COMPILER_EXPECT_TRUE(info.find("posixcc C++23") != std::string::npos);
+        COMPILER_EXPECT_TRUE(info.find("Centurion C++23") != std::string::npos);
         COMPILER_EXPECT_TRUE(info.find("DW_TAG_subprogram") != std::string::npos);
     }
 
@@ -383,7 +383,7 @@ int main()
         COMPILER_EXPECT_TRUE(libRes.success);
 
         const std::filesystem::path tmpDir = std::filesystem::temp_directory_path()
-            / ("posixcc_m44_ar_" + std::to_string(::getpid()));
+            / ("cc23_m44_ar_" + std::to_string(::getpid()));
         std::filesystem::create_directories(tmpDir);
         const std::filesystem::path libObj = tmpDir / "helper.o";
         const std::filesystem::path libAr = tmpDir / "libm44helper.a";

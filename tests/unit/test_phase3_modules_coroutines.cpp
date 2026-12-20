@@ -36,7 +36,7 @@ std::string findStdlibPath()
 int runElfExecutable(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
     const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("posixcc_phase3_mc_" + tag + "_" + std::to_string(getpid()));
+        / ("cc23_phase3_mc_" + tag + "_" + std::to_string(getpid()));
     if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
@@ -122,7 +122,7 @@ int main()
     // Import via filesystem .pcm directory search.
     {
         const std::filesystem::path modDir = std::filesystem::temp_directory_path()
-            / ("posixcc_pcm_dir_" + std::to_string(getpid()));
+            / ("cc23_pcm_dir_" + std::to_string(getpid()));
         std::filesystem::create_directories(modDir);
         const std::filesystem::path pcmPath = modDir / "math.core.pcm";
         {

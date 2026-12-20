@@ -45,7 +45,7 @@ namespace __detail {
 
     /**
      * @brief Abstract type-erasure operations for the contained type of std::any.
-     * @note [gap G5-049] posixcc cannot take the address of a free function, so
+     * @note [gap G5-049] Centurion cannot take the address of a free function, so
      * any uses a virtual ops table instead of a manager function pointer.
      */
     struct any_ops_base {
@@ -134,7 +134,7 @@ namespace __detail {
  * @brief Type-erased container holding a value of any copy-constructible type.
  */
 class any {
-    // [gap G5-024] posixcc requires data members to be declared before use.
+    // [gap G5-024] Centurion requires data members to be declared before use.
     union storage_u {
         // Construct placeholder storage.
         storage_u() { }
@@ -375,7 +375,7 @@ public:
         if (this->has_value_ && this->ops_ != nullptr) {
             return this->ops_->type();
         }
-        // [gap G5-050] posixcc's verifier rejects a direct `return typeid(void);`.
+        // [gap G5-050] Centurion's verifier rejects a direct `return typeid(void);`.
         const type_info& empty = typeid(void);
         return empty;
     }

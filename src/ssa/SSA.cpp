@@ -507,9 +507,12 @@ namespace {
                 return resId;
             }
             if (const auto* tern = dynamic_cast<const HIRTernaryExpr*>(expr)) {
-                const uint64_t width = sizeOfRich(tern->richType);
+                const bool isStructVal = tern->richType.base == BaseTypeKind::Struct
+                    && !tern->richType.isPointer() && !tern->richType.isReference;
+                const TypeKind slotKind = isStructVal ? TypeKind::Int64 : tern->type;
+                const uint64_t width = isStructVal ? 8u : sizeOfRich(tern->richType);
                 const bool hasVal = tern->type != TypeKind::Void;
-                const uint32_t tempSlot = hasVal ? allocateEntryTemp(tern->type, width) : 0;
+                const uint32_t tempSlot = hasVal ? allocateEntryTemp(slotKind, width) : 0;
                 const uint32_t condVal = lowerExpr(tern->condition.get());
                 const uint32_t thenBlock = createBlock("tern.then");
                 const uint32_t elseBlock = createBlock("tern.else");
@@ -520,7 +523,7 @@ namespace {
                 currentBlock_ = thenBlock;
                 const uint32_t thenVal = lowerExpr(tern->thenExpr.get());
                 if (hasVal) {
-                    SSAInstruction st { 0, SSAOpcode::Store, tern->type, 0, { }, { }, { tempSlot, thenVal }, "", 0, 0, false };
+                    SSAInstruction st { 0, SSAOpcode::Store, slotKind, 0, { }, { }, { tempSlot, thenVal }, "", 0, 0, false };
                     st.sizeBytes = width;
                     st.isUnsigned = isUnsignedRich(tern->richType);
                     st.isFloat = tern->richType.isFloatingPoint();
@@ -531,7 +534,7 @@ namespace {
                 currentBlock_ = elseBlock;
                 const uint32_t elseVal = lowerExpr(tern->elseExpr.get());
                 if (hasVal) {
-                    SSAInstruction st { 0, SSAOpcode::Store, tern->type, 0, { }, { }, { tempSlot, elseVal }, "", 0, 0, false };
+                    SSAInstruction st { 0, SSAOpcode::Store, slotKind, 0, { }, { }, { tempSlot, elseVal }, "", 0, 0, false };
                     st.sizeBytes = width;
                     st.isUnsigned = isUnsignedRich(tern->richType);
                     st.isFloat = tern->richType.isFloatingPoint();
@@ -544,7 +547,7 @@ namespace {
                     return 0;
                 }
                 const uint32_t resId = nextId();
-                SSAInstruction ld { resId, SSAOpcode::Load, tern->type, 0, { }, { }, { tempSlot }, "", 0, 0, true };
+                SSAInstruction ld { resId, SSAOpcode::Load, slotKind, 0, { }, { }, { tempSlot }, "", 0, 0, true };
                 ld.sizeBytes = width;
                 ld.isUnsigned = isUnsignedRich(tern->richType);
                 ld.isFloat = tern->richType.isFloatingPoint();
@@ -870,7 +873,7 @@ namespace {
                     SSAInstruction beginCall { nextId(), SSAOpcode::Call, TypeKind::Int64, 0, { }, { }, { ex }, "__cxa_begin_catch", 0, 0, true };
                     beginCall.sizeBytes = 8u;
                     emit(std::move(beginCall));
-                    emit(SSAInstruction { 0, SSAOpcode::Call, TypeKind::Void, 0, { }, { }, { }, "__posixcc_terminate", 0, 0, false });
+                    emit(SSAInstruction { 0, SSAOpcode::Call, TypeKind::Void, 0, { }, { }, { }, "__centurion_terminate", 0, 0, false });
                     emit(SSAInstruction { 0, SSAOpcode::Resume, TypeKind::Void, 0, { }, { }, { ex }, "", 0, 0, false });
                     if (tryFallsThrough) {
                         currentBlock_ = tryEndBlock;

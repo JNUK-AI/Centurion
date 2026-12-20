@@ -205,8 +205,6 @@ struct char_traits {
 /**
  * @brief char_traits specialization for char.
  */
-#if !defined(__POSIXCC__)
-// [gap G5-044] posixcc mis-resolves a full specialization with members as a template argument.
 template <>
 struct char_traits<char> {
     /// Character type.
@@ -368,13 +366,10 @@ struct char_traits<char> {
         return s;
     }
 };
-#endif
 
 /**
  * @brief char_traits specialization for wchar_t.
  */
-#if !defined(__POSIXCC__)
-// [gap G5-044] posixcc mis-resolves a full specialization with members as a template argument.
 template <>
 struct char_traits<wchar_t> {
     /// Character type.
@@ -534,13 +529,10 @@ struct char_traits<wchar_t> {
         return s;
     }
 };
-#endif
 
 /**
  * @brief char_traits specialization for char8_t.
  */
-#if !defined(__POSIXCC__)
-// [gap G5-044] posixcc mis-resolves a full specialization with members as a template argument.
 template <>
 struct char_traits<char8_t> {
     /// Character type.
@@ -700,13 +692,10 @@ struct char_traits<char8_t> {
         return s;
     }
 };
-#endif
 
 /**
  * @brief char_traits specialization for char16_t.
  */
-#if !defined(__POSIXCC__)
-// [gap G5-044] posixcc mis-resolves a full specialization with members as a template argument.
 template <>
 struct char_traits<char16_t> {
     /// Character type.
@@ -866,13 +855,10 @@ struct char_traits<char16_t> {
         return s;
     }
 };
-#endif
 
 /**
  * @brief char_traits specialization for char32_t.
  */
-#if !defined(__POSIXCC__)
-// [gap G5-044] posixcc mis-resolves a full specialization with members as a template argument.
 template <>
 struct char_traits<char32_t> {
     /// Character type.
@@ -1032,6 +1018,5 @@ struct char_traits<char32_t> {
         return s;
     }
 };
-#endif
 
 } // namespace std

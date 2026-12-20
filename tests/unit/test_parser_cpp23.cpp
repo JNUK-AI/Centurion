@@ -65,7 +65,7 @@ std::unique_ptr<ParseOutcome> parseSnippet(const std::string& code)
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
     const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("posixcc_parser_cpp23_" + tag + "_" + std::to_string(getpid()));
+        / ("cc23_parser_cpp23_" + tag + "_" + std::to_string(getpid()));
     if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }

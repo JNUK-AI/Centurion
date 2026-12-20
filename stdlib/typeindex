@@ -36,7 +36,7 @@ public:
      */
     bool operator==(const type_index& rhs) const noexcept { return *__t == *rhs.__t; }
 
-#if !defined(__POSIXCC__)
+#if !defined(__CENTURION__)
     /**
      * @brief Three-way comparison of the wrapped type names.
      * @param rhs Right-hand type_index.

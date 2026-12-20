@@ -24,7 +24,7 @@ namespace {
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
     const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("posixcc_phase4_fp_" + tag + "_" + std::to_string(getpid()));
+        / ("cc23_phase4_fp_" + tag + "_" + std::to_string(getpid()));
     if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
@@ -46,7 +46,7 @@ int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 std::string runObjdump(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
     const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
-        / ("posixcc_phase4_obj_" + tag + "_" + std::to_string(getpid()) + ".o");
+        / ("cc23_phase4_obj_" + tag + "_" + std::to_string(getpid()) + ".o");
     if (!compiler::ELF64Writer::writeToFile(tmpObj.string(), elfBytes, false)) {
         return "";
     }
