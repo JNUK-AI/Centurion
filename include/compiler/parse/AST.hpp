@@ -19,6 +19,7 @@ namespace compiler {
 
 /**
  * @brief Function linkage specification.
+ * @satisfies REQ-CPP23-7-01
  */
 enum class LinkageKind {
     CPlusPlus, ///< Standard C++ linkage with Itanium mangling.
@@ -27,6 +28,7 @@ enum class LinkageKind {
 
 /**
  * @brief Unary expression operators.
+ * @satisfies REQ-CPP23-7-01
  */
 enum class UnaryOp {
     Plus, ///< Unary promotion '+'.
@@ -39,6 +41,7 @@ enum class UnaryOp {
 
 /**
  * @brief Binary expression and compound assignment operators.
+ * @satisfies REQ-CPP23-7-01
  */
 enum class BinaryOp {
     Add, ///< Addition '+'.
@@ -78,6 +81,7 @@ enum class BinaryOp {
 
 /**
  * @brief Member and base-class access control specifier.
+ * @satisfies REQ-CPP23-7-01
  */
 enum class AccessSpecifier {
     Public, ///< Accessible from any scope.
@@ -87,6 +91,7 @@ enum class AccessSpecifier {
 
 /**
  * @brief Single base-class specifier in a struct or class declaration.
+ * @satisfies REQ-CPP23-7-01
  */
 struct BaseClassSpec {
     std::string baseName; ///< Qualified base class name.
@@ -98,6 +103,7 @@ struct BaseClassSpec {
 
 /**
  * @brief Explicit type cast syntactic forms.
+ * @satisfies REQ-CPP23-7-01
  */
 enum class CastKind {
     Static, ///< static_cast<T>(expr).
@@ -108,18 +114,21 @@ enum class CastKind {
 
 /**
  * @brief Base class for all AST nodes managed by ASTContext.
+ * @satisfies REQ-CPP23-7-01
  */
 struct ASTNode {
     SourceLocation location; ///< Source start location of the construct.
 
     /**
      * @brief Virtual destructor for polymorphic arena cleanup.
+     * @satisfies REQ-CPP23-7-01
      */
     virtual ~ASTNode() = default;
 };
 
 /**
  * @brief Base class for AST expression nodes.
+ * @satisfies REQ-CPP23-7-01
  */
 struct Expr : ASTNode {
     TypeKind inferredType { TypeKind::Int32 }; ///< Legacy Phase 0 scalar type tag.
@@ -131,12 +140,14 @@ struct Expr : ASTNode {
 
 /**
  * @brief Base class for AST statement nodes.
+ * @satisfies REQ-CPP23-7-01
  */
 struct Stmt : ASTNode {
 };
 
 /**
  * @brief Integer constant literal expression.
+ * @satisfies REQ-CPP23-7-01
  */
 struct IntLiteralExpr : Expr {
     int64_t value { 0 }; ///< Parsed 64-bit integer payload.
@@ -147,6 +158,7 @@ struct IntLiteralExpr : Expr {
 
 /**
  * @brief IEEE-754 floating-point constant literal expression.
+ * @satisfies REQ-CPP23-7-01
  */
 struct FloatLiteralExpr : Expr {
     double value { 0.0 }; ///< Parsed floating-point literal value.
@@ -155,6 +167,7 @@ struct FloatLiteralExpr : Expr {
 
 /**
  * @brief Boolean literal expression (true or false).
+ * @satisfies REQ-CPP23-7-01
  */
 struct BoolLiteralExpr : Expr {
     bool value { false }; ///< Boolean literal value.
@@ -162,12 +175,14 @@ struct BoolLiteralExpr : Expr {
 
 /**
  * @brief Null pointer literal expression (nullptr).
+ * @satisfies REQ-CPP23-7-01
  */
 struct NullLiteralExpr : Expr {
 };
 
 /**
  * @brief String literal expression stored in .rodata.
+ * @satisfies REQ-CPP23-7-01
  */
 struct StringLiteralExpr : Expr {
     std::string value; ///< Decoded UTF-8/ASCII string bytes.
@@ -175,6 +190,7 @@ struct StringLiteralExpr : Expr {
 
 /**
  * @brief Reference to a local variable, parameter, field, or global symbol.
+ * @satisfies REQ-CPP23-7-01
  */
 struct DeclRefExpr : Expr {
     std::string name; ///< Referenced identifier text.
@@ -182,6 +198,7 @@ struct DeclRefExpr : Expr {
 
 /**
  * @brief Qualified reference expression such as std::uint64_t or std::is_same<A, B>::value.
+ * @satisfies REQ-CPP23-7-01
  */
 struct QualifiedRefExpr : Expr {
     std::vector<std::string> scopes; ///< Scope components before final identifier.
@@ -197,6 +214,7 @@ struct QualifiedRefExpr : Expr {
 
 /**
  * @brief Implicit or explicit this pointer inside a struct member function.
+ * @satisfies REQ-CPP23-7-01
  */
 struct ThisExpr : Expr {
 };
@@ -205,6 +223,7 @@ struct FunctionDecl;
 
 /**
  * @brief Unary operator expression.
+ * @satisfies REQ-CPP23-7-01
  */
 struct UnaryExpr : Expr {
     UnaryOp op { UnaryOp::Negate }; ///< Unary operator kind.
@@ -214,6 +233,7 @@ struct UnaryExpr : Expr {
 
 /**
  * @brief Increment or decrement expression (++x, x++, --x, x--).
+ * @satisfies REQ-CPP23-7-01
  */
 struct IncDecExpr : Expr {
     bool isIncrement { true }; ///< True for ++, false for --.
@@ -224,6 +244,7 @@ struct IncDecExpr : Expr {
 
 /**
  * @brief Binary operator or assignment expression.
+ * @satisfies REQ-CPP23-7-01
  */
 struct BinaryExpr : Expr {
     BinaryOp op { BinaryOp::Add }; ///< Binary operator kind.
@@ -239,6 +260,7 @@ struct BinaryExpr : Expr {
 
 /**
  * @brief Conditional ternary expression (cond ? thenExpr : elseExpr).
+ * @satisfies REQ-CPP23-7-01
  */
 struct TernaryExpr : Expr {
     Expr* condition { nullptr }; ///< Predicate expression.
@@ -248,6 +270,7 @@ struct TernaryExpr : Expr {
 
 /**
  * @brief Explicit type conversion expression.
+ * @satisfies REQ-CPP23-7-01
  */
 struct CastExpr : Expr {
     CastKind kind { CastKind::Static }; ///< Syntactic cast flavor.
@@ -258,6 +281,7 @@ struct CastExpr : Expr {
 
 /**
  * @brief Compile-time __builtin_offsetof(Type, member) query.
+ * @satisfies REQ-CPP23-7-01
  */
 struct OffsetofExpr : Expr {
     Type targetType; ///< Target class or union type.
@@ -267,6 +291,7 @@ struct OffsetofExpr : Expr {
 
 /**
  * @brief Variadic argument builtin operation kind.
+ * @satisfies REQ-CPP23-7-01
  */
 enum class VaBuiltinKind {
     Start, ///< __builtin_va_start(ap, lastParam).
@@ -277,6 +302,7 @@ enum class VaBuiltinKind {
 
 /**
  * @brief Builtin variadic argument list operation expression.
+ * @satisfies REQ-CPP23-7-01
  */
 struct BuiltinVaExpr : Expr {
     VaBuiltinKind kind { VaBuiltinKind::Arg }; ///< Builtin operation kind.
@@ -287,6 +313,7 @@ struct BuiltinVaExpr : Expr {
 
 /**
  * @brief Compile-time sizeof(Type) or sizeof(expr) query.
+ * @satisfies REQ-CPP23-7-01
  */
 struct SizeofExpr : Expr {
     bool isType { true }; ///< True for sizeof(Type), false for sizeof(expr).
@@ -299,6 +326,7 @@ struct SizeofExpr : Expr {
 
 /**
  * @brief Pack expansion expression pattern (expr...).
+ * @satisfies REQ-CPP23-7-01
  */
 struct PackExpansionExpr : Expr {
     Expr* pattern { nullptr }; ///< Expression pattern expanded once per pack element.
@@ -306,6 +334,7 @@ struct PackExpansionExpr : Expr {
 
 /**
  * @brief Builtin compiler type-trait intrinsic selector.
+ * @satisfies REQ-CPP23-7-01
  */
 enum class TypeTraitKind {
     IsTrivial, ///< __is_trivial(T) query.
@@ -327,6 +356,7 @@ enum class TypeTraitKind {
 
 /**
  * @brief Compile-time builtin type-trait query expression.
+ * @satisfies REQ-CPP23-7-01
  */
 struct TypeTraitExpr : Expr {
     TypeTraitKind kind { TypeTraitKind::IsTrivial }; ///< Selected builtin trait kind.
@@ -338,6 +368,7 @@ struct TypeTraitExpr : Expr {
 
 /**
  * @brief Compile-time alignof(Type) query.
+ * @satisfies REQ-CPP23-7-01
  */
 struct AlignofExpr : Expr {
     Type queryType; ///< Target type for alignment query.
@@ -346,6 +377,7 @@ struct AlignofExpr : Expr {
 
 /**
  * @brief Struct member access expression (obj.field or ptr->field).
+ * @satisfies REQ-CPP23-7-01
  */
 struct MemberExpr : Expr {
     Expr* base { nullptr }; ///< Base struct value or pointer expression.
@@ -363,6 +395,7 @@ struct MemberExpr : Expr {
 
 /**
  * @brief Array, pointer, or multi-dimensional subscript expression (base[i0, i1, ...]).
+ * @satisfies REQ-CPP23-7-01
  */
 struct SubscriptExpr : Expr {
     Expr* base { nullptr }; ///< Pointer, array, or span expression.
@@ -374,6 +407,7 @@ struct SubscriptExpr : Expr {
 
 /**
  * @brief C++23 auto(x) or auto{x} decay-copy prvalue expression.
+ * @satisfies REQ-CPP23-7-01
  */
 struct AutoDecayExpr : Expr {
     Expr* operand { nullptr }; ///< Inner operand expression to decay-copy.
@@ -382,6 +416,7 @@ struct AutoDecayExpr : Expr {
 
 /**
  * @brief C++17/23 parameter pack fold expression.
+ * @satisfies REQ-CPP23-7-01
  */
 struct FoldExpr : Expr {
     BinaryOp op { BinaryOp::Add }; ///< Binary operator folding the pack elements.
@@ -392,6 +427,7 @@ struct FoldExpr : Expr {
 
 /**
  * @brief Brace initializer list expression ({ e0, e1, ... }).
+ * @satisfies REQ-CPP23-7-01
  */
 struct InitListExpr : Expr {
     std::string typeName; ///< Optional explicit aggregate struct type name.
@@ -401,6 +437,7 @@ struct InitListExpr : Expr {
 
 /**
  * @brief Direct, qualified, templated, or member function call expression.
+ * @satisfies REQ-CPP23-7-01
  */
 struct CallExpr : Expr {
     std::string callee; ///< Target function identifier.
@@ -418,6 +455,7 @@ struct CallExpr : Expr {
 
 /**
  * @brief Local variable declaration statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct VarDeclStmt : Stmt {
     TypeKind type { TypeKind::Int32 }; ///< Legacy Phase 0 scalar type tag.
@@ -435,6 +473,7 @@ struct VarDeclStmt : Stmt {
 
 /**
  * @brief Function return statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct ReturnStmt : Stmt {
     Expr* value { nullptr }; ///< Return value expression, or nullptr for void.
@@ -442,6 +481,7 @@ struct ReturnStmt : Stmt {
 
 /**
  * @brief Coroutine co_return statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct CoReturnStmt : Stmt {
     Expr* value { nullptr }; ///< Optional operand passed to return_value or return_void.
@@ -449,6 +489,7 @@ struct CoReturnStmt : Stmt {
 
 /**
  * @brief Coroutine co_yield suspension expression.
+ * @satisfies REQ-CPP23-7-01
  */
 struct CoYieldExpr : Expr {
     Expr* value { nullptr }; ///< Yielded operand expression.
@@ -456,6 +497,7 @@ struct CoYieldExpr : Expr {
 
 /**
  * @brief Coroutine co_await suspension expression.
+ * @satisfies REQ-CPP23-7-01
  */
 struct CoAwaitExpr : Expr {
     Expr* operand { nullptr }; ///< Awaitable operand expression.
@@ -463,6 +505,7 @@ struct CoAwaitExpr : Expr {
 
 /**
  * @brief Expression evaluated as a statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct ExprStmt : Stmt {
     Expr* expr { nullptr }; ///< Inner expression.
@@ -470,6 +513,7 @@ struct ExprStmt : Stmt {
 
 /**
  * @brief Conditional branch statement with optional else branch.
+ * @satisfies REQ-CPP23-7-01
  */
 struct IfStmt : Stmt {
     bool isConstexpr { false }; ///< True for if constexpr compile-time branch.
@@ -481,6 +525,7 @@ struct IfStmt : Stmt {
 
 /**
  * @brief While loop statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct WhileStmt : Stmt {
     Expr* condition { nullptr }; ///< Loop guard expression.
@@ -489,6 +534,7 @@ struct WhileStmt : Stmt {
 
 /**
  * @brief For loop statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct ForStmt : Stmt {
     Stmt* init { nullptr }; ///< Optional initialization statement or declaration.
@@ -499,6 +545,7 @@ struct ForStmt : Stmt {
 
 /**
  * @brief Do-while post-test loop statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct DoWhileStmt : Stmt {
     Stmt* body { nullptr }; ///< Loop body statement executed at least once.
@@ -507,6 +554,7 @@ struct DoWhileStmt : Stmt {
 
 /**
  * @brief Single case or default arm inside a switch statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct SwitchCase {
     bool isDefault { false }; ///< True for default label.
@@ -517,6 +565,7 @@ struct SwitchCase {
 
 /**
  * @brief Multi-way branch switch statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct SwitchStmt : Stmt {
     Stmt* init { nullptr }; ///< Optional init-statement before the condition.
@@ -526,6 +575,7 @@ struct SwitchStmt : Stmt {
 
 /**
  * @brief Named jump target label statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct LabelStmt : Stmt {
     std::string labelName; ///< Label identifier.
@@ -534,6 +584,7 @@ struct LabelStmt : Stmt {
 
 /**
  * @brief Unconditional jump statement to a named function label.
+ * @satisfies REQ-CPP23-7-01
  */
 struct GotoStmt : Stmt {
     std::string targetLabel; ///< Target label identifier.
@@ -541,6 +592,7 @@ struct GotoStmt : Stmt {
 
 /**
  * @brief C++11/23 range-based for loop statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct RangeForStmt : Stmt {
     Stmt* init { nullptr }; ///< Optional init-statement before loop variable.
@@ -561,6 +613,7 @@ struct RangeForStmt : Stmt {
 
 /**
  * @brief C++17/23 structured binding declaration statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct StructuredBindingStmt : Stmt {
     Type declType; ///< Auto specifier type with optional qualifiers and reference.
@@ -572,6 +625,7 @@ struct StructuredBindingStmt : Stmt {
 
 /**
  * @brief C++23 [[assume(expr)]] attribute assumption statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct AssumeStmt : Stmt {
     Expr* condition { nullptr }; ///< Assumed boolean expression.
@@ -579,6 +633,7 @@ struct AssumeStmt : Stmt {
 
 /**
  * @brief C++ using-declaration or using-directive statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct UsingDecl : Stmt {
     bool isDirective { false }; ///< True for using namespace directive.
@@ -592,18 +647,21 @@ struct UsingDecl : Stmt {
 
 /**
  * @brief Loop break statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct BreakStmt : Stmt {
 };
 
 /**
  * @brief Loop continue statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct ContinueStmt : Stmt {
 };
 
 /**
  * @brief Inline assembly input or output operand binding.
+ * @satisfies REQ-CPP23-7-01
  */
 struct AsmOperand {
     std::string constraint; ///< Constraint string such as "=a", "Nd", or "r".
@@ -612,6 +670,7 @@ struct AsmOperand {
 
 /**
  * @brief Privileged inline assembly statement (asm volatile).
+ * @satisfies REQ-CPP23-7-01
  */
 struct AsmStmt : Stmt {
     bool isVolatile { false }; ///< True when asm volatile prohibits removal.
@@ -623,6 +682,7 @@ struct AsmStmt : Stmt {
 
 /**
  * @brief Compile-time static_assert declaration or statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct StaticAssertDecl : Stmt {
     Expr* condition { nullptr }; ///< Constant boolean condition.
@@ -631,6 +691,7 @@ struct StaticAssertDecl : Stmt {
 
 /**
  * @brief Block statement containing ordered child statements.
+ * @satisfies REQ-CPP23-7-01
  */
 struct CompoundStmt : Stmt {
     std::vector<Stmt*> statements; ///< Statements inside this lexical block.
@@ -638,6 +699,7 @@ struct CompoundStmt : Stmt {
 
 /**
  * @brief C++23 if consteval or if not consteval branch statement.
+ * @satisfies REQ-CPP23-7-01
  */
 struct IfConstevalStmt : Stmt {
     bool isNegated { false }; ///< True for if not consteval.
@@ -647,6 +709,7 @@ struct IfConstevalStmt : Stmt {
 
 /**
  * @brief Function parameter descriptor.
+ * @satisfies REQ-CPP23-7-01
  */
 struct ParamDecl {
     TypeKind type { TypeKind::Int32 }; ///< Legacy Phase 0 scalar type tag.
@@ -661,6 +724,7 @@ struct ParamDecl {
 
 /**
  * @brief Requirement clause flavor inside a C++20/23 requires expression.
+ * @satisfies REQ-CPP23-7-01
  */
 enum class RequiresRequirementKind {
     Simple, ///< Simple validity check for one expression.
@@ -671,6 +735,7 @@ enum class RequiresRequirementKind {
 
 /**
  * @brief Template parameter descriptor (type, value, or template-template parameter).
+ * @satisfies REQ-CPP23-7-01
  */
 struct TemplateParam {
     bool isTypeParam { true }; ///< True for typename/class T, false for value param.
@@ -687,6 +752,7 @@ struct TemplateParam {
 
 /**
  * @brief Single requirement item inside a C++20/23 requires expression.
+ * @satisfies REQ-CPP23-7-01
  */
 struct RequiresRequirement {
     RequiresRequirementKind kind { RequiresRequirementKind::Simple }; ///< Requirement syntactic form.
@@ -700,6 +766,7 @@ struct RequiresRequirement {
 
 /**
  * @brief C++20/23 requires expression probing expression validity and concepts.
+ * @satisfies REQ-CPP23-7-01
  */
 struct RequiresExpr : Expr {
     std::vector<ParamDecl> params; ///< Optional local parameter declarations.
@@ -709,6 +776,7 @@ struct RequiresExpr : Expr {
 
 /**
  * @brief C++ dynamic_cast<TargetType>(expr) runtime type-checked cast expression.
+ * @satisfies REQ-CPP23-7-01
  */
 struct DynamicCastExpr : Expr {
     Type targetType; ///< Target pointer or reference type.
@@ -717,6 +785,7 @@ struct DynamicCastExpr : Expr {
 
 /**
  * @brief C++ typeid(T) or typeid(expr) query returning std::type_info reference.
+ * @satisfies REQ-CPP23-7-01
  */
 struct TypeidExpr : Expr {
     bool isType { false }; ///< True when operand is a type specifier.
@@ -726,6 +795,7 @@ struct TypeidExpr : Expr {
 
 /**
  * @brief Single catch handler inside a C++ try block.
+ * @satisfies REQ-CPP23-7-01
  */
 struct CatchClause {
     bool isCatchAll { false }; ///< True for catch (...).
@@ -736,6 +806,7 @@ struct CatchClause {
 
 /**
  * @brief C++ try statement with ordered exception catch handlers.
+ * @satisfies REQ-CPP23-7-01
  */
 struct TryStmt : Stmt {
     Stmt* tryBody { nullptr }; ///< Guarded block statement.
@@ -744,6 +815,7 @@ struct TryStmt : Stmt {
 
 /**
  * @brief C++ throw expression raising or rethrowing an exception value.
+ * @satisfies REQ-CPP23-7-01
  */
 struct ThrowExpr : Expr {
     Expr* value { nullptr }; ///< Thrown expression, or nullptr for rethrow.
@@ -752,6 +824,7 @@ struct ThrowExpr : Expr {
 
 /**
  * @brief C++ lambda capture-default mode.
+ * @satisfies REQ-CPP23-7-01
  */
 enum class CaptureDefault {
     None, ///< No implicit capture default.
@@ -761,6 +834,7 @@ enum class CaptureDefault {
 
 /**
  * @brief Single explicit capture item in a lambda introducer.
+ * @satisfies REQ-CPP23-7-01
  */
 struct LambdaCapture {
     std::string name; ///< Captured enclosing variable name.
@@ -773,6 +847,7 @@ struct LambdaCapture {
 
 /**
  * @brief C++11/23 lambda expression creating an anonymous closure object.
+ * @satisfies REQ-CPP23-7-01
  */
 struct LambdaExpr : Expr {
     CaptureDefault captureDefault { CaptureDefault::None }; ///< Implicit capture mode.
@@ -797,6 +872,7 @@ struct LambdaExpr : Expr {
 
 /**
  * @brief Dynamic heap allocation expression (new T, new T(args), new T[n]).
+ * @satisfies REQ-CPP23-7-01
  */
 struct NewExpr : Expr {
     Type allocType; ///< Allocated element or object type.
@@ -810,6 +886,7 @@ struct NewExpr : Expr {
 
 /**
  * @brief Dynamic heap deallocation expression (delete ptr, delete[] ptr).
+ * @satisfies REQ-CPP23-7-01
  */
 struct DeleteExpr : Expr {
     Expr* operand { nullptr }; ///< Pointer expression to destroy and release.
@@ -818,6 +895,7 @@ struct DeleteExpr : Expr {
 
 /**
  * @brief Constructor member initializer entry (member_(arg)).
+ * @satisfies REQ-CPP23-7-01
  */
 struct MemberInit {
     std::string memberName; ///< Target struct field or base class name.
@@ -828,6 +906,7 @@ struct MemberInit {
 
 /**
  * @brief Top-level or member C++23 function declaration or definition.
+ * @satisfies REQ-CPP23-7-01
  */
 struct FunctionDecl : ASTNode {
     std::string name; ///< Unqualified function identifier.
@@ -883,6 +962,7 @@ struct FunctionDecl : ASTNode {
 
 /**
  * @brief Aggregate struct or class data member descriptor.
+ * @satisfies REQ-CPP23-7-01
  */
 struct StructField {
     Type type; ///< Field type.
@@ -902,6 +982,7 @@ struct StructField {
 
 /**
  * @brief Layout descriptor for one direct or indirect base subobject.
+ * @satisfies REQ-CPP23-7-01
  */
 struct BaseSubobjectInfo {
     std::string baseQualifiedName; ///< Qualified base class name.
@@ -918,6 +999,7 @@ struct BaseSubobjectInfo {
 
 /**
  * @brief Struct, class, or union declaration with fields, constants, and methods.
+ * @satisfies REQ-CPP23-7-01
  */
 struct StructDecl : ASTNode {
     std::string name; ///< Unqualified struct name.
@@ -973,6 +1055,7 @@ struct StructDecl : ASTNode {
 
 /**
  * @brief Enumeration declaration (enum or enum class).
+ * @satisfies REQ-CPP23-7-01
  */
 struct EnumDecl : ASTNode {
     std::string name; ///< Unqualified enum name.
@@ -984,6 +1067,7 @@ struct EnumDecl : ASTNode {
 
 /**
  * @brief Type alias declaration (using Alias = Type or typedef).
+ * @satisfies REQ-CPP23-7-01
  */
 struct TypeAliasDecl : ASTNode {
     std::string name; ///< Unqualified alias name.
@@ -994,6 +1078,7 @@ struct TypeAliasDecl : ASTNode {
 
 /**
  * @brief Namespace-scope or file-scope variable declaration.
+ * @satisfies REQ-CPP23-7-01
  */
 struct GlobalVarDecl : ASTNode {
     std::string name; ///< Unqualified variable identifier.
@@ -1013,6 +1098,7 @@ struct GlobalVarDecl : ASTNode {
 
 /**
  * @brief C++20/23 concept definition binding a parameter list to a constraint expression.
+ * @satisfies REQ-CPP23-7-01
  */
 struct ConceptDecl : ASTNode {
     std::string name; ///< Unqualified concept identifier.
@@ -1025,6 +1111,7 @@ struct ConceptDecl : ASTNode {
 
 /**
  * @brief Template declaration, partial specialization, or explicit specialization.
+ * @satisfies REQ-CPP23-7-01
  */
 struct TemplateDecl : ASTNode {
     std::string name; ///< Unqualified template identifier.
@@ -1045,6 +1132,7 @@ struct TemplateDecl : ASTNode {
 
 /**
  * @brief Class template argument deduction guide declaration.
+ * @satisfies REQ-CPP23-7-01
  */
 struct DeductionGuideDecl : ASTNode {
     std::string name; ///< Unqualified target class template name.
@@ -1059,6 +1147,7 @@ struct DeductionGuideDecl : ASTNode {
 
 /**
  * @brief C++20/23 module unit declaration (export module M; or module M;).
+ * @satisfies REQ-CPP23-7-01
  */
 struct ModuleDecl : ASTNode {
     std::string moduleName; ///< Dotted module identifier name (including :partition if partition).
@@ -1071,6 +1160,7 @@ struct ModuleDecl : ASTNode {
 
 /**
  * @brief C++20/23 module import directive ([export] import M;).
+ * @satisfies REQ-CPP23-7-01
  */
 struct ImportDecl : ASTNode {
     std::string moduleName; ///< Imported dotted module identifier or header name.
@@ -1082,6 +1172,7 @@ struct ImportDecl : ASTNode {
 
 /**
  * @brief Root AST node representing one translation unit.
+ * @satisfies REQ-CPP23-7-01
  */
 struct TranslationUnit : ASTNode {
     ModuleDecl* moduleDecl { nullptr }; ///< Optional C++23 module unit declaration.
@@ -1103,6 +1194,7 @@ struct TranslationUnit : ASTNode {
 
 /**
  * @brief Arena allocator owning all ASTNode objects for a compilation.
+ * @satisfies REQ-CPP23-7-01
  */
 class ASTContext {
 public:
@@ -1112,6 +1204,7 @@ public:
      * @tparam Args Constructor argument types.
      * @param args Constructor arguments forwarded to T.
      * @return Non-owning raw pointer valid for the lifetime of ASTContext.
+     * @satisfies REQ-CPP23-7-01
      */
     template <typename T, typename... Args>
     T* create(Args&&... args)
@@ -1125,18 +1218,21 @@ public:
     /**
      * @brief Return the total number of AST nodes allocated in this context.
      * @return Count of owned AST nodes.
+     * @satisfies REQ-CPP23-7-01
      */
     size_t nodeCount() const;
 
     /**
      * @brief Return mutable reference to the owned canonical TypeSystem.
      * @return Mutable TypeSystem reference.
+     * @satisfies REQ-CPP23-7-01
      */
     TypeSystem& types();
 
     /**
      * @brief Return constant reference to the owned canonical TypeSystem.
      * @return Constant TypeSystem reference.
+     * @satisfies REQ-CPP23-7-01
      */
     const TypeSystem& types() const;
 

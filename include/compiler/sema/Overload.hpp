@@ -13,6 +13,7 @@ namespace compiler {
 
 /**
  * @brief Implicit conversion rank ordered from best to invalid (ISO §12.2.4.2).
+ * @satisfies REQ-CPP23-12.2-01
  */
 enum class ConversionRank {
     ExactMatch = 0, ///< Identity, lvalue-to-rvalue, array/function decay, or cv-qualification.
@@ -25,6 +26,7 @@ enum class ConversionRank {
 
 /**
  * @brief Detailed conversion step kind within an ImplicitConversionSequence.
+ * @satisfies REQ-CPP23-12.2-01
  */
 enum class ConversionKind {
     Identity, ///< No transformation required.
@@ -50,6 +52,7 @@ enum class ConversionKind {
 
 /**
  * @brief Complete conversion sequence from an argument expression to a target parameter type.
+ * @satisfies REQ-CPP23-12.2-01
  */
 struct ImplicitConversionSequence {
     ConversionRank rank { ConversionRank::Invalid }; ///< Overall ISO rank category.
@@ -73,6 +76,7 @@ struct ImplicitConversionSequence {
     /**
      * @brief Check if this conversion sequence is viable.
      * @return True when rank is not Invalid.
+     * @satisfies REQ-CPP23-12.2-01
      */
     bool isValid() const
     {
@@ -82,6 +86,7 @@ struct ImplicitConversionSequence {
 
 /**
  * @brief Candidate function or operator considered during ISO §12.2 overload resolution.
+ * @satisfies REQ-CPP23-12.2-01
  */
 struct OverloadCandidate {
     FunctionDecl* decl { nullptr }; ///< Candidate declaration pointer, or nullptr for built-in/default ctor.

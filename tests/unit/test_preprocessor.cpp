@@ -1,6 +1,7 @@
 /**
  * @file test_preprocessor.cpp
  * @brief TDD unit tests for Phase 1 Preprocessor directives, guards, and macros.
+ * @verifies REQ-CPP23-15-01
  */
 
 #include "TestHarness.hpp"

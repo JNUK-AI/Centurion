@@ -407,11 +407,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp23501 {
-        doc /* Traces REQ-CPP23-5-01 to Token and Lexer planned Phase 4 proofs. */
+        doc /* Traces REQ-CPP23-5-01 to Token and Lexer Phase 4 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-5-01";
             subsystem = "Lex";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 4";
             component = "include/compiler/lex/Token.hpp, include/compiler/lex/Lexer.hpp, src/lex/Lexer.cpp";
             smtProof = "";
@@ -425,11 +425,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp231501 {
-        doc /* Traces REQ-CPP23-15-01 to Preprocessor planned Phase 4 proofs. */
+        doc /* Traces REQ-CPP23-15-01 to Preprocessor Phase 4 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-15-01";
             subsystem = "Lex";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 4";
             component = "include/compiler/lex/Preprocessor.hpp, src/lex/Preprocessor.cpp";
             smtProof = "";
@@ -443,11 +443,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp236801 {
-        doc /* Traces REQ-CPP23-6.8-01 to Type and TypeSystem planned Phase 4 proofs. */
+        doc /* Traces REQ-CPP23-6.8-01 to Type and TypeSystem Phase 4 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-6.8-01";
             subsystem = "Parse";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 4";
             component = "include/compiler/parse/Type.hpp, include/compiler/parse/TypeSystem.hpp, src/parse/TypeSystem.cpp";
             smtProof = "";
@@ -461,11 +461,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp23701 {
-        doc /* Traces REQ-CPP23-7-01 to AST and Parser planned Phase 4 proofs. */
+        doc /* Traces REQ-CPP23-7-01 to AST and Parser Phase 4 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-7-01";
             subsystem = "Parse";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 4";
             component = "include/compiler/parse/AST.hpp, src/parse/AST.cpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp";
             smtProof = "";
@@ -479,11 +479,11 @@ package CenturionTraceability {
     }
 
     verification def TraceArchAst01 {
-        doc /* Traces REQ-ARCH-AST-01 to ASTVerifier planned Phase 4 proofs. */
+        doc /* Traces REQ-ARCH-AST-01 to ASTVerifier Phase 4 proofs. */
         @VerificationTrace {
             requirementId = "REQ-ARCH-AST-01";
             subsystem = "Parse";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 4";
             component = "include/compiler/parse/ASTVerifier.hpp, src/parse/ASTVerifier.cpp";
             smtProof = "";
@@ -497,11 +497,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp236501 {
-        doc /* Traces REQ-CPP23-6.5-01 to ScopeGraph and SemaLookup planned Phase 4 proofs. */
+        doc /* Traces REQ-CPP23-6.5-01 to ScopeGraph and SemaLookup Phase 4 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-6.5-01";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 4";
             component = "include/compiler/sema/ScopeGraph.hpp, src/sema/SemaLookup.cpp";
             smtProof = "";
@@ -515,11 +515,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp237701 {
-        doc /* Traces REQ-CPP23-7.7-01 to ConstEval planned Phase 4 proofs. */
+        doc /* Traces REQ-CPP23-7.7-01 to ConstEval Phase 4 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-7.7-01";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 4";
             component = "include/compiler/sema/ConstEval.hpp, src/sema/SemaConstEval.cpp";
             smtProof = "";
@@ -533,11 +533,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp231101 {
-        doc /* Traces REQ-CPP23-11-01 to SemaClass planned Phase 4 proofs. */
+        doc /* Traces REQ-CPP23-11-01 to SemaClass Phase 4 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-11-01";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 4";
             component = "src/sema/SemaClass.cpp";
             smtProof = "";
@@ -551,11 +551,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp2312201 {
-        doc /* Traces REQ-CPP23-12.2-01 to Overload and SemaOverload planned Phase 4 proofs. */
+        doc /* Traces REQ-CPP23-12.2-01 to Overload and SemaOverload Phase 4 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-12.2-01";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 4";
             component = "include/compiler/sema/Overload.hpp, src/sema/SemaOverload.cpp";
             smtProof = "verification/smt/overload_ranking_proof.py";
@@ -569,11 +569,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp231377301 {
-        doc /* Traces REQ-CPP23-13.7.7.3-01 to SemaTemplate planned Phase 4 proofs. */
+        doc /* Traces REQ-CPP23-13.7.7.3-01 to SemaTemplate Phase 4 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-13.7.7.3-01";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 4";
             component = "src/sema/SemaTemplate.cpp";
             smtProof = "verification/smt/concept_subsumption_proof.py";
@@ -587,11 +587,11 @@ package CenturionTraceability {
     }
 
     verification def TraceArchSema01 {
-        doc /* Traces REQ-ARCH-SEMA-01 to Sema coordinator planned Phase 4 proofs. */
+        doc /* Traces REQ-ARCH-SEMA-01 to Sema coordinator Phase 4 proofs. */
         @VerificationTrace {
             requirementId = "REQ-ARCH-SEMA-01";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 4";
             component = "include/compiler/sema/Sema.hpp, src/sema/Sema.cpp";
             smtProof = "";

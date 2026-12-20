@@ -1,6 +1,7 @@
 /**
  * @file test_sema_consteval.cpp
  * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.4 ConstEvalVM.
+ * @verifies REQ-CPP23-7.7-01
  */
 
 #include "TestHarness.hpp"

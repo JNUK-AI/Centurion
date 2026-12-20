@@ -1,6 +1,7 @@
 /**
  * @file test_sema_class_model.cpp
  * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.2 class object model.
+ * @verifies REQ-CPP23-11-01
  */
 
 #include "TestHarness.hpp"

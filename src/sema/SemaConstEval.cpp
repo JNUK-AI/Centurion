@@ -147,11 +147,13 @@ namespace {
 
 /**
  * @brief Stateful compile-time C++23 object-model interpreter executing expressions and statements.
+ * @satisfies REQ-CPP23-7.7-01
  */
 class ConstEvalVM {
 public:
     /**
      * @brief Execution control state across statements inside one function frame.
+     * @satisfies REQ-CPP23-7.7-01
      */
     enum class FlowState {
         Normal, ///< Sequential statement execution continues.
@@ -162,6 +164,7 @@ public:
 
     /**
      * @brief Single activation frame for a constexpr function, constructor, or block call.
+     * @satisfies REQ-CPP23-7.7-01
      */
     struct EvalFrame {
         std::unordered_map<std::string, uint64_t> localObjects; ///< Local variable and by-value param object IDs.
@@ -175,6 +178,7 @@ public:
     /**
      * @brief Construct a ConstEvalVM bound to a Sema instance.
      * @param sema Owning semantic analyzer.
+     * @satisfies REQ-CPP23-7.7-01
      */
     explicit ConstEvalVM(Sema& sema)
         : sema_(sema)
@@ -191,6 +195,7 @@ public:
      * @param outValue Receives evaluated APValue on success.
      * @param env Optional scalar environment map from AST evaluator callers.
      * @return True if constant evaluation succeeds without undefined behavior or leaks.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool evalTopLevel(Expr* expr, APValue& outValue, const std::unordered_map<std::string, int64_t>* env)
     {
@@ -229,6 +234,7 @@ public:
      * @param ctorDecl Optional resolved constructor declaration.
      * @param outValue Receives evaluated APValue representing the initialized object.
      * @return True when initialization completes without errors or leaked allocations.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool evalVarInit(
         const Type& rawVarType,
@@ -351,6 +357,7 @@ private:
     /**
      * @brief Record one evaluation step and fail when step budget expires.
      * @return True while step count remains within limit.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool tick()
     {
@@ -362,6 +369,7 @@ private:
      * @param val Value tree whose pointer fields are updated.
      * @param oldId Source temporary object ID.
      * @param newId Destination live object ID.
+     * @satisfies REQ-CPP23-7.7-01
      */
     static void rebindPrvalueSelfPointers(APValue& val, uint64_t oldId, uint64_t newId)
     {
@@ -397,6 +405,7 @@ private:
      * @param isGlobal True for static-duration and string-literal storage.
      * @param frameDepth Owning activation depth.
      * @return Allocated non-zero object identifier.
+     * @satisfies REQ-CPP23-7.7-01
      */
     uint64_t allocateObject(
         APValue val,
@@ -431,6 +440,7 @@ private:
      * @brief Look up a StructDecl definition by name using Sema lookup helpers.
      * @param name Unqualified or qualified struct name.
      * @return Matching StructDecl pointer, or nullptr.
+     * @satisfies REQ-CPP23-7.7-01
      */
     const StructDecl* findStruct(const std::string& name) const
     {
@@ -445,6 +455,7 @@ private:
      * @brief Find an explicit or defaulted zero-argument constructor for sd.
      * @param sd Target struct declaration.
      * @return Zero-argument FunctionDecl pointer, or nullptr.
+     * @satisfies REQ-CPP23-7.7-01
      */
     FunctionDecl* findDefaultCtor(const StructDecl* sd) const
     {
@@ -471,6 +482,7 @@ private:
      * @param rawTy Target resolved type.
      * @param zeroInit True to zero-initialize leaf scalars.
      * @return Populated APValue tree.
+     * @satisfies REQ-CPP23-7.7-01
      */
     APValue initDefaultValue(const Type& rawTy, bool zeroInit) const
     {
@@ -512,6 +524,7 @@ private:
      * @param val Stored APValue payload.
      * @param ty Declared type.
      * @return Object identifier inside objects_.
+     * @satisfies REQ-CPP23-7.7-01
      */
     uint64_t materializeGlobalValue(const std::string& name, const APValue& val, const Type& ty)
     {
@@ -531,6 +544,7 @@ private:
      * @param outPtr Receives pointer to located APValue node.
      * @param outOwnerStruct Receives enclosing struct value when accessing a struct member.
      * @return True when object is alive and path resolves safely.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool resolvePath(
         const ConstEvalLValue& lval,
@@ -612,6 +626,7 @@ private:
      * @param lval Target lvalue designator.
      * @param outValue Receives copied APValue.
      * @return True when target is alive and initialized.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool readLValue(const ConstEvalLValue& lval, APValue& outValue)
     {
@@ -631,6 +646,7 @@ private:
      * @param lval Target lvalue designator.
      * @param value New value to store.
      * @return True when object is mutable, alive, and path is valid.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool writeLValue(const ConstEvalLValue& lval, const APValue& value)
     {
@@ -663,6 +679,7 @@ private:
      * @param resType Promoted result type.
      * @param outValue Receives checked result.
      * @return True when operation has no signed integer overflow.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool checkedIntArith(BinaryOp op, int64_t lhs, int64_t rhs, const Type& resType, APValue& outValue)
     {
@@ -727,6 +744,7 @@ private:
      * @param rawTarget Target C++23 type descriptor.
      * @param out Receives converted APValue.
      * @return True when conversion is valid in constant evaluation.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool convertAPValue(const APValue& src, const Type& rawTarget, APValue& out) const
     {
@@ -818,6 +836,7 @@ private:
      * @param delta Element offset delta to add.
      * @param outPtr Receives shifted Pointer APValue.
      * @return True when basePtr points to an array element and result stays within [0, size].
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool offsetPointer(const APValue& basePtr, int64_t delta, APValue& outPtr) const
     {
@@ -875,6 +894,7 @@ private:
      * @param frame Active evaluation frame.
      * @param outStruct Receives initialized Struct APValue.
      * @return True when aggregate initialization succeeds.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool applyAggregateInit(
         const StructDecl* sd,
@@ -928,6 +948,7 @@ private:
      * @param baseMethod Initial static method selected at call site.
      * @param dynamicClass Most-derived dynamic class name.
      * @return Most-derived overrider FunctionDecl pointer, or baseMethod if non-virtual.
+     * @satisfies REQ-CPP23-7.7-01
      */
     FunctionDecl* resolveVirtualDispatch(FunctionDecl* baseMethod, const std::string& dynamicClass) const
     {
@@ -974,6 +995,7 @@ private:
      * @brief Analyze a constexpr FunctionDecl body before execution.
      * @param fn Candidate function or constructor declaration.
      * @return True when function body analysis is already complete or succeeds on demand.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool ensureAnalyzed(FunctionDecl* fn)
     {
@@ -1017,6 +1039,7 @@ private:
      * @brief Check if an expression returns an unmaterialized prvalue.
      * @param expr Expression AST node.
      * @return True when expr produces a prvalue object.
+     * @satisfies REQ-CPP23-7.7-01
      */
     static bool isPrvalueExpr(const Expr* expr)
     {
@@ -1047,6 +1070,7 @@ private:
      * @param frame Active evaluation frame owning temporary lifetime.
      * @param outLVal Receives temporary object lvalue.
      * @return True when expression evaluates cleanly.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool materializeTemp(Expr* expr, EvalFrame& frame, ConstEvalLValue& outLVal)
     {
@@ -1068,6 +1092,7 @@ private:
      * @param objectIds Ordered object IDs allocated in the closing scope.
      * @param frame Active evaluation frame.
      * @return True if all destructors evaluate cleanly without constant-eval violations.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool destroyScope(const std::vector<uint64_t>& objectIds, EvalFrame& frame)
     {
@@ -1088,6 +1113,7 @@ private:
      * @param oid Target object ID.
      * @param frame Active evaluation frame.
      * @return True when destruction succeeds cleanly.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool destroyObject(uint64_t oid, EvalFrame& frame)
     {
@@ -1123,6 +1149,7 @@ private:
      * @param targetLVal Subobject designator.
      * @param frame Active evaluation frame.
      * @return True if no user non-constexpr destructor fails.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool destroySubobject(const ConstEvalLValue& targetLVal, EvalFrame& frame)
     {
@@ -1189,6 +1216,7 @@ private:
      * @brief Check that all transient constexpr heap allocations were freed and no dangling pointers escape.
      * @param result Final constant expression result.
      * @return True when zero heap leaks and zero non-global pointers exist.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool verifyNoLeaks(const APValue& result) const
     {
@@ -1206,6 +1234,7 @@ private:
      * @param frame Active evaluation frame.
      * @param outLVal Receives resolved ConstEvalLValue.
      * @return True when expr addresses a live storage location.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool evalLValue(Expr* expr, EvalFrame& frame, ConstEvalLValue& outLVal)
     {
@@ -1415,6 +1444,7 @@ private:
      * @param frame Active evaluation frame.
      * @param outValue Receives evaluated APValue.
      * @return True on valid constant expression evaluation.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool evalExpr(Expr* expr, EvalFrame& frame, APValue& outValue)
     {
@@ -2096,6 +2126,7 @@ private:
      * @param frame Active evaluation frame.
      * @param outValue Receives evaluated APValue result.
      * @return True when operands and operation are valid in constant evaluation.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool evalBinaryExpr(const BinaryExpr* bin, EvalFrame& frame, APValue& outValue)
     {
@@ -2278,6 +2309,7 @@ private:
      * @param rawResType Result type from AST or assignment target.
      * @param outValue Receives result APValue.
      * @return True when operand kinds match and no UB occurs.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool applyBinaryValues(BinaryOp op, const APValue& lhs, const APValue& rhs, const Type& rawResType, APValue& outValue)
     {
@@ -2636,6 +2668,7 @@ private:
      * @param outRet Receives returned value (or pointer if return type is reference).
      * @param outRetLVal Optional pointer receiving returned lvalue target when returning a reference.
      * @return True when call succeeds cleanly.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool evalCallExprNode(CallExpr* call, EvalFrame& frame, APValue& outRet, ConstEvalLValue* outRetLVal)
     {
@@ -2729,6 +2762,7 @@ private:
      * @param callerFrame Caller evaluation frame.
      * @param isBaseSubobject True when initializing a base slice inside a derived class.
      * @return True when constructor completes cleanly.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool evalCtor(
         FunctionDecl* ctor,
@@ -3018,6 +3052,7 @@ private:
      * @param outRet Receives returned value.
      * @param outRetLVal Optional pointer receiving reference target on reference return.
      * @return True when function returns cleanly inside constant evaluation rules.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool evalCall(
         FunctionDecl* fn,
@@ -3142,6 +3177,7 @@ private:
      * @param flow Output control flow flag.
      * @param expectedRet Enclosing function return type.
      * @return True when statement execution obeys constant evaluation rules.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool evalStmt(
         const Stmt* stmt,

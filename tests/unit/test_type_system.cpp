@@ -1,6 +1,7 @@
 /**
  * @file test_type_system.cpp
  * @brief TDD unit tests for canonical recursive TypeSystem, QualType, and ABIInfo.
+ * @verifies REQ-CPP23-6.8-01
  */
 
 #include "TestHarness.hpp"

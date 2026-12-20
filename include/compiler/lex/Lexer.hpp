@@ -17,6 +17,7 @@ namespace compiler {
 
 /**
  * @brief Converts a C++23 source buffer into a token stream.
+ * @satisfies REQ-CPP23-5-01
  */
 class Lexer {
 public:
@@ -25,18 +26,21 @@ public:
      * @param sourceManager Source buffer registry.
      * @param diagnostics Diagnostic output engine.
      * @param fileId One-based identifier of the input file.
+     * @satisfies REQ-CPP23-5-01
      */
     Lexer(const SourceManager& sourceManager, DiagnosticsEngine& diagnostics, uint32_t fileId);
 
     /**
      * @brief Tokenize the full source file up to EndOfFile.
      * @return Ordered vector of tokens ending with EndOfFile.
+     * @satisfies REQ-CPP23-5-01
      */
     std::vector<Token> tokenize();
 
     /**
      * @brief Read and return the next token from the normalized buffer.
      * @return Next lexical token.
+     * @satisfies REQ-CPP23-5-01
      */
     Token nextToken();
 
@@ -44,6 +48,7 @@ private:
     /**
      * @brief Normalize line endings and splice lines outside raw string literals.
      * @param raw Raw source file contents.
+     * @satisfies REQ-CPP23-5-01
      */
     void spliceRawStringAware(const std::string& raw);
 
@@ -52,6 +57,7 @@ private:
      * @param start Start byte offset in buffer_.
      * @param loc Start source location.
      * @return Scanned identifier or keyword token.
+     * @satisfies REQ-CPP23-5-01
      */
     Token scanIdentifierOrUcn(size_t start, const SourceLocation& loc);
 
@@ -61,6 +67,7 @@ private:
      * @param firstChar First consumed byte of the literal.
      * @param loc Start source location.
      * @return Scanned numeric literal token.
+     * @satisfies REQ-CPP23-5-01
      */
     Token scanNumericLiteral(size_t start, char firstChar, const SourceLocation& loc);
 
@@ -72,6 +79,7 @@ private:
      * @param isRaw True for raw string literal.
      * @param loc Start source location.
      * @return Scanned character or string literal token.
+     * @satisfies REQ-CPP23-5-01
      */
     Token scanStringOrCharLiteral(
         size_t start,
@@ -85,11 +93,13 @@ private:
      * @param loc Source location for invalid escape diagnostics.
      * @param outCodepoint Decoded Unicode scalar value when available.
      * @return Decoded UTF-8 byte sequence.
+     * @satisfies REQ-CPP23-5-01
      */
     std::string decodeEscapeSequence(const SourceLocation& loc, uint32_t& outCodepoint);
 
     /**
      * @brief Advance past whitespace and line/block comments.
+     * @satisfies REQ-CPP23-5-01
      */
     void skipWhitespaceAndComments();
 
@@ -97,12 +107,14 @@ private:
      * @brief Return a character at lookahead offset without advancing.
      * @param lookahead Zero-based offset from current cursor.
      * @return Byte at offset or null character at end.
+     * @satisfies REQ-CPP23-5-01
      */
     char peek(size_t lookahead = 0) const;
 
     /**
      * @brief Consume and return the current character.
      * @return Consumed character.
+     * @satisfies REQ-CPP23-5-01
      */
     char advance();
 
@@ -110,6 +122,7 @@ private:
      * @brief Map current offset to a SourceLocation.
      * @param normalizedOffset Offset inside the spliced buffer.
      * @return SourceLocation in the original source file.
+     * @satisfies REQ-CPP23-5-01
      */
     SourceLocation locationAt(size_t normalizedOffset) const;
 

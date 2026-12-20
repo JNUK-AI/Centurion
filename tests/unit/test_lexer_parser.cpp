@@ -1,6 +1,8 @@
 /**
  * @file test_lexer_parser.cpp
  * @brief TDD unit tests for Lexer, Parser, and ASTVerifier.
+ * @verifies REQ-CPP23-5-01
+ * @verifies REQ-ARCH-AST-01
  */
 
 #include "TestHarness.hpp"

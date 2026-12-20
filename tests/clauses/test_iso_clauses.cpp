@@ -1,6 +1,7 @@
 /**
  * @file test_iso_clauses.cpp
  * @brief Clause-by-clause ISO/IEC 14882:2024 compliance verification tests.
+ * @verifies REQ-ARCH-SEMA-01
  */
 
 #include "../unit/TestHarness.hpp"

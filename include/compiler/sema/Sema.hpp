@@ -20,6 +20,7 @@ namespace compiler {
 
 /**
  * @brief Validates C++23 static semantics, struct layouts, templates, and constexpr values.
+ * @satisfies REQ-ARCH-SEMA-01
  */
 class Sema {
 public:
@@ -28,6 +29,7 @@ public:
      * @brief Construct a semantic analyzer for a target configuration.
      * @param target Target ABI and mode configuration.
      * @param diagnostics Diagnostic engine for semantic errors.
+     * @satisfies REQ-ARCH-SEMA-01
      */
     Sema(const TargetInfo& target, DiagnosticsEngine& diagnostics);
 
@@ -35,12 +37,14 @@ public:
      * @brief Analyze all declarations, templates, assertions, and functions in a translation unit.
      * @param tu Mutable translation unit whose nodes receive resolved types and layouts.
      * @return True when semantic analysis succeeds without errors.
+     * @satisfies REQ-ARCH-SEMA-01
      */
     bool analyze(TranslationUnit* tu);
 
 private:
     /**
      * @brief Recorded signature for a declared free or member function.
+     * @satisfies REQ-ARCH-SEMA-01
      */
     struct FunctionSignature {
         Type returnType; ///< Declared return type.
@@ -59,6 +63,7 @@ private:
      * @param type Input Type descriptor.
      * @param scopeNamespaces Active enclosing namespaces for unqualified lookup.
      * @return Fully resolved Type descriptor.
+     * @satisfies REQ-ARCH-SEMA-01
      */
     Type resolveType(Type type, const std::vector<std::string>& scopeNamespaces);
 
@@ -68,6 +73,7 @@ private:
      * @param rawArgs Unresolved template arguments.
      * @param scopeNamespaces Active enclosing namespaces.
      * @return Canonical instantiated struct qualified name, or empty on failure.
+     * @satisfies REQ-CPP23-13.7.7.3-01
      */
     std::string instantiateStructTemplate(
         const std::string& tmplName,
@@ -81,6 +87,7 @@ private:
      * @param scopeNamespaces Active enclosing namespaces.
      * @param expectedArgCount Expected call argument count for overload selection, or max size_t.
      * @return Canonical instantiated function qualified name, or empty on failure.
+     * @satisfies REQ-CPP23-13.7.7.3-01
      */
     std::string instantiateFunctionTemplate(
         const std::string& tmplName,
@@ -92,6 +99,7 @@ private:
      * @brief Compute SysV AMD64 ABI field offsets, size, and alignment for a StructDecl.
      * @param sd Mutable StructDecl to lay out.
      * @return True when layout succeeds.
+     * @satisfies REQ-CPP23-11-01
      */
     bool layoutStruct(StructDecl* sd);
 
@@ -99,6 +107,7 @@ private:
      * @brief Lay out single-inheritance vtable slots, override checks, and abstract state.
      * @param sd Mutable StructDecl to check and populate.
      * @return True when inheritance and vtable rules pass.
+     * @satisfies REQ-CPP23-11-01
      */
     bool layoutPolymorphicClass(StructDecl* sd);
 
@@ -106,6 +115,7 @@ private:
      * @brief Verify non-dependent names inside a template definition before instantiation.
      * @param tmpl Template declaration to check under two-phase rules.
      * @return True when all non-dependent names resolve cleanly.
+     * @satisfies REQ-CPP23-13.7.7.3-01
      */
     bool checkTemplateDefinitionPhase1(TemplateDecl* tmpl);
 
@@ -115,6 +125,7 @@ private:
      * @param typeBindings Active template type parameter bindings.
      * @param valBindings Active template value parameter bindings.
      * @return True when constraint holds.
+     * @satisfies REQ-CPP23-13.7.7.3-01
      */
     bool satisfiesConstraint(
         const Expr* constraint,
@@ -126,6 +137,7 @@ private:
      * @param lhs Left candidate requires clause.
      * @param rhs Right candidate requires clause.
      * @return True when lhs subsumes rhs per ISO C++23 §13.7.7.3.
+     * @satisfies REQ-CPP23-13.7.7.3-01
      */
     bool subsumesConstraint(const Expr* lhs, const Expr* rhs) const;
 
@@ -136,6 +148,7 @@ private:
      * @param receiverStruct Qualified name of the receiver struct type.
      * @param isConstReceiver True when receiver expression is const-qualified.
      * @return Canonical instantiated function symbol name, or empty on failure.
+     * @satisfies REQ-CPP23-13.7.7.3-01
      */
     std::string instantiateMemberTemplate(
         TemplateDecl* td,
@@ -148,6 +161,7 @@ private:
      * @param name Unqualified or qualified template name.
      * @param scopeNamespaces Active enclosing namespace stack.
      * @return True when name identifies a declared class template.
+     * @satisfies REQ-CPP23-13.7.7.3-01
      */
     bool isClassTemplateName(const std::string& name, const std::vector<std::string>& scopeNamespaces) const;
 
@@ -156,6 +170,7 @@ private:
      * @param qref Qualified reference expression carrying template arguments.
      * @param fullName Resolved variable template qualified name.
      * @return True when qref matched and instantiated a variable template.
+     * @satisfies REQ-CPP23-13.7.7.3-01
      */
     bool instantiateVarTemplate(QualifiedRefExpr* qref, const std::string& fullName);
 
@@ -169,6 +184,7 @@ private:
      * @param callLoc Optional call-site source location for diagnostics.
      * @param suppressConstraintDiag Suppress constraint diagnostics when non-template overloads exist.
      * @return True when one or more viable specializations were instantiated.
+     * @satisfies REQ-CPP23-13.7.7.3-01
      */
     bool resolveFunctionTemplateCall(
         std::string& lookupName,
@@ -185,6 +201,7 @@ private:
      * @param ctorArgs Constructor or aggregate initializer argument expressions.
      * @param scopeNamespaces Active enclosing namespace stack.
      * @return Canonical instantiated struct qualified name, or empty on failure.
+     * @satisfies REQ-CPP23-13.7.7.3-01
      */
     std::string deduceClassTemplateArgs(
         const std::string& tmplName,
@@ -198,6 +215,7 @@ private:
      * @param valBindings Active template non-type parameter bindings.
      * @param outResult Output boolean concept satisfaction result.
      * @return True when qref refers to a known concept.
+     * @satisfies REQ-CPP23-13.7.7.3-01
      */
     bool evaluateConceptId(
         const QualifiedRefExpr* qref,
@@ -211,6 +229,7 @@ private:
      * @param typeBindings Active type parameter map.
      * @param valBindings Active value parameter map.
      * @return Cloned expression pointer, or nullptr when expr is nullptr.
+     * @satisfies REQ-CPP23-13.7.7.3-01
      */
     Expr* cloneSubstitutedExpr(
         const Expr* expr,
@@ -222,6 +241,7 @@ private:
      * @param derivedStruct Qualified name of derived struct.
      * @param baseStruct Qualified name of candidate base struct.
      * @return True when derivedStruct equals or derives from baseStruct.
+     * @satisfies REQ-CPP23-11-01
      */
     bool isDerivedFrom(const std::string& derivedStruct, const std::string& baseStruct) const;
 
@@ -231,6 +251,7 @@ private:
      * @param lhs Primary resolved operand type.
      * @param rhs Secondary resolved operand type for binary traits.
      * @return True when the trait predicate holds.
+     * @satisfies REQ-CPP23-11-01
      */
     bool evaluateTypeTrait(TypeTraitKind kind, const Type& lhs, const Type& rhs);
 
@@ -242,6 +263,7 @@ private:
      * @param outAmbiguous Output flag set true when multiple non-virtual paths reach baseStruct.
      * @param outAccess Output most restrictive inheritance access along the winning path.
      * @return True when baseStruct is an unambiguous base of derivedStruct.
+     * @satisfies REQ-CPP23-11-01
      */
     bool findBaseSubobjectOffset(
         const std::string& derivedStruct,
@@ -257,6 +279,7 @@ private:
      * @param outField Output resolved StructField copy with complete-object offset.
      * @param outAmbiguous Output flag set true when distinct base paths declare memberName.
      * @return True when a single unambiguous member field matches.
+     * @satisfies REQ-CPP23-11-01
      */
     bool resolveFieldLookup(
         const StructDecl* sd,
@@ -268,6 +291,7 @@ private:
      * @brief Test if active function or class context is a friend of ownerStruct.
      * @param ownerStruct Target class granting friendship or owning a member.
      * @return True when friendship or enclosing-class access applies.
+     * @satisfies REQ-CPP23-11-01
      */
     bool isFriendOf(const std::string& ownerStruct) const;
 
@@ -278,6 +302,7 @@ private:
      * @param loc Source location for access-violation diagnostics.
      * @param detail Symbol detail string for diagnostics.
      * @return True when active context can access the member.
+     * @satisfies REQ-CPP23-11-01
      */
     bool checkMemberAccess(
         const std::string& ownerStruct,
@@ -288,6 +313,7 @@ private:
     /**
      * @brief Populate Rule of 0/3/5 special-member flags and synthesize inherited constructors.
      * @param sd Struct declaration after method registration.
+     * @satisfies REQ-CPP23-11-01
      */
     void declareImplicitSpecialMembers(StructDecl* sd);
 
@@ -296,11 +322,13 @@ private:
      * @param derivedStruct Qualified name of derived class or struct.
      * @param baseStruct Qualified name of candidate base class or struct.
      * @return Zero if identical, positive hop distance if derived, or -1 if unrelated.
+     * @satisfies REQ-CPP23-11-01
      */
     int inheritanceDepth(const std::string& derivedStruct, const std::string& baseStruct) const;
 
     /**
      * @brief Build the unified namespace, alias, inline, using, and friend scope graph.
+     * @satisfies REQ-CPP23-6.5-01
      */
     void buildScopeGraph();
 
@@ -310,6 +338,7 @@ private:
      * @param lookupName Initial callee identifier or qualified name.
      * @param argTypes Evaluated argument types at call site.
      * @param outDecls Output vector receiving unique FunctionDecl candidates.
+     * @satisfies REQ-CPP23-6.5-01
      */
     void collectCallCandidates(
         const CallExpr* call,
@@ -321,6 +350,7 @@ private:
      * @brief Check if a constructor or conversion operator is effectively explicit.
      * @param decl Candidate FunctionDecl pointer.
      * @return True when explicit without condition or when explicit condition evaluates true.
+     * @satisfies REQ-CPP23-12.2-01
      */
     bool isExplicitConstructorOrOp(const FunctionDecl* decl);
 
@@ -333,6 +363,7 @@ private:
      * @param allowExplicit True in direct-initialization contexts where explicit conversions apply.
      * @param isTemplateInst True when the candidate came from function template deduction.
      * @return Computed ImplicitConversionSequence with rank and conversion steps.
+     * @satisfies REQ-CPP23-12.2-01
      */
     ImplicitConversionSequence buildICS(
         const Expr* argExpr,
@@ -349,6 +380,7 @@ private:
      * @param loc Source location for ambiguity and deleted diagnostics.
      * @param outAmbiguous Output flag set true when candidates tie or best is deleted.
      * @return Pointer to winning OverloadCandidate inside candidates, or nullptr.
+     * @satisfies REQ-CPP23-12.2-01
      */
     const OverloadCandidate* resolveOverloadCandidates(
         std::vector<OverloadCandidate>& candidates,
@@ -361,6 +393,7 @@ private:
      * @param call Call expression receiving default arguments and UDC wrappers.
      * @param winner Winning OverloadCandidate with matched conversion sequences.
      * @return True when padded defaults and synthesized conversion calls analyze cleanly.
+     * @satisfies REQ-CPP23-12.2-01
      */
     bool applyDefaultArgsAndConversions(CallExpr* call, const OverloadCandidate& winner);
 
@@ -368,6 +401,7 @@ private:
      * @brief Resolve overloaded, rewritten, or synthesized binary comparison operators (§12.2.2.3).
      * @param binary Comparison or spaceship BinaryExpr AST node.
      * @return Positive if overloaded/synthesized match succeeded, zero for built-in, negative on error.
+     * @satisfies REQ-CPP23-12.2-01
      */
     int resolveBinaryComparison(BinaryExpr* binary);
 
@@ -376,6 +410,7 @@ private:
      * @param fn Defaulted comparison method declaration.
      * @param ownerStruct Qualified name of the enclosing struct or class.
      * @return True when synthesis succeeds.
+     * @satisfies REQ-CPP23-11-01
      */
     bool synthesizeDefaultedComparison(FunctionDecl* fn, const std::string& ownerStruct);
 
@@ -383,6 +418,7 @@ private:
      * @brief Synthesize field-wise assignment body for a defaulted operator=.
      * @param fn Defaulted assignment operator declaration.
      * @param structName Qualified name of the enclosing struct or class.
+     * @satisfies REQ-CPP23-11-01
      */
     void synthesizeDefaultedAssign(FunctionDecl* fn, const std::string& structName);
 
@@ -390,6 +426,7 @@ private:
      * @brief Clone an AST expression inside the active TranslationUnit arena.
      * @param expr Source expression pointer.
      * @return Deep-cloned expression pointer, or nullptr when expr is nullptr.
+     * @satisfies REQ-ARCH-SEMA-01
      */
     Expr* cloneDefaultArgExpr(const Expr* expr);
 
@@ -397,6 +434,7 @@ private:
      * @brief Compute byte size and alignment of any resolved Type under LP64.
      * @param type Resolved Type descriptor.
      * @return Pair of {sizeBytes, alignBytes}.
+     * @satisfies REQ-ARCH-SEMA-01
      */
     std::pair<uint64_t, uint64_t> typeSizeAndAlign(const Type& type) const;
 
@@ -406,6 +444,7 @@ private:
      * @param outValue Evaluated signed 64-bit value.
      * @param env Optional parameter bindings for constexpr function evaluation.
      * @return True if expr is a valid compile-time constant expression.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool evalConstExpr(
         Expr* expr,
@@ -418,6 +457,7 @@ private:
      * @param outValue Evaluated APValue result.
      * @param env Optional scalar parameter bindings.
      * @return True if expr is a valid compile-time constant expression.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool evalConstValue(
         Expr* expr,
@@ -432,6 +472,7 @@ private:
      * @param ctorDecl Optional resolved constructor declaration.
      * @param outValue Evaluated APValue representing the initialized variable.
      * @return True when constant initialization succeeds without undefined behavior.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool evalConstVarInit(
         const Type& varType,
@@ -444,6 +485,7 @@ private:
      * @brief Analyze one function definition body.
      * @param func Function declaration to analyze.
      * @return True when function semantics pass.
+     * @satisfies REQ-ARCH-SEMA-01
      */
     bool analyzeFunction(FunctionDecl* func);
 
@@ -453,6 +495,7 @@ private:
      * @param expectedReturn Return type of the enclosing function.
      * @param outAlwaysReturns Set to true when all paths return.
      * @return True when statement semantics pass.
+     * @satisfies REQ-ARCH-SEMA-01
      */
     bool analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysReturns);
 
@@ -460,6 +503,7 @@ private:
      * @brief Analyze and type-check an expression node.
      * @param expr Expression node.
      * @return True when expression semantics pass.
+     * @satisfies REQ-ARCH-SEMA-01
      */
     bool analyzeExpr(Expr* expr);
 
@@ -468,6 +512,7 @@ private:
      * @param name Identifier to find.
      * @param outType Output parameter receiving the variable type.
      * @return True if found in an active scope or global table.
+     * @satisfies REQ-ARCH-SEMA-01
      */
     bool lookupVar(const std::string& name, Type& outType) const;
 
@@ -476,6 +521,7 @@ private:
      * @param qualifiedName Candidate qualified or unqualified constant name.
      * @param outValue Output constant value.
      * @return True if found.
+     * @satisfies REQ-ARCH-SEMA-01
      */
     bool lookupConstant(const std::string& qualifiedName, int64_t& outValue) const;
 
@@ -483,6 +529,7 @@ private:
      * @brief Invoke member operator bool when an expression has a struct type with contextual bool conversion.
      * @param expr Mutable expression pointer replaced with a synthesized operator bool call on match.
      * @return True if converted or no conversion needed; false on ambiguity.
+     * @satisfies REQ-ARCH-SEMA-01
      */
     bool convertToBoolIfStruct(Expr*& expr);
 
@@ -491,6 +538,7 @@ private:
      * @param arg Source argument expression type.
      * @param param Target parameter type.
      * @return Conversion rank 0 (exact), 1 (promotion), 2 (conversion), or -1 (incompatible).
+     * @satisfies REQ-CPP23-12.2-01
      */
     int rankConversion(const Type& arg, const Type& param) const;
 
@@ -502,6 +550,7 @@ private:
      * @param loc Source location for ambiguity diagnostics.
      * @param outAmbiguous Output flag set true if two candidates tie equally.
      * @return Best matching FunctionSignature pointer, or nullptr if none matches.
+     * @satisfies REQ-CPP23-12.2-01
      */
     const FunctionSignature* resolveOverload(
         const std::string& key,
@@ -514,6 +563,7 @@ private:
      * @brief Synthesize an anonymous closure struct and operator() method for a lambda.
      * @param lambda Parsed LambdaExpr AST node to populate.
      * @return True when closure synthesis and body analysis succeed.
+     * @satisfies REQ-ARCH-SEMA-01
      */
     bool synthesizeLambdaClosure(LambdaExpr* lambda);
 

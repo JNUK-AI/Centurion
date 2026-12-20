@@ -17,6 +17,7 @@ namespace compiler {
 
 /**
  * @brief Expands include directives, conditional blocks, and object-like macros.
+ * @satisfies REQ-CPP23-15-01
  */
 class Preprocessor {
 public:
@@ -24,18 +25,21 @@ public:
      * @brief Construct a preprocessor with default freestanding or hosted macros.
      * @param diagnostics Diagnostic sink for missing includes and directive errors.
      * @param isFreestanding True when targeting freestanding kernel mode.
+     * @satisfies REQ-CPP23-15-01
      */
     Preprocessor(DiagnosticsEngine& diagnostics, bool isFreestanding);
 
     /**
      * @brief Add a user include directory searched for -I paths.
      * @param path Directory path on disk.
+     * @satisfies REQ-CPP23-15-01
      */
     void addIncludeDir(std::string path);
 
     /**
      * @brief Add a system include directory searched for angle-bracket headers.
      * @param path System header directory path on disk.
+     * @satisfies REQ-CPP23-15-01
      */
     void addSystemIncludeDir(std::string path);
 
@@ -43,6 +47,7 @@ public:
      * @brief Define or override an object-like preprocessor macro.
      * @param name Macro identifier.
      * @param value Replacement text.
+     * @satisfies REQ-CPP23-15-01
      */
     void defineMacro(std::string name, std::string value = "1");
 
@@ -51,12 +56,14 @@ public:
      * @param inputPath Logical or filesystem path of the root input file.
      * @param source Raw UTF-8 source buffer.
      * @return Preprocessed translation unit source text.
+     * @satisfies REQ-CPP23-15-01
      */
     std::string preprocess(std::string_view inputPath, std::string_view source);
 
 private:
     /**
      * @brief Stored definition for an object-like or function-like preprocessor macro.
+     * @satisfies REQ-CPP23-15-01
      */
     struct MacroDef {
         bool isFunctionLike { false }; ///< True when macro expects an argument list.
@@ -67,6 +74,7 @@ private:
 
     /**
      * @brief Active state frame for conditional directive nesting.
+     * @satisfies REQ-CPP23-15-01
      */
     struct CondFrame {
         bool parentActive; ///< True when all enclosing conditional blocks are active.
@@ -80,6 +88,7 @@ private:
      * @param text Raw source contents.
      * @param outText Output buffer receiving expanded source.
      * @param depth Current include nesting depth.
+     * @satisfies REQ-CPP23-15-01
      */
     void processBuffer(std::string_view filePath, std::string_view text, std::string& outText, int depth);
 
@@ -87,6 +96,7 @@ private:
      * @brief Check if a macro name or built-in preprocessor operator is defined.
      * @param name Macro or operator identifier.
      * @return True if defined.
+     * @satisfies REQ-CPP23-15-01
      */
     bool isMacroDefined(std::string_view name) const;
 
@@ -98,6 +108,7 @@ private:
      * @param outPath Resolved filesystem path when found.
      * @param outResolved Canonical path string for pragma once tracking.
      * @return True if the header exists on disk.
+     * @satisfies REQ-CPP23-15-01
      */
     bool findIncludePath(
         std::string_view currentFile,
@@ -112,6 +123,7 @@ private:
      * @param headerName Requested header name inside quotes or angle brackets.
      * @param isSystem True for angle-bracket includes.
      * @return True if the header exists on disk.
+     * @satisfies REQ-CPP23-15-01
      */
     bool hasInclude(std::string_view currentFile, std::string_view headerName, bool isSystem) const;
 
@@ -123,6 +135,7 @@ private:
      * @param outResolved Canonical path of the resolved header.
      * @param outContent Loaded file contents.
      * @return True when the header was found and read.
+     * @satisfies REQ-CPP23-15-01
      */
     bool resolveInclude(
         std::string_view currentFile,
@@ -135,6 +148,7 @@ private:
      * @brief Evaluate a C++23 __has_cpp_attribute query.
      * @param attrName Attribute token name inside parentheses.
      * @return Standard C++23 attribute date value or 0 when unknown.
+     * @satisfies REQ-CPP23-15-01
      */
     static int64_t evalCppAttribute(std::string_view attrName);
 
@@ -142,6 +156,7 @@ private:
      * @brief Evaluate a compiler __has_builtin feature query.
      * @param builtinName Intrinsic identifier inside parentheses.
      * @return One when supported, zero otherwise.
+     * @satisfies REQ-CPP23-15-01
      */
     static int64_t evalBuiltinProbe(std::string_view builtinName);
 
@@ -150,6 +165,7 @@ private:
      * @param expr Condition expression after conditional directive.
      * @param currentFile Path of the file containing the directive.
      * @return True when condition evaluates non-zero.
+     * @satisfies REQ-CPP23-15-01
      */
     bool evaluateCondition(std::string_view expr, std::string_view currentFile = "") const;
 
@@ -157,6 +173,7 @@ private:
      * @brief Expand defined macros in one non-directive source line.
      * @param line Input source line.
      * @return Line with macros expanded outside comments and literals.
+     * @satisfies REQ-CPP23-15-01
      */
     std::string expandMacros(std::string_view line) const;
 
@@ -166,6 +183,7 @@ private:
      * @param active Active macro names prevented from recursive expansion.
      * @param depth Current macro rescanning depth.
      * @return Expanded text fragment.
+     * @satisfies REQ-CPP23-15-01
      */
     std::string expandMacrosImpl(
         std::string_view text,

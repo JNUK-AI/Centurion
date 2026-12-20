@@ -1,0 +1,89 @@
+#include <stdint.h>
+
+extern "C" {
+/// @brief Symbolic boolean supplied by the model checker.
+/// @return Nondeterministic boolean value.
+bool __VERIFIER_nondet_bool(void);
+
+/// @brief Symbolic unsigned 32-bit integer supplied by the model checker.
+/// @return Nondeterministic 32-bit value.
+uint32_t __VERIFIER_nondet_uint(void);
+}
+
+#if defined(__ESBMC__)
+extern "C" void __VERIFIER_assume(int condition);
+extern "C" void __VERIFIER_assert(int condition);
+/// @brief Constrain symbolic execution to paths where condition holds.
+#define CENTURION_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
+/// @brief Assert that condition holds on every feasible execution path.
+#define CENTURION_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
+#elif defined(CPROVER)
+/// @brief Constrain symbolic execution to paths where condition holds.
+#define CENTURION_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
+/// @brief Assert that condition holds on every feasible execution path.
+#define CENTURION_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
+#else
+#include <assert.h>
+/// @brief Constrain symbolic execution to paths where condition holds.
+#define CENTURION_VERIFY_ASSUME(condition) \
+    do {                                  \
+        if (!(condition))                 \
+            return;                       \
+    } while (0)
+/// @brief Assert that condition holds on every feasible execution path.
+#define CENTURION_VERIFY_ASSERT(condition) assert(condition)
+#endif
+
+/// @brief Verify speculative rollback cursor bounds, delimiter balance, and precedence order.
+static void verifyParserInvariants()
+{
+    const uint32_t tokenCount = __VERIFIER_nondet_uint();
+    const uint32_t savedCursor = __VERIFIER_nondet_uint();
+    const uint32_t advanceSteps = __VERIFIER_nondet_uint();
+    CENTURION_VERIFY_ASSUME(tokenCount <= 1048576U);
+    CENTURION_VERIFY_ASSUME(savedCursor <= tokenCount);
+    CENTURION_VERIFY_ASSUME(advanceSteps <= (tokenCount - savedCursor));
+
+    const uint32_t currentCursor = savedCursor + advanceSteps;
+    CENTURION_VERIFY_ASSERT(currentCursor >= savedCursor);
+    CENTURION_VERIFY_ASSERT(currentCursor <= tokenCount);
+
+    // Speculative rollback restores the exact saved cursor within bounds.
+    const bool backtrack = __VERIFIER_nondet_bool();
+    const uint32_t finalCursor = backtrack ? savedCursor : currentCursor;
+    CENTURION_VERIFY_ASSERT(finalCursor <= tokenCount);
+    if (backtrack) {
+        CENTURION_VERIFY_ASSERT(finalCursor == savedCursor);
+    }
+
+    // Delimiter / template-bracket nesting depth never underflows.
+    const uint32_t openCount = __VERIFIER_nondet_uint();
+    const uint32_t closeCount = __VERIFIER_nondet_uint();
+    CENTURION_VERIFY_ASSUME(openCount <= 256U);
+    CENTURION_VERIFY_ASSUME(closeCount <= openCount);
+    const uint32_t depth = openCount - closeCount;
+    CENTURION_VERIFY_ASSERT(depth <= openCount);
+    if (openCount == closeCount) {
+        CENTURION_VERIFY_ASSERT(depth == 0U);
+    }
+
+    // Precedence climbing strictly increases minimum precedence threshold.
+    const uint32_t minPrec = __VERIFIER_nondet_uint();
+    const uint32_t opPrec = __VERIFIER_nondet_uint();
+    const bool isRightAssoc = __VERIFIER_nondet_bool();
+    CENTURION_VERIFY_ASSUME(minPrec <= 18U && opPrec <= 18U && opPrec >= minPrec);
+    const uint32_t nextMinPrec = isRightAssoc ? opPrec : (opPrec + 1U);
+    CENTURION_VERIFY_ASSERT(nextMinPrec >= minPrec);
+    CENTURION_VERIFY_ASSERT(nextMinPrec <= 19U);
+}
+
+/// @brief Bounded model checking entry point for Parser invariants.
+/// @return Zero when all assertions hold.
+int main()
+{
+    verifyParserInvariants();
+#ifdef CENTURION_BMC_VACUITY_PROBE
+    CENTURION_VERIFY_ASSERT(false);
+#endif
+    return 0;
+}

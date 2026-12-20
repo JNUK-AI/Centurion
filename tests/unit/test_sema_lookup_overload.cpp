@@ -1,6 +1,8 @@
 /**
  * @file test_sema_lookup_overload.cpp
  * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.1 lookup, ADL, conversions, and overloads.
+ * @verifies REQ-CPP23-6.5-01
+ * @verifies REQ-CPP23-12.2-01
  */
 
 #include "TestHarness.hpp"

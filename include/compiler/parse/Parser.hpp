@@ -17,11 +17,13 @@ namespace compiler {
 
 /**
  * @brief Parses a token vector into an AST TranslationUnit.
+ * @satisfies REQ-CPP23-7-01
  */
 class Parser {
 public:
     /**
      * @brief Kind of one component inside a C++23 declarator chain.
+     * @satisfies REQ-CPP23-7-01
      */
     enum class DeclaratorChunkKind {
         Pointer, ///< Pointer declarator operator '*'.
@@ -34,6 +36,7 @@ public:
 
     /**
      * @brief Single parsed declarator modifier in outer-to-inner build order.
+     * @satisfies REQ-CPP23-7-01
      */
     struct DeclaratorChunk {
         DeclaratorChunkKind kind { DeclaratorChunkKind::Pointer }; ///< Modifier kind.
@@ -55,12 +58,14 @@ public:
      * @param tokens Token stream produced by Lexer.
      * @param context Arena allocator for AST nodes.
      * @param diagnostics Diagnostic engine for syntax errors.
+     * @satisfies REQ-CPP23-7-01
      */
     Parser(const std::vector<Token>& tokens, ASTContext& context, DiagnosticsEngine& diagnostics);
 
     /**
      * @brief Parse the complete translation unit.
      * @return Parsed TranslationUnit, or nullptr on fatal syntax error.
+     * @satisfies REQ-CPP23-7-01
      */
     TranslationUnit* parseTranslationUnit();
 
@@ -70,6 +75,7 @@ private:
      * @param tu Output translation unit receiving parsed declarations.
      * @param defaultLinkage Enclosing linkage (CPlusPlus or ExternC).
      * @return True on success.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage);
 
@@ -78,6 +84,7 @@ private:
      * @param tu Output translation unit.
      * @param isInline True when preceded by the inline keyword.
      * @return True on success.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseNamespaceDecl(TranslationUnit* tu, bool isInline = false);
 
@@ -86,6 +93,7 @@ private:
      * @param tu Output translation unit.
      * @param enclosingStructName Enclosing struct name when parsing inside a class body.
      * @return True on success.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseTemplateDecl(TranslationUnit* tu, const std::string& enclosingStructName = "");
 
@@ -95,6 +103,7 @@ private:
      * @param outLocalTypeNames Output registered temporary type parameter names.
      * @param outImplicitConstraint Optional output shorthand concept constraint expression.
      * @return True on success.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseTemplateParamList(
         std::vector<TemplateParam>& outParams,
@@ -107,6 +116,7 @@ private:
      * @param isUnion True when introduced by keyword union.
      * @param expectTrailingSemicolon True to consume a trailing semicolon.
      * @return Parsed StructDecl, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     StructDecl* parseStructDecl(bool isClass, bool isUnion = false, bool expectTrailingSemicolon = true);
 
@@ -117,6 +127,7 @@ private:
      * @param outAlias Optional output TypeAliasDecl when alias syntax was parsed.
      * @param outUsing Optional output UsingDecl when declaration or directive was parsed.
      * @return True on success.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseUsingDeclOrAlias(
         TranslationUnit* tu,
@@ -128,12 +139,14 @@ private:
      * @brief Parse an enum or enum class declaration.
      * @param expectTrailingSemicolon True to consume a trailing semicolon.
      * @return Parsed EnumDecl, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     EnumDecl* parseEnumDecl(bool expectTrailingSemicolon = true);
 
     /**
      * @brief Parse a using type alias declaration.
      * @return Parsed TypeAliasDecl, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     TypeAliasDecl* parseUsingAlias();
 
@@ -141,12 +154,14 @@ private:
      * @brief Parse a typedef declaration.
      * @param tu Optional translation unit receiving inline tag definitions.
      * @return Parsed TypeAliasDecl, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     TypeAliasDecl* parseTypedefDecl(TranslationUnit* tu = nullptr);
 
     /**
      * @brief Parse a static_assert declaration.
      * @return Parsed StaticAssertDecl, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     StaticAssertDecl* parseStaticAssert();
 
@@ -160,6 +175,7 @@ private:
      * @param isExtern True if extern specifier appeared.
      * @param isConsteval True if consteval specifier appeared.
      * @return True on success.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseFunctionOrGlobal(
         TranslationUnit* tu,
@@ -177,12 +193,14 @@ private:
      * @param allowUnnamed True to accept unnamed parameters and single void parameter lists.
      * @param outIsVariadic Optional output flag set when trailing ellipsis appears.
      * @return True if the parameter list and closing ')' succeed.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseParamList(std::vector<ParamDecl>& outParams, bool allowExplicitObject, bool allowUnnamed = true, bool* outIsVariadic = nullptr);
 
     /**
      * @brief Parse a concept requires clause or standalone requires expression.
      * @return Parsed constraint expression, or nullptr on syntax error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseRequiresExpr();
 
@@ -192,6 +210,7 @@ private:
      * @param allowDefault True to accept = default; specifiers.
      * @param allowPureVirtual True to accept = 0; pure virtual specifiers.
      * @return True if a valid ending or compound body was parsed.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseFunctionBodyOrEnding(FunctionDecl* fn, bool allowDefault, bool allowPureVirtual);
 
@@ -199,6 +218,7 @@ private:
      * @brief Parse a C++23 alignas(expr_or_type) alignment specifier.
      * @param outAlign Output alignment value in bytes.
      * @return True when alignas was absent or parsed cleanly.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseAlignas(uint64_t& outAlign);
 
@@ -206,6 +226,7 @@ private:
      * @brief Parse optional [[...]] or GNU attribute sequences.
      * @param outPacked Set to true if packed attribute is present.
      * @param outNoUniqueAddress Optional flag set when no_unique_address appears.
+     * @satisfies REQ-CPP23-7-01
      */
     void parseAttributes(bool& outPacked, bool* outNoUniqueAddress = nullptr);
 
@@ -214,6 +235,7 @@ private:
      * @param outType Output Type descriptor.
      * @param outPlaceholderConstraint Optional output concept constraint attached to auto.
      * @return True when a valid type specifier was parsed.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseType(Type& outType, Expr** outPlaceholderConstraint = nullptr);
 
@@ -221,6 +243,7 @@ private:
      * @brief Parse a full C++23 type-id including abstract declarator chunks.
      * @param outType Output Type descriptor.
      * @return True when a valid type-id was parsed.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseTypeId(Type& outType);
 
@@ -233,6 +256,7 @@ private:
      * @param allowFuncSuffix True to parse trailing parameter lists at top level.
      * @param outVariadic Optional output flag for trailing C variadic ellipsis.
      * @return True on success.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseDeclarator(
         std::string& outName,
@@ -246,6 +270,7 @@ private:
      * @brief Apply parsed declarator modifier chunks onto a base Type and its QualType.
      * @param baseType Base specifier type modified in place.
      * @param chunks Declarator chunks from base-most to core-most order.
+     * @satisfies REQ-CPP23-7-01
      */
     void applyDeclaratorChunks(Type& baseType, const std::vector<DeclaratorChunk>& chunks);
 
@@ -253,6 +278,7 @@ private:
      * @brief Parse noexcept or noexcept(expr) exception specification.
      * @param outIsNoexcept Set to true when noexcept specification is active.
      * @return True if absent or parsed cleanly.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseNoexceptSpecifier(bool& outIsNoexcept);
 
@@ -260,6 +286,7 @@ private:
      * @brief Parse one or more catch clauses into @p outCatches.
      * @param outCatches Output vector of parsed CatchClause descriptors.
      * @return True if at least one catch clause is parsed cleanly.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseCatchClauses(std::vector<CatchClause>& outCatches);
 
@@ -272,6 +299,7 @@ private:
      * @param outHasArgs Optional output flag indicating explicit terminal template arguments.
      * @param outScopeHasArgs Optional output flags indicating explicit template arguments per scope.
      * @return True on success.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseQualifiedName(
         std::vector<std::string>& outScopes,
@@ -284,12 +312,14 @@ private:
     /**
      * @brief Parse a braced compound statement block.
      * @return Parsed CompoundStmt, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     CompoundStmt* parseCompoundStmt();
 
     /**
      * @brief Parse any single statement.
      * @return Parsed Stmt, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Stmt* parseStatement();
 
@@ -301,6 +331,7 @@ private:
      * @param isThreadLocal True if thread_local specifier was already consumed.
      * @param alignAsBytes Alignment bytes parsed before the declaration.
      * @return Parsed Stmt, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Stmt* parseVarDeclStmt(
         bool isStatic = false,
@@ -314,108 +345,126 @@ private:
      * @param isStatic True if static specifier applies.
      * @param isThreadLocal True if thread_local specifier applies.
      * @return Parsed StructuredBindingStmt, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Stmt* parseStructuredBindingStmt(bool isStatic, bool isThreadLocal);
 
     /**
      * @brief Parse an asm or asm volatile statement.
      * @return Parsed AsmStmt, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Stmt* parseAsmStmt();
 
     /**
      * @brief Parse a full expression including top-level comma operator sequences.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseCommaExpression();
 
     /**
      * @brief Parse an assignment, ternary, or binary expression without comma operator.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseExpression();
 
     /**
      * @brief Parse assignment and compound assignments right-associatively.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseAssignment();
 
     /**
      * @brief Parse ternary conditional operator ?: right-associatively.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseTernary();
 
     /**
      * @brief Parse logical OR '||'.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseLogicalOr();
 
     /**
      * @brief Parse logical AND '&&'.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseLogicalAnd();
 
     /**
      * @brief Parse bitwise OR '|'.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseBitOr();
 
     /**
      * @brief Parse bitwise XOR '^'.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseBitXor();
 
     /**
      * @brief Parse bitwise AND '&'.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseBitAnd();
 
     /**
      * @brief Parse equality operators == and !=.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseEquality();
 
     /**
      * @brief Parse relational operators <, <=, >, >=.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseRelational();
 
     /**
      * @brief Parse C++20/23 three-way comparison operator <=>.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseThreeWay();
 
     /**
      * @brief Parse shift operators << and >>.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseShift();
 
     /**
      * @brief Parse additive operators + and -.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseAdditive();
 
     /**
      * @brief Parse multiplicative operators *, /, and %.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseMultiplicative();
 
     /**
      * @brief Parse pointer-to-member operators .* and ->*.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parsePmExpr();
 
@@ -423,6 +472,7 @@ private:
      * @brief Inspect the current token as a valid C++ fold expression binary operator.
      * @param outOp Output BinaryOp enumerator when matched.
      * @return True when current token can serve as a fold operator.
+     * @satisfies REQ-CPP23-7-01
      */
     bool peekFoldOp(BinaryOp& outOp) const;
 
@@ -430,24 +480,28 @@ private:
      * @brief Consume and return a valid C++ fold expression binary operator.
      * @param outOp Output BinaryOp enumerator.
      * @return True if matched and consumed.
+     * @satisfies REQ-CPP23-7-01
      */
     bool consumeFoldOp(BinaryOp& outOp);
 
     /**
      * @brief Parse unary operators, casts, sizeof, and alignof.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parseUnary();
 
     /**
      * @brief Parse postfix calls, member access, subscripting, and ++/--.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parsePostfix();
 
     /**
      * @brief Parse primary literals, identifiers, qualified names, and grouped expressions.
      * @return Parsed Expr, or nullptr on error.
+     * @satisfies REQ-CPP23-7-01
      */
     Expr* parsePrimary();
 
@@ -455,6 +509,7 @@ private:
      * @brief Parse a C++ operator declarator name after operator keyword.
      * @param outName Output operator symbol string such as operator+ or operator[].
      * @return True when a valid operator name was parsed.
+     * @satisfies REQ-CPP23-7-01
      */
     bool parseOperatorName(std::string& outName);
 
@@ -462,18 +517,21 @@ private:
      * @brief Build a qualified name under the active namespace stack.
      * @param unqualified Base identifier.
      * @return Namespace-qualified symbol name.
+     * @satisfies REQ-CPP23-7-01
      */
     std::string qualifyName(const std::string& unqualified) const;
 
     /**
      * @brief Check if the current token sequence starts a variable declaration.
      * @return True when current tokens begin a local declaration.
+     * @satisfies REQ-CPP23-7-01
      */
     bool looksLikeDeclaration();
 
     /**
      * @brief Return the current token without advancing.
      * @return Constant reference to the current token.
+     * @satisfies REQ-CPP23-7-01
      */
     const Token& current() const;
 
@@ -481,6 +539,7 @@ private:
      * @brief Peek ahead by lookahead tokens without advancing.
      * @param offset Zero-based offset from current cursor.
      * @return Token at offset or EndOfFile token.
+     * @satisfies REQ-CPP23-7-01
      */
     const Token& peekToken(size_t offset) const;
 
@@ -488,6 +547,7 @@ private:
      * @brief Check if the current token matches the given kind.
      * @param kind Expected TokenKind.
      * @return True when current().kind equals kind.
+     * @satisfies REQ-CPP23-7-01
      */
     bool check(TokenKind kind) const;
 
@@ -495,6 +555,7 @@ private:
      * @brief Consume the current token if it matches kind.
      * @param kind Expected TokenKind.
      * @return True if consumed, false otherwise.
+     * @satisfies REQ-CPP23-7-01
      */
     bool match(TokenKind kind);
 
@@ -503,12 +564,14 @@ private:
      * @param kind Required TokenKind.
      * @param detail Token description for diagnostics.
      * @return True if matched and consumed, false on error.
+     * @satisfies REQ-CPP23-7-01
      */
     bool expect(TokenKind kind, const char* detail);
 
     /**
      * @brief Advance cursor by one token and return the previous token.
      * @return Consumed token.
+     * @satisfies REQ-CPP23-7-01
      */
     const Token& advance();
 
@@ -517,18 +580,21 @@ private:
      * @param id Diagnostic identifier.
      * @param loc Source location.
      * @param detail Optional detail text.
+     * @satisfies REQ-CPP23-7-01
      */
     void reportError(DiagnosticId id, SourceLocation loc, std::string_view detail);
 
     /**
      * @brief Consume a closing angle bracket, splitting a ShiftRight token when needed.
      * @return True when a closing '>' token was matched and consumed.
+     * @satisfies REQ-CPP23-7-01
      */
     bool matchTemplateGreater();
 
     /**
      * @brief Require a closing template angle bracket or emit a diagnostic.
      * @return True on success.
+     * @satisfies REQ-CPP23-7-01
      */
     bool expectTemplateGreater();
 
@@ -536,6 +602,7 @@ private:
      * @brief Synthesize a TemplateDecl when a function declaration uses abbreviated auto parameters.
      * @param fn Candidate parsed function declaration.
      * @return Synthesized TemplateDecl pointer, or nullptr when fn has no auto parameters.
+     * @satisfies REQ-CPP23-7-01
      */
     TemplateDecl* tryBuildAbbreviatedTemplate(FunctionDecl* fn);
 

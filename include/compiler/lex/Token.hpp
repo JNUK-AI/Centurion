@@ -13,6 +13,7 @@ namespace compiler {
 
 /**
  * @brief Character or string literal encoding prefix kind.
+ * @satisfies REQ-CPP23-5-01
  */
 enum class LiteralEncoding {
     Ordinary, ///< Ordinary narrow literal encoding.
@@ -24,6 +25,7 @@ enum class LiteralEncoding {
 
 /**
  * @brief Lexical token kinds for the C++23 compiler front-end.
+ * @satisfies REQ-CPP23-5-01
  */
 enum class TokenKind {
     EndOfFile, ///< End of translation unit input.
@@ -168,6 +170,7 @@ enum class TokenKind {
 
 /**
  * @brief Single lexical token with source location and literal payload.
+ * @satisfies REQ-CPP23-5-01
  */
 struct Token {
     TokenKind kind { TokenKind::EndOfFile }; ///< Token kind.

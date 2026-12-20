@@ -16,6 +16,7 @@ namespace compiler {
 
 /**
  * @brief Discriminator for compile-time object and scalar values.
+ * @satisfies REQ-CPP23-7.7-01
  */
 enum class APValueKind {
     Uninitialized, ///< Value has not received an initialization write.
@@ -30,6 +31,7 @@ enum class APValueKind {
 
 /**
  * @brief Subobject projection step kind inside a ConstEval object path.
+ * @satisfies REQ-CPP23-7.7-01
  */
 enum class SubobjectStepKind {
     ArrayIndex, ///< Indexing into an array element.
@@ -39,6 +41,7 @@ enum class SubobjectStepKind {
 
 /**
  * @brief Single step in an object subobject address path.
+ * @satisfies REQ-CPP23-7.7-01
  */
 struct SubobjectStep {
     SubobjectStepKind kind { SubobjectStepKind::ArrayIndex }; ///< Step projection kind.
@@ -49,6 +52,7 @@ struct SubobjectStep {
      * @brief Compare two subobject steps for path equality.
      * @param other Right-hand subobject step.
      * @return True when both steps select the same subobject.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool operator==(const SubobjectStep& other) const
     {
@@ -58,6 +62,7 @@ struct SubobjectStep {
 
 /**
  * @brief Unified compile-time value representation for the ConstEval VM.
+ * @satisfies REQ-CPP23-7.7-01
  */
 struct APValue {
     APValueKind kind { APValueKind::Uninitialized }; ///< Active value category.
@@ -82,6 +87,7 @@ struct APValue {
     /**
      * @brief Create an uninitialized value sentinel.
      * @return Uninitialized APValue instance.
+     * @satisfies REQ-CPP23-7.7-01
      */
     static APValue makeUninitialized()
     {
@@ -93,6 +99,7 @@ struct APValue {
     /**
      * @brief Create a void result value.
      * @return Void APValue instance.
+     * @satisfies REQ-CPP23-7.7-01
      */
     static APValue makeVoid()
     {
@@ -109,6 +116,7 @@ struct APValue {
      * @param bits Storage bit width.
      * @param ty Resolved integer type.
      * @return Integer APValue instance.
+     * @satisfies REQ-CPP23-7.7-01
      */
     static APValue makeInt(int64_t val, bool isUns, uint8_t bits, const Type& ty)
     {
@@ -138,6 +146,7 @@ struct APValue {
      * @brief Create a boolean APValue.
      * @param flag Boolean value.
      * @return Boolean Int APValue instance.
+     * @satisfies REQ-CPP23-7.7-01
      */
     static APValue makeBool(bool flag)
     {
@@ -150,6 +159,7 @@ struct APValue {
      * @param single True for 32-bit float precision.
      * @param ty Resolved floating-point type.
      * @return Float APValue instance.
+     * @satisfies REQ-CPP23-7.7-01
      */
     static APValue makeFloat(double val, bool single, const Type& ty)
     {
@@ -165,6 +175,7 @@ struct APValue {
      * @brief Create a null pointer APValue.
      * @param ty Pointer or nullptr_t type.
      * @return Null Pointer APValue instance.
+     * @satisfies REQ-CPP23-7.7-01
      */
     static APValue makeNullPtr(const Type& ty)
     {
@@ -181,6 +192,7 @@ struct APValue {
      * @param subPath Subobject path steps inside target object.
      * @param ty Pointer type.
      * @return Pointer APValue instance.
+     * @satisfies REQ-CPP23-7.7-01
      */
     static APValue makePointer(uint64_t objId, std::vector<SubobjectStep> subPath, const Type& ty)
     {
@@ -197,6 +209,7 @@ struct APValue {
      * @param fn Target FunctionDecl pointer, or nullptr for null function pointer.
      * @param ty Function pointer type.
      * @return Function Pointer APValue instance.
+     * @satisfies REQ-CPP23-7.7-01
      */
     static APValue makeFuncPtr(FunctionDecl* fn, const Type& ty)
     {
@@ -214,6 +227,7 @@ struct APValue {
      * @param member Field name, or empty for null member pointer.
      * @param ty MemberPointer type.
      * @return MemberPointer APValue instance.
+     * @satisfies REQ-CPP23-7.7-01
      */
     static APValue makeMemberPointer(std::string owner, std::string member, const Type& ty)
     {
@@ -230,6 +244,7 @@ struct APValue {
      * @param elems Ordered array element values.
      * @param ty Array type.
      * @return Array APValue instance.
+     * @satisfies REQ-CPP23-7.7-01
      */
     static APValue makeArray(std::vector<APValue> elems, const Type& ty)
     {
@@ -246,6 +261,7 @@ struct APValue {
      * @param unionFlag True for union aggregates.
      * @param ty Struct or union type.
      * @return Struct APValue instance.
+     * @satisfies REQ-CPP23-7.7-01
      */
     static APValue makeStruct(std::string dynStruct, bool unionFlag, const Type& ty)
     {
@@ -261,6 +277,7 @@ struct APValue {
      * @brief Convert an integer value into a signed 64-bit integer.
      * @param out Receives signed 64-bit value when kind is Int.
      * @return True when kind is Int.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool toInt64(int64_t& out) const
     {
@@ -275,6 +292,7 @@ struct APValue {
      * @brief Convert scalar, float, pointer, or member-pointer values to bool.
      * @param out Receives boolean truth value.
      * @return True when conversion succeeds.
+     * @satisfies REQ-CPP23-7.7-01
      */
     bool toBool(bool& out) const
     {
@@ -300,6 +318,7 @@ struct APValue {
 
 /**
  * @brief Storage slot representing one automatic, static, or heap object during constant evaluation.
+ * @satisfies REQ-CPP23-7.7-01
  */
 struct ConstEvalObject {
     uint64_t id { 0 }; ///< Unique non-zero object identifier.
@@ -315,6 +334,7 @@ struct ConstEvalObject {
 
 /**
  * @brief Mutable designator addressing an object or subobject inside ConstEvalVM.
+ * @satisfies REQ-CPP23-7.7-01
  */
 struct ConstEvalLValue {
     uint64_t objectId { 0 }; ///< Target object identifier (zero denotes null).

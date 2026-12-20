@@ -83,6 +83,9 @@ namespace {
 
 } // namespace
 
+/**
+ * @satisfies REQ-CPP23-12.2-01
+ */
 int compareICS(const ImplicitConversionSequence& a, const ImplicitConversionSequence& b)
 {
     if (!a.isValid() && !b.isValid()) {

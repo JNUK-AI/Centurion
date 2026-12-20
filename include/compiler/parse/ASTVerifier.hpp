@@ -11,6 +11,7 @@ namespace compiler {
 
 /**
  * @brief Validates structural invariants on AST nodes before Sema.
+ * @satisfies REQ-ARCH-AST-01
  */
 class ASTVerifier {
 public:
@@ -19,6 +20,7 @@ public:
      * @param tu Translation unit root to inspect.
      * @param diag Diagnostic engine receiving verifier error reports.
      * @return True when the AST satisfies all structural invariants.
+     * @satisfies REQ-ARCH-AST-01
      */
     static bool verify(const TranslationUnit* tu, DiagnosticsEngine& diag);
 };

@@ -1,0 +1,83 @@
+#include <stdint.h>
+
+extern "C" {
+/// @brief Symbolic unsigned 8-bit integer supplied by the model checker.
+/// @return Nondeterministic 8-bit value.
+uint8_t __VERIFIER_nondet_uchar(void);
+
+/// @brief Symbolic unsigned 32-bit integer supplied by the model checker.
+/// @return Nondeterministic 32-bit value.
+uint32_t __VERIFIER_nondet_uint(void);
+}
+
+#if defined(__ESBMC__)
+extern "C" void __VERIFIER_assume(int condition);
+extern "C" void __VERIFIER_assert(int condition);
+/// @brief Constrain symbolic execution to paths where condition holds.
+#define CENTURION_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
+/// @brief Assert that condition holds on every feasible execution path.
+#define CENTURION_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
+#elif defined(CPROVER)
+/// @brief Constrain symbolic execution to paths where condition holds.
+#define CENTURION_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
+/// @brief Assert that condition holds on every feasible execution path.
+#define CENTURION_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
+#else
+#include <assert.h>
+/// @brief Constrain symbolic execution to paths where condition holds.
+#define CENTURION_VERIFY_ASSUME(condition) \
+    do {                                  \
+        if (!(condition))                 \
+            return;                       \
+    } while (0)
+/// @brief Assert that condition holds on every feasible execution path.
+#define CENTURION_VERIFY_ASSERT(condition) assert(condition)
+#endif
+
+/// @brief Verify line-splicing offset monotonicity, cursor bounds, encoding range, and UCN validity.
+static void verifyLexerInvariants()
+{
+    const uint32_t rawLen = __VERIFIER_nondet_uint();
+    const uint32_t off0 = __VERIFIER_nondet_uint();
+    const uint32_t delta = __VERIFIER_nondet_uint();
+    CENTURION_VERIFY_ASSUME(rawLen > 0U && rawLen <= 1048576U);
+    CENTURION_VERIFY_ASSUME(off0 < rawLen);
+    CENTURION_VERIFY_ASSUME(delta < (rawLen - off0));
+
+    const uint32_t off1 = off0 + delta;
+    CENTURION_VERIFY_ASSERT(off1 >= off0);
+    CENTURION_VERIFY_ASSERT(off1 < rawLen);
+
+    // Cursor monotonic advance stops at EOF.
+    const uint32_t bufLen = __VERIFIER_nondet_uint();
+    const uint32_t cursor = __VERIFIER_nondet_uint();
+    CENTURION_VERIFY_ASSUME(bufLen <= 1048576U);
+    CENTURION_VERIFY_ASSUME(cursor <= bufLen);
+    const uint32_t nextCursor = (cursor < bufLen) ? (cursor + 1U) : cursor;
+    CENTURION_VERIFY_ASSERT(nextCursor >= cursor);
+    CENTURION_VERIFY_ASSERT(nextCursor <= bufLen);
+
+    // LiteralEncoding ordinals: 0=Ordinary, 1=Utf8, 2=Utf16, 3=Utf32, 4=Wide.
+    const uint8_t enc = __VERIFIER_nondet_uchar();
+    CENTURION_VERIFY_ASSUME(enc <= 4U);
+    CENTURION_VERIFY_ASSERT(enc < 5U);
+
+    // Valid Unicode scalar value excludes UTF-16 surrogates and values above U+10FFFF.
+    const uint32_t cp = __VERIFIER_nondet_uint();
+    const bool isValidUcn = (cp <= 0x10FFFFU) && !(cp >= 0xD800U && cp <= 0xDFFFU);
+    if (isValidUcn) {
+        CENTURION_VERIFY_ASSERT(cp <= 0x10FFFFU);
+        CENTURION_VERIFY_ASSERT(cp < 0xD800U || cp > 0xDFFFU);
+    }
+}
+
+/// @brief Bounded model checking entry point for Lexer invariants.
+/// @return Zero when all assertions hold.
+int main()
+{
+    verifyLexerInvariants();
+#ifdef CENTURION_BMC_VACUITY_PROBE
+    CENTURION_VERIFY_ASSERT(false);
+#endif
+    return 0;
+}

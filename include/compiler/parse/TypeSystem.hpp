@@ -17,6 +17,7 @@ namespace compiler {
 
 /**
  * @brief Structural kind of an interned TypeNode inside TypeSystem.
+ * @satisfies REQ-CPP23-6.8-01
  */
 enum class TypeNodeKind {
     Builtin, ///< Fundamental built-in scalar or void type.
@@ -38,6 +39,7 @@ enum class TypeNodeKind {
 
 /**
  * @brief Canonical structural representation of one interned C++23 type node.
+ * @satisfies REQ-CPP23-6.8-01
  */
 struct TypeNode {
     TypeNodeKind kind { TypeNodeKind::Builtin }; ///< Structural node kind.
@@ -64,11 +66,13 @@ struct TypeNode {
 
 /**
  * @brief Owns and deduplicates canonical recursive TypeNode instances.
+ * @satisfies REQ-CPP23-6.8-01
  */
 class TypeSystem {
 public:
     /**
      * @brief Construct a TypeSystem initialized with the invalid sentinel node at index 0.
+     * @satisfies REQ-CPP23-6.8-01
      */
     TypeSystem();
 
@@ -77,6 +81,7 @@ public:
      * @param kind Built-in scalar or void kind.
      * @param quals Top-level cv-qualifiers.
      * @return Interned QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType getBuiltin(BuiltinTypeKind kind, CVQualifiers quals = { });
 
@@ -85,6 +90,7 @@ public:
      * @param pointee Target pointee QualType with inner qualifiers.
      * @param quals Top-level pointer cv-qualifiers.
      * @return Interned pointer QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType getPointerTo(QualType pointee, CVQualifiers quals = { });
 
@@ -92,6 +98,7 @@ public:
      * @brief Return an lvalue reference QualType using ISO reference collapsing.
      * @param target Referenced target QualType.
      * @return Collapsed lvalue reference QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType getLValueRefTo(QualType target);
 
@@ -99,6 +106,7 @@ public:
      * @brief Return an rvalue reference QualType using ISO reference collapsing.
      * @param target Referenced target QualType.
      * @return Collapsed lvalue or rvalue reference QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType getRValueRefTo(QualType target);
 
@@ -108,6 +116,7 @@ public:
      * @param length Fixed array element count, or 0 for unbounded.
      * @param lengthParam Optional symbolic length parameter name.
      * @return Interned array QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType getArrayOf(QualType elem, uint64_t length, std::string lengthParam = "");
 
@@ -120,6 +129,7 @@ public:
      * @param methodQuals Trailing member function cv-qualifiers.
      * @param refQual Trailing member function ref-qualifier.
      * @return Interned function QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType getFunctionType(
         QualType returnType,
@@ -135,6 +145,7 @@ public:
      * @param memberType Pointed-to data or function member QualType.
      * @param quals Top-level pointer-to-member cv-qualifiers.
      * @return Interned MemberPointer QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType getMemberPointerTo(QualType classType, QualType memberType, CVQualifiers quals = { });
 
@@ -143,6 +154,7 @@ public:
      * @param qualifiedName Qualified struct, class, or union name.
      * @param quals Top-level cv-qualifiers.
      * @return Interned Record QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType getRecordType(std::string qualifiedName, CVQualifiers quals = { });
 
@@ -151,6 +163,7 @@ public:
      * @param qualifiedName Qualified enum name.
      * @param quals Top-level cv-qualifiers.
      * @return Interned Enum QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType getEnumType(std::string qualifiedName, CVQualifiers quals = { });
 
@@ -159,6 +172,7 @@ public:
      * @param name Template parameter identifier.
      * @param quals Top-level cv-qualifiers.
      * @return Interned TemplateParam QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType getTemplateParamType(std::string name, CVQualifiers quals = { });
 
@@ -170,6 +184,7 @@ public:
      * @param hasTemplateArgs True when explicit template angle brackets appear.
      * @param quals Top-level cv-qualifiers.
      * @return Interned TemplateSpec QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType getTemplateSpecType(
         std::string name,
@@ -185,6 +200,7 @@ public:
      * @param memberName Optional nested dependent member name.
      * @param quals Top-level cv-qualifiers.
      * @return Interned Dependent QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType getDependentType(
         std::string qualifiedName,
@@ -196,6 +212,7 @@ public:
      * @brief Return a canonical pack expansion QualType wrapping pattern.
      * @param pattern Expanded pattern QualType.
      * @return Interned PackExpansion QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType getPackExpansionType(QualType pattern);
 
@@ -204,6 +221,7 @@ public:
      * @param isDecltypeAuto True for decltype(auto).
      * @param quals Top-level cv-qualifiers.
      * @return Interned Auto QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType getAutoType(bool isDecltypeAuto = false, CVQualifiers quals = { });
 
@@ -213,12 +231,14 @@ public:
      * @param resolved Optional resolved target QualType.
      * @param quals Top-level cv-qualifiers.
      * @return Interned Decltype QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType getDecltypeType(std::string exprText, QualType resolved = { }, CVQualifiers quals = { });
 
     /**
      * @brief Return the total count of interned nodes including index 0.
      * @return Number of nodes stored in TypeSystem.
+     * @satisfies REQ-CPP23-6.8-01
      */
     size_t typeCount() const;
 
@@ -226,6 +246,7 @@ public:
      * @brief Access the TypeNode descriptor for a given TypeId.
      * @param id Interned TypeId index.
      * @return Constant reference to the stored TypeNode.
+     * @satisfies REQ-CPP23-6.8-01
      */
     const TypeNode& nodeOf(TypeId id) const;
 
@@ -233,6 +254,7 @@ public:
      * @brief Return the TypeNodeKind of a QualType.
      * @param qt Target QualType descriptor.
      * @return Node kind of qt.
+     * @satisfies REQ-CPP23-6.8-01
      */
     TypeNodeKind kindOf(QualType qt) const;
 
@@ -240,6 +262,7 @@ public:
      * @brief Check if qt denotes a pointer type.
      * @param qt Target QualType descriptor.
      * @return True for Pointer nodes.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isPointer(QualType qt) const;
 
@@ -247,6 +270,7 @@ public:
      * @brief Check if qt denotes an lvalue or rvalue reference type.
      * @param qt Target QualType descriptor.
      * @return True for LValueRef or RValueRef nodes.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isReference(QualType qt) const;
 
@@ -254,6 +278,7 @@ public:
      * @brief Check if qt denotes an lvalue reference type.
      * @param qt Target QualType descriptor.
      * @return True for LValueRef nodes.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isLValueRef(QualType qt) const;
 
@@ -261,6 +286,7 @@ public:
      * @brief Check if qt denotes an rvalue reference type.
      * @param qt Target QualType descriptor.
      * @return True for RValueRef nodes.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isRValueRef(QualType qt) const;
 
@@ -268,6 +294,7 @@ public:
      * @brief Check if qt denotes an array type.
      * @param qt Target QualType descriptor.
      * @return True for Array nodes.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isArray(QualType qt) const;
 
@@ -275,6 +302,7 @@ public:
      * @brief Check if qt denotes a function type.
      * @param qt Target QualType descriptor.
      * @return True for Function nodes.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isFunction(QualType qt) const;
 
@@ -282,6 +310,7 @@ public:
      * @brief Check if qt denotes a pointer to a function type.
      * @param qt Target QualType descriptor.
      * @return True for Pointer nodes whose pointee is Function.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isFunctionPointer(QualType qt) const;
 
@@ -289,6 +318,7 @@ public:
      * @brief Check if qt denotes a pointer-to-member type.
      * @param qt Target QualType descriptor.
      * @return True for MemberPointer nodes.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isMemberPointer(QualType qt) const;
 
@@ -296,6 +326,7 @@ public:
      * @brief Check if qt denotes an integral or boolean type.
      * @param qt Target QualType descriptor.
      * @return True for Builtin integral types.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isIntegral(QualType qt) const;
 
@@ -303,6 +334,7 @@ public:
      * @brief Check if qt denotes a floating-point type.
      * @param qt Target QualType descriptor.
      * @return True for Float32, Float64, and LongDouble nodes.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isFloatingPoint(QualType qt) const;
 
@@ -310,6 +342,7 @@ public:
      * @brief Check if qt denotes an integral or floating-point arithmetic type.
      * @param qt Target QualType descriptor.
      * @return True for integral and floating-point types.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isArithmetic(QualType qt) const;
 
@@ -317,6 +350,7 @@ public:
      * @brief Check if qt denotes a C++23 scalar type.
      * @param qt Target QualType descriptor.
      * @return True for arithmetic, enum, pointer, member pointer, and nullptr_t types.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isScalar(QualType qt) const;
 
@@ -324,6 +358,7 @@ public:
      * @brief Return the immediate pointee or element type of a pointer, reference, or array.
      * @param qt Compound QualType descriptor.
      * @return Underlying QualType, or invalid QualType if not compound.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType pointeeOf(QualType qt) const;
 
@@ -331,6 +366,7 @@ public:
      * @brief Strip an outer reference layer from qt if present.
      * @param qt Target QualType descriptor.
      * @return Referenced QualType or qt unchanged.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType nonReferenceType(QualType qt) const;
 
@@ -338,6 +374,7 @@ public:
      * @brief Apply ISO array-to-pointer, function-to-pointer, and lvalue-to-rvalue decay.
      * @param qt Source QualType descriptor.
      * @return Decayed QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType decay(QualType qt);
 
@@ -346,6 +383,7 @@ public:
      * @param src Source pointer or array QualType.
      * @param dst Destination pointer or array QualType.
      * @return True when src converts to dst under ISO §7.3.6 rules.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool multiLevelQualificationConvertible(QualType src, QualType dst) const;
 
@@ -353,6 +391,7 @@ public:
      * @brief Compute storage size and alignment in bytes under LP64 rules.
      * @param qt Target QualType descriptor.
      * @return Pair of byte size and alignment.
+     * @satisfies REQ-CPP23-6.8-01
      */
     std::pair<uint64_t, uint64_t> scalarSizeAndAlign(QualType qt) const;
 
@@ -360,6 +399,7 @@ public:
      * @brief Format a QualType as a human-readable C++23 type string.
      * @param qt Target QualType descriptor.
      * @return Formatted C++ type string.
+     * @satisfies REQ-CPP23-6.8-01
      */
     std::string formatType(QualType qt) const;
 
@@ -367,6 +407,7 @@ public:
      * @brief Intern a legacy Type descriptor into this TypeSystem.
      * @param legacy Legacy Type descriptor.
      * @return Equivalent canonical QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType internLegacyType(const Type& legacy);
 
@@ -374,6 +415,7 @@ public:
      * @brief Convert a canonical QualType back into a legacy Type descriptor.
      * @param qt Canonical QualType descriptor.
      * @return Closest legacy Type descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     Type toLegacyType(QualType qt) const;
 
@@ -384,6 +426,7 @@ private:
      * @param key Deterministic structural lookup key.
      * @param quals Top-level qualifiers attached to the returned QualType.
      * @return Canonical QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType internNode(TypeNode node, const std::string& key, CVQualifiers quals);
 

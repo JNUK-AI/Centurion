@@ -24,6 +24,7 @@ inline constexpr TypeId kInvalidTypeId = 0;
 
 /**
  * @brief Orthogonal cv-qualifiers applied to a QualType.
+ * @satisfies REQ-CPP23-6.8-01
  */
 struct CVQualifiers {
     bool isConst { false }; ///< Const qualification flag.
@@ -32,6 +33,7 @@ struct CVQualifiers {
     /**
      * @brief Check if neither const nor volatile is set.
      * @return True when both qualifier flags are false.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool empty() const
     {
@@ -42,6 +44,7 @@ struct CVQualifiers {
      * @brief Combine this qualifier set with another qualifier set.
      * @param other Qualifiers to merge.
      * @return Union of both qualifier sets.
+     * @satisfies REQ-CPP23-6.8-01
      */
     CVQualifiers merge(const CVQualifiers& other) const
     {
@@ -52,12 +55,14 @@ struct CVQualifiers {
      * @brief Compare two CVQualifiers values for equality.
      * @param other Right-hand qualifier set.
      * @return True when both flags match.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool operator==(const CVQualifiers& other) const = default;
 };
 
 /**
  * @brief Compact descriptor pairing a canonical TypeId with cv-qualifiers.
+ * @satisfies REQ-CPP23-6.8-01
  */
 struct QualType {
     TypeId id { kInvalidTypeId }; ///< Interned TypeSystem node index.
@@ -66,6 +71,7 @@ struct QualType {
     /**
      * @brief Check if this descriptor references a valid TypeSystem node.
      * @return True when id is not kInvalidTypeId.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isValid() const
     {
@@ -75,6 +81,7 @@ struct QualType {
     /**
      * @brief Return a copy with const qualification enabled.
      * @return Qualified QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType withConst() const
     {
@@ -86,6 +93,7 @@ struct QualType {
     /**
      * @brief Return a copy with volatile qualification enabled.
      * @return Qualified QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType withVolatile() const
     {
@@ -97,6 +105,7 @@ struct QualType {
     /**
      * @brief Return a copy with top-level cv-qualifiers cleared.
      * @return Unqualified QualType descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     QualType unqualified() const
     {
@@ -107,12 +116,14 @@ struct QualType {
      * @brief Compare two QualType descriptors for canonical equality.
      * @param other Right-hand QualType.
      * @return True when both id and qualifiers match.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool operator==(const QualType& other) const = default;
 };
 
 /**
  * @brief Fundamental built-in C++23 scalar and void types.
+ * @satisfies REQ-CPP23-6.8-01
  */
 enum class BuiltinTypeKind {
     Void, ///< Void type.
@@ -140,6 +151,7 @@ enum class BuiltinTypeKind {
 
 /**
  * @brief Member function ref-qualifier kind.
+ * @satisfies REQ-CPP23-6.8-01
  */
 enum class RefQualifier {
     None, ///< No ref-qualifier present.
@@ -149,6 +161,7 @@ enum class RefQualifier {
 
 /**
  * @brief Phase 0 scalar type kind retained for backward compatibility.
+ * @satisfies REQ-CPP23-6.8-01
  */
 enum class TypeKind {
     Void, ///< Void type.
@@ -161,6 +174,7 @@ enum class TypeKind {
 
 /**
  * @brief Fundamental base type kinds in the C++23 type system.
+ * @satisfies REQ-CPP23-6.8-01
  */
 enum class BaseTypeKind {
     Void, ///< Void type.
@@ -191,6 +205,7 @@ enum class BaseTypeKind {
 
 /**
  * @brief Complete qualified type descriptor under LP64 rules.
+ * @satisfies REQ-CPP23-6.8-01
  */
 struct Type {
     BaseTypeKind base { BaseTypeKind::Int32 }; ///< Fundamental base type kind.
@@ -219,6 +234,7 @@ struct Type {
      * @brief Convert a Phase 0 TypeKind into a full Type value.
      * @param kind Phase 0 TypeKind enumerator.
      * @return Equivalent Type descriptor.
+     * @satisfies REQ-CPP23-6.8-01
      */
     static Type fromTypeKind(TypeKind kind)
     {
@@ -249,6 +265,7 @@ struct Type {
     /**
      * @brief Map this Type back to the closest Phase 0 TypeKind.
      * @return Closest TypeKind enumerator.
+     * @satisfies REQ-CPP23-6.8-01
      */
     TypeKind toTypeKind() const
     {
@@ -277,6 +294,7 @@ struct Type {
     /**
      * @brief Return scalar or pointer storage size in bytes under LP64.
      * @return Byte size (1, 2, 4, 8, or 16; 0 for Void).
+     * @satisfies REQ-CPP23-6.8-01
      */
     uint64_t scalarSizeBytes() const
     {
@@ -318,6 +336,7 @@ struct Type {
     /**
      * @brief Return scalar or pointer alignment in bytes under LP64.
      * @return Alignment in bytes.
+     * @satisfies REQ-CPP23-6.8-01
      */
     uint64_t scalarAlignBytes() const
     {
@@ -328,6 +347,7 @@ struct Type {
     /**
      * @brief Check if this type is a signed scalar integer.
      * @return True for signed integer and wide character values.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isSigned() const
     {
@@ -341,6 +361,7 @@ struct Type {
     /**
      * @brief Check if this type is an unsigned scalar integer.
      * @return True for unsigned integer and UTF character values.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isUnsigned() const
     {
@@ -355,6 +376,7 @@ struct Type {
     /**
      * @brief Check if this type is any integral or boolean scalar.
      * @return True for bool and signed/unsigned integer types.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isIntegral() const
     {
@@ -365,6 +387,7 @@ struct Type {
     /**
      * @brief Check if this type is a floating-point scalar.
      * @return True for float, double, and long double types.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isFloatingPoint() const
     {
@@ -375,6 +398,7 @@ struct Type {
     /**
      * @brief Check if this type is an integral or floating-point arithmetic type.
      * @return True for integral and floating-point scalar types.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isArithmetic() const
     {
@@ -384,6 +408,7 @@ struct Type {
     /**
      * @brief Check if this type is a pointer.
      * @return True when pointerDepth > 0.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isPointer() const
     {
@@ -393,6 +418,7 @@ struct Type {
     /**
      * @brief Check if this type is a fixed-length array.
      * @return True when arrayLength > 0.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool isArray() const
     {
@@ -403,6 +429,7 @@ struct Type {
      * @brief Compare two types for structural equality.
      * @param other Right-hand type.
      * @return True when all structural fields match.
+     * @satisfies REQ-CPP23-6.8-01
      */
     bool operator==(const Type& other) const
     {

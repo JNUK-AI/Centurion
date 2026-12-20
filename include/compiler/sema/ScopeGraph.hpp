@@ -16,6 +16,7 @@ namespace compiler {
 
 /**
  * @brief Classification of a lexical or declarative scope node.
+ * @satisfies REQ-CPP23-6.5-01
  */
 enum class ScopeKind {
     Global, ///< Translation unit global namespace scope.
@@ -27,6 +28,7 @@ enum class ScopeKind {
 
 /**
  * @brief Node in the hierarchical namespace and lookup graph.
+ * @satisfies REQ-CPP23-6.5-01
  */
 struct ScopeNode {
     std::string qualifiedName; ///< Full double-colon qualified scope path, empty for global scope.
@@ -48,11 +50,13 @@ struct ScopeNode {
 
 /**
  * @brief Unified scope graph supporting qualified, unqualified, using, inline namespace, and ADL lookup.
+ * @satisfies REQ-CPP23-6.5-01
  */
 class ScopeGraph {
 public:
     /**
      * @brief Reset all scope nodes, inline sets, and hidden friend indexes.
+     * @satisfies REQ-CPP23-6.5-01
      */
     void clear();
 
@@ -64,6 +68,7 @@ public:
      * @param aliases Registered type aliases keyed by qualified name.
      * @param globals Registered global variables keyed by qualified name.
      * @param constants Registered constants keyed by qualified name.
+     * @satisfies REQ-CPP23-6.5-01
      */
     void build(
         const TranslationUnit* tu,
@@ -78,6 +83,7 @@ public:
      * @param nsPath Input namespace path such as Lib or Lib::V1.
      * @param activeNamespaces Enclosing active namespaces at lookup point.
      * @return Canonical target namespace path.
+     * @satisfies REQ-CPP23-6.5-01
      */
     std::string canonicalizeNamespace(
         const std::string& nsPath,
@@ -89,6 +95,7 @@ public:
      * @param activeNamespaces Enclosing namespaces from outermost to innermost.
      * @param blockUsings Stack of block-local using declarations.
      * @param outDecls Output vector appended with matching FunctionDecl pointers.
+     * @satisfies REQ-CPP23-6.5-01
      */
     void collectUnqualifiedFunctions(
         const std::string& name,
@@ -102,6 +109,7 @@ public:
      * @param name Final function identifier.
      * @param activeNamespaces Enclosing namespaces used when resolving leading aliases.
      * @param outDecls Output vector appended with matching FunctionDecl pointers.
+     * @satisfies REQ-CPP23-6.5-01
      */
     void collectQualifiedFunctions(
         const std::string& scopePath,
@@ -116,6 +124,7 @@ public:
      * @param typeSystem Optional canonical TypeSystem for compound types.
      * @param outNamespaces Output set of associated namespace paths.
      * @param outClasses Output set of associated class qualified names.
+     * @satisfies REQ-CPP23-6.5-01
      */
     void collectAssociatedNamespacesAndClasses(
         const std::vector<Type>& argTypes,
@@ -131,6 +140,7 @@ public:
      * @param structs Registered struct declarations.
      * @param typeSystem Optional canonical TypeSystem pointer.
      * @param outDecls Output vector appended with unique ADL FunctionDecl candidates.
+     * @satisfies REQ-CPP23-6.5-01
      */
     void collectADLFunctions(
         const std::string& name,
@@ -146,6 +156,7 @@ public:
      * @param blockUsings Active block-scope using declarations.
      * @param outResolved Output canonical qualified type name or alias key.
      * @return True if a matching type alias, struct, or enum key is found.
+     * @satisfies REQ-CPP23-6.5-01
      */
     bool resolveTypeName(
         const std::string& rawName,
@@ -160,6 +171,7 @@ public:
      * @param blockUsings Active block-scope using declarations.
      * @param outResolved Output qualified key in globals_ or constants_.
      * @return True when resolved through the scope graph.
+     * @satisfies REQ-CPP23-6.5-01
      */
     bool resolveValueOrConstantName(
         const std::string& rawName,
@@ -171,6 +183,7 @@ public:
      * @brief Check if a qualified namespace name is marked inline.
      * @param qname Qualified namespace path.
      * @return True if inline.
+     * @satisfies REQ-CPP23-6.5-01
      */
     bool isInlineNamespace(const std::string& qname) const;
 
@@ -179,6 +192,7 @@ private:
      * @brief Create or find a namespace node chain for a qualified namespace path.
      * @param qname Qualified namespace path, or empty for root.
      * @return Non-owning pointer to ScopeNode.
+     * @satisfies REQ-CPP23-6.5-01
      */
     ScopeNode* ensureNamespace(const std::string& qname);
 
@@ -186,6 +200,7 @@ private:
      * @brief Locate an existing ScopeNode by qualified name.
      * @param qname Qualified namespace path.
      * @return Non-owning ScopeNode pointer, or nullptr.
+     * @satisfies REQ-CPP23-6.5-01
      */
     const ScopeNode* findNode(const std::string& qname) const;
 
@@ -194,6 +209,7 @@ private:
      * @param prefix Raw prefix path.
      * @param startScope Starting ScopeNode for relative alias lookup.
      * @return Canonical namespace path.
+     * @satisfies REQ-CPP23-6.5-01
      */
     std::string resolveNamespacePrefix(const std::string& prefix, const ScopeNode* startScope) const;
 
@@ -205,6 +221,7 @@ private:
      * @param visited Set of visited node paths guarding against directive cycles.
      * @param seenDecls Deduplication set of FunctionDecl pointers.
      * @param outDecls Output candidate vector.
+     * @satisfies REQ-CPP23-6.5-01
      */
     void gatherFunctionsInScope(
         const ScopeNode* node,
