@@ -2,9 +2,9 @@
 
 **Centurion** (`cc23`) is a sovereign, clean-room **C++23** (`ISO/IEC 14882:2024`) compiler targeting the **x86-64** architecture (`x86_64-unknown-victorios`), developed in a **`linux-amd64`** host environment for the clean-sheet operating system in `../victorios`.
 
-**Current Status:** Phase 4 Frontend Verification Complete — `29` verified, `4` audited TCB, `13` planned requirements (`18` `.sysml` files, `18` refined enums + `11` LP64 constants, `113/113` implementation files traced with `0` orphans, `589` Doxygen symbols traced across `target`, `diag`, `x64`, `driver`, `hir`, `ssa`, `lex`, `parse`, `sema`, `9` Z3 SMT proofs incl. SSA translation validation, overload ranking, and concept subsumption, `6` TLA+ specs, `23` ESBMC harnesses + vacuity probes). See [PLAN.md](PLAN.md) for Phase 5.
+**Current Status:** Phase 5 Complete — Full `SysML` v2 Formal Verification Closure (`42` verified, `4` audited TCB, `0` planned requirements; `18` `.sysml` files, `18` refined enums + `11` LP64 constants, `113/113` implementation files traced with `0` orphans, `589` Doxygen symbols traced across all `9` compiler core modules, `9` Z3 SMT proofs, `6` TLA+ specs, `36` ESBMC harnesses + vacuity probes, plus host `ASan`/`UBSan` and bounded `libFuzzer` smoke gates). See [PLAN.md](PLAN.md).
 
-*Remaining Roadmap:* Phases 0–4 are formally verified in `SysML` v2 (`100%` of compiler core `include/compiler/` and `src/`); Phase 5 (`runtime/` and `stdlib/` formal verification plus sanitizers/fuzzing) remains. See [PLAN.md](PLAN.md) for details.
+*Remaining Roadmap:* All `SysML` v2 formal verification phases (Phases 0–5) are complete with zero `planned` requirements remaining.
 
 ---
 
@@ -56,13 +56,13 @@ Development runs under a two-tier LLM workflow governed by [AGENTS.md](AGENTS.md
 
 ## Verification & Coverage Dashboard
 
-Run all 10 engineering gates (WebKit style, DAG check, Clang + GCC C++23 builds, CTest, Doxygen UML, ASD-STE100 linter, GCC `gcov` coverage, dashboard generation, and `SysML` v2 formal verification):
+Run all 11 engineering gates (WebKit style, DAG check, Clang + GCC C++23 builds, CTest, Doxygen UML, ASD-STE100 linter, GCC `gcov` coverage, dashboard generation, `SysML` v2 formal verification, and host `ASan`/`UBSan` + bounded `libFuzzer` smoke tests):
 
 ```bash
 bash tools/check_gates.sh
 ```
 
-Latest verified gate metrics (Phase 4 Formal Verification & Sovereign `stdlib/` Passing):
+Latest verified gate metrics (Phase 5 Formal Verification Closure & Sovereign `stdlib/` Passing):
 * **Sovereign Standard Library:** `49` freestanding/hosted C++23 headers + `3` Annex D C headers (`stdarg.h`, `stddef.h`, `stdint.h`) in [stdlib/](stdlib/) (`algorithm`, `any`, `array`, `bit`, `bitset`, `cassert`, `cerrno`, `cfloat`, `climits`, `cmath`, `compare`, `concepts`, `coroutine`, `cstdarg`, `cstddef`, `cstdint`, `cstdio`, `cstdlib`, `cstring`, `exception`, `expected`, `functional`, `initializer_list`, `iterator`, `limits`, `mdspan`, `memory`, `memory_resource`, `new`, `numeric`, `optional`, `ranges`, `scoped_allocator`, `source_location`, `span`, `stacktrace`, `stdexcept`, `stdfloat`, `string`, `string_view`, `system_error`, `tuple`, `typeindex`, `typeinfo`, `type_traits`, `utility`, `variant`, `vector`, `version`)
 * **Doxygen Coverage:** `2,372 / 2,372` entities (`100.00%`, `WARN_AS_ERROR=YES`, `509` UML SVGs across `53` compiler files)
 * **ASD-STE100 Linter:** `0` violations across `3,562` descriptions and `33` diagnostics

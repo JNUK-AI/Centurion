@@ -1,3 +1,8 @@
+/**
+ * @file test_stage5_ranges_p1.cpp
+ * @brief Sovereign C++23 <ranges> Part 1 tests.
+ * @verifies REQ-CPP23-26-01
+ */
 // Unit test for sovereign C++23 <ranges> Part 1 (Phase 5.2e):
 // range access CPOs, range concepts, subrange, C++20 views + adaptor pipeline.
 // Compiled against the sovereign stdlib only (-nostdinc++ -isystem stdlib).

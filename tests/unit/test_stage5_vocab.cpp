@@ -1,3 +1,8 @@
+/**
+ * @file test_stage5_vocab.cpp
+ * @brief Sovereign C++23 vocabulary type header tests.
+ * @verifies REQ-CPP23-22-01
+ */
 // Unit test for sovereign C++23 vocabulary types (Phase 5.3a):
 // <optional>, <expected>, <variant>, <any>, <bitset>.
 // Compiled against the sovereign stdlib only (-nostdinc++ -isystem stdlib).

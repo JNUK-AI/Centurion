@@ -1,3 +1,8 @@
+/**
+ * @file test_stage5_memory.cpp
+ * @brief Sovereign C++23 <memory>, <memory_resource>, and <scoped_allocator> tests.
+ * @verifies REQ-CPP23-20-01
+ */
 // Unit test for sovereign C++23 <memory>, <memory_resource>, <scoped_allocator>
 // (Phase 5.2c). Compiled against the sovereign stdlib only (-nostdinc++ -isystem stdlib).
 

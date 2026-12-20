@@ -220,3 +220,89 @@ scan_roots = ["include", "src"]
 [ste100]
 mode = "doxygen_xml"
 diagnostics_files = ["src/diag/Diagnostics.cpp"]
+
+[sanitizers]
+compiler = "/usr/bin/clang++"
+include_dirs = ["include"]
+
+[[sanitizers.fuzz_targets]]
+name = "fuzz_lexer_parser"
+source = "tests/fuzz/fuzz_lexer_parser.cpp"
+flags = [
+    "-std=c++23",
+    "-O1",
+    "-g",
+    "-fsanitize=fuzzer,address,undefined",
+    "src/diag/SourceManager.cpp",
+    "src/diag/Diagnostics.cpp",
+    "src/lex/Lexer.cpp",
+    "src/parse/AST.cpp",
+    "src/parse/TypeSystem.cpp",
+    "src/parse/Parser.cpp",
+    "src/parse/ASTVerifier.cpp",
+]
+run_args = ["-runs=2000", "-max_len=512", "-close_fd_mask=3"]
+
+[[sanitizers.fuzz_targets]]
+name = "fuzz_preprocessor"
+source = "tests/fuzz/fuzz_preprocessor.cpp"
+flags = [
+    "-std=c++23",
+    "-O1",
+    "-g",
+    "-fsanitize=fuzzer,address,undefined",
+    "src/diag/SourceManager.cpp",
+    "src/diag/Diagnostics.cpp",
+    "src/lex/Preprocessor.cpp",
+]
+run_args = ["-runs=2000", "-max_len=512", "-close_fd_mask=3"]
+
+[[sanitizers.test_suites]]
+name = "asan_ubsan_lexer_parser"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined"]
+sources = [
+    "tests/unit/test_lexer_parser.cpp",
+    "src/diag/SourceManager.cpp",
+    "src/diag/Diagnostics.cpp",
+    "src/lex/Lexer.cpp",
+    "src/parse/AST.cpp",
+    "src/parse/TypeSystem.cpp",
+    "src/parse/Parser.cpp",
+    "src/parse/ASTVerifier.cpp",
+]
+libs = []
+
+[[sanitizers.test_suites]]
+name = "asan_ubsan_preprocessor"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined"]
+sources = [
+    "tests/unit/test_preprocessor.cpp",
+    "src/diag/SourceManager.cpp",
+    "src/diag/Diagnostics.cpp",
+    "src/lex/Preprocessor.cpp",
+]
+libs = []
+
+[[sanitizers.test_suites]]
+name = "asan_ubsan_stdlib_memory"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-nostdinc++", "-isystem", "stdlib"]
+sources = ["tests/unit/test_stage5_memory.cpp"]
+libs = []
+
+[[sanitizers.test_suites]]
+name = "asan_ubsan_stdlib_contiguous"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-nostdinc++", "-isystem", "stdlib"]
+sources = ["tests/unit/test_stage5_contiguous.cpp"]
+libs = []
+
+[[sanitizers.test_suites]]
+name = "asan_ubsan_stdlib_strings"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-nostdinc++", "-isystem", "stdlib"]
+sources = ["tests/unit/test_stage5_strings.cpp"]
+libs = []
+
+[[sanitizers.test_suites]]
+name = "asan_ubsan_stdlib_vocab"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-nostdinc++", "-isystem", "stdlib"]
+sources = ["tests/unit/test_stage5_vocab.cpp"]
+libs = []

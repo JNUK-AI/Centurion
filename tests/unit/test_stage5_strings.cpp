@@ -1,3 +1,8 @@
+/**
+ * @file test_stage5_strings.cpp
+ * @brief Sovereign C++23 <string> and <string_view> tests.
+ * @verifies REQ-CPP23-23-01
+ */
 // Unit test for sovereign C++23 strings (Phase 5.4a):
 // <string> basic_string (SSO + constexpr), <string_view>, conversions, literals.
 // Compiled against the sovereign stdlib only (-nostdinc++ -isystem stdlib).

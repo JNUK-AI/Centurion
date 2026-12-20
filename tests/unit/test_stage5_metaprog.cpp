@@ -1,6 +1,8 @@
 /**
  * @file test_stage5_metaprog.cpp
  * @brief Phase 5.1b compile-time unit tests for <type_traits>, <concepts>, <compare>, <version>, <stdfloat>.
+ * @verifies REQ-CPP23-18-01
+ * @verifies REQ-CPP23-21-01
  *
  * Compiled with -nostdinc++ against the sovereign stdlib only, so all checks
  * are static_asserts and no host header can collide with std:: definitions.

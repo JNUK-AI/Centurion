@@ -1,3 +1,9 @@
+/**
+ * @file test_stage5_lang_support.cpp
+ * @brief Sovereign C++23 runtime support and diagnostics header tests.
+ * @verifies REQ-CPP23-17-01
+ * @verifies REQ-CPP23-19-01
+ */
 // Unit test for sovereign C++23 runtime support headers (Phase 5.1d):
 // <limits>, <new>, <exception>, <stdexcept>, <typeinfo>, <typeindex>,
 // <system_error>, <stacktrace>.

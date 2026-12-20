@@ -1,6 +1,7 @@
 /**
  * @file test_victorios_libc_link.cpp
  * @brief Integration tests for hosted x86_64-unknown-victorios compilation and libc linking.
+ * @verifies REQ-ITAN-3.1-01
  */
 
 #include "TestHarness.hpp"

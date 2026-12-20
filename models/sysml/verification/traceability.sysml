@@ -605,11 +605,11 @@ package CenturionTraceability {
     }
 
     verification def TraceItan3101 {
-        doc /* Traces REQ-ITAN-3.1-01 to runtime/cxxabi_runtime.cpp planned Phase 5 proofs. */
+        doc /* Traces REQ-ITAN-3.1-01 to runtime/cxxabi_runtime.cpp Phase 5 proofs. */
         @VerificationTrace {
             requirementId = "REQ-ITAN-3.1-01";
             subsystem = "Runtime";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 5";
             component = "runtime/cxxabi_runtime.cpp";
             smtProof = "";
@@ -623,11 +623,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp231701 {
-        doc /* Traces REQ-CPP23-17-01 to language-support stdlib headers planned Phase 5 proofs. */
+        doc /* Traces REQ-CPP23-17-01 to language-support stdlib headers Phase 5 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-17-01";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 5";
             component = "stdlib/version, stdlib/cstddef, stdlib/cstdint, stdlib/cfloat, stdlib/climits, stdlib/limits, stdlib/stdfloat, stdlib/new, stdlib/typeinfo, stdlib/source_location, stdlib/exception, stdlib/initializer_list, stdlib/compare, stdlib/coroutine, stdlib/cstdarg, stdlib/cstdlib";
             smtProof = "";
@@ -641,11 +641,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp231801 {
-        doc /* Traces REQ-CPP23-18-01 to stdlib/concepts planned Phase 5 proofs. */
+        doc /* Traces REQ-CPP23-18-01 to stdlib/concepts Phase 5 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-18-01";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 5";
             component = "stdlib/concepts";
             smtProof = "";
@@ -659,11 +659,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp231901 {
-        doc /* Traces REQ-CPP23-19-01 to diagnostics stdlib headers planned Phase 5 proofs. */
+        doc /* Traces REQ-CPP23-19-01 to diagnostics stdlib headers Phase 5 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-19-01";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 5";
             component = "stdlib/cassert, stdlib/cerrno, stdlib/stdexcept, stdlib/system_error, stdlib/stacktrace";
             smtProof = "";
@@ -677,11 +677,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232001 {
-        doc /* Traces REQ-CPP23-20-01 to memory stdlib headers planned Phase 5 proofs. */
+        doc /* Traces REQ-CPP23-20-01 to memory stdlib headers Phase 5 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-20-01";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 5";
             component = "stdlib/memory, stdlib/memory_resource, stdlib/scoped_allocator";
             smtProof = "";
@@ -695,11 +695,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232101 {
-        doc /* Traces REQ-CPP23-21-01 to stdlib/type_traits planned Phase 5 proofs. */
+        doc /* Traces REQ-CPP23-21-01 to stdlib/type_traits Phase 5 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-21-01";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 5";
             component = "stdlib/type_traits";
             smtProof = "";
@@ -713,11 +713,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232201 {
-        doc /* Traces REQ-CPP23-22-01 to utility and vocab stdlib headers planned Phase 5 proofs. */
+        doc /* Traces REQ-CPP23-22-01 to utility and vocab stdlib headers Phase 5 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-22-01";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 5";
             component = "stdlib/utility, stdlib/tuple, stdlib/optional, stdlib/variant, stdlib/any, stdlib/expected, stdlib/bitset, stdlib/bit, stdlib/functional, stdlib/typeindex";
             smtProof = "";
@@ -731,11 +731,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232301 {
-        doc /* Traces REQ-CPP23-23-01 to string stdlib headers planned Phase 5 proofs. */
+        doc /* Traces REQ-CPP23-23-01 to string stdlib headers Phase 5 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-23-01";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 5";
             component = "stdlib/string, stdlib/string_view, stdlib/cstring";
             smtProof = "";
@@ -749,11 +749,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232401 {
-        doc /* Traces REQ-CPP23-24-01 to container and view stdlib headers planned Phase 5 proofs. */
+        doc /* Traces REQ-CPP23-24-01 to container and view stdlib headers Phase 5 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-24-01";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 5";
             component = "stdlib/array, stdlib/vector, stdlib/span, stdlib/mdspan";
             smtProof = "";
@@ -767,11 +767,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232501 {
-        doc /* Traces REQ-CPP23-25-01 to stdlib/iterator planned Phase 5 proofs. */
+        doc /* Traces REQ-CPP23-25-01 to stdlib/iterator Phase 5 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-25-01";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 5";
             component = "stdlib/iterator";
             smtProof = "";
@@ -785,11 +785,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232601 {
-        doc /* Traces REQ-CPP23-26-01 to stdlib/ranges planned Phase 5 proofs. */
+        doc /* Traces REQ-CPP23-26-01 to stdlib/ranges Phase 5 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-26-01";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 5";
             component = "stdlib/ranges";
             smtProof = "";
@@ -803,11 +803,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232701 {
-        doc /* Traces REQ-CPP23-27-01 to algorithm, numeric, cmath, and cstdio planned Phase 5 proofs. */
+        doc /* Traces REQ-CPP23-27-01 to algorithm, numeric, cmath, and cstdio Phase 5 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-27-01";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 5";
             component = "stdlib/algorithm, stdlib/numeric, stdlib/cmath, stdlib/cstdio";
             smtProof = "";
@@ -821,11 +821,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp23D01 {
-        doc /* Traces REQ-CPP23-D-01 to Annex D C headers and stdlib/__detail helpers planned Phase 5 proofs. */
+        doc /* Traces REQ-CPP23-D-01 to Annex D C headers and stdlib/__detail helpers Phase 5 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-D-01";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 5";
             component = "stdlib/stdarg.h, stdlib/stddef.h, stdlib/stdint.h, stdlib/__detail/__addressof.hpp, stdlib/__detail/__char_traits.hpp, stdlib/__detail/__compressed_pair.hpp, stdlib/__detail/__config.hpp, stdlib/__detail/__string_fwd.hpp, stdlib/__detail/__swap.hpp, stdlib/__detail/__type_traits_core.hpp";
             smtProof = "";

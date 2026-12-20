@@ -1,0 +1,40 @@
+/**
+ * @file fuzz_lexer_parser.cpp
+ * @brief Bounded libFuzzer smoke harness for Lexer, Parser, and ASTVerifier.
+ */
+
+#include "compiler/diag/Diagnostics.hpp"
+#include "compiler/diag/SourceManager.hpp"
+#include "compiler/lex/Lexer.hpp"
+#include "compiler/parse/ASTVerifier.hpp"
+#include "compiler/parse/Parser.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+/**
+ * @brief Execute lexer, parser, and ASTVerifier on arbitrary fuzz input bytes.
+ * @param data Pointer to fuzz input buffer.
+ * @param size Length of fuzz input buffer in bytes.
+ * @return Zero on completion.
+ */
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
+{
+    if (size > 512U) {
+        size = 512U;
+    }
+    const std::string input(reinterpret_cast<const char*>(data), size);
+    compiler::SourceManager sm;
+    compiler::DiagnosticsEngine diag;
+    const uint32_t fileId = sm.addFile("fuzz.cpp", input);
+    compiler::Lexer lexer(sm, diag, fileId);
+    const std::vector<compiler::Token> tokens = lexer.tokenize();
+    compiler::ASTContext ctx;
+    compiler::Parser parser(tokens, ctx, diag);
+    compiler::TranslationUnit* tu = parser.parseTranslationUnit();
+    if (tu != nullptr && !diag.hasErrors()) {
+        (void)compiler::ASTVerifier::verify(tu, diag);
+    }
+    return 0;
+}

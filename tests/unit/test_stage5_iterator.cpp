@@ -1,3 +1,8 @@
+/**
+ * @file test_stage5_iterator.cpp
+ * @brief Sovereign C++23 <iterator> tests.
+ * @verifies REQ-CPP23-25-01
+ */
 // Unit test for sovereign C++23 <iterator> (Phase 5.2a).
 // Compiled against the sovereign stdlib only (-nostdinc++ -isystem stdlib).
 

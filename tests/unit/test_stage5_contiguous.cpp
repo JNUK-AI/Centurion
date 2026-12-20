@@ -1,3 +1,8 @@
+/**
+ * @file test_stage5_contiguous.cpp
+ * @brief Sovereign C++23 contiguous container and view tests.
+ * @verifies REQ-CPP23-24-01
+ */
 // Unit test for sovereign C++23 contiguous containers & views (Phase 5.3b):
 // <array> completion, <vector> (+ vector<bool>), <span>, <mdspan>.
 // Compiled against the sovereign stdlib only (-nostdinc++ -isystem stdlib).

@@ -1,3 +1,8 @@
+/**
+ * @file test_stage5_algorithms.cpp
+ * @brief Sovereign C++23 <algorithm> and <numeric> tests.
+ * @verifies REQ-CPP23-27-01
+ */
 // Unit test for sovereign C++23 <algorithm> + <numeric> (Phase 5.2d):
 // classic constexpr algorithms and ranges::* constrained overloads.
 // Compiled against the sovereign stdlib only (-nostdinc++ -isystem stdlib).

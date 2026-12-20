@@ -1,6 +1,7 @@
 /**
  * @file test_stage5_foundation.cpp
  * @brief Phase 5.0 unit tests for the sovereign stdlib internal foundation (stdlib/__detail/).
+ * @verifies REQ-CPP23-D-01
  */
 
 #include "TestHarness.hpp"
