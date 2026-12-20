@@ -1,10 +1,10 @@
-# Sovereign C++23 x86-64 Compiler (`victorios`)
+# Centurion — Sovereign C++23 x86-64 Compiler (`cc23`)
 
-A sovereign, clean-room **C++23** (`ISO/IEC 14882:2024`) compiler targeting the **x86-64** architecture (`x86_64-unknown-victorios`), developed in a **`linux-amd64`** host environment for the clean-sheet operating system in `../victorios`.
+**Centurion** (`cc23`) is a sovereign, clean-room **C++23** (`ISO/IEC 14882:2024`) compiler targeting the **x86-64** architecture (`x86_64-unknown-victorios`), developed in a **`linux-amd64`** host environment for the clean-sheet operating system in `../victorios`.
 
 **Current Status:** Phase 3 HIR, SSA & Optimizer Verification Complete — `18` verified, `4` audited TCB, `24` planned requirements (`18` `.sysml` files, `18` refined enums + `11` LP64 constants, `113/113` implementation files traced with `0` orphans, `191` Doxygen symbols traced across `target`, `diag`, `x64`, `driver`, `hir`, `ssa`, `7` Z3 SMT proofs incl. SSA translation validation, `4` TLA+ specs, `12` ESBMC harnesses + vacuity probes). See [PLAN.md](PLAN.md) for Phases 4–5.
 
-*Remaining Roadmap:* Stage 3 Semantic Engine (Scope Graph / ADL / Overload Resolution, Multiple/Virtual Inheritance & Access, Full Templates & Concepts, `ConstEvalVM`), Stage 4 SysV/Itanium ABI + Exceptions + Coroutines + Binary BMIs, and Stage 5 Full `stdlib/`.
+*Remaining Roadmap:* Phases 0–3 are formally verified in `SysML` v2; Phases 4–5 (frontend, `runtime/`, and `stdlib/` formal verification plus sanitizers/fuzzing) remain. See [PLAN.md](PLAN.md) for details.
 
 ---
 
@@ -56,18 +56,18 @@ Development runs under a two-tier LLM workflow governed by [AGENTS.md](AGENTS.md
 
 ## Verification & Coverage Dashboard
 
-Run all 9 engineering gates (WebKit style, DAG check, Clang + GCC C++23 builds, CTest, Doxygen UML, ASD-STE100 linter, GCC `gcov` coverage, and dashboard generation):
+Run all 10 engineering gates (WebKit style, DAG check, Clang + GCC C++23 builds, CTest, Doxygen UML, ASD-STE100 linter, GCC `gcov` coverage, dashboard generation, and `SysML` v2 formal verification):
 
 ```bash
 bash tools/check_gates.sh
 ```
 
-Latest verified gate metrics (Stage 2 Complete — Milestone 2.3):
-* **Sovereign Standard Library:** `30+` freestanding/hosted headers in [stdlib/](stdlib/) (`algorithm`, `array`, `bit`, `cassert`, `cmath`, `compare`, `concepts`, `coroutine`, `cstddef`, `cstdint`, `cstdio`, `cstdlib`, `cstring`, `exception`, `expected`, `functional`, `initializer_list`, `iterator`, `limits`, `memory`, `new`, `numeric`, `optional`, `victorios/syscall.hpp`, `span`, `stdexcept`, `string`, `string_view`, `typeinfo`, `type_traits`, `utility`, `vector`, `version`, plus Annex D C headers)
-* **Doxygen Coverage:** `1729 / 1729` entities (`100.00%`, `WARN_AS_ERROR=YES`, `440` UML SVGs across `45` compiler files)
-* **ASD-STE100 Linter:** `0` violations across `2,289` descriptions and `31` diagnostics
-* **Test Coverage (GCC `gcov`):** `81.00%` lines (`16700/20617`), `97.11%` functions (`537/553`), `68.34%` logical branches (`12182/17825`)
-* **CTest Suite:** `24 / 24` passed (`unit.lexer_parser`, `unit.type_system`, `unit.parser_cpp23`, `unit.preprocessor`, `conformance.runner_unit`, Phase 0–5 suites, `21` ISO C++23 clauses, `86` differential oracle passes across `-O0`/`-O2` and `ET_REL` cross-links, higher-half QEMU `x86-64` kernel boot)
+Latest verified gate metrics (Phase 3 Formal Verification & Sovereign `stdlib/` Passing):
+* **Sovereign Standard Library:** `49` freestanding/hosted C++23 headers + `3` Annex D C headers (`stdarg.h`, `stddef.h`, `stdint.h`) in [stdlib/](stdlib/) (`algorithm`, `any`, `array`, `bit`, `bitset`, `cassert`, `cerrno`, `cfloat`, `climits`, `cmath`, `compare`, `concepts`, `coroutine`, `cstdarg`, `cstddef`, `cstdint`, `cstdio`, `cstdlib`, `cstring`, `exception`, `expected`, `functional`, `initializer_list`, `iterator`, `limits`, `mdspan`, `memory`, `memory_resource`, `new`, `numeric`, `optional`, `ranges`, `scoped_allocator`, `source_location`, `span`, `stacktrace`, `stdexcept`, `stdfloat`, `string`, `string_view`, `system_error`, `tuple`, `typeindex`, `typeinfo`, `type_traits`, `utility`, `variant`, `vector`, `version`)
+* **Doxygen Coverage:** `2,372 / 2,372` entities (`100.00%`, `WARN_AS_ERROR=YES`, `509` UML SVGs across `53` compiler files)
+* **ASD-STE100 Linter:** `0` violations across `3,427` descriptions and `33` diagnostics
+* **Test Coverage (GCC `gcov`):** `81.74%` lines (`28,800/35,232`), `96.61%` functions (`855/885`), `66.96%` logical branches (`21,197/31,655`)
+* **CTest Suite:** `46 / 46` passed on both Clang and GCC (`unit.*`, `clauses.iso14882_2024`, `differential.clang_gcc_oracle` across `-O0`/`-O2` and `ET_REL` cross-links, `freestanding.victorios_kernel_smoke`, `conformance.runner_unit`, and `formal.sysml_verify`)
 * **Open-Source C++23 Conformance Baseline:** `564 / 5,685` (`9.92%`, `243/4642` positive, `321/1043` strict negative, `0` crashes, `0` timeouts)
 
 ### Open-Source C++23 Conformance (Layer 1 + Layer 2)
@@ -86,3 +86,17 @@ See [docs/dashboard/conformance_scorecard.md](docs/dashboard/conformance_scoreca
 ## License
 
 This project uses the MIT License. See [LICENSE](LICENSE).
+
+---
+
+## Why Centurion?
+
+**Centurion** is named after **HMS *Centurion***, a Royal Navy *King George V*-class dreadnought battleship (1911). It continues the Royal Navy battleship naming lineage used across this ecosystem:
+
+* **VictoriOS** (*HMS Victory*) — POSIX-compliant operating system
+* **Vanguard** (*HMS Vanguard*) — Formal compliance tool
+* **Herald** (*HMS Herald*) — Inference server
+* **Orion** (*HMS Orion*) — 3D graphics engine
+* **Centurion** (*HMS Centurion*) — Sovereign C++23 compiler (`cc23`)
+
+The name reflects the strict discipline and standards enforcement required of a clean-room ISO C++23 compiler, with a subtle nod to **C** / C++ and the concise `cc23` executable.

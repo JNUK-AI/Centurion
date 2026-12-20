@@ -1,6 +1,6 @@
 {
   "generated_utc": "2026-12-17 15:14:09 UTC",
-  "posixcc": "/home/jon/Documents/Code/JNUKAi/standard/build/posixcc",
+  "cc23": "/home/jon/Documents/Code/JNUKAi/standard/build/cc23",
   "git_sha": "f347a0c",
   "manifest": {
     "llvm": {
@@ -204,7 +204,7 @@
         }
       }
     },
-    "libcxx-stdlib[posixcc]": {
+    "libcxx-stdlib[cc23]": {
       "evaluated": 87,
       "passed": 0,
       "xfail": 87,

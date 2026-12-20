@@ -7,7 +7,7 @@ Follow every rule in [GOAL.md](GOAL.md) and [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## 1. Mission and Sovereignty Mandate (Option C)
 
-We build a sovereign, clean-room **C++23** compiler for **x86-64** (`x86_64-unknown-victorios`).
+We build **Centurion** (`cc23`), a sovereign, clean-room **C++23** compiler for **x86-64** (`x86_64-unknown-victorios`).
 The host development environment is **`linux-amd64`**.
 This compiler targets both the freestanding kernel and hosted userspace of `../victorios`.
 

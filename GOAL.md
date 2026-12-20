@@ -1,5 +1,5 @@
 # GOAL
-A C++23 compliant compiler for the x86-64 achitecture.
+**Centurion** (`cc23`) — A C++23 compliant compiler for the x86-64 achitecture.
 
 # Technical Requirements
 ASD-STE100 documentation standard upheld.

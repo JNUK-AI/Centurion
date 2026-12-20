@@ -1,6 +1,6 @@
-# Compiler Architecture (Sovereign Option C)
+# Centurion Compiler Architecture (Sovereign Option C)
 
-This document defines the architecture of the sovereign **C++23** compiler for **x86-64** (`x86_64-unknown-victorios`).
+This document defines the architecture of **Centurion** (`cc23`), a sovereign **C++23** compiler for **x86-64** (`x86_64-unknown-victorios`).
 Every design choice enforces [GOAL.md](GOAL.md) and aligns with [AGENTS.md](AGENTS.md).
 
 ---
