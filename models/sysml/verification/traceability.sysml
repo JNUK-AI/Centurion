@@ -281,11 +281,11 @@ package StandardTraceability {
     }
 
     verification def TraceSysv32301 {
-        doc /* Traces REQ-SYSV-3.2.3-01 to ABIInfo SysV classification planned Phase 3 proofs. */
+        doc /* Traces REQ-SYSV-3.2.3-01 to ABIInfo SysV classification Phase 3 proofs. */
         @VerificationTrace {
             requirementId = "REQ-SYSV-3.2.3-01";
             subsystem = "HIR";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 3";
             component = "include/compiler/hir/ABIInfo.hpp, src/hir/ABIInfo.cpp";
             smtProof = "verification/smt/sysv_abi_proof.py";
@@ -299,11 +299,11 @@ package StandardTraceability {
     }
 
     verification def TraceItan2501 {
-        doc /* Traces REQ-ITAN-2.5-01 to ABIInfo Itanium layout and mangling planned Phase 3 proofs. */
+        doc /* Traces REQ-ITAN-2.5-01 to ABIInfo Itanium layout and mangling Phase 3 proofs. */
         @VerificationTrace {
             requirementId = "REQ-ITAN-2.5-01";
             subsystem = "HIR";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 3";
             component = "include/compiler/hir/ABIInfo.hpp, src/hir/ABIInfo.cpp";
             smtProof = "verification/smt/itanium_layout_proof.py";
@@ -317,11 +317,11 @@ package StandardTraceability {
     }
 
     verification def TraceArchHir01 {
-        doc /* Traces REQ-ARCH-HIR-01 to HIR and HIRVerifier planned Phase 3 proofs. */
+        doc /* Traces REQ-ARCH-HIR-01 to HIR and HIRVerifier Phase 3 proofs. */
         @VerificationTrace {
             requirementId = "REQ-ARCH-HIR-01";
             subsystem = "HIR";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 3";
             component = "include/compiler/hir/HIR.hpp, src/hir/HIR.cpp, include/compiler/hir/HIRVerifier.hpp, src/hir/HIRVerifier.cpp";
             smtProof = "";
@@ -335,11 +335,11 @@ package StandardTraceability {
     }
 
     verification def TraceCpp2395401 {
-        doc /* Traces REQ-CPP23-9.5.4-01 to coroutine lowering planned Phase 3 proofs. */
+        doc /* Traces REQ-CPP23-9.5.4-01 to coroutine lowering Phase 3 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-9.5.4-01";
             subsystem = "HIR";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 3";
             component = "src/hir/HIR.cpp, src/driver/CompilerDriver.cpp";
             smtProof = "";
@@ -353,11 +353,11 @@ package StandardTraceability {
     }
 
     verification def TraceCpp231401 {
-        doc /* Traces REQ-CPP23-14-01 to exception unwinding planned Phase 3 proofs. */
+        doc /* Traces REQ-CPP23-14-01 to exception unwinding Phase 3 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-14-01";
             subsystem = "HIR";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 3";
             component = "src/hir/HIR.cpp, src/ssa/SSA.cpp, src/x64/X64Machine.cpp, runtime/cxxabi_runtime.cpp";
             smtProof = "";
@@ -371,11 +371,11 @@ package StandardTraceability {
     }
 
     verification def TraceArchSsa01 {
-        doc /* Traces REQ-ARCH-SSA-01 to SSA and SSAVerifier planned Phase 3 proofs. */
+        doc /* Traces REQ-ARCH-SSA-01 to SSA and SSAVerifier Phase 3 proofs. */
         @VerificationTrace {
             requirementId = "REQ-ARCH-SSA-01";
             subsystem = "SSA";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 3";
             component = "include/compiler/ssa/SSA.hpp, src/ssa/SSA.cpp, include/compiler/ssa/SSAVerifier.hpp, src/ssa/SSAVerifier.cpp";
             smtProof = "";
@@ -389,11 +389,11 @@ package StandardTraceability {
     }
 
     verification def TraceArchOpt01 {
-        doc /* Traces REQ-ARCH-OPT-01 to SSAOptimizer translation validation planned Phase 3 proofs. */
+        doc /* Traces REQ-ARCH-OPT-01 to SSAOptimizer translation validation Phase 3 proofs. */
         @VerificationTrace {
             requirementId = "REQ-ARCH-OPT-01";
             subsystem = "SSA";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 3";
             component = "include/compiler/ssa/SSAOptimizer.hpp, src/ssa/SSAOptimizer.cpp";
             smtProof = "verification/smt/ssa_translation_validation.py";

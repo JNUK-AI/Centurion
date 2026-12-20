@@ -14,6 +14,7 @@ namespace compiler {
 
 /**
  * @brief SSA instruction opcodes.
+ * @satisfies REQ-ARCH-SSA-01
  */
 enum class SSAOpcode {
     ConstInt, ///< Integer or boolean immediate value.
@@ -50,6 +51,7 @@ enum class SSAOpcode {
 
 /**
  * @brief Inline assembly metadata attached to an InlineAsm SSA instruction.
+ * @satisfies REQ-ARCH-SSA-01
  */
 struct SSAAsmPayload {
     bool isVolatile { false }; ///< True when marked volatile.
@@ -61,6 +63,7 @@ struct SSAAsmPayload {
 
 /**
  * @brief Global data object or constant literal in an SSA module.
+ * @satisfies REQ-ARCH-SSA-01
  */
 struct SSAGlobal {
     std::string symbolName; ///< Unique ELF symbol name.
@@ -75,6 +78,7 @@ struct SSAGlobal {
 
 /**
  * @brief Single immutable SSA instruction inside a basic block.
+ * @satisfies REQ-ARCH-SSA-01
  */
 struct SSAInstruction {
     uint32_t id { 0 }; ///< Unique SSA value identifier when hasResult is true.
@@ -109,6 +113,8 @@ struct SSAInstruction {
 
 /**
  * @brief Exception handler or cleanup action recorded on a landing-pad block.
+ * @satisfies REQ-ARCH-SSA-01
+ * @satisfies REQ-CPP23-14-01
  */
 struct SSALandingPadAction {
     bool isCleanup { false }; ///< True for RAII cleanup action (ttypeIndex == 0).
@@ -119,6 +125,7 @@ struct SSALandingPadAction {
 
 /**
  * @brief Single-entry single-exit basic block in an SSA control-flow graph.
+ * @satisfies REQ-ARCH-SSA-01
  */
 struct SSABasicBlock {
     uint32_t id { 0 }; ///< Zero-based basic block index inside the function.
@@ -132,6 +139,7 @@ struct SSABasicBlock {
 
 /**
  * @brief Lowered SSA function with explicit control-flow blocks.
+ * @satisfies REQ-ARCH-SSA-01
  */
 struct SSAFunction {
     std::string symbolName; ///< Mangled or extern "C" ELF symbol name.
@@ -151,6 +159,7 @@ struct SSAFunction {
 
 /**
  * @brief Complete SSA translation unit passed to x86-64 lowering.
+ * @satisfies REQ-ARCH-SSA-01
  */
 struct SSAModule {
     std::vector<SSAGlobal> globals; ///< Global variables and constant literals.
@@ -159,6 +168,7 @@ struct SSAModule {
 
 /**
  * @brief Builds verified SSA CFG modules from HIR.
+ * @satisfies REQ-ARCH-SSA-01
  */
 class SSABuilder {
 public:
@@ -166,6 +176,7 @@ public:
      * @brief Lower an HIRModule into an SSAModule.
      * @param hir Verified HIR module.
      * @return Lowered SSAModule.
+     * @satisfies REQ-ARCH-SSA-01
      */
     static SSAModule build(const HIRModule& hir);
 };

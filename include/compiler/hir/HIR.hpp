@@ -17,6 +17,7 @@ namespace compiler {
 
 /**
  * @brief ELF64 section placement for lowered code and static data objects.
+ * @satisfies REQ-ARCH-HIR-01
  */
 enum class SectionKind {
     Text, ///< Executable machine instructions (.text).
@@ -30,6 +31,7 @@ enum class SectionKind {
 
 /**
  * @brief Pointer relocation embedded inside an HIR global data object.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRDataReloc {
     uint64_t offset { 0 }; ///< Byte offset inside global bytes.
@@ -39,6 +41,7 @@ struct HIRDataReloc {
 
 /**
  * @brief Global variable or string literal lowered into HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRGlobal {
     std::string symbolName; ///< Unique ELF symbol name.
@@ -53,6 +56,7 @@ struct HIRGlobal {
 
 /**
  * @brief Base class for High-level IR expressions.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRExpr {
     TypeKind type { TypeKind::Int32 }; ///< Legacy Phase 0 scalar type.
@@ -60,12 +64,14 @@ struct HIRExpr {
 
     /**
      * @brief Virtual destructor for polymorphic HIR expression storage.
+     * @satisfies REQ-ARCH-HIR-01
      */
     virtual ~HIRExpr() = default;
 };
 
 /**
  * @brief Integer constant literal in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRIntConst : HIRExpr {
     int64_t value { 0 }; ///< Signed/unsigned 64-bit integer payload.
@@ -73,6 +79,7 @@ struct HIRIntConst : HIRExpr {
 
 /**
  * @brief IEEE-754 floating-point constant literal in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRFloatConst : HIRExpr {
     double value { 0.0 }; ///< Floating-point constant payload.
@@ -81,6 +88,7 @@ struct HIRFloatConst : HIRExpr {
 
 /**
  * @brief Boolean constant literal in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRBoolConst : HIRExpr {
     bool value { false }; ///< Boolean value.
@@ -88,6 +96,7 @@ struct HIRBoolConst : HIRExpr {
 
 /**
  * @brief Reference to a local variable slot in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRLocalRef : HIRExpr {
     uint32_t localIndex { 0 }; ///< Zero-based local slot index.
@@ -95,6 +104,7 @@ struct HIRLocalRef : HIRExpr {
 
 /**
  * @brief Address of a local stack slot in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRAddrOfLocalExpr : HIRExpr {
     uint32_t localIndex { 0 }; ///< Zero-based local slot index.
@@ -102,6 +112,7 @@ struct HIRAddrOfLocalExpr : HIRExpr {
 
 /**
  * @brief Address of a global object or .rodata string literal in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRGlobalAddrExpr : HIRExpr {
     std::string symbolName; ///< Target global ELF symbol name.
@@ -110,6 +121,7 @@ struct HIRGlobalAddrExpr : HIRExpr {
 
 /**
  * @brief Atomic operation kind lowered to x86-64 lock-prefixed instructions and fences.
+ * @satisfies REQ-ARCH-HIR-01
  */
 enum class HIRAtomicOp : uint8_t {
     Load, ///< Atomic load with acquire/seq_cst fence semantics.
@@ -123,6 +135,7 @@ enum class HIRAtomicOp : uint8_t {
 
 /**
  * @brief Atomic memory operation or fence expression.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRAtomicExpr : HIRExpr {
     HIRAtomicOp op { HIRAtomicOp::Load }; ///< Atomic operation kind.
@@ -135,6 +148,7 @@ struct HIRAtomicExpr : HIRExpr {
 
 /**
  * @brief Explicit memory load from an address expression.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRLoadMemExpr : HIRExpr {
     std::unique_ptr<HIRExpr> address; ///< Address expression.
@@ -145,6 +159,7 @@ struct HIRLoadMemExpr : HIRExpr {
 
 /**
  * @brief Explicit memory store to an address expression.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRStoreMemExpr : HIRExpr {
     std::unique_ptr<HIRExpr> address; ///< Destination address expression.
@@ -155,6 +170,7 @@ struct HIRStoreMemExpr : HIRExpr {
 
 /**
  * @brief Explicit integer or pointer cast in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRCastExpr : HIRExpr {
     std::unique_ptr<HIRExpr> value; ///< Source expression being cast.
@@ -162,6 +178,7 @@ struct HIRCastExpr : HIRExpr {
 
 /**
  * @brief Unary operation expression in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRUnaryExpr : HIRExpr {
     UnaryOp op { UnaryOp::Negate }; ///< Unary operator.
@@ -170,6 +187,7 @@ struct HIRUnaryExpr : HIRExpr {
 
 /**
  * @brief Binary operation expression in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRBinaryExpr : HIRExpr {
     BinaryOp op { BinaryOp::Add }; ///< Binary operator.
@@ -179,6 +197,7 @@ struct HIRBinaryExpr : HIRExpr {
 
 /**
  * @brief Short-circuit logical && or || expression in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRLogicalExpr : HIRExpr {
     bool isOr { false }; ///< True for ||, false for &&.
@@ -188,6 +207,7 @@ struct HIRLogicalExpr : HIRExpr {
 
 /**
  * @brief Conditional ternary expression in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRTernaryExpr : HIRExpr {
     std::unique_ptr<HIRExpr> condition; ///< Predicate expression.
@@ -197,6 +217,7 @@ struct HIRTernaryExpr : HIRExpr {
 
 /**
  * @brief Local variable assignment expression in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRAssignExpr : HIRExpr {
     uint32_t localIndex { 0 }; ///< Destination local slot index.
@@ -205,6 +226,7 @@ struct HIRAssignExpr : HIRExpr {
 
 /**
  * @brief Direct function call using resolved mangled ELF symbol name.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRCallExpr : HIRExpr {
     std::string calleeSymbol; ///< Resolved ELF symbol name.
@@ -218,6 +240,7 @@ struct HIRCallExpr : HIRExpr {
 
 /**
  * @brief Indirect virtual method call through an object vtable pointer.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRCallIndirectExpr : HIRExpr {
     std::unique_ptr<HIRExpr> calleeAddr; ///< Computed function pointer address expression.
@@ -231,6 +254,7 @@ struct HIRCallIndirectExpr : HIRExpr {
 
 /**
  * @brief Initializes a SysV AMD64 va_list descriptor at vaListAddr.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRVaStartExpr : HIRExpr {
     std::unique_ptr<HIRExpr> vaListAddr; ///< Address of 24-byte struct __va_list_tag.
@@ -238,6 +262,8 @@ struct HIRVaStartExpr : HIRExpr {
 
 /**
  * @brief Runtime dynamic_cast expression querying Itanium RTTI inheritance chain.
+ * @satisfies REQ-ARCH-HIR-01
+ * @satisfies REQ-CPP23-14-01
  */
 struct HIRDynCastExpr : HIRExpr {
     std::unique_ptr<HIRExpr> srcPtr; ///< Source polymorphic object pointer expression.
@@ -246,6 +272,8 @@ struct HIRDynCastExpr : HIRExpr {
 
 /**
  * @brief Throw expression raising an exception value with its RTTI symbol.
+ * @satisfies REQ-ARCH-HIR-01
+ * @satisfies REQ-CPP23-14-01
  */
 struct HIRThrowExpr : HIRExpr {
     std::unique_ptr<HIRExpr> value; ///< Thrown exception value expression, or nullptr for rethrow.
@@ -256,6 +284,7 @@ struct HIRStmt;
 
 /**
  * @brief Sequence expression executing statements before yielding a final expression value.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRSeqExpr : HIRExpr {
     std::vector<std::unique_ptr<HIRStmt>> stmts; ///< Ordered side-effecting statements.
@@ -264,16 +293,19 @@ struct HIRSeqExpr : HIRExpr {
 
 /**
  * @brief Base class for High-level IR statements.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRStmt {
     /**
      * @brief Virtual destructor for polymorphic HIR statement storage.
+     * @satisfies REQ-ARCH-HIR-01
      */
     virtual ~HIRStmt() = default;
 };
 
 /**
  * @brief Local variable declaration with optional initializer in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRVarDeclStmt : HIRStmt {
     uint32_t localIndex { 0 }; ///< Assigned local variable index.
@@ -285,6 +317,7 @@ struct HIRVarDeclStmt : HIRStmt {
 
 /**
  * @brief Return statement in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRReturnStmt : HIRStmt {
     std::unique_ptr<HIRExpr> value; ///< Optional return expression.
@@ -292,6 +325,7 @@ struct HIRReturnStmt : HIRStmt {
 
 /**
  * @brief Expression statement in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRExprStmt : HIRStmt {
     std::unique_ptr<HIRExpr> expr; ///< Inner HIR expression.
@@ -299,6 +333,7 @@ struct HIRExprStmt : HIRStmt {
 
 /**
  * @brief Conditional branch statement in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRIfStmt : HIRStmt {
     std::unique_ptr<HIRExpr> condition; ///< Predicate expression.
@@ -308,6 +343,7 @@ struct HIRIfStmt : HIRStmt {
 
 /**
  * @brief While loop statement in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRWhileStmt : HIRStmt {
     std::unique_ptr<HIRExpr> condition; ///< Loop guard expression.
@@ -316,6 +352,7 @@ struct HIRWhileStmt : HIRStmt {
 
 /**
  * @brief For loop statement in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRForStmt : HIRStmt {
     std::unique_ptr<HIRStmt> init; ///< Optional loop initialization statement.
@@ -326,18 +363,21 @@ struct HIRForStmt : HIRStmt {
 
 /**
  * @brief Loop break statement in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRBreakStmt : HIRStmt {
 };
 
 /**
  * @brief Loop continue statement in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRContinueStmt : HIRStmt {
 };
 
 /**
  * @brief Do-while post-test loop statement in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRDoWhileStmt : HIRStmt {
     std::vector<std::unique_ptr<HIRStmt>> body; ///< Loop body statements.
@@ -346,6 +386,7 @@ struct HIRDoWhileStmt : HIRStmt {
 
 /**
  * @brief Single case or default arm inside an HIRSwitchStmt.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRSwitchCase {
     bool isDefault { false }; ///< True for default arm.
@@ -355,6 +396,7 @@ struct HIRSwitchCase {
 
 /**
  * @brief Multi-way branch switch statement in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRSwitchStmt : HIRStmt {
     std::unique_ptr<HIRExpr> condition; ///< Switched scalar expression.
@@ -363,6 +405,7 @@ struct HIRSwitchStmt : HIRStmt {
 
 /**
  * @brief Named jump target label statement in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRLabelStmt : HIRStmt {
     std::string labelName; ///< Label identifier.
@@ -371,6 +414,7 @@ struct HIRLabelStmt : HIRStmt {
 
 /**
  * @brief Unconditional jump statement in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRGotoStmt : HIRStmt {
     std::string targetLabel; ///< Target label identifier.
@@ -378,6 +422,7 @@ struct HIRGotoStmt : HIRStmt {
 
 /**
  * @brief Privileged inline assembly statement in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRAsmStmt : HIRStmt {
     bool isVolatile { false }; ///< True for asm volatile.
@@ -391,6 +436,8 @@ struct HIRAsmStmt : HIRStmt {
 
 /**
  * @brief Single ordered catch handler inside an HIRTryStmt.
+ * @satisfies REQ-ARCH-HIR-01
+ * @satisfies REQ-CPP23-14-01
  */
 struct HIRCatchHandler {
     bool isCatchAll { false }; ///< True for catch(...).
@@ -405,6 +452,8 @@ struct HIRCatchHandler {
 
 /**
  * @brief Structured exception try/catch or RAII cleanup region in HIR.
+ * @satisfies REQ-ARCH-HIR-01
+ * @satisfies REQ-CPP23-14-01
  */
 struct HIRTryStmt : HIRStmt {
     std::vector<std::unique_ptr<HIRStmt>> tryBody; ///< Protected statements inside try or cleanup region.
@@ -416,6 +465,7 @@ struct HIRTryStmt : HIRStmt {
 
 /**
  * @brief Nested block statement in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRBlockStmt : HIRStmt {
     std::vector<std::unique_ptr<HIRStmt>> stmts; ///< Ordered child statements.
@@ -423,6 +473,7 @@ struct HIRBlockStmt : HIRStmt {
 
 /**
  * @brief Lowered function definition or external declaration in HIR.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRFunction {
     std::string sourceName; ///< Original C++ source name.
@@ -447,6 +498,7 @@ struct HIRFunction {
 
 /**
  * @brief Complete lowered HIR translation unit.
+ * @satisfies REQ-ARCH-HIR-01
  */
 struct HIRModule {
     std::vector<HIRGlobal> globals; ///< Global data and string literals.
@@ -456,6 +508,7 @@ struct HIRModule {
 
 /**
  * @brief Lowers a semantically checked AST into HIR with ABI symbols.
+ * @satisfies REQ-ARCH-HIR-01
  */
 class HIRLowerer {
 public:
@@ -464,6 +517,7 @@ public:
      * @param tu Analyzed AST translation unit.
      * @param abi ABI calculator for Itanium mangling and layout.
      * @return Lowered HIRModule.
+     * @satisfies REQ-ARCH-HIR-01
      */
     static HIRModule lower(const TranslationUnit& tu, const ABIInfo& abi);
 };

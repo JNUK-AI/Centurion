@@ -1,6 +1,7 @@
 /**
  * @file test_stage4_coroutines_modules.cpp
  * @brief TDD unit and runtime tests for Stage 4 Milestone 4.3 coroutines and BMI1 modules.
+ * @verifies REQ-CPP23-9.5.4-01
  */
 
 #include "TestHarness.hpp"

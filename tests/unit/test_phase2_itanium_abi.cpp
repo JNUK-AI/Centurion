@@ -1,6 +1,7 @@
 /**
  * @file test_phase2_itanium_abi.cpp
  * @brief Phase 2 tests for Itanium C++ ABI vtables, RTTI, dynamic_cast, typeid, and exceptions.
+ * @verifies REQ-ITAN-2.5-01
  */
 
 #include "TestHarness.hpp"

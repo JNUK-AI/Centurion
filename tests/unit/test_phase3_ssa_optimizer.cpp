@@ -1,6 +1,7 @@
 /**
  * @file test_phase3_ssa_optimizer.cpp
  * @brief Phase 3 unit tests verifying SSA optimizer passes and -O2 code-size/semantic parity.
+ * @verifies REQ-ARCH-OPT-01
  */
 
 #include "TestHarness.hpp"

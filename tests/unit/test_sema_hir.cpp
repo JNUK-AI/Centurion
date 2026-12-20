@@ -1,6 +1,7 @@
 /**
  * @file test_sema_hir.cpp
  * @brief TDD unit tests for Sema, ABIInfo, HIRLowerer, and HIRVerifier.
+ * @verifies REQ-ARCH-HIR-01
  */
 
 #include "TestHarness.hpp"

@@ -12,6 +12,7 @@ namespace compiler {
 
 /**
  * @brief Cumulative rewrite counters recorded during SSA optimization passes.
+ * @satisfies REQ-ARCH-OPT-01
  */
 struct SSAOptStats {
     uint32_t promotedAllocas { 0 }; ///< Stack slots promoted to SSA registers by Mem2Reg.
@@ -24,6 +25,7 @@ struct SSAOptStats {
 
 /**
  * @brief Runs optimizing transformations on a verified SSAModule while preserving dominance.
+ * @satisfies REQ-ARCH-OPT-01
  */
 class SSAOptimizer {
 public:
@@ -32,6 +34,7 @@ public:
      * @param module Verified SSAModule to optimize.
      * @param level Optimization level (O0, O1, or O2).
      * @return Summary counts of applied optimizations.
+     * @satisfies REQ-ARCH-OPT-01
      */
     static SSAOptStats optimize(SSAModule& module, OptLevel level);
 
@@ -41,6 +44,7 @@ private:
      * @param fn Target SSAFunction to transform.
      * @param stats Optimization counters to increment.
      * @return True if any instruction changed.
+     * @satisfies REQ-ARCH-OPT-01
      */
     static bool runMem2Reg(SSAFunction& fn, SSAOptStats& stats);
 
@@ -49,6 +53,7 @@ private:
      * @param fn Target SSAFunction to transform.
      * @param stats Optimization counters to increment.
      * @return True if any instruction changed.
+     * @satisfies REQ-ARCH-OPT-01
      */
     static bool runConstFold(SSAFunction& fn, SSAOptStats& stats);
 
@@ -57,6 +62,7 @@ private:
      * @param fn Target SSAFunction to transform.
      * @param stats Optimization counters to increment.
      * @return True if any instruction changed.
+     * @satisfies REQ-ARCH-OPT-01
      */
     static bool runLocalCSE(SSAFunction& fn, SSAOptStats& stats);
 
@@ -65,6 +71,7 @@ private:
      * @param module Target SSAModule containing callers and callees.
      * @param stats Optimization counters to increment.
      * @return True if any call site was inlined.
+     * @satisfies REQ-ARCH-OPT-01
      */
     static bool runInline(SSAModule& module, SSAOptStats& stats);
 
@@ -73,6 +80,7 @@ private:
      * @param fn Target SSAFunction to transform.
      * @param stats Optimization counters to increment.
      * @return True if any instruction was removed.
+     * @satisfies REQ-ARCH-OPT-01
      */
     static bool runDCE(SSAFunction& fn, SSAOptStats& stats);
 
@@ -81,6 +89,7 @@ private:
      * @param fn Target SSAFunction to transform.
      * @param stats Optimization counters to increment.
      * @return True if any block was removed or merged.
+     * @satisfies REQ-ARCH-OPT-01
      */
     static bool runCFGSimplify(SSAFunction& fn, SSAOptStats& stats);
 };

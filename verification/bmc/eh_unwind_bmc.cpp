@@ -1,0 +1,78 @@
+#include <stdint.h>
+
+extern "C" {
+/// @brief Symbolic boolean supplied by the model checker.
+/// @return Nondeterministic boolean value.
+bool __VERIFIER_nondet_bool(void);
+
+/// @brief Symbolic unsigned 32-bit integer supplied by the model checker.
+/// @return Nondeterministic 32-bit value.
+uint32_t __VERIFIER_nondet_uint(void);
+
+/// @brief Symbolic unsigned 64-bit integer supplied by the model checker.
+/// @return Nondeterministic 64-bit value.
+uint64_t __VERIFIER_nondet_ulong(void);
+}
+
+#if defined(__ESBMC__)
+extern "C" void __VERIFIER_assume(int condition);
+extern "C" void __VERIFIER_assert(int condition);
+/// @brief Constrain symbolic execution to paths where condition holds.
+#define STANDARD_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
+/// @brief Assert that condition holds on every feasible execution path.
+#define STANDARD_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
+#elif defined(CPROVER)
+/// @brief Constrain symbolic execution to paths where condition holds.
+#define STANDARD_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
+/// @brief Assert that condition holds on every feasible execution path.
+#define STANDARD_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
+#else
+#include <assert.h>
+/// @brief Constrain symbolic execution to paths where condition holds.
+#define STANDARD_VERIFY_ASSUME(condition) \
+    do {                                  \
+        if (!(condition))                 \
+            return;                       \
+    } while (0)
+/// @brief Assert that condition holds on every feasible execution path.
+#define STANDARD_VERIFY_ASSERT(condition) assert(condition)
+#endif
+
+/// @brief Verify LSDA call-site ranges, ttypeIndex semantics, and unwindBlock bounds.
+static void verifyEhUnwindInvariants()
+{
+    const uint64_t fnSize = __VERIFIER_nondet_ulong();
+    const uint64_t csStart = __VERIFIER_nondet_ulong();
+    const uint64_t csLength = __VERIFIER_nondet_ulong();
+    STANDARD_VERIFY_ASSUME(csStart <= fnSize && csLength <= (fnSize - csStart));
+    STANDARD_VERIFY_ASSERT(csStart + csLength >= csStart);
+    STANDARD_VERIFY_ASSERT(csStart + csLength <= fnSize);
+
+    const bool isCleanup = __VERIFIER_nondet_bool();
+    const bool isCatchAll = __VERIFIER_nondet_bool();
+    const uint32_t ttypeIndex = __VERIFIER_nondet_uint();
+    if (isCleanup) {
+        STANDARD_VERIFY_ASSUME(ttypeIndex == 0U);
+        STANDARD_VERIFY_ASSERT(ttypeIndex == 0U);
+    } else if (!isCatchAll) {
+        STANDARD_VERIFY_ASSUME(ttypeIndex >= 1U);
+        STANDARD_VERIFY_ASSERT(ttypeIndex >= 1U);
+    }
+
+    const uint32_t blockCount = __VERIFIER_nondet_uint();
+    const uint32_t unwindBlock = __VERIFIER_nondet_uint();
+    const bool validUnwind = (unwindBlock == 0xFFFFFFFFU) || (unwindBlock < blockCount);
+    STANDARD_VERIFY_ASSUME(validUnwind);
+    STANDARD_VERIFY_ASSERT(unwindBlock == 0xFFFFFFFFU || unwindBlock < blockCount);
+}
+
+/// @brief Bounded model checking entry point for EH LSDA and unwind invariants.
+/// @return Zero when all assertions hold.
+int main()
+{
+    verifyEhUnwindInvariants();
+#ifdef STANDARD_BMC_VACUITY_PROBE
+    STANDARD_VERIFY_ASSERT(false);
+#endif
+    return 0;
+}

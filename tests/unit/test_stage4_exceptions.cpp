@@ -1,6 +1,7 @@
 /**
  * @file test_stage4_exceptions.cpp
  * @brief TDD unit, ELF64 DWARF, and runtime tests for Stage 4 Milestone 4.2 zero-cost exceptions.
+ * @verifies REQ-CPP23-14-01
  */
 
 #include "TestHarness.hpp"

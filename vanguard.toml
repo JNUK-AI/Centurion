@@ -18,7 +18,7 @@ impl_roots = ["include/compiler", "src", "runtime", "stdlib"]
 extensions = ["", ".hpp", ".cpp", ".h"]
 tcb_files = ["verification/tcb_assumptions.md"]
 tcb_path_regex = '`((?:include/compiler|src|runtime|stdlib)/[^`\s]+)`'
-ratcheted_modules = ["target", "diag", "x64", "driver"]
+ratcheted_modules = ["target", "diag", "x64", "driver", "hir", "ssa"]
 module_path_regex = '(?:^|/)(?:include/compiler|src)/([a-z0-9_]+)/'
 satisfies_id_regex = '\b(?:REQ-[A-Z0-9.\-]+|STANDARD-TCB-\d{3})\b'
 

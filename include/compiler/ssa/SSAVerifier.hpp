@@ -11,6 +11,7 @@ namespace compiler {
 
 /**
  * @brief Verifies SSA structural, single-definition, and dominance invariants.
+ * @satisfies REQ-ARCH-SSA-01
  */
 class SSAVerifier {
 public:
@@ -19,6 +20,7 @@ public:
      * @param module SSA module to inspect.
      * @param diag Diagnostic engine for verifier errors.
      * @return True when single-definition, dominance, and terminator rules hold.
+     * @satisfies REQ-ARCH-SSA-01
      */
     static bool verify(const SSAModule& module, DiagnosticsEngine& diag);
 };

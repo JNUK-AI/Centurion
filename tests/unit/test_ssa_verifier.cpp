@@ -1,6 +1,7 @@
 /**
  * @file test_ssa_verifier.cpp
  * @brief TDD unit tests for SSABuilder and SSAVerifier dominance/single-def checks.
+ * @verifies REQ-ARCH-SSA-01
  */
 
 #include "TestHarness.hpp"
