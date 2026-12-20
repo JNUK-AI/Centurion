@@ -26,7 +26,7 @@ package StandardPipeline {
     }
 
     part def ModuleDagSpec {
-        doc /* Allowed direct cross-module dependencies read by tools/check_dag.py. */
+        doc /* Allowed direct cross-module dependencies read by tools/vanguard. */
         attribute targetDeps : String = "";
         attribute diagDeps : String = "";
         attribute lexDeps : String = "diag";

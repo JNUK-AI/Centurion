@@ -1,0 +1,85 @@
+[project]
+name = "standard"
+
+[toolchain]
+lock_file = "verification/toolchain.lock"
+
+[sysml]
+roots = ["models/sysml"]
+stdlib_mode = "none"
+require_direct_doc = true
+require_wired_defs = true
+
+[traceability]
+normative_ref_fields = ["standard", "volume", "clause", "normType"]
+valid_planned_phases = ["Phase 1", "Phase 2", "Phase 3", "Phase 4", "Phase 5"]
+require_planned_evidence = false
+impl_roots = ["include/compiler/target", "src/target", "include/compiler/diag", "src/diag"]
+extensions = [".hpp", ".cpp"]
+ratcheted_modules = ["target", "diag"]
+module_path_regex = '(?:^|/)(?:include/compiler|src)/([a-z0-9_]+)/'
+satisfies_id_regex = '\b(?:REQ-[A-Z0-9.\-]+|STANDARD-TCB-\d{3})\b'
+
+[[abi.enums]]
+label = "TargetMode"
+group = "enum_values"
+sysml_file = "models/sysml/abi/target_abi.sysml"
+sysml_part = "TargetModeValues"
+cpp_file = "include/compiler/target/TargetInfo.hpp"
+cpp_enum = "TargetMode"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "CodeModel"
+group = "enum_values"
+sysml_file = "models/sysml/abi/target_abi.sysml"
+sysml_part = "CodeModelValues"
+cpp_file = "include/compiler/target/TargetInfo.hpp"
+cpp_enum = "CodeModel"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "OptLevel"
+group = "enum_values"
+sysml_file = "models/sysml/abi/target_abi.sysml"
+sysml_part = "OptLevelValues"
+cpp_file = "include/compiler/target/TargetInfo.hpp"
+cpp_enum = "OptLevel"
+ordinal_fallback = true
+
+[proofs]
+smt_dirs = ["verification/smt"]
+tla_dirs = ["verification/tla"]
+bmc_dirs = ["verification/bmc"]
+bmc_include_dirs = ["include"]
+vacuity_macro = "STANDARD_BMC_VACUITY_PROBE"
+
+[hooks]
+module = "tools/standard_verify_hooks.py"
+
+[format]
+style = "WebKit"
+forbid_using_namespace = true
+
+[[format.targets]]
+dir = "include"
+extensions = [".hpp", ".cpp"]
+
+[[format.targets]]
+dir = "src"
+extensions = [".hpp", ".cpp"]
+
+[[format.targets]]
+dir = "tests"
+extensions = [".hpp", ".cpp"]
+
+[dag]
+sysml_file = "models/sysml/architecture/pipeline.sysml"
+spec_name = "ModuleDagSpec"
+include_regex = '^\s*#\s*include\s+"compiler/([a-z0-9_]+)/[^"]+"'
+module_path_regex = '(?:^|/)(?:include/compiler|src)/([a-z0-9_]+)/'
+scan_roots = ["include", "src"]
+
+[ste100]
+mode = "doxygen_xml"
+diagnostics_files = ["src/diag/Diagnostics.cpp"]

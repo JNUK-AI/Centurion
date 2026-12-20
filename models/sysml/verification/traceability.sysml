@@ -59,17 +59,17 @@ package StandardTraceability {
     }
 
     verification def TraceArchDag01 {
-        doc /* Traces REQ-ARCH-DAG-01 to pipeline.sysml, TLC DAG model check, and check_dag.py. */
+        doc /* Traces REQ-ARCH-DAG-01 to pipeline.sysml, TLC DAG model check, and Vanguard dag_check.py. */
         @VerificationTrace {
             requirementId = "REQ-ARCH-DAG-01";
             subsystem = "Architecture";
             status = "verified";
             targetPhase = "Phase 0";
-            component = "models/sysml/architecture/pipeline.sysml, tools/check_dag.py";
+            component = "models/sysml/architecture/pipeline.sysml, tools/vanguard/vanguard/dag_check.py";
             smtProof = "";
             bmcProof = "";
             tlaModel = "verification/tla/PipelineDag.tla";
-            runtimeTest = "tools/check_dag.py";
+            runtimeTest = "tools/vanguard/vanguard/dag_check.py";
         }
         objective {
             verify requirement req : StrictModuleDependencyDag;

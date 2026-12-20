@@ -78,7 +78,7 @@ All owned code must pass every gate below before merge.
 3. **Implement Bounded Slice:** Write clean C++23 code that matches the approved UML contract. Keep functions small and acyclic.
 4. **Document and Cite:** Add complete Doxygen tags (`@brief`, `@param`, `@return`, `@note`) and cited inline comments.
 5. **Format and Lint:** Run `clang-format -style=WebKit`, Doxygen (`WARN_AS_ERROR = YES`), and the ASD-STE100 XML linter.
-6. **Verify Output:** Run all unit tests, IR verifiers, differential oracle comparisons (`linux-amd64` Clang/GCC), `objdump` checks, and `tools/sysml_verify.py` (`syster`, `Z3`, `TLC`, `ESBMC` with vacuity probes, and traceability audit).
+6. **Verify Output:** Run all unit tests, IR verifiers, differential oracle comparisons (`linux-amd64` Clang/GCC), `objdump` checks, and `tools/vanguard` (`syster`, `Z3`, `TLC`, `ESBMC` with vacuity probes, and traceability audit).
 7. **Commit Cleanly:** Stage atomic changes and format commit messages per [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---

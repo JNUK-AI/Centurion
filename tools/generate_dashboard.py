@@ -155,11 +155,14 @@ def collect_doxygen_metrics(
         if item["documented"]:
             entry["documented"] += 1
 
-    # Run ste100_lint.py to capture exact STE100 Issue 9 summary.
-    ste_script = root / "tools" / "ste100_lint.py"
+    # Run Vanguard STE100 Issue 9 linter to capture exact summary.
+    vanguard_script = root / "tools" / "vanguard" / "vanguard.py"
     ste_summary = {"xml_files": 0, "descriptions": 0, "diagnostics": 0, "violations": 0}
-    if ste_script.exists():
-        ste_res = run_cmd([sys.executable, str(ste_script), str(xml_dir), str(diag_cpp)], cwd=root)
+    if vanguard_script.exists():
+        ste_res = run_cmd(
+            [sys.executable, str(vanguard_script), "ste100", str(root), "--doxygen-xml", str(xml_dir)],
+            cwd=root,
+        )
         match = re.search(
             r"xml_files=(\d+),\s*descriptions=(\d+),\s*diagnostics=(\d+),\s*violations=(\d+)",
             ste_res.stdout,

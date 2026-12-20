@@ -184,7 +184,7 @@ standard/
 │   ├── clauses/                    # ISO/IEC 14882:2024 clause-by-clause tests
 │   ├── differential/               # linux-amd64 Clang/GCC oracle comparison tests
 │   └── freestanding/               # QEMU x86-64 kernel-mode smoke tests
-└── tools/                          # sysml_verify.py, check_dag.py, STE100 linter & CI scripts
+└── tools/                          # Vanguard submodule (tools/vanguard), hooks & CI scripts
 ```
 
 ---

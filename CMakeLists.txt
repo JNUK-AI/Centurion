@@ -351,5 +351,5 @@ add_test(
 
 add_test(
     NAME formal.sysml_verify
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/sysml_verify.py ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/vanguard/vanguard.py sysml-verify ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR} --config ${CMAKE_CURRENT_SOURCE_DIR}/vanguard.toml
 )
