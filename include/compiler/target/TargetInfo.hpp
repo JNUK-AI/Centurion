@@ -11,6 +11,7 @@ namespace compiler {
 
 /**
  * @brief Compilation mode for freestanding kernel or hosted userspace builds.
+ * @satisfies REQ-SYSV-3.5.1-01
  */
 enum class TargetMode {
     FreestandingKernel, ///< Freestanding kernel build for victorios.
@@ -19,6 +20,7 @@ enum class TargetMode {
 
 /**
  * @brief x86-64 code model for symbol and relocation addressing.
+ * @satisfies REQ-SYSV-3.5.1-01
  */
 enum class CodeModel {
     Small, ///< Small code model for lower 2 GiB virtual addresses.
@@ -27,6 +29,7 @@ enum class CodeModel {
 
 /**
  * @brief Optimization pipeline level for SSA and x86-64 MIR passes.
+ * @satisfies REQ-SYSV-3.5.1-01
  */
 enum class OptLevel : uint8_t {
     O0, ///< No optimization passes enabled.
@@ -36,6 +39,8 @@ enum class OptLevel : uint8_t {
 
 /**
  * @brief LP64 primitive type sizes, alignments, and stack constraints.
+ * @satisfies REQ-SYSV-3.1.2-01
+ * @satisfies REQ-SYSV-3.2.2-01
  */
 struct DataLayout {
     uint8_t pointerSizeBytes; ///< Size of a pointer in bytes.
@@ -53,12 +58,15 @@ struct DataLayout {
      * @brief Return the SysV AMD64 LP64 data layout.
      * @param disableRedZone True to disable the 128-byte stack red zone.
      * @return Populated DataLayout instance.
+     * @satisfies REQ-SYSV-3.1.2-01
+     * @satisfies REQ-SYSV-3.2.2-01
      */
     static DataLayout lp64(bool disableRedZone);
 };
 
 /**
  * @brief Target machine, ABI, and runtime configuration for compilation.
+ * @satisfies REQ-SYSV-3.5.1-01
  */
 struct TargetInfo {
     std::string triple; ///< Target triple string.
@@ -74,24 +82,31 @@ struct TargetInfo {
     /**
      * @brief Create TargetInfo for freestanding victorios kernel compilation.
      * @return Kernel-mode TargetInfo for x86_64-unknown-victorios.
+     * @satisfies REQ-SYSV-3.5.1-01
+     * @satisfies REQ-SYSV-3.2.2-01
      */
     static TargetInfo forVictoriosKernel();
 
     /**
      * @brief Create TargetInfo for hosted victorios userspace compilation.
      * @return Userspace-mode TargetInfo for x86_64-unknown-victorios.
+     * @satisfies REQ-SYSV-3.5.1-01
+     * @satisfies REQ-SYSV-3.2.2-01
      */
     static TargetInfo forVictoriosUserspace();
 
     /**
      * @brief Create TargetInfo for hosted Linux userspace compilation.
      * @return Userspace-mode TargetInfo for x86_64-unknown-linux-gnu.
+     * @satisfies REQ-SYSV-3.5.1-01
+     * @satisfies REQ-SYSV-3.2.2-01
      */
     static TargetInfo forLinuxHost();
 
     /**
      * @brief Check if this target configures freestanding kernel mode.
      * @return True in freestanding kernel mode.
+     * @satisfies REQ-SYSV-3.5.1-01
      */
     bool isKernelMode() const;
 };

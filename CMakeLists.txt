@@ -18,7 +18,7 @@ target_compile_options(
         -Wextra
         -Wpedantic
         -Werror
-        $<$<AND:$<BOOL:${COMPILER_ENABLE_DOC_WARNINGS}>,$<CXX_COMPILER_ID:Clang>>:-Wdocumentation;-Wdocumentation-unknown-command>
+        $<$<AND:$<BOOL:${COMPILER_ENABLE_DOC_WARNINGS}>,$<CXX_COMPILER_ID:Clang>>:-Wdocumentation;-Wdocumentation-unknown-command;-fcomment-block-commands=satisfies,verifies>
         $<$<AND:$<BOOL:${COMPILER_ENABLE_COVERAGE}>,$<CXX_COMPILER_ID:GNU>>:-O0;-g;--coverage;-fno-exceptions>
 )
 target_link_options(
@@ -347,4 +347,9 @@ add_test(
 add_test(
     NAME conformance.runner_unit
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/test_conformance_runner.py $<TARGET_FILE:posixcc>
+)
+
+add_test(
+    NAME formal.sysml_verify
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/sysml_verify.py ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR}
 )

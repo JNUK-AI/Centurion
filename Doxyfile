@@ -36,3 +36,5 @@ INTERACTIVE_SVG        = NO
 CALL_GRAPH             = NO
 CALLER_GRAPH           = NO
 DOT_MULTI_TARGETS      = YES
+ALIASES                = "satisfies=\par Satisfies:^^@c " \
+                         "verifies=\par Verifies:^^@c "

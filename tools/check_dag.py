@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify that module includes in include/ and src/ obey the Phase 0 UML DAG."""
+"""Verify that module includes in include/ and src/ obey the SysML v2 pipeline DAG."""
 
 from __future__ import annotations
 
@@ -7,19 +7,28 @@ import pathlib
 import re
 import sys
 
-ALLOWED_EDGES: dict[str, set[str]] = {
-    "target": set(),
-    "diag": set(),
-    "lex": {"diag"},
-    "parse": {"lex", "diag"},
-    "sema": {"parse", "target", "diag"},
-    "hir": {"parse", "target", "diag"},
-    "ssa": {"hir", "diag"},
-    "x64": {"ssa", "target", "diag"},
-    "driver": {"target", "diag", "lex", "parse", "sema", "hir", "ssa", "x64"},
-}
-
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s+"compiler/([a-z0-9_]+)/[^"]+"')
+DAG_SPEC_RE = re.compile(r"\bpart\s+def\s+ModuleDagSpec\s*\{(.*?)\n\s*\}", re.DOTALL)
+DAG_ATTR_RE = re.compile(r'^\s*attribute\s+([a-z0-9_]+)Deps\s*:\s*String\s*=\s*"([^"]*)"\s*;', re.MULTILINE)
+
+
+def load_allowed_edges(root: pathlib.Path) -> dict[str, set[str]]:
+    """Parse allowed module dependency edges from models/sysml/architecture/pipeline.sysml."""
+    pipeline_path = root / "models" / "sysml" / "architecture" / "pipeline.sysml"
+    if not pipeline_path.is_file():
+        raise RuntimeError(f"Missing SysML pipeline model: {pipeline_path}")
+    text = pipeline_path.read_text(encoding="utf-8")
+    spec_match = DAG_SPEC_RE.search(text)
+    if not spec_match:
+        raise RuntimeError("Missing 'part def ModuleDagSpec' in pipeline.sysml")
+    edges: dict[str, set[str]] = {}
+    for m in DAG_ATTR_RE.finditer(spec_match.group(1)):
+        mod = m.group(1)
+        deps = {d.strip() for d in m.group(2).split(",") if d.strip()}
+        edges[mod] = deps
+    if not edges:
+        raise RuntimeError("ModuleDagSpec contains no module dependency attributes")
+    return edges
 
 
 def module_of(path: pathlib.Path, root: pathlib.Path) -> str | None:
@@ -34,8 +43,9 @@ def module_of(path: pathlib.Path, root: pathlib.Path) -> str | None:
 
 
 def main() -> int:
-    """Check all C++ files under include/ and src/ against ALLOWED_EDGES."""
+    """Check all C++ files under include/ and src/ against ModuleDagSpec."""
     root = pathlib.Path(__file__).resolve().parent.parent
+    allowed_edges = load_allowed_edges(root)
     violations: list[str] = []
     observed_edges: set[tuple[str, str]] = set()
     files_checked = 0
@@ -50,7 +60,7 @@ def main() -> int:
             if src_mod is None:
                 continue
             files_checked += 1
-            if src_mod not in ALLOWED_EDGES:
+            if src_mod not in allowed_edges:
                 violations.append(f"Unknown module '{src_mod}' in {path.relative_to(root)}")
                 continue
             for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
@@ -61,14 +71,14 @@ def main() -> int:
                 if dst_mod == src_mod:
                     continue
                 observed_edges.add((src_mod, dst_mod))
-                if dst_mod not in ALLOWED_EDGES[src_mod]:
+                if dst_mod not in allowed_edges[src_mod]:
                     violations.append(
                         f"{path.relative_to(root)}:{lineno}: disallowed dependency "
                         f"'{src_mod}' -> '{dst_mod}'"
                     )
 
     print(
-        f"DAG check summary: files={files_checked}, "
+        f"DAG check summary: modules={len(allowed_edges)}, files={files_checked}, "
         f"cross_module_edges={len(observed_edges)}, violations={len(violations)}"
     )
     for item in violations:

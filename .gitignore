@@ -4,3 +4,4 @@ build-cov/
 *.o
 __pycache__/
 .conformance-cache/
+.cache/

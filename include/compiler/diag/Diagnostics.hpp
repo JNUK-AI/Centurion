@@ -15,6 +15,7 @@ namespace compiler {
 
 /**
  * @brief Stable identifier for each compiler diagnostic message.
+ * @satisfies REQ-ARCH-DIAG-01
  */
 enum class DiagnosticId {
     None, ///< No diagnostic.
@@ -53,6 +54,7 @@ enum class DiagnosticId {
 
 /**
  * @brief Severity level of an emitted diagnostic.
+ * @satisfies REQ-ARCH-DIAG-01
  */
 enum class DiagnosticSeverity {
     Note, ///< Informational note.
@@ -62,6 +64,7 @@ enum class DiagnosticSeverity {
 
 /**
  * @brief Recorded compiler diagnostic with source position and message text.
+ * @satisfies REQ-ARCH-DIAG-01
  */
 struct Diagnostic {
     DiagnosticId id; ///< Diagnostic identifier.
@@ -72,6 +75,7 @@ struct Diagnostic {
 
 /**
  * @brief Collects and formats compiler diagnostics.
+ * @satisfies REQ-ARCH-DIAG-01
  */
 class DiagnosticsEngine {
 public:
@@ -81,6 +85,7 @@ public:
      * @param severity Diagnostic severity level.
      * @param loc Source location of the event.
      * @param detail Optional symbol or token detail.
+     * @satisfies REQ-ARCH-DIAG-01
      */
     void emit(DiagnosticId id, DiagnosticSeverity severity, SourceLocation loc, std::string_view detail = "");
 
@@ -89,36 +94,42 @@ public:
      * @param id Stable diagnostic identifier.
      * @param loc Source location of the error.
      * @param detail Optional symbol or token detail.
+     * @satisfies REQ-ARCH-DIAG-01
      */
     void emitError(DiagnosticId id, SourceLocation loc, std::string_view detail = "");
 
     /**
      * @brief Return the total count of emitted error diagnostics.
      * @return Number of recorded errors.
+     * @satisfies REQ-ARCH-DIAG-01
      */
     uint32_t errorCount() const;
 
     /**
      * @brief Check if at least one error was recorded.
      * @return True when errorCount() is non-zero.
+     * @satisfies REQ-ARCH-DIAG-01
      */
     bool hasErrors() const;
 
     /**
      * @brief Save current diagnostic list size for rollback during speculative checks.
      * @return Saved diagnostic vector size.
+     * @satisfies REQ-ARCH-DIAG-01
      */
     size_t snapshot() const;
 
     /**
      * @brief Truncate recorded diagnostics back to a saved count.
      * @param count Saved size from snapshot().
+     * @satisfies REQ-ARCH-DIAG-01
      */
     void restore(size_t count);
 
     /**
      * @brief Return all recorded diagnostics in emission order.
      * @return Constant reference to the diagnostic list.
+     * @satisfies REQ-ARCH-DIAG-01
      */
     const std::vector<Diagnostic>& diagnostics() const;
 
@@ -126,6 +137,7 @@ public:
      * @brief Return the ASD-STE100 message template for a diagnostic identifier.
      * @param id Diagnostic identifier.
      * @return Static ASD-STE100 compliant template string.
+     * @satisfies REQ-ARCH-DIAG-01
      */
     static std::string_view templateFor(DiagnosticId id);
 

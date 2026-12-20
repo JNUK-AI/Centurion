@@ -28,11 +28,11 @@ This compiler targets both the freestanding kernel and hosted userspace of `../v
 
 | Role | Assigned Model | Primary Ownership |
 | :--- | :--- | :--- |
-| **Orchestrator** | **Gemini 4 Neon High** | Global invariants, UML 2.5 contracts, C++23 Sema, ABI rules, SSA/x86-64 invariants, escalation review |
+| **Orchestrator** | **Gemini 4 Neon High** | Global invariants, SysML v2 contracts, C++23 Sema, ABI rules, SSA/x86-64 invariants, escalation review |
 | **Executor** | **Gemini 4 Hydrogen High** | Bounded local modules, TDD clause tests, Doxygen docs, WebKit formatting, STE100 diagnostics |
 
 ### Orchestrator Responsibilities (Gemini 4 Neon High)
-1. Author and approve all UML 2.5 diagrams in `docs/uml/` before implementation begins.
+1. Author and approve all SysML v2 models in `models/sysml/` before implementation begins.
 2. Design global invariants: `TargetInfo`, `ASTContext`, two-phase lookup, concept subsumption, Itanium ABI layout, SSA ownership, and x86-64 register-allocation rules.
 3. Define IR verifier contracts (`ASTVerifier`, `HIRVerifier`, `SSAVerifier`, `MIRVerifier`, `ELFValidator`).
 4. Review every PR that changes cross-module interfaces or fails twice under Hydrogen High.
@@ -58,7 +58,7 @@ Stop execution and escalate to Neon High immediately when any condition below oc
 
 All owned code must pass every gate below before merge.
 
-1. **UML First:** Update and approve the UML 2.5 model in `docs/uml/` before you write C++ code. Do not merge code that drifts from UML.
+1. **SysML v2 First:** Update and approve the SysML v2 model in `models/sysml/` before you write C++ code. Add a `doc /* ... */` block to every `package` and `def`. Tag every requirement with `@NormativeRef` and `@VerificationTrace`. Do not merge code that drifts from the model.
 2. **Test-Driven Development (TDD):** Follow red-green-refactor per ISO/IEC 14882:2024 clause. Run unit tests, differential oracle checks, and freestanding QEMU smoke tests.
 3. **C++23 Language Standard:** Compile all owned compiler code with `-std=c++23 -Wall -Wextra -Wpedantic -Werror`.
 4. **WebKit Code Style:** Enforce `clang-format -style=WebKit` (4-space indent, K&R braces, pointer/reference aligned with variable name). Do not write `using namespace` directives.
@@ -73,12 +73,12 @@ All owned code must pass every gate below before merge.
 
 ## 4. Ordered Execution Workflow
 
-1. **Read Contract:** Inspect the relevant section in [ARCHITECTURE.md](ARCHITECTURE.md) and `docs/uml/`.
+1. **Read Contract:** Inspect the relevant section in [ARCHITECTURE.md](ARCHITECTURE.md), [PLAN.md](PLAN.md), and `models/sysml/`.
 2. **Write Tests First:** Add failing unit and ISO clause tests in `tests/`. Confirm that the tests fail for the expected reason.
 3. **Implement Bounded Slice:** Write clean C++23 code that matches the approved UML contract. Keep functions small and acyclic.
 4. **Document and Cite:** Add complete Doxygen tags (`@brief`, `@param`, `@return`, `@note`) and cited inline comments.
 5. **Format and Lint:** Run `clang-format -style=WebKit`, Doxygen (`WARN_AS_ERROR = YES`), and the ASD-STE100 XML linter.
-6. **Verify Output:** Run all unit tests, IR verifiers, differential oracle comparisons (`linux-amd64` Clang/GCC), and `objdump` checks on emitted x86-64 binaries.
+6. **Verify Output:** Run all unit tests, IR verifiers, differential oracle comparisons (`linux-amd64` Clang/GCC), `objdump` checks, and `tools/sysml_verify.py` (`syster`, `Z3`, `TLC`, `ESBMC` with vacuity probes, and traceability audit).
 7. **Commit Cleanly:** Stage atomic changes and format commit messages per [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---

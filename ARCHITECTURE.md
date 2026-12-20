@@ -9,8 +9,8 @@ Every design choice enforces [GOAL.md](GOAL.md) and aligns with [AGENTS.md](AGEN
 
 * **Decision:** Build **Option C — Full Clean-Room Vertical Stack** (Front-End + SSA Optimizer + Native x86-64 Back-End + Freestanding/Hosted Runtime).
 * **Context:** This compiler supports the clean-sheet operating system in `../victorios`. Both projects require full supply-chain and technical sovereignty with zero third-party compiler dependencies.
-* **Evidence Base:** See [docs/reports/cpp23-compiler-proposal.pdf](docs/reports/cpp23-compiler-proposal.pdf) for the comparative complexity analysis across Options A, B, and C.
-* **Consequence:** We absorb full cross-layer complexity across C++23 semantics, SSA optimization, and x86-64 code generation. To prevent silent miscompilations and architectural bloat, we enforce strict UML boundaries, mandatory IR verifiers at every stage, and `linux-amd64` differential oracles.
+* **Evidence Base:** See [PLAN.md](PLAN.md) for the `SysML` v2 formal verification roadmap reusing the `../victorios` three-layer verification stack (`syster`, `Z3`, `TLA+`/`TLC`, `ESBMC`).
+* **Consequence:** We absorb full cross-layer complexity across C++23 semantics, SSA optimization, and x86-64 code generation. To prevent silent miscompilations and architectural bloat, we enforce strict `SysML` v2 boundaries, mandatory IR verifiers at every stage, formal proof gates, and `linux-amd64` differential oracles.
 
 ---
 
@@ -155,12 +155,19 @@ standard/
 ├── README.md                       # Project overview, standards & quick-start guide
 ├── AGENTS.md                       # Operating rules for Neon High & Hydrogen High
 ├── ARCHITECTURE.md                 # Sovereign Option C blueprint & UML seeds
-├── Doxyfile                        # Strict Doxygen config (WARN_AS_ERROR, UML_LOOK)
+├── PLAN.md                         # SysML v2 formal verification roadmap (Phases 0–5)
+├── Doxyfile                        # Strict Doxygen config (WARN_AS_ERROR, UML_LOOK, @satisfies/@verifies)
 ├── .clang-format                   # WebKit style configuration
+├── models/
+│   └── sysml/                      # Authoritative SysML v2 requirements, ABI, architecture, and traceability
+├── verification/
+│   ├── toolchain.lock              # SHA-256 and version pins for formal verification tools
+│   ├── tcb_assumptions.md          # Explicit Trusted Computing Base assumptions
+│   ├── smt/                        # Z3 SMT proofs and translation validation
+│   ├── tla/                        # TLA+ / TLC state-machine specs
+│   └── bmc/                        # ESBMC C++23 harnesses (with vacuity probes)
 ├── docs/
-│   ├── reports/
-│   │   └── cpp23-compiler-proposal.pdf
-│   └── uml/                        # Approved UML 2.5 PlantUML/SysML specifications
+│   └── dashboard/                  # Live Doxygen, coverage, and conformance dashboard
 ├── include/compiler/               # Public module headers (Doxygen-documented)
 ├── src/
 │   ├── driver/                     # CLI, TargetInfo (victorios), pipeline runner
@@ -177,7 +184,7 @@ standard/
 │   ├── clauses/                    # ISO/IEC 14882:2024 clause-by-clause tests
 │   ├── differential/               # linux-amd64 Clang/GCC oracle comparison tests
 │   └── freestanding/               # QEMU x86-64 kernel-mode smoke tests
-└── tools/                          # STE100 XML linter & CI verification scripts
+└── tools/                          # sysml_verify.py, check_dag.py, STE100 linter & CI scripts
 ```
 
 ---

@@ -1,6 +1,11 @@
 /**
  * @file test_target_and_diag.cpp
  * @brief TDD unit tests for TargetInfo, DataLayout, SourceManager, and DiagnosticsEngine.
+ * @verifies REQ-SYSV-3.1.2-01
+ * @verifies REQ-SYSV-3.2.2-01
+ * @verifies REQ-SYSV-3.5.1-01
+ * @verifies REQ-ARCH-DIAG-01
+ * @verifies REQ-ARCH-SRC-01
  */
 
 #include "TestHarness.hpp"
