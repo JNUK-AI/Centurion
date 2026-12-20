@@ -18,6 +18,7 @@ namespace compiler {
 
 /**
  * @brief Kind of module symbol recorded inside a binary BMI1 symbol table.
+ * @satisfies REQ-CPP23-10-01
  */
 enum class ModuleSymbolKind : uint8_t {
     Function = 0, ///< Top-level or exported function.
@@ -31,6 +32,7 @@ enum class ModuleSymbolKind : uint8_t {
 
 /**
  * @brief Single typed symbol entry stored inside a binary BMI1 module interface.
+ * @satisfies REQ-CPP23-10-01
  */
 struct ModuleSymbolRecord {
     std::string name; ///< Source-level identifier name.
@@ -41,6 +43,7 @@ struct ModuleSymbolRecord {
 
 /**
  * @brief Serialized Binary Module Interface (BMI1) for C++20/23 modules.
+ * @satisfies REQ-CPP23-10-01
  */
 struct ModuleInterface {
     uint32_t formatVersion { 1u }; ///< Binary BMI1 format version.
@@ -58,6 +61,7 @@ struct ModuleInterface {
     /**
      * @brief Serialize this ModuleInterface into a binary BMI1 payload.
      * @return Serialized binary BMI1 bytes.
+     * @satisfies REQ-CPP23-10-01
      */
     std::string serialize() const;
 
@@ -66,12 +70,14 @@ struct ModuleInterface {
      * @param raw Input binary BMI1 bytes.
      * @param out Populated ModuleInterface descriptor.
      * @return True when raw matches valid BMI1 format.
+     * @satisfies REQ-CPP23-10-01
      */
     static bool deserialize(std::string_view raw, ModuleInterface& out);
 };
 
 /**
  * @brief Options controlling one compiler invocation.
+ * @satisfies REQ-ARCH-DRV-01
  */
 struct CompileOptions {
     TargetMode mode { TargetMode::HostedUserspace }; ///< Kernel freestanding or hosted mode.
@@ -102,6 +108,7 @@ struct CompileOptions {
 
 /**
  * @brief Outcome of compiling a single C++23 source buffer.
+ * @satisfies REQ-ARCH-DRV-01
  */
 struct CompileResult {
     bool success { false }; ///< True when all pipeline stages and verifiers pass.
@@ -112,6 +119,7 @@ struct CompileResult {
 
 /**
  * @brief Orchestrates Preprocessor, Lexer, Parser, Verifiers, Sema, HIR, SSA, x86-64, and ELF64.
+ * @satisfies REQ-ARCH-DRV-01
  */
 class CompilerDriver {
 public:
@@ -120,6 +128,7 @@ public:
      * @param source C++23 source text.
      * @param options Compilation target and output options.
      * @return CompileResult containing success status, ELF64 bytes, and diagnostics.
+     * @satisfies REQ-ARCH-DRV-01
      */
     static CompileResult compileSource(std::string source, const CompileOptions& options);
 
@@ -127,6 +136,7 @@ public:
      * @brief Compile a C++23 file on disk and write the resulting ELF64 file to disk.
      * @param options Compilation options with inputPath and outputPath.
      * @return CompileResult containing status and diagnostics.
+     * @satisfies REQ-ARCH-DRV-01
      */
     static CompileResult compileFile(const CompileOptions& options);
 };

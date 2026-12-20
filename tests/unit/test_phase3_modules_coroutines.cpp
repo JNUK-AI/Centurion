@@ -1,6 +1,7 @@
 /**
  * @file test_phase3_modules_coroutines.cpp
  * @brief Phase 3 unit tests for C++23 modules (.pcm BMI, export/import) and coroutines.
+ * @verifies REQ-CPP23-10-01
  */
 
 #include "TestHarness.hpp"

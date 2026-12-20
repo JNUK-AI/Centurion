@@ -1,6 +1,8 @@
 /**
  * @file test_stage4_x64_backend.cpp
  * @brief TDD unit, ELF64, objdump, and runtime tests for Stage 4 Milestone 4.4 x86-64 backend and toolchain.
+ * @verifies REQ-SDM-2.2-01
+ * @verifies REQ-SYSV-3.2.2-02
  */
 
 #include "TestHarness.hpp"

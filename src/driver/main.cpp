@@ -12,6 +12,7 @@
  * @param argc Argument count.
  * @param argv Argument vector.
  * @return Zero on success, non-zero on usage or compilation error.
+ * @satisfies REQ-ARCH-DRV-01
  */
 int main(int argc, char** argv)
 {

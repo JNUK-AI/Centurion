@@ -12,6 +12,7 @@ namespace compiler {
 
 /**
  * @brief Verifies x86-64 MIR compliance with SysV AMD64 and kernel invariants.
+ * @satisfies REQ-SYSV-3.2.2-02
  */
 class MIRVerifier {
 public:
@@ -21,6 +22,7 @@ public:
      * @param target Active target configuration.
      * @param diag Diagnostic engine for verifier error reports.
      * @return True when all x86-64 MIR invariants pass.
+     * @satisfies REQ-SYSV-3.2.2-02
      */
     static bool verify(const X64Module& mir, const TargetInfo& target, DiagnosticsEngine& diag);
 };

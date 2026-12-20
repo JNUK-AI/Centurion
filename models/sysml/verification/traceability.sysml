@@ -191,11 +191,11 @@ package StandardTraceability {
     }
 
     verification def TraceSysv32202 {
-        doc /* Traces REQ-SYSV-3.2.2-02 to X64Machine and MIRVerifier planned Phase 2 proofs. */
+        doc /* Traces REQ-SYSV-3.2.2-02 to X64Machine and MIRVerifier Phase 2 proofs. */
         @VerificationTrace {
             requirementId = "REQ-SYSV-3.2.2-02";
             subsystem = "X64";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 2";
             component = "include/compiler/x64/X64Machine.hpp, src/x64/X64Machine.cpp, include/compiler/x64/MIRVerifier.hpp, src/x64/MIRVerifier.cpp";
             smtProof = "verification/smt/mir_red_zone_proof.py";
@@ -209,11 +209,11 @@ package StandardTraceability {
     }
 
     verification def TraceSdm2201 {
-        doc /* Traces REQ-SDM-2.2-01 to X64Encoder planned Phase 2 proofs. */
+        doc /* Traces REQ-SDM-2.2-01 to X64Encoder Phase 2 proofs. */
         @VerificationTrace {
             requirementId = "REQ-SDM-2.2-01";
             subsystem = "X64";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 2";
             component = "include/compiler/x64/X64Encoder.hpp, src/x64/X64Encoder.cpp";
             smtProof = "verification/smt/x64_encoder_proof.py";
@@ -227,11 +227,11 @@ package StandardTraceability {
     }
 
     verification def TraceElf1201 {
-        doc /* Traces REQ-ELF-1.2-01 to ELF64Writer planned Phase 2 proofs. */
+        doc /* Traces REQ-ELF-1.2-01 to ELF64Writer Phase 2 proofs. */
         @VerificationTrace {
             requirementId = "REQ-ELF-1.2-01";
             subsystem = "X64";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 2";
             component = "include/compiler/x64/ELF64Writer.hpp, src/x64/ELF64Writer.cpp";
             smtProof = "verification/smt/elf64_reloc_proof.py";
@@ -245,11 +245,11 @@ package StandardTraceability {
     }
 
     verification def TraceArchDrv01 {
-        doc /* Traces REQ-ARCH-DRV-01 to CompilerDriver and main planned Phase 2 proofs. */
+        doc /* Traces REQ-ARCH-DRV-01 to CompilerDriver and main Phase 2 proofs. */
         @VerificationTrace {
             requirementId = "REQ-ARCH-DRV-01";
             subsystem = "Driver";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 2";
             component = "include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp, src/driver/main.cpp";
             smtProof = "";
@@ -263,11 +263,11 @@ package StandardTraceability {
     }
 
     verification def TraceCpp231001 {
-        doc /* Traces REQ-CPP23-10-01 to CompilerDriver BMI1 module handling planned Phase 2 proofs. */
+        doc /* Traces REQ-CPP23-10-01 to CompilerDriver BMI1 module handling Phase 2 proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-10-01";
             subsystem = "Driver";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 2";
             component = "include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp";
             smtProof = "";

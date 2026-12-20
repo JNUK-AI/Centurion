@@ -1,6 +1,8 @@
 /**
  * @file test_x64_mir_elf.cpp
  * @brief TDD unit tests for X64Machine, MIRVerifier, X64Encoder, and ELF64Writer.
+ * @verifies REQ-SYSV-3.2.2-02
+ * @verifies REQ-ELF-1.2-01
  */
 
 #include "TestHarness.hpp"

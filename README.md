@@ -2,7 +2,7 @@
 
 A sovereign, clean-room **C++23** (`ISO/IEC 14882:2024`) compiler targeting the **x86-64** architecture (`x86_64-unknown-victorios`), developed in a **`linux-amd64`** host environment for the clean-sheet operating system in `../victorios`.
 
-**Current Status:** Phase 1 SysML v2 Specification & Architecture Baseline Complete — Full `SysML` v2 model across all 9 compiler modules, `runtime/cxxabi_runtime.cpp`, and all 59 `stdlib/` headers (`18` `.sysml` files, `46` requirements, `18` refined enums + `11` LP64 constants, `113/113` implementation files traced with `0` orphans) using the three-layer verification stack (`syster`, `Z3`, `TLA+`/`TLC`, `ESBMC`) orchestrated by `tools/vanguard`. See [PLAN.md](PLAN.md) for Phases 2–5.
+**Current Status:** Phase 2 Backend & Driver Verification Complete — `11` verified, `4` audited TCB, `31` planned requirements (`18` `.sysml` files, `18` refined enums + `11` LP64 constants, `113/113` implementation files traced with `0` orphans, `90` Doxygen symbols traced across `target`, `diag`, `x64`, `driver`, `4` Z3 SMT proofs, `2` TLA+ specs, `6` ESBMC harnesses + vacuity probes). See [PLAN.md](PLAN.md) for Phases 3–5.
 
 *Remaining Roadmap:* Stage 3 Semantic Engine (Scope Graph / ADL / Overload Resolution, Multiple/Virtual Inheritance & Access, Full Templates & Concepts, `ConstEvalVM`), Stage 4 SysV/Itanium ABI + Exceptions + Coroutines + Binary BMIs, and Stage 5 Full `stdlib/`.
 

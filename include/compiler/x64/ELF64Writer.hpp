@@ -15,6 +15,7 @@ namespace compiler {
 
 /**
  * @brief Output binary artifact kind produced by ELF64Writer.
+ * @satisfies REQ-ELF-1.2-01
  */
 enum class ELFOutputKind {
     RelocatableObject, ///< ET_REL relocatable ELF64 object file (.o).
@@ -24,6 +25,7 @@ enum class ELFOutputKind {
 
 /**
  * @brief Serializes EncodedModule bytes into ELF64 objects and executables.
+ * @satisfies REQ-ELF-1.2-01
  */
 class ELF64Writer {
 public:
@@ -31,6 +33,7 @@ public:
      * @brief Emit an ELF64 relocatable object file (ET_REL) from encoded machine code.
      * @param encoded Encoded .text bytes, symbols, and relocations.
      * @return Complete ELF64 ET_REL byte buffer.
+     * @satisfies REQ-ELF-1.2-01
      */
     static std::vector<uint8_t> writeObject(const EncodedModule& encoded);
 
@@ -39,6 +42,7 @@ public:
      * @param encoded Encoded .text bytes, symbols, and relocations.
      * @param entrySymbol Entry function symbol called by _start (default "main").
      * @return Complete ELF64 ET_EXEC byte buffer, or empty vector if entry missing.
+     * @satisfies REQ-ELF-1.2-01
      */
     static std::vector<uint8_t> writeExecutable(const EncodedModule& encoded, std::string_view entrySymbol = "main");
 
@@ -48,12 +52,14 @@ public:
      * @param bytes Serialized ELF64 bytes.
      * @param executable True to apply 0755 permissions on POSIX systems.
      * @return True if writing succeeded.
+     * @satisfies REQ-ELF-1.2-01
      */
     static bool writeToFile(std::string_view path, const std::vector<uint8_t>& bytes, bool executable);
 };
 
 /**
  * @brief Validates structural integrity of emitted ELF64 byte buffers.
+ * @satisfies REQ-ELF-1.2-01
  */
 class ELFValidator {
 public:
@@ -63,6 +69,7 @@ public:
      * @param expectedKind Expected ELF file type (ET_REL or ET_EXEC).
      * @param diag Diagnostic engine for validation failures.
      * @return True when the ELF64 binary satisfies structural specification rules.
+     * @satisfies REQ-ELF-1.2-01
      */
     static bool validate(const std::vector<uint8_t>& elfBytes, ELFOutputKind expectedKind, DiagnosticsEngine& diag);
 };

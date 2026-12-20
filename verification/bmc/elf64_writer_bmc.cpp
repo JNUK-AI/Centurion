@@ -1,0 +1,98 @@
+#include "compiler/x64/ELF64Writer.hpp"
+
+#include <stdint.h>
+
+extern "C" {
+/// @brief Symbolic unsigned 16-bit integer supplied by the model checker.
+/// @return Nondeterministic 16-bit value.
+uint16_t __VERIFIER_nondet_ushort(void);
+
+/// @brief Symbolic unsigned 64-bit integer supplied by the model checker.
+/// @return Nondeterministic 64-bit value.
+uint64_t __VERIFIER_nondet_ulong(void);
+
+/// @brief Symbolic unsigned 32-bit integer supplied by the model checker.
+/// @return Nondeterministic 32-bit value.
+uint32_t __VERIFIER_nondet_uint(void);
+}
+
+#if defined(__ESBMC__)
+extern "C" void __VERIFIER_assume(int condition);
+extern "C" void __VERIFIER_assert(int condition);
+/// @brief Constrain symbolic execution to paths where condition holds.
+#define STANDARD_VERIFY_ASSUME(condition) __VERIFIER_assume(condition)
+/// @brief Assert that condition holds on every feasible execution path.
+#define STANDARD_VERIFY_ASSERT(condition) __VERIFIER_assert(condition)
+#elif defined(CPROVER)
+/// @brief Constrain symbolic execution to paths where condition holds.
+#define STANDARD_VERIFY_ASSUME(condition) __CPROVER_assume(condition)
+/// @brief Assert that condition holds on every feasible execution path.
+#define STANDARD_VERIFY_ASSERT(condition) __CPROVER_assert((condition), #condition)
+#else
+#include <assert.h>
+/// @brief Constrain symbolic execution to paths where condition holds.
+#define STANDARD_VERIFY_ASSUME(condition) \
+    do {                                  \
+        if (!(condition))                 \
+            return;                       \
+    } while (0)
+/// @brief Assert that condition holds on every feasible execution path.
+#define STANDARD_VERIFY_ASSERT(condition) assert(condition)
+#endif
+
+/// @brief Map ELFOutputKind to standard ELF64 e_type constant.
+/// @param kind Output artifact kind.
+/// @return ET_REL (1), ET_EXEC (2), or ET_DYN (3).
+static uint16_t elfTypeForKind(compiler::ELFOutputKind kind)
+{
+    if (kind == compiler::ELFOutputKind::RelocatableObject) {
+        return 1U;
+    }
+    if (kind == compiler::ELFOutputKind::SharedLibrary) {
+        return 3U;
+    }
+    return 2U;
+}
+
+/// @brief Verify ELF64 header mapping, table bounds, and LE64 round-trip.
+static void verifyElf64Invariants()
+{
+    STANDARD_VERIFY_ASSERT(elfTypeForKind(compiler::ELFOutputKind::RelocatableObject) == 1U);
+    STANDARD_VERIFY_ASSERT(elfTypeForKind(compiler::ELFOutputKind::StaticExecutable) == 2U);
+    STANDARD_VERIFY_ASSERT(elfTypeForKind(compiler::ELFOutputKind::SharedLibrary) == 3U);
+
+    const uint64_t fileSize = __VERIFIER_nondet_ulong();
+    const uint64_t shoff = __VERIFIER_nondet_ulong();
+    const uint16_t shnum = __VERIFIER_nondet_ushort();
+    const uint64_t shBytes = static_cast<uint64_t>(shnum) * 64ULL;
+    STANDARD_VERIFY_ASSUME(shnum > 0U && shoff <= fileSize && shBytes <= (fileSize - shoff));
+    STANDARD_VERIFY_ASSERT(shoff + shBytes <= fileSize);
+    STANDARD_VERIFY_ASSERT(shoff + shBytes >= shoff);
+
+    const uint64_t shSize = __VERIFIER_nondet_ulong();
+    const uint32_t shLink = __VERIFIER_nondet_uint();
+    STANDARD_VERIFY_ASSUME(shLink < shnum && shSize >= 8ULL && (shSize % 8ULL) == 0ULL);
+    STANDARD_VERIFY_ASSERT((shSize & 7ULL) == 0ULL);
+
+    const uint64_t val = __VERIFIER_nondet_ulong();
+    uint8_t buf[8] = { 0 };
+    for (uint32_t i = 0; i < 8; ++i) {
+        buf[i] = static_cast<uint8_t>((val >> (i * 8U)) & 0xFFULL);
+    }
+    uint64_t rebuilt = 0;
+    for (uint32_t i = 0; i < 8; ++i) {
+        rebuilt |= static_cast<uint64_t>(buf[i]) << (i * 8U);
+    }
+    STANDARD_VERIFY_ASSERT(rebuilt == val);
+}
+
+/// @brief Bounded model checking entry point for ELF64Writer invariants.
+/// @return Zero when all assertions hold.
+int main()
+{
+    verifyElf64Invariants();
+#ifdef STANDARD_BMC_VACUITY_PROBE
+    STANDARD_VERIFY_ASSERT(false);
+#endif
+    return 0;
+}

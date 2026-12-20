@@ -1,6 +1,7 @@
 /**
  * @file test_driver.cpp
  * @brief TDD unit tests for CompilerDriver success and per-stage failure paths.
+ * @verifies REQ-ARCH-DRV-01
  */
 
 #include "TestHarness.hpp"

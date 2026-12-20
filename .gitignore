@@ -5,3 +5,5 @@ build-cov/
 __pycache__/
 .conformance-cache/
 .cache/
+Testing/
+a.out
