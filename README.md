@@ -2,7 +2,7 @@
 
 A sovereign, clean-room **C++23** (`ISO/IEC 14882:2024`) compiler targeting the **x86-64** architecture (`x86_64-unknown-victorios`), developed in a **`linux-amd64`** host environment for the clean-sheet operating system in `../victorios`.
 
-**Current Status:** Phase 0 SysML v2 Formal Verification Foundation — Historical `.puml`, report, and plan artifacts have been retired in favor of `SysML` v2 textual models (`models/sysml/`) and the three-layer formal verification architecture (`syster`, `Z3`, `TLA+`/`TLC`, `ESBMC`) reused from `../victorios`. See [PLAN.md](PLAN.md) for the phased roadmap.
+**Current Status:** Phase 1 SysML v2 Specification & Architecture Baseline Complete — Full `SysML` v2 model across all 9 compiler modules, `runtime/cxxabi_runtime.cpp`, and all 59 `stdlib/` headers (`18` `.sysml` files, `46` requirements, `18` refined enums + `11` LP64 constants, `113/113` implementation files traced with `0` orphans) using the three-layer verification stack (`syster`, `Z3`, `TLA+`/`TLC`, `ESBMC`) orchestrated by `tools/vanguard`. See [PLAN.md](PLAN.md) for Phases 2–5.
 
 *Remaining Roadmap:* Stage 3 Semantic Engine (Scope Graph / ADL / Overload Resolution, Multiple/Virtual Inheritance & Access, Full Templates & Concepts, `ConstEvalVM`), Stage 4 SysV/Itanium ABI + Exceptions + Coroutines + Binary BMIs, and Stage 5 Full `stdlib/`.
 

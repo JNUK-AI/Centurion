@@ -13,9 +13,11 @@ require_wired_defs = true
 [traceability]
 normative_ref_fields = ["standard", "volume", "clause", "normType"]
 valid_planned_phases = ["Phase 1", "Phase 2", "Phase 3", "Phase 4", "Phase 5"]
-require_planned_evidence = false
-impl_roots = ["include/compiler/target", "src/target", "include/compiler/diag", "src/diag"]
-extensions = [".hpp", ".cpp"]
+require_planned_evidence = true
+impl_roots = ["include/compiler", "src", "runtime", "stdlib"]
+extensions = ["", ".hpp", ".cpp", ".h"]
+tcb_files = ["verification/tcb_assumptions.md"]
+tcb_path_regex = '`((?:include/compiler|src|runtime|stdlib)/[^`\s]+)`'
 ratcheted_modules = ["target", "diag"]
 module_path_regex = '(?:^|/)(?:include/compiler|src)/([a-z0-9_]+)/'
 satisfies_id_regex = '\b(?:REQ-[A-Z0-9.\-]+|STANDARD-TCB-\d{3})\b'
@@ -45,6 +47,141 @@ sysml_file = "models/sysml/abi/target_abi.sysml"
 sysml_part = "OptLevelValues"
 cpp_file = "include/compiler/target/TargetInfo.hpp"
 cpp_enum = "OptLevel"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "X64Register"
+group = "enum_values"
+sysml_file = "models/sysml/abi/x64_elf64.sysml"
+sysml_part = "X64RegisterValues"
+cpp_file = "include/compiler/x64/X64Machine.hpp"
+cpp_enum = "X64Register"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "X64XmmReg"
+group = "enum_values"
+sysml_file = "models/sysml/abi/x64_elf64.sysml"
+sysml_part = "X64XmmRegValues"
+cpp_file = "include/compiler/x64/X64Machine.hpp"
+cpp_enum = "X64XmmReg"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "X64Width"
+group = "enum_values"
+sysml_file = "models/sysml/abi/x64_elf64.sysml"
+sysml_part = "X64WidthValues"
+cpp_file = "include/compiler/x64/X64Machine.hpp"
+cpp_enum = "X64Width"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "X64Condition"
+group = "enum_values"
+sysml_file = "models/sysml/abi/x64_elf64.sysml"
+sysml_part = "X64ConditionValues"
+cpp_file = "include/compiler/x64/X64Machine.hpp"
+cpp_enum = "X64Condition"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "RelocationKind"
+group = "enum_values"
+sysml_file = "models/sysml/abi/x64_elf64.sysml"
+sysml_part = "RelocationKindValues"
+cpp_file = "include/compiler/x64/X64Machine.hpp"
+cpp_enum = "RelocationKind"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "ELFOutputKind"
+group = "enum_values"
+sysml_file = "models/sysml/abi/x64_elf64.sysml"
+sysml_part = "ELFOutputKindValues"
+cpp_file = "include/compiler/x64/ELF64Writer.hpp"
+cpp_enum = "ELFOutputKind"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "SysVArgClass"
+group = "enum_values"
+sysml_file = "models/sysml/abi/sysv_itanium_abi.sysml"
+sysml_part = "SysVArgClassValues"
+cpp_file = "include/compiler/hir/ABIInfo.hpp"
+cpp_enum = "SysVArgClass"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "CtorDtorVariant"
+group = "enum_values"
+sysml_file = "models/sysml/abi/sysv_itanium_abi.sysml"
+sysml_part = "CtorDtorVariantValues"
+cpp_file = "include/compiler/hir/ABIInfo.hpp"
+cpp_enum = "CtorDtorVariant"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "SectionKind"
+group = "enum_values"
+sysml_file = "models/sysml/abi/sysv_itanium_abi.sysml"
+sysml_part = "SectionKindValues"
+cpp_file = "include/compiler/hir/HIR.hpp"
+cpp_enum = "SectionKind"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "ModuleSymbolKind"
+group = "enum_values"
+sysml_file = "models/sysml/abi/sysv_itanium_abi.sysml"
+sysml_part = "ModuleSymbolKindValues"
+cpp_file = "include/compiler/driver/CompilerDriver.hpp"
+cpp_enum = "ModuleSymbolKind"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "DiagnosticSeverity"
+group = "enum_values"
+sysml_file = "models/sysml/ir/compiler_ir.sysml"
+sysml_part = "DiagnosticSeverityValues"
+cpp_file = "include/compiler/diag/Diagnostics.hpp"
+cpp_enum = "DiagnosticSeverity"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "ScopeKind"
+group = "enum_values"
+sysml_file = "models/sysml/ir/compiler_ir.sysml"
+sysml_part = "ScopeKindValues"
+cpp_file = "include/compiler/sema/ScopeGraph.hpp"
+cpp_enum = "ScopeKind"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "ConversionRank"
+group = "enum_values"
+sysml_file = "models/sysml/ir/compiler_ir.sysml"
+sysml_part = "ConversionRankValues"
+cpp_file = "include/compiler/sema/Overload.hpp"
+cpp_enum = "ConversionRank"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "APValueKind"
+group = "enum_values"
+sysml_file = "models/sysml/ir/compiler_ir.sysml"
+sysml_part = "APValueKindValues"
+cpp_file = "include/compiler/sema/ConstEval.hpp"
+cpp_enum = "APValueKind"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "SSAOpcode"
+group = "enum_values"
+sysml_file = "models/sysml/ir/compiler_ir.sysml"
+sysml_part = "SSAOpcodeValues"
+cpp_file = "include/compiler/ssa/SSA.hpp"
+cpp_enum = "SSAOpcode"
 ordinal_fallback = true
 
 [proofs]

@@ -8,15 +8,15 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for system layering and [AGENTS.md](AGENT
 
 ## Goal and Verification Strategy
 
-`SysML` v2 textual models (`models/sysml/`) act as the single source of truth. `syster` (or `syside` when licensed) validates the `.sysml` files. `tools/sysml_verify.py` verifies `verification/toolchain.lock`, checks model-to-code ABI/IR refinement, audits two-way traceability, and executes three verification layers:
+`SysML` v2 textual models (`models/sysml/`) act as the single source of truth. `syster` (or `syside` when licensed) validates the `.sysml` files. `tools/vanguard/vanguard.py` (configured by `vanguard.toml` and `tools/standard_verify_hooks.py`) verifies `verification/toolchain.lock`, checks model-to-code ABI/IR refinement, audits two-way traceability, and executes three verification layers:
 
 1. **Layer 1 — Model-level formal verification (`verification/tla/`, `verification/smt/`):**
    - `TLA+` (`TLC`) checks pipeline DAG acyclicity, preprocessor macro-hiding termination, template instantiation cycle/depth bounds, module import DAG acyclicity, and coroutine state-machine invariants.
    - `Z3` SMT checks LP64 layout invariants, `SourceManager` clamping, `DiagnosticsEngine` error-count monotonicity, `x64` encoding bijectivity, ELF64 relocation bounds, Itanium ABI layout, concept subsumption, and Alive2-style SSA translation validation.
-2. **Layer 2 — Code-level formal verification (`verification/bmc/`, `tools/sysml_verify.py`):**
+2. **Layer 2 — Code-level formal verification (`verification/bmc/`, `tools/vanguard/vanguard.py`):**
    - `ESBMC` (`--z3 --clang-cpp-irep2-adjust-only --std c++23`) verifies pure C++23 state-transition logic for memory safety, overflow freedom, and contract invariants.
    - Every `ESBMC` harness runs a mandatory negative vacuity probe (`-DSTANDARD_BMC_VACUITY_PROBE`) that must return `VERIFICATION FAILED`.
-   - `tools/sysml_verify.py` cross-checks `SysML` v2 `part def` integer constants against C++ enums, `constexpr` values, and `DataLayout::lp64`.
+   - `tools/vanguard/vanguard.py` cross-checks `SysML` v2 `part def` integer constants against C++ enums, `constexpr` values, and `DataLayout::lp64` (via `tools/standard_verify_hooks.py`).
 3. **Layer 3 — Runtime evidence, sanitizers, and traceability (`tests/`, `tools/`):**
    - `CTest` runs unit suites, ISO clause tests, `linux-amd64` Clang/GCC differential oracle checks, `objdump` byte audits, and freestanding QEMU smoke tests.
    - Doxygen XML binds every documented class, struct, enum, method, and function in ratcheted modules to `@satisfies <REQ-ID>`.
@@ -55,7 +55,7 @@ Only the minimum external boundary sits outside automated proofs. Record every a
 
 | Phase | Scope | Key Deliverables | Exit Gate |
 | :--- | :--- | :--- | :--- |
-| **Phase 0: Foundation & `target`/`diag` Slice** | Historical cleanup + `target/` + `diag/` | Delete historical `.puml`, reports, plans, and report scripts. Populate local `.cache/verify-tools/` and `verification/toolchain.lock`. Author `models/sysml/` foundation (`normative_ref`, `target_abi`, `pipeline`, `target_diag_reqs`, `assumptions`, `traceability`). Implement `tools/sysml_verify.py` and model-driven `tools/check_dag.py`. Add `Z3`, `TLA+`, and `ESBMC` (+ vacuity probe) proofs for `target`/`diag`. | `check_gates.sh` (10/10) green; `target` and `diag` at 100% file and symbol traceability. |
+| **Phase 0: Foundation & `target`/`diag` Slice** | Historical cleanup + `target/` + `diag/` | Delete historical `.puml`, reports, plans, and report scripts. Populate local `.cache/verify-tools/` and `verification/toolchain.lock`. Author `models/sysml/` foundation (`normative_ref`, `target_abi`, `pipeline`, `target_diag_reqs`, `assumptions`, `traceability`). Onboard onto `tools/vanguard/vanguard.py` (`vanguard.toml` + `tools/standard_verify_hooks.py`) for DAG checks, `sysml-verify`, and STE100 lint. Add `Z3`, `TLA+`, and `ESBMC` (+ vacuity probe) proofs for `target`/`diag`. | `check_gates.sh` (10/10) green; `target` and `diag` at 100% file and symbol traceability. |
 | **Phase 1: Full SysML v2 Baseline** | All 9 modules + `runtime/` + `stdlib/` | Model all requirements, ABI/IR constants, architecture components, and `traceability.sysml` entries (`verified` for Phase 0, `planned` for Phases 2–5). | `syster` passes with 0 errors; 100% of requirements cited; 100% of files traced. |
 | **Phase 2: Backend, ABI & Driver** | `x64/`, `driver/` | Symbol-level `@satisfies`, `Z3` encoding/ELF64/red-zone proofs, `ESBMC` harnesses for `MIRVerifier`, `X64Encoder`, `ELF64Writer`, and driver options. | `x64` and `driver` verified with 100% symbol traceability. |
 | **Phase 3: HIR, SSA & Optimizer** | `hir/`, `ssa/` | Symbol-level `@satisfies`, Itanium ABI `Z3` proofs, Alive2-style SSA translation validation, `TLA+` dominance check, `ESBMC` harnesses. | `hir` and `ssa` verified with 100% symbol traceability. |
