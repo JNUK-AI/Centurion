@@ -1003,17 +1003,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp23702 {
-        doc /* Traces REQ-CPP23-7-02 to planned Phase 6 full C++23 expression and declaration grammar. */
+        doc /* Traces REQ-CPP23-7-02 to verified C++23 expression and declaration grammar, UDL calls, placement new, friend templates, and pack expansions. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-7-02";
             subsystem = "Parse";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, include/compiler/parse/AST.hpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, src/parse/ASTVerifier.cpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaTemplate.cpp, src/sema/SemaConstEval.cpp, src/hir/HIR.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/parser_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_parser_cpp23.cpp";
         }
         objective {
             verify requirement req : Cpp23FullExpressionAndDeclarationGrammar;

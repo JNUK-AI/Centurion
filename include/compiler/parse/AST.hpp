@@ -898,6 +898,15 @@ struct LambdaExpr : Expr {
 };
 
 /**
+ * @brief Unevaluated noexcept(expr) unary operator expression.
+ * @satisfies REQ-CPP23-7-02
+ */
+struct NoexceptExpr : Expr {
+    Expr* operand { nullptr }; ///< Unevaluated operand expression checked for potential throw.
+    bool evaluatedValue { false }; ///< Computed boolean result set by Sema.
+};
+
+/**
  * @brief Dynamic heap allocation expression (new T, new T(args), new T[n]).
  * @satisfies REQ-CPP23-7-01
  */
@@ -907,6 +916,7 @@ struct NewExpr : Expr {
     Expr* placementAddr { nullptr }; ///< Optional placement storage pointer for placement new.
     Expr* arrayCount { nullptr }; ///< Element count expression when isArray is true.
     bool isArray { false }; ///< True for array allocation new T[n].
+    bool hasValueInit { false }; ///< True for value-initialized new T() or new T[n]().
     std::string resolvedCtor; ///< Resolved constructor qualified name, if any.
     FunctionDecl* resolvedCtorDecl { nullptr }; ///< Resolved constructor FunctionDecl pointer.
 };
@@ -1045,6 +1055,7 @@ struct StructDecl : ASTNode {
     bool isClass { false }; ///< True when declared with class tag keyword.
     uint64_t alignAsBytes { 0 }; ///< Requested alignas alignment, or zero.
     Expr* alignAsExpr { nullptr }; ///< Optional non-literal alignas(expr) expression resolved in Sema.
+    std::vector<Type> alignAsTypes; ///< Optional type-id or pack operands from alignas(T...).
     bool isFinal { false }; ///< True when marked final.
     bool isPolymorphic { false }; ///< True when class owns or inherits a vtable.
     bool isAbstract { false }; ///< True when class retains an unimplemented pure virtual slot.
@@ -1158,6 +1169,7 @@ struct TemplateDecl : ASTNode {
     std::vector<std::string> specializationKeys; ///< Pattern parameter match keys.
     bool isPartialSpecialization { false }; ///< True for partial specialization.
     bool isExplicitSpecialization { false }; ///< True for template <> specialization.
+    bool isFriend { false }; ///< True for class friend template declarations.
     Expr* requiresClause { nullptr }; ///< Optional template constraint expression.
     StructDecl* templatedStruct { nullptr }; ///< Wrapped struct template body.
     FunctionDecl* templatedFunction { nullptr }; ///< Wrapped function template body.

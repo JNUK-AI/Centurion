@@ -2,6 +2,7 @@
  * @file test_parser_cpp23.cpp
  * @brief TDD unit and end-to-end tests for Stage 2 Milestone 2.3 C++23 grammar.
  * @verifies REQ-CPP23-7-01
+ * @verifies REQ-CPP23-7-02
  * @verifies REQ-CPP23-8-01
  */
 
@@ -89,6 +90,7 @@ compiler::CompileResult compileHosted(const std::string& src)
 {
     compiler::CompileOptions opts;
     opts.mode = compiler::TargetMode::HostedUserspace;
+    opts.targetTriple = "x86_64-unknown-linux-gnu";
     opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
     opts.optLevel = compiler::OptLevel::O1;
     return compiler::CompilerDriver::compileSource(src, opts);
@@ -877,6 +879,247 @@ int main() {
         COMPILER_EXPECT_TRUE(res.success);
         // 20 + 3 + 5 + 9 = 37.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "consteval_constexpr_assume"), 37);
+    }
+
+    // 11. REQ-CPP23-7-02: noexcept(expr) operator and specifier.
+    {
+        const std::string nxSrc = R"(
+void safeFn(int) noexcept {}
+void throwingFn(int) {}
+
+template <typename T>
+void maybeSafe(T) noexcept(sizeof(T) == 4) {}
+
+int checkNested() noexcept(noexcept(safeFn(1))) {
+    return 1;
+}
+
+template <typename... Args>
+int foldNoexcept(Args... args) noexcept((noexcept(args) && ...)) {
+    return sizeof...(args);
+}
+
+static_assert(noexcept(safeFn(1)));
+static_assert(!noexcept(throwingFn(1)));
+static_assert(noexcept(checkNested()));
+
+int main() {
+    int a = noexcept(safeFn(1)) ? 10 : 0;
+    int b = noexcept(throwingFn(1)) ? 100 : 2;
+    int c = foldNoexcept(1, 2, 3);
+    maybeSafe(1);
+    return a + b + c;
+}
+)";
+        const compiler::CompileResult res = compileHosted(nxSrc);
+        COMPILER_EXPECT_TRUE(res.success);
+        // 10 + 2 + 3 = 15.
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "noexcept_expr"), 15);
+    }
+
+    // 12. REQ-CPP23-7-02: UDL operator declarations and invocations.
+    {
+        const std::string udlSrc = R"(
+unsigned long long operator""_kb(unsigned long long n) { return n * 1024ULL; }
+unsigned long long operator"" _mb(unsigned long long n) { return n * 1024ULL * 1024ULL; }
+int operator""_scale(long double v) { return static_cast<int>(v * 10.0); }
+int operator""_ch(char c) { return static_cast<int>(c); }
+int operator""_len(const char*, unsigned long n) { return static_cast<int>(n); }
+
+int main() {
+    auto a = 2_kb;
+    auto b = 1_mb;
+    int s = 1.5_scale;
+    int ch = 'A'_ch;
+    int l = "hello"_len;
+    if (a != 2048 || b != 1048576 || s != 15 || ch != 65 || l != 5) {
+        return 1;
+    }
+    return s + l;
+}
+)";
+        const compiler::CompileResult res = compileHosted(udlSrc);
+        COMPILER_EXPECT_TRUE(res.success);
+        // 15 + 5 = 20.
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "udl_operators"), 20);
+
+        // Negative: undeclared UDL suffix must fail.
+        COMPILER_EXPECT_FALSE(compileHosted("int main() { return 42_missing; }").success);
+    }
+
+    // 13. REQ-CPP23-7-02: Placement new (scalar and array) and value-initialized new T[n]().
+    {
+        const std::string newSrc = R"(
+using size_t = unsigned long;
+void* operator new(size_t, void* p) noexcept { return p; }
+void* operator new[](size_t, void* p) noexcept { return p; }
+
+struct S {
+    int x;
+    S() : x(42) {}
+    S(int v) : x(v) {}
+};
+
+int main() {
+    alignas(S) unsigned char buf[sizeof(S)];
+    S* s = new (buf) S(11);
+    int* arr = new int[4]();
+    alignas(int) unsigned char abuf[16];
+    for (int i = 0; i < 16; ++i) {
+        abuf[i] = 0x5A;
+    }
+    int* pa = new (abuf) int[4]();
+    int r = s->x + arr[0] + arr[3] + pa[0] + pa[3];
+    delete[] arr;
+    return r;
+}
+)";
+        const compiler::CompileResult res = compileHosted(newSrc);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "placement_new"), 11);
+    }
+
+    // 14. REQ-CPP23-7-02: Friend templates inside a class definition.
+    {
+        const std::string friendSrc = R"(
+struct Host {
+private:
+    int secret = 9;
+public:
+    template <typename T>
+    friend T readSecret(const Host& h);
+    template <typename T>
+    friend struct FriendBox;
+    template <typename T>
+    friend T inlineFriend(const Host& h) { return static_cast<T>(h.secret); }
+};
+
+template <typename T>
+T readSecret(const Host& h) { return static_cast<T>(h.secret); }
+
+template <typename T>
+struct FriendBox {
+    static T get(const Host& h) { return static_cast<T>(h.secret); }
+};
+
+int main() {
+    Host h;
+    return readSecret<int>(h) + FriendBox<int>::get(h) + inlineFriend<int>(h);
+}
+)";
+        const compiler::CompileResult res = compileHosted(friendSrc);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "friend_templates"), 27);
+    }
+
+    // 15. REQ-CPP23-7-02: ::template / .template / ->template, typename decl, and static operator().
+    {
+        const std::string depSrc = R"(
+struct Outer {
+    template <typename U>
+    struct Inner {
+        int val = sizeof(U);
+    };
+    template <typename U>
+    static int pick() { return sizeof(U); }
+    template <typename U>
+    int memPick() const { return sizeof(U); }
+};
+
+template <typename T>
+int useDep(const T& obj) {
+    typename T::template Inner<int> box;
+    int a = T::template pick<int>();
+    int b = obj.template memPick<short>();
+    const T* ptr = &obj;
+    int c = ptr->template memPick<char>();
+    return box.val + a + b + c;
+}
+
+struct Grid {
+    int operator[](int r, int c) const { return r * 10 + c; }
+    static int operator()(int a, int b) { return a + b; }
+};
+
+int main() {
+    Outer o;
+    Grid g;
+    int x = 5;
+    int& rx = x;
+    auto a = auto(rx);
+    auto b = auto{rx};
+    return useDep(o) + g[1, 2] + Grid::operator()(a, b);
+}
+)";
+        const compiler::CompileResult res = compileHosted(depSrc);
+        COMPILER_EXPECT_TRUE(res.success);
+        // (4 + 4 + 2 + 1) + 12 + 10 = 33.
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "dependent_template_ids"), 33);
+    }
+
+    // 16. REQ-CPP23-7-02: Pack expansions in braced-init, lambda init-capture, alignas(Ts...), explicit(bool), attrs.
+    {
+        const std::string packSrc = R"(
+template <typename... Ts>
+struct alignas(Ts...) Aligned {
+    int x = 1;
+};
+
+template <typename... Args>
+int sumBraced(Args... args) {
+    int vals[] = { args... };
+    int s = 0;
+    for (int v : vals) {
+        s += v;
+    }
+    return s;
+}
+
+template <typename... Args>
+int initCapPack(Args... args) {
+    auto lam = [...xs = args]() { return (xs + ...); };
+    return lam();
+}
+
+template <typename T>
+struct [[nodiscard]] Box {
+    T v;
+    explicit(sizeof(T) == 4) Box(T x) : v(x) {}
+    explicit(sizeof(T) == 4) operator int() const { return static_cast<int>(v); }
+};
+
+template <typename T>
+[[nodiscard]] T idFn(T x) { return x; }
+
+int main() {
+    Aligned<int, double> al;
+    static_assert(alignof(Aligned<int, double>) == 8);
+    Box<int> bx(2);
+    auto lam = [] [[nodiscard]] (int v) { return v + 1; };
+    auto lam2 = [](int v) [[nodiscard]] -> int { return v + 2; };
+    int r = 0;
+    [[likely]] if (r == 0) {
+        [[maybe_unused]] int tmp = 1;
+        r += lam(1) + lam2(1);
+    } else [[unlikely]] {
+        r = 99;
+    }
+    switch (r) {
+    case 5:
+        r += 1;
+        [[fallthrough]];
+    case 6:
+        break;
+    default:
+        break;
+    }
+    return al.x + sumBraced(1, 2, 3) + initCapPack(4, 5) + static_cast<int>(bx) + idFn(r);
+}
+)";
+        const compiler::CompileResult res = compileHosted(packSrc);
+        COMPILER_EXPECT_TRUE(res.success);
+        // 1 + 6 + 9 + 2 + 6 = 24.
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "pack_expansions_attrs"), 24);
     }
 
     return 0;

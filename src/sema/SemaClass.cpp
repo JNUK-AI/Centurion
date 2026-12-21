@@ -823,11 +823,17 @@ bool Sema::isFriendOf(const std::string& ownerStruct) const
     const StructDecl* sd = it->second;
     const std::string structLeaf = leafName(activeStruct_);
     const std::string fnLeaf = leafName(activeFunction_);
+    auto stripTmplArgs = [](const std::string& s) -> std::string_view {
+        const size_t pos = s.find('<');
+        return (pos == std::string::npos) ? std::string_view(s) : std::string_view(s).substr(0u, pos);
+    };
+    const std::string_view structBase = stripTmplArgs(structLeaf);
+    const std::string_view fnBase = stripTmplArgs(fnLeaf);
     for (const std::string& fdecl : sd->friendDecls) {
-        if (!activeStruct_.empty() && (fdecl == activeStruct_ || fdecl == structLeaf)) {
+        if (!activeStruct_.empty() && (fdecl == activeStruct_ || fdecl == structLeaf || fdecl == structBase)) {
             return true;
         }
-        if (!activeFunction_.empty() && (fdecl == activeFunction_ || fdecl == fnLeaf)) {
+        if (!activeFunction_.empty() && (fdecl == activeFunction_ || fdecl == fnLeaf || fdecl == fnBase)) {
             return true;
         }
     }

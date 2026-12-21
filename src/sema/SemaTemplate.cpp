@@ -451,6 +451,23 @@ namespace {
 
         Type out = t;
         out.isPackExpansion = false;
+        // Rewrite dependent member template names such as `T::template Inner<int>`.
+        if ((out.base == BaseTypeKind::Struct || out.base == BaseTypeKind::TemplateParam)
+            && !out.isUnderlyingType) {
+            const size_t sep = out.structName.find("::");
+            if (sep != std::string::npos) {
+                const std::string head = out.structName.substr(0, sep);
+                const auto hit = typeBindings.find(head);
+                if (hit != typeBindings.end()) {
+                    out.canonicalType = QualType { };
+                    if (hit->second.base == BaseTypeKind::Struct && hit->second.pointerDepth == 0) {
+                        out.structName = hit->second.structName + out.structName.substr(sep);
+                    } else {
+                        out.structName = "__dependent_failure::" + out.structName.substr(sep + 2);
+                    }
+                }
+            }
+        }
         if ((t.base == BaseTypeKind::Struct || t.base == BaseTypeKind::TemplateParam)
             && !t.isUnderlyingType
             && (t.hasTemplateArgs || !t.templateArgs.empty())) {
@@ -770,6 +787,9 @@ namespace {
                 }
             }
             return false;
+        }
+        if (const auto* nx = dynamic_cast<const NoexceptExpr*>(expr)) {
+            return findPackLengthInExpr(nx->operand, packs, outPackLen);
         }
         if (const auto* pe = dynamic_cast<const PackExpansionExpr*>(expr)) {
             return findPackLengthInExpr(pe->pattern, packs, outPackLen);
@@ -1093,6 +1113,11 @@ namespace {
             n->hasTemplateArgs = hadTerm;
             return keep(std::move(n));
         }
+        if (const auto* nx = dynamic_cast<const NoexceptExpr*>(expr)) {
+            auto n = std::make_unique<NoexceptExpr>(*nx);
+            n->operand = cloneExpr(nx->operand, typeBindings, valBindings, owner, packBindings);
+            return keep(std::move(n));
+        }
         if (const auto* pe = dynamic_cast<const PackExpansionExpr*>(expr)) {
             auto n = std::make_unique<PackExpansionExpr>(*pe);
             n->pattern = cloneExpr(pe->pattern, typeBindings, valBindings, owner, packBindings);
@@ -1303,8 +1328,27 @@ namespace {
         }
         if (const auto* lam = dynamic_cast<const LambdaExpr*>(expr)) {
             auto n = std::make_unique<LambdaExpr>(*lam);
+            PackBindings lamPacks = (packBindings != nullptr) ? *packBindings : PackBindings { };
             std::vector<LambdaCapture> expandedCaps;
             for (const LambdaCapture& c : n->captures) {
+                if (c.isPackExpansion && c.initExpr != nullptr && packBindings != nullptr) {
+                    size_t packLen = 0;
+                    if (findPackLengthInExpr(c.initExpr, *packBindings, packLen)) {
+                        for (size_t k = 0; k < packLen; ++k) {
+                            std::unordered_map<std::string, Type> localTypes;
+                            std::unordered_map<std::string, int64_t> localVals;
+                            PackBindings localPacks;
+                            bindPackElement(k, packLen, typeBindings, valBindings, *packBindings, localTypes, localVals, localPacks);
+                            LambdaCapture ec = c;
+                            ec.isPackExpansion = false;
+                            ec.name = c.name + "#" + std::to_string(k);
+                            ec.initExpr = cloneExpr(c.initExpr, localTypes, localVals, owner, &localPacks);
+                            lamPacks.exprParamPacks[c.name].push_back(ec.name);
+                            expandedCaps.push_back(std::move(ec));
+                        }
+                        continue;
+                    }
+                }
                 if (c.isPackExpansion && packBindings != nullptr) {
                     const auto it = packBindings->exprParamPacks.find(c.name);
                     if (it != packBindings->exprParamPacks.end()) {
@@ -1330,7 +1374,7 @@ namespace {
             if (n->hasExplicitReturnType) {
                 n->returnType = substituteType(n->returnType, typeBindings, packBindings);
             }
-            n->body = dynamic_cast<CompoundStmt*>(cloneStmt(lam->body, typeBindings, valBindings, owner, packBindings));
+            n->body = dynamic_cast<CompoundStmt*>(cloneStmt(lam->body, typeBindings, valBindings, owner, &lamPacks));
             n->synthesizedStructName.clear();
             return keep(std::move(n));
         }
@@ -1382,8 +1426,17 @@ namespace {
             n->richType = substituteType(vd->richType, typeBindings, packBindings);
             n->type = n->richType.toTypeKind();
             n->initializer = cloneExpr(vd->initializer, typeBindings, valBindings, owner, packBindings);
-            for (Expr*& e : n->initValues) {
-                e = cloneExpr(e, typeBindings, valBindings, owner, packBindings);
+            n->initValues = expandExprList(vd->initValues, typeBindings, valBindings, packBindings, owner);
+            if (n->initDesignators.size() < n->initValues.size()) {
+                n->initDesignators.resize(n->initValues.size());
+            }
+            if (n->richType.arrayLength == 0 && !n->initValues.empty()
+                && owner != nullptr && owner->typeSystem != nullptr
+                && n->richType.canonicalType.isValid()
+                && owner->typeSystem->kindOf(n->richType.canonicalType) == TypeNodeKind::Array) {
+                n->richType.arrayLength = n->initValues.size();
+                const QualType elemQt = owner->typeSystem->nodeOf(n->richType.canonicalType.id).elementType;
+                n->richType.canonicalType = owner->typeSystem->getArrayOf(elemQt, n->richType.arrayLength);
             }
             return keep(std::move(n));
         }
@@ -3208,6 +3261,18 @@ std::string Sema::instantiateStructTemplate(
     instSd->templateSpecArgs = args;
     instSd->isFinal = tmplSd->isFinal;
     instSd->isPacked = tmplSd->isPacked;
+    instSd->alignAsBytes = tmplSd->alignAsBytes;
+    if (!tmplSd->alignAsTypes.empty()) {
+        const std::vector<Type> expandedAligns = expandTypeList(
+            tmplSd->alignAsTypes, typeBindings, &packBindings, &valBindings, tu_);
+        for (const Type& at : expandedAligns) {
+            const Type resolvedAt = resolveType(at, chosen->scopeNamespaces);
+            const uint64_t a = typeSizeAndAlign(resolvedAt).second;
+            if (a > instSd->alignAsBytes) {
+                instSd->alignAsBytes = a;
+            }
+        }
+    }
     instSd->isTemplateInstantiation = true;
     instSd->isForwardDecl = tmplSd->isForwardDecl;
     if (instSd->isForwardDecl) {

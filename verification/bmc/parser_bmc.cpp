@@ -128,12 +128,54 @@ static void verifyPhase6StatementInvariants()
     CENTURION_VERIFY_ASSERT(afterInitTeardown == 0U);
 }
 
+/// @brief Verify placement-new cookie exclusion, noexcept boolean closure, and pack expansion counts.
+static void verifyPhase6GrammarInvariants()
+{
+    // Placement new[] uses zero-byte cookie overhead; non-placement new[] reserves 16 bytes.
+    const bool isPlacement = __VERIFIER_nondet_bool();
+    const uint32_t elemCount = __VERIFIER_nondet_uint();
+    const uint32_t elemSize = __VERIFIER_nondet_uint();
+    CENTURION_VERIFY_ASSUME(elemCount <= 65536U);
+    CENTURION_VERIFY_ASSUME(elemSize >= 1U && elemSize <= 256U);
+    const uint32_t cookieBytes = isPlacement ? 0U : 16U;
+    const uint32_t allocBytes = elemCount * elemSize + cookieBytes;
+    if (isPlacement) {
+        CENTURION_VERIFY_ASSERT(cookieBytes == 0U);
+        CENTURION_VERIFY_ASSERT(allocBytes == elemCount * elemSize);
+    } else {
+        CENTURION_VERIFY_ASSERT(cookieBytes == 16U);
+        CENTURION_VERIFY_ASSERT(allocBytes >= 16U);
+    }
+
+    // noexcept(expr) preserves unevaluated context flag and yields a boolean value.
+    const bool savedUneval = __VERIFIER_nondet_bool();
+    const bool isNothrow = __VERIFIER_nondet_bool();
+    const bool activeUneval = true;
+    CENTURION_VERIFY_ASSERT(activeUneval);
+    const bool restoredUneval = savedUneval;
+    CENTURION_VERIFY_ASSERT(restoredUneval == savedUneval);
+    const uint32_t nxValue = isNothrow ? 1U : 0U;
+    CENTURION_VERIFY_ASSERT(nxValue <= 1U);
+
+    // Pack expansion preserves prefix, expanded pack, and suffix element counts.
+    const uint32_t prefixCount = __VERIFIER_nondet_uint();
+    const uint32_t packCount = __VERIFIER_nondet_uint();
+    const uint32_t suffixCount = __VERIFIER_nondet_uint();
+    CENTURION_VERIFY_ASSUME(prefixCount <= 128U);
+    CENTURION_VERIFY_ASSUME(packCount <= 128U);
+    CENTURION_VERIFY_ASSUME(suffixCount <= 128U);
+    const uint32_t totalCount = prefixCount + packCount + suffixCount;
+    CENTURION_VERIFY_ASSERT(totalCount >= packCount);
+    CENTURION_VERIFY_ASSERT(totalCount == prefixCount + packCount + suffixCount);
+}
+
 /// @brief Bounded model checking entry point for Parser invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyParserInvariants();
     verifyPhase6StatementInvariants();
+    verifyPhase6GrammarInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

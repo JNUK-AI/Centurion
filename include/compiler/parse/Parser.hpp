@@ -219,10 +219,11 @@ private:
      * @brief Parse a C++23 alignas(expr_or_type) alignment specifier.
      * @param outAlign Output alignment value in bytes.
      * @param outAlignExpr Optional output pointer for a deferred constant expression.
+     * @param outAlignTypes Optional output list for type-id or pack operands.
      * @return True when alignas was absent or parsed cleanly.
      * @satisfies REQ-CPP23-7-01
      */
-    bool parseAlignas(uint64_t& outAlign, Expr** outAlignExpr = nullptr);
+    bool parseAlignas(uint64_t& outAlign, Expr** outAlignExpr = nullptr, std::vector<Type>* outAlignTypes = nullptr);
 
     /**
      * @brief Consume optional C++23 and GNU attribute sequences.

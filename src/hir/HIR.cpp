@@ -1507,6 +1507,49 @@ namespace {
                 const bool byRef = (i < lam->resolvedCaptureByRef.size()) ? lam->resolvedCaptureByRef[i] : false;
                 const StructField& sf = sd->fields[i];
                 uint32_t outerIdx = 0;
+                const Expr* explicitInitExpr = nullptr;
+                for (const LambdaCapture& lc : lam->captures) {
+                    if (lc.name == capName && lc.initExpr != nullptr) {
+                        explicitInitExpr = lc.initExpr;
+                        break;
+                    }
+                }
+                if (explicitInitExpr != nullptr) {
+                    auto makeInitFieldAddr = [&](uint64_t extraOff) -> std::unique_ptr<HIRExpr> {
+                        auto dstAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                        dstAddr->type = TypeKind::Int64;
+                        dstAddr->richType.base = BaseTypeKind::UInt64;
+                        dstAddr->localIndex = targetSlot;
+                        const uint64_t totalOff = sf.offsetBytes + extraOff;
+                        if (totalOff == 0) {
+                            return dstAddr;
+                        }
+                        auto off = std::make_unique<HIRIntConst>();
+                        off->type = TypeKind::Int64;
+                        off->richType.base = BaseTypeKind::UInt64;
+                        off->value = static_cast<int64_t>(totalOff);
+                        auto add = std::make_unique<HIRBinaryExpr>();
+                        add->type = TypeKind::Int64;
+                        add->richType.base = BaseTypeKind::UInt64;
+                        add->op = BinaryOp::Add;
+                        add->lhs = std::move(dstAddr);
+                        add->rhs = std::move(off);
+                        return add;
+                    };
+                    Type initT = explicitInitExpr->richType;
+                    initT.isReference = false;
+                    const uint64_t initSz = sizeOfType(initT);
+                    auto st = std::make_unique<HIRStoreMemExpr>();
+                    st->type = initT.toTypeKind();
+                    st->richType = initT;
+                    st->address = makeInitFieldAddr(0);
+                    st->value = byRef ? lowerLValueAddr(explicitInitExpr) : lowerExpr(explicitInitExpr);
+                    st->sizeBytes = static_cast<uint8_t>(byRef ? 8 : (initSz > 8 ? 8 : (initSz == 0 ? 1 : initSz)));
+                    auto es = std::make_unique<HIRExprStmt>();
+                    es->expr = std::move(st);
+                    stmtsOut.push_back(std::move(es));
+                    continue;
+                }
                 Type outerT { };
                 if (findLocal(capName, outerIdx)) {
                     outerT = func_.localRichTypes[outerIdx];
@@ -2575,6 +2618,13 @@ namespace {
                 node->type = TypeKind::Int64;
                 node->richType = sz->richType;
                 node->value = static_cast<int64_t>(sz->computedSize);
+                return node;
+            }
+            if (const auto* nx = dynamic_cast<const NoexceptExpr*>(expr)) {
+                auto node = std::make_unique<HIRBoolConst>();
+                node->type = TypeKind::Bool;
+                node->richType = Type::fromTypeKind(TypeKind::Bool);
+                node->value = nx->evaluatedValue;
                 return node;
             }
             if (const auto* al = dynamic_cast<const AlignofExpr*>(expr)) {
@@ -4023,78 +4073,92 @@ namespace {
                     cntDecl->initializer = lowerExpr(ne->arrayCount);
                     seq->stmts.push_back(std::move(cntDecl));
 
-                    auto cntRef1 = std::make_unique<HIRLocalRef>();
-                    cntRef1->type = TypeKind::Int64;
-                    cntRef1->richType = u64T;
-                    cntRef1->localIndex = cntSlot;
-                    auto bytesMul = std::make_unique<HIRBinaryExpr>();
-                    bytesMul->type = TypeKind::Int64;
-                    bytesMul->richType = u64T;
-                    bytesMul->op = BinaryOp::Mul;
-                    bytesMul->lhs = std::move(cntRef1);
-                    bytesMul->rhs = makeU64(elemSz);
-                    auto bytesAdd = std::make_unique<HIRBinaryExpr>();
-                    bytesAdd->type = TypeKind::Int64;
-                    bytesAdd->richType = u64T;
-                    bytesAdd->op = BinaryOp::Add;
-                    bytesAdd->lhs = std::move(bytesMul);
-                    bytesAdd->rhs = makeU64(16u);
-
-                    auto allocCall = std::make_unique<HIRCallExpr>();
-                    allocCall->type = TypeKind::Int64;
-                    allocCall->richType = ne->richType;
-                    allocCall->calleeSymbol = "_Znam";
-                    allocCall->args.push_back(std::move(bytesAdd));
-
-                    const uint32_t rawSlot = declareLocal("__new_raw_" + std::to_string(func_.localTypes.size()), u64T);
-                    auto rawDecl = std::make_unique<HIRVarDeclStmt>();
-                    rawDecl->localIndex = rawSlot;
-                    rawDecl->type = TypeKind::Int64;
-                    rawDecl->richType = u64T;
-                    rawDecl->initializer = std::move(allocCall);
-                    seq->stmts.push_back(std::move(rawDecl));
-
-                    auto rawRef1 = std::make_unique<HIRLocalRef>();
-                    rawRef1->type = TypeKind::Int64;
-                    rawRef1->richType = u64T;
-                    rawRef1->localIndex = rawSlot;
-                    auto cntRef2 = std::make_unique<HIRLocalRef>();
-                    cntRef2->type = TypeKind::Int64;
-                    cntRef2->richType = u64T;
-                    cntRef2->localIndex = cntSlot;
-                    auto storeCnt = std::make_unique<HIRStoreMemExpr>();
-                    storeCnt->type = TypeKind::Int64;
-                    storeCnt->richType = u64T;
-                    storeCnt->address = std::move(rawRef1);
-                    storeCnt->value = std::move(cntRef2);
-                    storeCnt->sizeBytes = 8u;
-                    auto storeCntStmt = std::make_unique<HIRExprStmt>();
-                    storeCntStmt->expr = std::move(storeCnt);
-                    seq->stmts.push_back(std::move(storeCntStmt));
-
-                    auto rawRef2 = std::make_unique<HIRLocalRef>();
-                    rawRef2->type = TypeKind::Int64;
-                    rawRef2->richType = u64T;
-                    rawRef2->localIndex = rawSlot;
-                    auto userPtrExpr = std::make_unique<HIRBinaryExpr>();
-                    userPtrExpr->type = TypeKind::Int64;
-                    userPtrExpr->richType = ne->richType;
-                    userPtrExpr->op = BinaryOp::Add;
-                    userPtrExpr->lhs = std::move(rawRef2);
-                    userPtrExpr->rhs = makeU64(16u);
-
                     const uint32_t ptrSlot = declareLocal("__new_arr_" + std::to_string(func_.localTypes.size()), ne->richType);
-                    auto ptrDecl = std::make_unique<HIRVarDeclStmt>();
-                    ptrDecl->localIndex = ptrSlot;
-                    ptrDecl->type = TypeKind::Int64;
-                    ptrDecl->richType = ne->richType;
-                    ptrDecl->initializer = std::move(userPtrExpr);
-                    seq->stmts.push_back(std::move(ptrDecl));
+                    if (ne->placementAddr != nullptr) {
+                        // [ISO/IEC 14882:2024 §7.6.2.8] Placement new[] uses caller storage without cookie overhead.
+                        auto ptrDecl = std::make_unique<HIRVarDeclStmt>();
+                        ptrDecl->localIndex = ptrSlot;
+                        ptrDecl->type = TypeKind::Int64;
+                        ptrDecl->richType = ne->richType;
+                        ptrDecl->initializer = ne->placementAddr->richType.isArray()
+                            ? lowerLValueAddr(ne->placementAddr)
+                            : lowerExpr(ne->placementAddr);
+                        seq->stmts.push_back(std::move(ptrDecl));
+                    } else {
+                        auto cntRef1 = std::make_unique<HIRLocalRef>();
+                        cntRef1->type = TypeKind::Int64;
+                        cntRef1->richType = u64T;
+                        cntRef1->localIndex = cntSlot;
+                        auto bytesMul = std::make_unique<HIRBinaryExpr>();
+                        bytesMul->type = TypeKind::Int64;
+                        bytesMul->richType = u64T;
+                        bytesMul->op = BinaryOp::Mul;
+                        bytesMul->lhs = std::move(cntRef1);
+                        bytesMul->rhs = makeU64(elemSz);
+                        auto bytesAdd = std::make_unique<HIRBinaryExpr>();
+                        bytesAdd->type = TypeKind::Int64;
+                        bytesAdd->richType = u64T;
+                        bytesAdd->op = BinaryOp::Add;
+                        bytesAdd->lhs = std::move(bytesMul);
+                        bytesAdd->rhs = makeU64(16u);
 
+                        auto allocCall = std::make_unique<HIRCallExpr>();
+                        allocCall->type = TypeKind::Int64;
+                        allocCall->richType = ne->richType;
+                        allocCall->calleeSymbol = "_Znam";
+                        allocCall->args.push_back(std::move(bytesAdd));
+
+                        const uint32_t rawSlot = declareLocal("__new_raw_" + std::to_string(func_.localTypes.size()), u64T);
+                        auto rawDecl = std::make_unique<HIRVarDeclStmt>();
+                        rawDecl->localIndex = rawSlot;
+                        rawDecl->type = TypeKind::Int64;
+                        rawDecl->richType = u64T;
+                        rawDecl->initializer = std::move(allocCall);
+                        seq->stmts.push_back(std::move(rawDecl));
+
+                        auto rawRef1 = std::make_unique<HIRLocalRef>();
+                        rawRef1->type = TypeKind::Int64;
+                        rawRef1->richType = u64T;
+                        rawRef1->localIndex = rawSlot;
+                        auto cntRef2 = std::make_unique<HIRLocalRef>();
+                        cntRef2->type = TypeKind::Int64;
+                        cntRef2->richType = u64T;
+                        cntRef2->localIndex = cntSlot;
+                        auto storeCnt = std::make_unique<HIRStoreMemExpr>();
+                        storeCnt->type = TypeKind::Int64;
+                        storeCnt->richType = u64T;
+                        storeCnt->address = std::move(rawRef1);
+                        storeCnt->value = std::move(cntRef2);
+                        storeCnt->sizeBytes = 8u;
+                        auto storeCntStmt = std::make_unique<HIRExprStmt>();
+                        storeCntStmt->expr = std::move(storeCnt);
+                        seq->stmts.push_back(std::move(storeCntStmt));
+
+                        auto rawRef2 = std::make_unique<HIRLocalRef>();
+                        rawRef2->type = TypeKind::Int64;
+                        rawRef2->richType = u64T;
+                        rawRef2->localIndex = rawSlot;
+                        auto userPtrExpr = std::make_unique<HIRBinaryExpr>();
+                        userPtrExpr->type = TypeKind::Int64;
+                        userPtrExpr->richType = ne->richType;
+                        userPtrExpr->op = BinaryOp::Add;
+                        userPtrExpr->lhs = std::move(rawRef2);
+                        userPtrExpr->rhs = makeU64(16u);
+
+                        auto ptrDecl = std::make_unique<HIRVarDeclStmt>();
+                        ptrDecl->localIndex = ptrSlot;
+                        ptrDecl->type = TypeKind::Int64;
+                        ptrDecl->richType = ne->richType;
+                        ptrDecl->initializer = std::move(userPtrExpr);
+                        seq->stmts.push_back(std::move(ptrDecl));
+                    }
+
+                    bool constructedElems = false;
                     if (ne->allocType.base == BaseTypeKind::Struct && !ne->allocType.isPointer()) {
                         const auto ctorIt = symbols_.find(ne->allocType.structName + "::__ctor#0");
                         const StructDecl* sd = findStructDecl(tu_, ne->allocType.structName);
                         if (ctorIt != symbols_.end() || (sd != nullptr && sd->isPolymorphic)) {
+                            constructedElems = true;
                             const uint32_t idxSlot = declareLocal("__new_i_" + std::to_string(func_.localTypes.size()), u64T);
                             auto initIdx = std::make_unique<HIRVarDeclStmt>();
                             initIdx->localIndex = idxSlot;
@@ -4193,6 +4257,95 @@ namespace {
                             seq->stmts.push_back(std::move(ws));
                         }
                     }
+                    if (!constructedElems && ne->hasValueInit && ne->args.empty()) {
+                        // [ISO/IEC 14882:2024 §7.6.2.8] Zero-initialize value-initialized new T[n]() storage.
+                        const uint32_t zSlot = declareLocal("__new_zi_" + std::to_string(func_.localTypes.size()), u64T);
+                        auto zInit = std::make_unique<HIRVarDeclStmt>();
+                        zInit->localIndex = zSlot;
+                        zInit->type = TypeKind::Int64;
+                        zInit->richType = u64T;
+                        zInit->initializer = makeU64(0u);
+                        seq->stmts.push_back(std::move(zInit));
+
+                        auto totalRef = std::make_unique<HIRLocalRef>();
+                        totalRef->type = TypeKind::Int64;
+                        totalRef->richType = u64T;
+                        totalRef->localIndex = cntSlot;
+                        auto totalBytes = std::make_unique<HIRBinaryExpr>();
+                        totalBytes->type = TypeKind::Int64;
+                        totalBytes->richType = u64T;
+                        totalBytes->op = BinaryOp::Mul;
+                        totalBytes->lhs = std::move(totalRef);
+                        totalBytes->rhs = makeU64(elemSz);
+                        const uint32_t totSlot = declareLocal("__new_tb_" + std::to_string(func_.localTypes.size()), u64T);
+                        auto totDecl = std::make_unique<HIRVarDeclStmt>();
+                        totDecl->localIndex = totSlot;
+                        totDecl->type = TypeKind::Int64;
+                        totDecl->richType = u64T;
+                        totDecl->initializer = std::move(totalBytes);
+                        seq->stmts.push_back(std::move(totDecl));
+
+                        auto zw = std::make_unique<HIRWhileStmt>();
+                        auto zRefC = std::make_unique<HIRLocalRef>();
+                        zRefC->type = TypeKind::Int64;
+                        zRefC->richType = u64T;
+                        zRefC->localIndex = zSlot;
+                        auto tRefC = std::make_unique<HIRLocalRef>();
+                        tRefC->type = TypeKind::Int64;
+                        tRefC->richType = u64T;
+                        tRefC->localIndex = totSlot;
+                        auto zCond = std::make_unique<HIRBinaryExpr>();
+                        zCond->type = TypeKind::Bool;
+                        zCond->richType = Type::fromTypeKind(TypeKind::Bool);
+                        zCond->op = BinaryOp::Lt;
+                        zCond->lhs = std::move(zRefC);
+                        zCond->rhs = std::move(tRefC);
+                        zw->condition = std::move(zCond);
+
+                        auto zpRef = std::make_unique<HIRLocalRef>();
+                        zpRef->type = TypeKind::Int64;
+                        zpRef->richType = ne->richType;
+                        zpRef->localIndex = ptrSlot;
+                        auto ziRef = std::make_unique<HIRLocalRef>();
+                        ziRef->type = TypeKind::Int64;
+                        ziRef->richType = u64T;
+                        ziRef->localIndex = zSlot;
+                        auto zAddr = std::make_unique<HIRBinaryExpr>();
+                        zAddr->type = TypeKind::Int64;
+                        zAddr->richType = u64T;
+                        zAddr->op = BinaryOp::Add;
+                        zAddr->lhs = std::move(zpRef);
+                        zAddr->rhs = std::move(ziRef);
+                        auto stZ = std::make_unique<HIRStoreMemExpr>();
+                        stZ->type = TypeKind::Int64;
+                        stZ->richType = u64T;
+                        stZ->address = std::move(zAddr);
+                        stZ->value = makeU64(0u);
+                        stZ->sizeBytes = 1u;
+                        auto zEs = std::make_unique<HIRExprStmt>();
+                        zEs->expr = std::move(stZ);
+                        zw->body.push_back(std::move(zEs));
+
+                        auto zRefInc = std::make_unique<HIRLocalRef>();
+                        zRefInc->type = TypeKind::Int64;
+                        zRefInc->richType = u64T;
+                        zRefInc->localIndex = zSlot;
+                        auto zPlus1 = std::make_unique<HIRBinaryExpr>();
+                        zPlus1->type = TypeKind::Int64;
+                        zPlus1->richType = u64T;
+                        zPlus1->op = BinaryOp::Add;
+                        zPlus1->lhs = std::move(zRefInc);
+                        zPlus1->rhs = makeU64(1u);
+                        auto zAssign = std::make_unique<HIRAssignExpr>();
+                        zAssign->type = TypeKind::Int64;
+                        zAssign->richType = u64T;
+                        zAssign->localIndex = zSlot;
+                        zAssign->value = std::move(zPlus1);
+                        auto zIncS = std::make_unique<HIRExprStmt>();
+                        zIncS->expr = std::move(zAssign);
+                        zw->body.push_back(std::move(zIncS));
+                        seq->stmts.push_back(std::move(zw));
+                    }
 
                     auto resRef = std::make_unique<HIRLocalRef>();
                     resRef->type = TypeKind::Int64;
@@ -4208,7 +4361,9 @@ namespace {
                 ptrDecl->type = TypeKind::Int64;
                 ptrDecl->richType = ne->richType;
                 if (ne->placementAddr != nullptr) {
-                    ptrDecl->initializer = lowerExpr(ne->placementAddr);
+                    ptrDecl->initializer = ne->placementAddr->richType.isArray()
+                        ? lowerLValueAddr(ne->placementAddr)
+                        : lowerExpr(ne->placementAddr);
                 } else {
                     auto allocCall = std::make_unique<HIRCallExpr>();
                     allocCall->type = TypeKind::Int64;

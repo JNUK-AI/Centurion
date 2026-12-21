@@ -128,6 +128,13 @@ namespace {
             }
             return true;
         }
+        if (const auto* nx = dynamic_cast<const NoexceptExpr*>(expr)) {
+            if (nx->operand == nullptr) {
+                diag.emitError(DiagnosticId::VerifierFailure, nx->location, "Empty NoexceptExpr operand");
+                return false;
+            }
+            return verifyExpr(nx->operand, diag);
+        }
         if (const auto* sz = dynamic_cast<const SizeofExpr*>(expr)) {
             if (sz->isPackSize) {
                 if (sz->packName.empty()) {

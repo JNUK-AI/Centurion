@@ -1770,6 +1770,10 @@ private:
             outValue = APValue::makeInt(static_cast<int64_t>(bytes), true, 64, u64T);
             return true;
         }
+        if (const auto* nx = dynamic_cast<const NoexceptExpr*>(expr)) {
+            outValue = APValue::makeBool(nx->evaluatedValue);
+            return true;
+        }
         if (const auto* al = dynamic_cast<const AlignofExpr*>(expr)) {
             uint64_t alignB = al->computedAlign > 0
                 ? al->computedAlign

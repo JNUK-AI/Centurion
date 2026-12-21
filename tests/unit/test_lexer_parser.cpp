@@ -494,7 +494,7 @@ int main()
     }
 
     {
-        // Stage 2 M2.1: Parser rejects unresolved UDL suffixes and accepts operator"" declarations.
+        // [ISO/IEC 14882:2024 §5.13.8] Parser rewrites UDL literals to operator"" calls (Sema rejects unresolved ones).
         compiler::SourceManager sm;
         compiler::DiagnosticsEngine badUdlDiag;
         const uint32_t badUdlFid = sm.addFile("bad_udl.cpp", "int x = 123_x;\n");
@@ -503,9 +503,12 @@ int main()
         compiler::ASTContext badUdlCtx;
         compiler::Parser badUdlParser(badUdlTokens, badUdlCtx, badUdlDiag);
         auto* badUdlTu = badUdlParser.parseTranslationUnit();
-        COMPILER_EXPECT_TRUE(badUdlTu == nullptr);
-        COMPILER_EXPECT_TRUE(badUdlDiag.hasErrors());
-        COMPILER_EXPECT_TRUE(badUdlDiag.diagnostics()[0].id == compiler::DiagnosticId::UndeclaredIdentifier);
+        COMPILER_EXPECT_TRUE(badUdlTu != nullptr);
+        COMPILER_EXPECT_FALSE(badUdlDiag.hasErrors());
+        COMPILER_EXPECT_EQ(badUdlTu->globals.size(), 1u);
+        auto* udlCall = dynamic_cast<compiler::CallExpr*>(badUdlTu->globals[0]->initializer);
+        COMPILER_EXPECT_TRUE(udlCall != nullptr);
+        COMPILER_EXPECT_EQ(udlCall->callee, std::string("operator\"\"_x"));
 
         compiler::DiagnosticsEngine opDiag;
         const uint32_t opFid = sm.addFile("op_udl.cpp", "void operator\"\"_km(double);\nvoid operator\"\" _m(double);\n");

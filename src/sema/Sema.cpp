@@ -4990,6 +4990,85 @@ bool Sema::analyzeExpr(Expr* expr)
         return true;
     }
 
+    if (auto* nx = dynamic_cast<NoexceptExpr*>(expr)) {
+        // [ISO/IEC 14882:2024 §7.6.2.7] Evaluate noexcept(expr) in an unevaluated context.
+        const bool savedUneval = inUnevaluatedContext_;
+        inUnevaluatedContext_ = true;
+        const bool ok = analyzeExpr(nx->operand);
+        inUnevaluatedContext_ = savedUneval;
+        if (!ok) {
+            return false;
+        }
+        auto isExprNothrow = [&](auto& self, const Expr* e) -> bool {
+            if (e == nullptr) {
+                return true;
+            }
+            if (dynamic_cast<const ThrowExpr*>(e) != nullptr) {
+                return false;
+            }
+            if (const auto* call = dynamic_cast<const CallExpr*>(e)) {
+                if (call->resolvedDecl != nullptr && !call->resolvedDecl->isNoexcept) {
+                    return false;
+                }
+                for (const Expr* a : call->args) {
+                    if (!self(self, a)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            if (const auto* ne = dynamic_cast<const NewExpr*>(e)) {
+                if (ne->placementAddr == nullptr) {
+                    return false;
+                }
+                if (!self(self, ne->placementAddr)) {
+                    return false;
+                }
+                for (const Expr* a : ne->args) {
+                    if (!self(self, a)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            if (const auto* dc = dynamic_cast<const DynamicCastExpr*>(e)) {
+                if (dc->targetType.isReference) {
+                    return false;
+                }
+                return self(self, dc->expr);
+            }
+            if (const auto* cast = dynamic_cast<const CastExpr*>(e)) {
+                return self(self, cast->expr);
+            }
+            if (const auto* un = dynamic_cast<const UnaryExpr*>(e)) {
+                return self(self, un->operand);
+            }
+            if (const auto* bin = dynamic_cast<const BinaryExpr*>(e)) {
+                return self(self, bin->lhs) && self(self, bin->rhs);
+            }
+            if (const auto* tern = dynamic_cast<const TernaryExpr*>(e)) {
+                return self(self, tern->condition) && self(self, tern->thenExpr) && self(self, tern->elseExpr);
+            }
+            if (const auto* fold = dynamic_cast<const FoldExpr*>(e)) {
+                return self(self, fold->init) && self(self, fold->pattern);
+            }
+            if (dynamic_cast<const NoexceptExpr*>(e) != nullptr
+                || dynamic_cast<const SizeofExpr*>(e) != nullptr
+                || dynamic_cast<const AlignofExpr*>(e) != nullptr
+                || dynamic_cast<const TypeTraitExpr*>(e) != nullptr) {
+                return true;
+            }
+            return true;
+        };
+        const bool isNothrow = isExprNothrow(isExprNothrow, nx->operand);
+        nx->evaluatedValue = isNothrow;
+        nx->richType = Type::fromTypeKind(TypeKind::Bool);
+        nx->inferredType = TypeKind::Bool;
+        nx->hasConstValue = true;
+        nx->constValue = isNothrow ? 1 : 0;
+        return true;
+    }
+
     if (auto* al = dynamic_cast<AlignofExpr*>(expr)) {
         al->queryType = resolveType(al->queryType, activeNamespaces_);
         al->computedAlign = typeSizeAndAlign(al->queryType).second;
@@ -5305,7 +5384,9 @@ bool Sema::analyzeExpr(Expr* expr)
     if (auto* ne = dynamic_cast<NewExpr*>(expr)) {
         if (ne->placementAddr != nullptr) {
             if (!analyzeExpr(ne->placementAddr)
-                || (!ne->placementAddr->richType.isPointer() && ne->placementAddr->richType.base != BaseTypeKind::NullPtr)) {
+                || (!ne->placementAddr->richType.isPointer()
+                    && !ne->placementAddr->richType.isArray()
+                    && ne->placementAddr->richType.base != BaseTypeKind::NullPtr)) {
                 diagnostics_.emitError(DiagnosticId::TypeMismatch, ne->location, "placement new address");
                 return false;
             }
@@ -5326,6 +5407,11 @@ bool Sema::analyzeExpr(Expr* expr)
             if (!analyzeExpr(ne->arrayCount) || !ne->arrayCount->richType.isIntegral()) {
                 diagnostics_.emitError(DiagnosticId::TypeMismatch, ne->location, "new[] count");
                 return false;
+            }
+            for (Expr* arg : ne->args) {
+                if (!analyzeExpr(arg)) {
+                    return false;
+                }
             }
         } else {
             for (Expr* arg : ne->args) {
@@ -7554,10 +7640,14 @@ bool Sema::synthesizeLambdaClosure(LambdaExpr* lambda)
     const std::string closureName = "__lambda_" + std::to_string(++lambdaCounter_);
     std::vector<std::string> captureOrder;
     std::unordered_map<std::string, bool> captureByRef;
+    std::unordered_map<std::string, Expr*> captureInitExpr;
 
     for (const LambdaCapture& cap : lambda->captures) {
         if (captureByRef.emplace(cap.name, cap.byRef).second) {
             captureOrder.push_back(cap.name);
+            if (cap.initExpr != nullptr) {
+                captureInitExpr[cap.name] = cap.initExpr;
+            }
         }
     }
 
@@ -7629,12 +7719,20 @@ bool Sema::synthesizeLambdaClosure(LambdaExpr* lambda)
     for (const std::string& capName : captureOrder) {
         Type srcT { };
         bool foundInLocal = false;
-        for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
-            const auto f = it->find(capName);
-            if (f != it->end()) {
-                srcT = f->second;
-                foundInLocal = true;
-                break;
+        if (const auto iit = captureInitExpr.find(capName); iit != captureInitExpr.end() && iit->second != nullptr) {
+            if (!analyzeExpr(iit->second)) {
+                return false;
+            }
+            srcT = iit->second->richType;
+            foundInLocal = true;
+        } else {
+            for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
+                const auto f = it->find(capName);
+                if (f != it->end()) {
+                    srcT = f->second;
+                    foundInLocal = true;
+                    break;
+                }
             }
         }
         if (!foundInLocal) {
