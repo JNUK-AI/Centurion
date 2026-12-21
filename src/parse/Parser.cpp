@@ -2675,6 +2675,7 @@ bool Parser::parseFunctionOrGlobal(
     gv->isInline = isInline;
     gv->isConstexpr = isConstexpr;
     gv->isExtern = isExtern;
+    gv->hasExplicitExtern = isExtern;
     gv->isExported = parsingExport_;
 
     if (match(TokenKind::Equal)) {
@@ -2755,6 +2756,8 @@ bool Parser::parseFunctionOrGlobal(
             gv->initializer = gv->initValues[0];
             gv->initValues.clear();
         }
+        // [ISO/IEC 14882:2024 §6.2/2] An extern variable declaration with an initializer is a definition.
+        gv->isExtern = false;
     } else if (match(TokenKind::LBrace)) {
         while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
             std::string desig;

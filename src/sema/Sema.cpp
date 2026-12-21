@@ -1070,7 +1070,15 @@ bool Sema::analyze(TranslationUnit* tu)
     // 6. Register and check global variables.
     bool hasGlobalConstError = false;
     std::unordered_set<std::string> seenGlobalDefs;
+    std::unordered_set<std::string> externDeclaredGlobals;
     for (GlobalVarDecl* gv : tu->globals) {
+        if (gv->isExtern || gv->hasExplicitExtern) {
+            externDeclaredGlobals.insert(gv->qualifiedName);
+        }
+        if (externDeclaredGlobals.contains(gv->qualifiedName)) {
+            // [ISO/IEC 14882:2024 §6.6/3.2] Prior extern declaration gives const definition external linkage.
+            gv->hasExplicitExtern = true;
+        }
         const bool isGlobalDef = !gv->isExtern || gv->initializer != nullptr || !gv->initValues.empty();
         if (isGlobalDef && !gv->name.empty() && !seenGlobalDefs.insert(gv->qualifiedName).second) {
             diagnostics_.emitError(DiagnosticId::DuplicateDeclaration, gv->location, gv->qualifiedName);

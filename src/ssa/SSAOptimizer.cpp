@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <bit>
 #include <cstdint>
+#include <limits>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
@@ -132,7 +133,8 @@ namespace {
      */
     bool isDeadCodeCandidate(const SSAInstruction& inst)
     {
-        if (!inst.hasResult) {
+        if (!inst.hasResult || inst.isVolatile) {
+            // [ISO/IEC 14882:2024 §4.6/7] Volatile reads are observable side effects.
             return false;
         }
         switch (inst.opcode) {
@@ -250,6 +252,10 @@ bool SSAOptimizer::runMem2Reg(SSAFunction& fn, SSAOptStats& stats)
                 escapedSlots.insert(inst.operands[0]);
             }
             if ((inst.opcode == SSAOpcode::Load || inst.opcode == SSAOpcode::Store) && !inst.operands.empty()) {
+                if (inst.isVolatile) {
+                    // [ISO/IEC 14882:2024 §4.6/7] Preserve volatile local slot accesses across Mem2Reg.
+                    escapedSlots.insert(inst.operands[0]);
+                }
                 slotBlocks[inst.operands[0]].insert(bb.id);
             }
         }
@@ -593,14 +599,14 @@ bool SSAOptimizer::runConstFold(SSAFunction& fn, SSAOptStats& stats)
                         res = lv * rv;
                         break;
                     case BinaryOp::Div:
-                        if (rv == 0) {
+                        if (rv == 0 || (!inst.isUnsigned && lv == std::numeric_limits<int64_t>::min() && rv == -1)) {
                             canFold = false;
                         } else {
                             res = inst.isUnsigned ? static_cast<int64_t>(ul / ur) : (lv / rv);
                         }
                         break;
                     case BinaryOp::Mod:
-                        if (rv == 0) {
+                        if (rv == 0 || (!inst.isUnsigned && lv == std::numeric_limits<int64_t>::min() && rv == -1)) {
                             canFold = false;
                         } else {
                             res = inst.isUnsigned ? static_cast<int64_t>(ul % ur) : (lv % rv);

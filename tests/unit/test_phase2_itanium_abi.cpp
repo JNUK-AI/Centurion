@@ -2,6 +2,7 @@
  * @file test_phase2_itanium_abi.cpp
  * @brief Phase 2 tests for Itanium C++ ABI vtables, RTTI, dynamic_cast, typeid, and exceptions.
  * @verifies REQ-ITAN-2.5-01
+ * @verifies REQ-CPP23-6.6-01
  */
 
 #include "TestHarness.hpp"
@@ -9,8 +10,10 @@
 #include "compiler/hir/ABIInfo.hpp"
 #include "compiler/x64/ELF64Writer.hpp"
 
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -47,6 +50,58 @@ int runElfExecutable(const std::vector<uint8_t>& elfBytes, const std::string& ta
         return -1;
     }
     return WEXITSTATUS(status);
+}
+
+/**
+ * @brief Execute a standalone ELF64 binary and capture its stdout text.
+ * @param elfBytes Standalone ELF64 ET_EXEC byte buffer.
+ * @param tag Unique filename suffix for temp artifact.
+ * @param outStdout Captured stdout content.
+ * @return Child process exit code, or -1 on execution error.
+ */
+int runElfCaptureStdout(const std::vector<uint8_t>& elfBytes, const std::string& tag, std::string& outStdout)
+{
+    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
+        / ("cc23_phase2_" + tag + "_" + std::to_string(getpid()));
+    const std::filesystem::path tmpOut = tmpExe.string() + ".stdout";
+    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+        return -1;
+    }
+    const std::string cmd = tmpExe.string() + " > " + tmpOut.string();
+    const int status = std::system(cmd.c_str());
+    std::ifstream ifs(tmpOut);
+    outStdout.assign((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    std::error_code ec;
+    std::filesystem::remove(tmpExe, ec);
+    std::filesystem::remove(tmpOut, ec);
+    if (status == -1 || !WIFEXITED(status)) {
+        return -1;
+    }
+    return WEXITSTATUS(status);
+}
+
+/**
+ * @brief Run nm on a relocatable ELF64 object buffer and return stdout lines.
+ * @param elfBytes ELF64 ET_REL byte buffer.
+ * @param tag Unique filename suffix for temp artifact.
+ * @return Output of nm -n.
+ */
+std::string runNmOnObject(const std::vector<uint8_t>& elfBytes, const std::string& tag)
+{
+    const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
+        / ("cc23_phase2_" + tag + "_" + std::to_string(getpid()) + ".o");
+    const std::filesystem::path tmpOut = tmpObj.string() + ".nm";
+    if (!compiler::ELF64Writer::writeToFile(tmpObj.string(), elfBytes, false)) {
+        return { };
+    }
+    const std::string cmd = "nm -n " + tmpObj.string() + " > " + tmpOut.string();
+    (void)std::system(cmd.c_str());
+    std::ifstream ifs(tmpOut);
+    std::string out((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    std::error_code ec;
+    std::filesystem::remove(tmpObj, ec);
+    std::filesystem::remove(tmpOut, ec);
+    return out;
 }
 
 } // namespace
@@ -185,6 +240,134 @@ int main() {
         const auto ehExe = compiler::CompilerDriver::compileSource(ehSrc, opts);
         COMPILER_EXPECT_TRUE(ehExe.success);
         COMPILER_EXPECT_EQ(runElfExecutable(ehExe.elfBytes, "eh"), 34);
+    }
+
+    // 4. [ISO/IEC 14882:2024 §6.6 / §6.7 / §6.9] Linkage, static locals, init/dtor order, and TLS.
+    {
+        // 4a. Internal vs external vs weak ELF symbol bindings.
+        const std::string linkSrc = R"(
+static int s_internal = 1;
+const int c_internal = 2;
+extern const int c_external = 3;
+extern const int c_fwd;
+const int c_fwd = 4;
+inline int inl_var = 5;
+namespace {
+    int anon_var = 6;
+    int anon_fn() { return anon_var; }
+}
+int ext_var = 7;
+int ext_fn() { return s_internal + c_internal + c_external + c_fwd + inl_var + anon_fn() + ext_var; }
+)";
+        compiler::CompileOptions objOpts;
+        objOpts.mode = compiler::TargetMode::HostedUserspace;
+        objOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        const auto linkObj = compiler::CompilerDriver::compileSource(linkSrc, objOpts);
+        COMPILER_EXPECT_TRUE(linkObj.success);
+        const std::string nmLink = runNmOnObject(linkObj.elfBytes, "linkage");
+        COMPILER_EXPECT_TRUE(nmLink.find(" d s_internal") != std::string::npos);
+        COMPILER_EXPECT_TRUE(nmLink.find(" r c_internal") != std::string::npos);
+        COMPILER_EXPECT_TRUE(nmLink.find(" R c_external") != std::string::npos);
+        COMPILER_EXPECT_TRUE(nmLink.find(" R c_fwd") != std::string::npos);
+        COMPILER_EXPECT_TRUE(nmLink.find(" V inl_var") != std::string::npos || nmLink.find(" W inl_var") != std::string::npos);
+        COMPILER_EXPECT_TRUE(nmLink.find(" d anon_var") != std::string::npos);
+        COMPILER_EXPECT_TRUE(nmLink.find(" t _Z7anon_fnv") != std::string::npos);
+        COMPILER_EXPECT_TRUE(nmLink.find(" D ext_var") != std::string::npos);
+        COMPILER_EXPECT_TRUE(nmLink.find(" T _Z6ext_fnv") != std::string::npos);
+
+        // 4b. Static local direct-init args, guard once, and reverse-order destruction with globals.
+        const std::string staticLocalSrc = R"(
+extern "C" int putchar(int);
+struct G {
+    char c;
+    G(char ch) : c(ch) { putchar(c); }
+    ~G() { putchar(c + 32); }
+};
+G g1('A');
+void init_local() {
+    static G loc('B');
+}
+int main() {
+    init_local();
+    init_local();
+    putchar('|');
+    return 0;
+}
+)";
+        compiler::CompileOptions exeOpts;
+        exeOpts.mode = compiler::TargetMode::HostedUserspace;
+        exeOpts.targetTriple = "x86_64-unknown-linux-gnu";
+        exeOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        const auto slExe = compiler::CompilerDriver::compileSource(staticLocalSrc, exeOpts);
+        COMPILER_EXPECT_TRUE(slExe.success);
+        std::string slOut;
+        COMPILER_EXPECT_EQ(runElfCaptureStdout(slExe.elfBytes, "static_local", slOut), 0);
+        COMPILER_EXPECT_EQ(slOut, std::string("AB|ba"));
+
+        // 4c. Global dynamic init order and reverse-order destruction via __cxa_atexit.
+        const std::string globalOrderSrc = R"(
+extern "C" int putchar(int);
+struct G {
+    char c;
+    G(char ch) : c(ch) { putchar(c); }
+    ~G() { putchar(c + 32); }
+};
+G g1('A');
+G g2('B');
+G g3('C');
+int main() {
+    putchar('|');
+    return 0;
+}
+)";
+        const auto goExe = compiler::CompilerDriver::compileSource(globalOrderSrc, exeOpts);
+        COMPILER_EXPECT_TRUE(goExe.success);
+        std::string goOut;
+        COMPILER_EXPECT_EQ(runElfCaptureStdout(goExe.elfBytes, "global_order", goOut), 0);
+        COMPILER_EXPECT_EQ(goOut, std::string("ABC|cba"));
+
+        // 4d. Automatic nested-scope reverse-order destruction.
+        const std::string autoDtorSrc = R"(
+int log_val = 0;
+struct D {
+    int id;
+    D(int i) : id(i) {}
+    ~D() { log_val = log_val * 10 + id; }
+};
+int main() {
+    {
+        D d1(1);
+        {
+            D d2(2);
+            D d3(3);
+        }
+        D d4(4);
+    }
+    return (log_val == 3241) ? 0 : 1;
+}
+)";
+        const auto adExe = compiler::CompilerDriver::compileSource(autoDtorSrc, exeOpts);
+        COMPILER_EXPECT_TRUE(adExe.success);
+        COMPILER_EXPECT_EQ(runElfExecutable(adExe.elfBytes, "auto_dtor"), 0);
+
+        // 4e. Global and block-scope thread_local emit __cxa_thread_atexit for non-trivial dtors.
+        const std::string tlsSrc = R"(
+struct TL {
+    int v;
+    TL(int x) : v(x) {}
+    ~TL() { v = 0; }
+};
+thread_local TL g_tl(7);
+int read_tl() {
+    thread_local TL l_tl(9);
+    return g_tl.v + l_tl.v;
+}
+)";
+        const auto tlsObj = compiler::CompilerDriver::compileSource(tlsSrc, objOpts);
+        COMPILER_EXPECT_TRUE(tlsObj.success);
+        const std::string nmTls = runNmOnObject(tlsObj.elfBytes, "tls_atexit");
+        COMPILER_EXPECT_TRUE(nmTls.find("U __cxa_thread_atexit") != std::string::npos);
+        COMPILER_EXPECT_TRUE(nmTls.find("U __cxa_atexit") == std::string::npos);
     }
 
     return 0;

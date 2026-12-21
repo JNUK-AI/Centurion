@@ -201,6 +201,7 @@ add_test(NAME unit.phase2_itanium_abi COMMAND test_phase2_itanium_abi)
 
 add_executable(test_phase3_ssa_optimizer tests/unit/test_phase3_ssa_optimizer.cpp)
 target_link_libraries(test_phase3_ssa_optimizer PRIVATE compiler_driver)
+add_dependencies(test_phase3_ssa_optimizer cc23_runtime)
 add_test(NAME unit.phase3_ssa_optimizer COMMAND test_phase3_ssa_optimizer)
 
 add_executable(test_phase3_modules_coroutines tests/unit/test_phase3_modules_coroutines.cpp)

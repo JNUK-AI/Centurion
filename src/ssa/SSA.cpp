@@ -378,6 +378,7 @@ namespace {
                 inst.isFloat = localRef->localIndex < slotFloat_.size()
                     ? slotFloat_[localRef->localIndex]
                     : localRef->richType.isFloatingPoint();
+                inst.isVolatile = localRef->richType.isVolatile;
                 emit(std::move(inst));
                 return id;
             }
@@ -574,6 +575,7 @@ namespace {
                 st.isFloat = assign->localIndex < slotFloat_.size()
                     ? slotFloat_[assign->localIndex]
                     : assign->richType.isFloatingPoint();
+                st.isVolatile = assign->richType.isVolatile;
                 emit(std::move(st));
                 return rhsVal;
             }
@@ -783,6 +785,7 @@ namespace {
                     st.isFloat = varDecl->localIndex < slotFloat_.size()
                         ? slotFloat_[varDecl->localIndex]
                         : varDecl->richType.isFloatingPoint();
+                    st.isVolatile = varDecl->richType.isVolatile;
                     emit(std::move(st));
                 }
                 return;

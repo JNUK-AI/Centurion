@@ -2,6 +2,7 @@
  * @file test_phase3_ssa_optimizer.cpp
  * @brief Phase 3 unit tests verifying SSA optimizer passes and -O2 code-size/semantic parity.
  * @verifies REQ-ARCH-OPT-01
+ * @verifies REQ-CPP23-4.6-01
  */
 
 #include "TestHarness.hpp"
@@ -155,6 +156,202 @@ int main()
         const int rc2 = runElfExecutable(res2.elfBytes, "o2");
         COMPILER_EXPECT_EQ(rc0, rc2);
         COMPILER_EXPECT_EQ(rc2, 32);
+    }
+
+    // 3. [ISO/IEC 14882:2024 §4.6 / §7.6.19 / §12.2.2.3] Evaluation sequencing order & volatile preservation.
+    {
+        compiler::CompileOptions opts;
+        opts.mode = compiler::TargetMode::HostedUserspace;
+        opts.targetTriple = "x86_64-unknown-linux-gnu";
+        opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+
+        // 3a. Built-in assignment and compound assignment: RHS before LHS, LHS evaluated once.
+        {
+            const std::string src = R"cpp(
+                int log_val = 0;
+                int lhs_hits = 0;
+                int& lhs(int* a) {
+                    log_val = log_val * 10 + 2;
+                    lhs_hits = lhs_hits + 1;
+                    return a[0];
+                }
+                int rhs(int v) {
+                    log_val = log_val * 10 + 1;
+                    return v;
+                }
+                int main() {
+                    int a[2] = {10, 0};
+                    lhs(a) = rhs(42);
+                    if (log_val != 12 || lhs_hits != 1 || a[0] != 42) {
+                        return 1;
+                    }
+                    log_val = 0;
+                    lhs_hits = 0;
+                    lhs(a) += rhs(5);
+                    if (log_val != 12 || lhs_hits != 1 || a[0] != 47) {
+                        return 2;
+                    }
+                    log_val = 0;
+                    lhs_hits = 0;
+                    lhs(a) -= rhs(7);
+                    if (log_val != 12 || lhs_hits != 1 || a[0] != 40) {
+                        return 3;
+                    }
+                    log_val = 0;
+                    lhs_hits = 0;
+                    lhs(a) *= rhs(2);
+                    if (log_val != 12 || lhs_hits != 1 || a[0] != 80) {
+                        return 4;
+                    }
+                    log_val = 0;
+                    lhs_hits = 0;
+                    lhs(a) >>= rhs(1);
+                    if (log_val != 12 || lhs_hits != 1 || a[0] != 40) {
+                        return 5;
+                    }
+                    return 0;
+                }
+            )cpp";
+            const auto res = compiler::CompilerDriver::compileSource(src, opts);
+            COMPILER_EXPECT_TRUE(res.success);
+            COMPILER_EXPECT_EQ(runElfExecutable(res.elfBytes, "seq_assign"), 0);
+        }
+
+        // 3b. Struct assignment evaluates RHS before LHS.
+        {
+            const std::string src = R"cpp(
+                int log_val = 0;
+                struct Pair { int a; int b; };
+                Pair dst{0, 0};
+                Pair src{7, 9};
+                Pair& get_dst() { log_val = log_val * 10 + 2; return dst; }
+                Pair& get_src() { log_val = log_val * 10 + 1; return src; }
+                int main() {
+                    get_dst() = get_src();
+                    return (log_val == 12 && dst.a == 7 && dst.b == 9) ? 0 : log_val;
+                }
+            )cpp";
+            const auto res = compiler::CompilerDriver::compileSource(src, opts);
+            COMPILER_EXPECT_TRUE(res.success);
+            COMPILER_EXPECT_EQ(runElfExecutable(res.elfBytes, "seq_struct_assign"), 0);
+        }
+
+        // 3c. Overloaded member and free operator= / operator+= evaluate RHS before LHS.
+        {
+            const std::string src = R"cpp(
+                int log_val = 0;
+                struct Box {
+                    int v;
+                    Box& operator=(int x) { log_val = log_val * 10 + 3; v = x; return *this; }
+                    Box& operator+=(int x) { log_val = log_val * 10 + 3; v += x; return *this; }
+                };
+                Box gb{10};
+                Box& lhs() { log_val = log_val * 10 + 2; return gb; }
+                int rhs() { log_val = log_val * 10 + 1; return 7; }
+
+                struct FBox { int v; };
+                FBox& operator+=(FBox& b, int x) { log_val = log_val * 10 + 3; b.v += x; return b; }
+                FBox gfb{1};
+                FBox& flhs() { log_val = log_val * 10 + 2; return gfb; }
+
+                int main() {
+                    lhs() = rhs();
+                    if (log_val != 123 || gb.v != 7) {
+                        return 1;
+                    }
+                    log_val = 0;
+                    lhs() += rhs();
+                    if (log_val != 123 || gb.v != 14) {
+                        return 2;
+                    }
+                    log_val = 0;
+                    flhs() += rhs();
+                    if (log_val != 123 || gfb.v != 8) {
+                        return 3;
+                    }
+                    return 0;
+                }
+            )cpp";
+            const auto res = compiler::CompilerDriver::compileSource(src, opts);
+            COMPILER_EXPECT_TRUE(res.success);
+            COMPILER_EXPECT_EQ(runElfExecutable(res.elfBytes, "seq_ovl_assign"), 0);
+        }
+
+        // 3d. Postfix, shift, subscript, member call, fn-ptr call, comma, ptr-to-member, and braced-init sequencing.
+        {
+            const std::string src = R"cpp(
+                int log_val = 0;
+                struct S {
+                    int base;
+                    int y;
+                    int add(int x) { log_val = log_val * 10 + 3; return base + x; }
+                };
+                S gs{10, 22};
+                S& get_s() { log_val = log_val * 10 + 1; return gs; }
+                S* get_sp() { log_val = log_val * 10 + 1; return &gs; }
+                int S::* get_m() { log_val = log_val * 10 + 2; return &S::y; }
+                int get_x() { log_val = log_val * 10 + 2; return 5; }
+                int step(int n, int r) { log_val = log_val * 10 + n; return r; }
+                int main() {
+                    int v1 = get_s().*get_m();
+                    if (log_val != 12 || v1 != 22) return 1;
+                    log_val = 0;
+                    int v2 = get_sp()->*get_m();
+                    if (log_val != 12 || v2 != 22) return 2;
+                    log_val = 0;
+                    int v3 = get_s().add(get_x());
+                    if (log_val != 123 || v3 != 15) return 3;
+                    log_val = 0;
+                    int v4 = step(1, 3) << step(2, 2);
+                    if (log_val != 12 || v4 != 12) return 4;
+                    log_val = 0;
+                    int v5 = (step(1, 0), step(2, 9));
+                    if (log_val != 12 || v5 != 9) return 5;
+                    log_val = 0;
+                    struct Triple { int a; int b; int c; };
+                    Triple t{step(1, 10), step(2, 20), step(3, 30)};
+                    if (log_val != 123 || t.a != 10 || t.b != 20 || t.c != 30) return 6;
+                    return 0;
+                }
+            )cpp";
+            const auto res = compiler::CompilerDriver::compileSource(src, opts);
+            COMPILER_EXPECT_TRUE(res.success);
+            COMPILER_EXPECT_EQ(runElfExecutable(res.elfBytes, "seq_postfix"), 0);
+        }
+
+        // 3e. Volatile local loads/stores are not eliminated by Mem2Reg or DCE under -O2.
+        {
+            const std::string src = R"cpp(
+                int main() {
+                    volatile int v = 1;
+                    v = 2;
+                    int unused = v;
+                    return v + unused;
+                }
+            )cpp";
+            compiler::SSAModule mod;
+            COMPILER_EXPECT_TRUE(buildUnoptimizedSSA(src, mod));
+            (void)compiler::SSAOptimizer::optimize(mod, compiler::OptLevel::O2);
+            bool sawVolatileLoad = false;
+            bool sawVolatileStore = false;
+            for (const compiler::SSAFunction& fn : mod.functions) {
+                if (fn.symbolName != "main") {
+                    continue;
+                }
+                for (const compiler::SSABasicBlock& bb : fn.blocks) {
+                    for (const compiler::SSAInstruction& inst : bb.instructions) {
+                        if (inst.opcode == compiler::SSAOpcode::Load && inst.isVolatile) {
+                            sawVolatileLoad = true;
+                        }
+                        if (inst.opcode == compiler::SSAOpcode::Store && inst.isVolatile) {
+                            sawVolatileStore = true;
+                        }
+                    }
+                }
+            }
+            COMPILER_EXPECT_TRUE(sawVolatileLoad);
+            COMPILER_EXPECT_TRUE(sawVolatileStore);
+        }
     }
 
     return 0;

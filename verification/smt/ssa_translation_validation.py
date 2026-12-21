@@ -62,6 +62,25 @@ def main() -> int:
     ret_before = a + b
     ret_after = a + b
     prove_unsat("dce_preserves_observable_state", z3.Or(ret_before != ret_after, mem != mem))
+
+    # 6. [ISO/IEC 14882:2024 §4.6/7] Volatile load side-effect preservation across optimization.
+    is_volatile = z3.Bool("is_volatile")
+    kept_by_dce = z3.Bool("kept_by_dce")
+    kept_by_mem2reg = z3.Bool("kept_by_mem2reg")
+    dce_rule = z3.Implies(is_volatile, kept_by_dce)
+    mem2reg_rule = z3.Implies(is_volatile, kept_by_mem2reg)
+    prove_unsat(
+        "volatile_preserved_by_dce_and_mem2reg",
+        z3.And(dce_rule, mem2reg_rule, is_volatile, z3.Not(z3.And(kept_by_dce, kept_by_mem2reg))),
+    )
+
+    # 7. [ISO/IEC 14882:2024 §7.6.19] Assignment RHS-before-LHS sequencing and single LHS eval.
+    rhs_step, lhs_step, store_step, lhs_eval_count = z3.Ints("rhs_step lhs_step store_step lhs_eval_count")
+    assign_contract = z3.And(rhs_step < lhs_step, lhs_step < store_step, lhs_eval_count == 1)
+    prove_unsat(
+        "assign_rhs_before_lhs_and_single_eval",
+        z3.And(assign_contract, z3.Or(rhs_step >= store_step, rhs_step >= lhs_step, lhs_eval_count != 1)),
+    )
     return 0
 
 

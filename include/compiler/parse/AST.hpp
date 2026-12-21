@@ -1142,6 +1142,7 @@ struct GlobalVarDecl : ASTNode {
     bool isThreadLocal { false }; ///< True if thread_local variable.
     uint64_t alignAsBytes { 0 }; ///< Requested alignas alignment, or zero.
     bool isExtern { false }; ///< True if extern declaration without storage.
+    bool hasExplicitExtern { false }; ///< True if declared with explicit extern linkage specifier.
     bool isExported { false }; ///< True when declaration is exported from a C++23 module.
     FunctionDecl* resolvedCtorDecl { nullptr }; ///< Resolved constructor declaration for global object initialization.
     std::vector<uint8_t> constInitBytes; ///< Pre-evaluated static constant initialization bytes (ISO §6.9.3.2).

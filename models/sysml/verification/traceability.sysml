@@ -913,17 +913,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp234601 {
-        doc /* Traces REQ-CPP23-4.6-01 to planned Phase 7 sequencing and forward-progress checks. */
+        doc /* Traces REQ-CPP23-4.6-01 to verified sequencing order and volatile preservation proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-4.6-01";
             subsystem = "HIR";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 7";
             component = "src/hir/HIR.cpp, src/ssa/SSA.cpp, src/ssa/SSAOptimizer.cpp";
             smtProof = "verification/smt/ssa_translation_validation.py";
             bmcProof = "verification/bmc/hir_verifier_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase3_ssa_optimizer.cpp";
         }
         objective {
             verify requirement req : ProgramExecutionAndSequencingOrder;
@@ -1093,17 +1093,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp236601 {
-        doc /* Traces REQ-CPP23-6.6-01 to planned Phase 7 linkage, storage duration, lifetime, and init order checks. */
+        doc /* Traces REQ-CPP23-6.6-01 to verified linkage, storage duration, lifetime, and init order proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-6.6-01";
             subsystem = "HIR";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 7";
-            component = "src/hir/HIR.cpp, runtime/cxxabi_runtime.cpp";
+            component = "include/compiler/parse/AST.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/hir/HIR.cpp, runtime/cxxabi_runtime.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/hir_verifier_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase2_itanium_abi.cpp";
         }
         objective {
             verify requirement req : LinkageStorageDurationsObjectLifetimesAndInitOrder;

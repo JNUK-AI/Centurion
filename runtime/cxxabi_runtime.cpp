@@ -10,6 +10,31 @@ void abort(void);
 int strcmp(const char* a, const char* b);
 void* memcpy(void* dst, const void* src, unsigned long n);
 void* memset(void* dst, int c, unsigned long n);
+int __cxa_thread_atexit_impl(void (*dtor)(void*), void* obj, void* dso) __attribute__((weak));
+int __cxa_atexit(void (*dtor)(void*), void* obj, void* dso) __attribute__((weak));
+}
+
+/**
+ * @brief Register a thread-local destructor for reverse-order thread exit cleanup.
+ * @param dtor Destructor function pointer.
+ * @param obj Object instance pointer passed to @p dtor.
+ * @param dso Shared object handle or null.
+ * @return Zero on success, or non-zero on registration failure.
+ * @satisfies REQ-ITAN-3.1-01
+ * @satisfies REQ-CPP23-6.6-01
+ */
+extern "C" int __cxa_thread_atexit(void (*dtor)(void*), void* obj, void* dso)
+{
+    if (dtor == nullptr) {
+        return 0;
+    }
+    if (reinterpret_cast<unsigned long>(&__cxa_thread_atexit_impl) != 0UL) {
+        return __cxa_thread_atexit_impl(dtor, obj, dso);
+    }
+    if (reinterpret_cast<unsigned long>(&__cxa_atexit) != 0UL) {
+        return __cxa_atexit(dtor, obj, dso);
+    }
+    return 0;
 }
 
 /**
