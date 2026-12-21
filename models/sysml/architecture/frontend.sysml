@@ -16,7 +16,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def PreprocessorUnit {
-        doc /* Preprocessor component implementing ISO C++23 Phase 4, #include_next, __has_include_next, and __has_builtin probes. */
+        doc /* Preprocessor component implementing ISO C++23 Phase 4, #elifdef/#elifndef/#warning, #include_next, macro-expanded __has_include and __has_cpp_attribute, __has_builtin probes, and truthful core __cpp_* feature-test macros. */
         action expand : ExpandMacrosAndDirectives;
     }
 
