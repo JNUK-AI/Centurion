@@ -697,6 +697,8 @@ class SyntheticSuiteIntegrationTests(unittest.TestCase):
                 str(out_json),
                 "--out-md",
                 str(out_md),
+                "--out-failures",
+                str(out_failures),
                 "--jobs",
                 "2",
             ]
