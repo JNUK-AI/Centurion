@@ -73,7 +73,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ClassModelUnit {
-        doc /* Class hierarchy, inheritance, access-control, single-TU ODR enforcement, complete-class context lookup (NSDMIs, default arguments, conditional noexcept), and extended type-trait evaluation unit including trivially/nothrow constructible and implicit-lifetime traits. */
+        doc /* Class hierarchy, inheritance, access-control, single-TU ODR enforcement, complete-class context lookup (NSDMIs, default arguments, conditional noexcept and explicit), extended type-trait evaluation, and [[nodiscard]]/[[deprecated]]/[[noreturn]] attribute semantics. */
         action checkClass : CheckClassHierarchyAndAccess;
     }
 
@@ -82,7 +82,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def TemplateConceptUnit {
-        doc /* Template instantiation, array-reference deduction, parameter decay, long double promotions, self-qualified specialization types, specialization default-argument padding, concept subsumption, lambda init-capture pack expansion, dependent member template substitution, and alignas(T...) expansion. */
+        doc /* Template instantiation, array-reference deduction, parameter decay, long double promotions, self-qualified specialization types, specialization default-argument padding, concept subsumption, lambda init-capture pack expansion, dependent member template substitution, alignas(T...) expansion, explicit deduction guides, and alias CTAD. */
         action instantiate : InstantiateTemplatesAndSubsumption;
     }
 

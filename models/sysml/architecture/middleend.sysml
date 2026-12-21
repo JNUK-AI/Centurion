@@ -19,7 +19,7 @@ package CenturionMiddleendArchitecture {
     }
 
     part def HirBuilderUnit {
-        doc /* AST-to-HIR lowering for linkage, weak undefs, data relocations, indirect calls, qualified decay, offset-0 addresses, in-place value-init, P2718R2 range-for temporary lifetime extension with single-evaluation range lowering, direct prvalue non-trivial argument passing, cookie-free placement new[], value-initialized new T[n](), and lambda init-captures. */
+        doc /* AST-to-HIR lowering for linkage, weak undefs, data relocations, indirect calls, qualified decay, offset-0 addresses, in-place value-init, P2718R2 range-for temporary lifetime extension with single-evaluation range lowering, direct prvalue non-trivial argument passing, cookie-free placement new[], value-initialized new T[n](), lambda init-captures, and single-evaluation array/reference structured bindings. */
         part sections : SectionKindValues;
         part linkagePolicy : SymbolLinkagePolicy;
         action lowerHir : LowerAstToHir;
