@@ -1,8 +1,8 @@
 {
   "project": "Centurion \u2014 Sovereign C++23 x86-64 Compiler (cc23)",
   "target_triple": "x86_64-unknown-victorios",
-  "git_sha": "d03bb36",
-  "generated_utc": "2026-12-21 16:17:46 UTC",
+  "git_sha": "f0bf3ec",
+  "generated_utc": "2026-12-21 17:28:25 UTC",
   "summary": {
     "doxygen": {
       "total": 2534,
@@ -67,242 +67,242 @@
       "total": 47,
       "passed": 47,
       "failed": 0,
-      "duration_s": 105.943,
+      "duration_s": 107.665,
       "tests": [
         {
           "name": "unit.target_and_diag",
           "status": "PASS",
-          "time_s": 0.0026
+          "time_s": 0.0037
         },
         {
           "name": "unit.lexer_parser",
           "status": "PASS",
-          "time_s": 0.0076
+          "time_s": 0.0121
         },
         {
           "name": "unit.type_system",
           "status": "PASS",
-          "time_s": 0.0053
+          "time_s": 0.0098
         },
         {
           "name": "unit.parser_cpp23",
           "status": "PASS",
-          "time_s": 0.3633
+          "time_s": 0.3888
         },
         {
           "name": "unit.preprocessor",
           "status": "PASS",
-          "time_s": 0.0079
+          "time_s": 0.0095
         },
         {
           "name": "unit.sema_hir",
           "status": "PASS",
-          "time_s": 0.0257
+          "time_s": 0.0332
         },
         {
           "name": "unit.sema_lookup_overload",
           "status": "PASS",
-          "time_s": 0.5259
+          "time_s": 0.5271
         },
         {
           "name": "unit.sema_class_model",
           "status": "PASS",
-          "time_s": 0.6834
+          "time_s": 0.6626
         },
         {
           "name": "unit.sema_templates_concepts",
           "status": "PASS",
-          "time_s": 0.5632
+          "time_s": 0.5625
         },
         {
           "name": "unit.sema_consteval",
           "status": "PASS",
-          "time_s": 1.8399
+          "time_s": 1.899
         },
         {
           "name": "unit.ssa_verifier",
           "status": "PASS",
-          "time_s": 0.0147
+          "time_s": 0.0241
         },
         {
           "name": "unit.x64_mir_elf",
           "status": "PASS",
-          "time_s": 0.0165
+          "time_s": 0.0258
         },
         {
           "name": "unit.driver",
           "status": "PASS",
-          "time_s": 0.0558
+          "time_s": 0.066
         },
         {
           "name": "unit.phase1_frontend",
           "status": "PASS",
-          "time_s": 0.2079
+          "time_s": 0.2537
         },
         {
           "name": "unit.phase1_backend",
           "status": "PASS",
-          "time_s": 0.0243
+          "time_s": 0.031
         },
         {
           "name": "unit.phase2_cpp23_frontend",
           "status": "PASS",
-          "time_s": 0.2796
+          "time_s": 0.3402
         },
         {
           "name": "unit.phase2_itanium_abi",
           "status": "PASS",
-          "time_s": 0.4396
+          "time_s": 0.3973
         },
         {
           "name": "unit.phase3_ssa_optimizer",
           "status": "PASS",
-          "time_s": 0.1118
+          "time_s": 0.1257
         },
         {
           "name": "unit.phase3_modules_coroutines",
           "status": "PASS",
-          "time_s": 0.0865
+          "time_s": 0.0936
         },
         {
           "name": "unit.phase3_selfhost_hosted",
           "status": "PASS",
-          "time_s": 1.6559
+          "time_s": 1.8295
         },
         {
           "name": "unit.phase4_fp_sse2",
           "status": "PASS",
-          "time_s": 0.0549
+          "time_s": 0.0679
         },
         {
           "name": "unit.phase4_core_cpp23",
           "status": "PASS",
-          "time_s": 0.6441
+          "time_s": 0.6465
         },
         {
           "name": "unit.phase5_stdlib",
           "status": "PASS",
-          "time_s": 5.3803
+          "time_s": 5.5995
         },
         {
           "name": "unit.stage5_foundation",
           "status": "PASS",
-          "time_s": 0.0022
+          "time_s": 0.0027
         },
         {
           "name": "unit.stage5_metaprog",
           "status": "PASS",
-          "time_s": 0.0021
+          "time_s": 0.002
         },
         {
           "name": "unit.stage5_utility_tuple",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.002
         },
         {
           "name": "unit.stage5_iterator",
           "status": "PASS",
-          "time_s": 0.0016
+          "time_s": 0.0019
         },
         {
           "name": "unit.stage5_lang_support",
           "status": "PASS",
-          "time_s": 0.0018
+          "time_s": 0.0022
         },
         {
           "name": "unit.stage5_functional",
           "status": "PASS",
-          "time_s": 0.0018
+          "time_s": 0.002
         },
         {
           "name": "unit.stage5_memory",
           "status": "PASS",
-          "time_s": 0.0016
+          "time_s": 0.0019
         },
         {
           "name": "unit.stage5_algorithms",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_ranges_p1",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_contiguous",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.0023
         },
         {
           "name": "unit.stage5_strings",
           "status": "PASS",
-          "time_s": 0.0016
+          "time_s": 0.002
         },
         {
           "name": "unit.stage5_vocab",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.002
         },
         {
           "name": "unit.coverage_boost",
           "status": "PASS",
-          "time_s": 0.1493
+          "time_s": 0.1585
         },
         {
           "name": "clauses.iso14882_2024",
           "status": "PASS",
-          "time_s": 0.3655
+          "time_s": 0.391
         },
         {
           "name": "unit.victorios_libc_link",
           "status": "PASS",
-          "time_s": 0.0171
+          "time_s": 0.0247
         },
         {
           "name": "unit.victorios_regressions",
           "status": "PASS",
-          "time_s": 0.2026
+          "time_s": 0.1969
         },
         {
           "name": "unit.stage4_abi",
           "status": "PASS",
-          "time_s": 0.1738
+          "time_s": 0.1758
         },
         {
           "name": "unit.stage4_exceptions",
           "status": "PASS",
-          "time_s": 0.77
+          "time_s": 0.6898
         },
         {
           "name": "unit.stage4_coroutines_modules",
           "status": "PASS",
-          "time_s": 4.8984
+          "time_s": 4.8669
         },
         {
           "name": "unit.stage4_x64_backend",
           "status": "PASS",
-          "time_s": 0.2552
+          "time_s": 0.2456
         },
         {
           "name": "differential.clang_gcc_oracle",
           "status": "PASS",
-          "time_s": 38.3161
+          "time_s": 37.689
         },
         {
           "name": "freestanding.victorios_kernel_smoke",
           "status": "PASS",
-          "time_s": 0.4357
+          "time_s": 0.4631
         },
         {
           "name": "conformance.runner_unit",
           "status": "PASS",
-          "time_s": 0.6504
+          "time_s": 0.6542
         },
         {
           "name": "formal.sysml_verify",
           "status": "PASS",
-          "time_s": 46.6908
+          "time_s": 48.4757
         }
       ]
     }
