@@ -1030,7 +1030,8 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                 outText.push_back('\n');
                 continue;
             }
-            if (cmd == "include") {
+            if (cmd == "include" || cmd == "include_next") {
+                const bool isNext = (cmd == "include_next");
                 std::string incStorage;
                 std::string_view incArg = arg;
                 if (incArg.empty() || (incArg.front() != '"' && incArg.front() != '<')) {
@@ -1047,7 +1048,7 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                 }
                 std::string resolved;
                 std::string includedContent;
-                if (headerName.empty() || !resolveInclude(filePath, headerName, isSystem, resolved, includedContent)) {
+                if (headerName.empty() || !resolveInclude(filePath, headerName, isSystem, resolved, includedContent, isNext)) {
                     SourceLocation loc { 1, 0, static_cast<uint32_t>(lineIdx + 1), 1 };
                     diagnostics_.emitError(DiagnosticId::IncludeNotFound, loc, headerName);
                     logicalFile_ = prevLogicalFile;
@@ -1141,8 +1142,9 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
 
 bool Preprocessor::isMacroDefined(std::string_view name) const
 {
-    return name == "__has_include" || name == "__has_cpp_attribute" || name == "__has_builtin"
-        || name == "__FILE__" || name == "__LINE__" || name == "__COUNTER__" || macros_.contains(std::string(name));
+    return name == "__has_include" || name == "__has_include_next" || name == "__has_cpp_attribute"
+        || name == "__has_builtin" || name == "__FILE__" || name == "__LINE__" || name == "__COUNTER__"
+        || macros_.contains(std::string(name));
 }
 
 int64_t Preprocessor::evalBuiltinProbe(std::string_view builtinName)
@@ -1194,10 +1196,21 @@ bool Preprocessor::findIncludePath(
     std::string_view headerName,
     bool isSystem,
     std::filesystem::path& outPath,
-    std::string& outResolved) const
+    std::string& outResolved,
+    bool isIncludeNext) const
 {
+    std::string currentCanon;
+    if (isIncludeNext) {
+        if (currentFile.empty()) {
+            return false;
+        }
+        std::error_code ec;
+        const auto canon = std::filesystem::weakly_canonical(std::filesystem::path(currentFile), ec);
+        currentCanon = ec ? std::string(currentFile) : canon.string();
+    }
+
     std::vector<std::filesystem::path> candidates;
-    if (!isSystem && !currentFile.empty()) {
+    if (!isIncludeNext && !isSystem && !currentFile.empty()) {
         candidates.push_back(std::filesystem::path(currentFile).parent_path() / headerName);
     }
     if (!isSystem) {
@@ -1216,23 +1229,35 @@ bool Preprocessor::findIncludePath(
         }
     }
 
+    bool passedCurrent = !isIncludeNext;
     for (const auto& candidate : candidates) {
         std::error_code ec;
         if (std::filesystem::is_regular_file(candidate, ec)) {
             const auto canon = std::filesystem::weakly_canonical(candidate, ec);
+            const std::string resolved = ec ? candidate.string() : canon.string();
+            if (!passedCurrent) {
+                if (resolved == currentCanon) {
+                    passedCurrent = true;
+                }
+                continue;
+            }
             outPath = candidate;
-            outResolved = ec ? candidate.string() : canon.string();
+            outResolved = resolved;
             return true;
         }
     }
     return false;
 }
 
-bool Preprocessor::hasInclude(std::string_view currentFile, std::string_view headerName, bool isSystem) const
+bool Preprocessor::hasInclude(
+    std::string_view currentFile,
+    std::string_view headerName,
+    bool isSystem,
+    bool isIncludeNext) const
 {
     std::filesystem::path foundPath;
     std::string resolved;
-    return findIncludePath(currentFile, headerName, isSystem, foundPath, resolved);
+    return findIncludePath(currentFile, headerName, isSystem, foundPath, resolved, isIncludeNext);
 }
 
 bool Preprocessor::resolveInclude(
@@ -1240,10 +1265,11 @@ bool Preprocessor::resolveInclude(
     std::string_view headerName,
     bool isSystem,
     std::string& outResolved,
-    std::string& outContent) const
+    std::string& outContent,
+    bool isIncludeNext) const
 {
     std::filesystem::path foundPath;
-    if (!findIncludePath(currentFile, headerName, isSystem, foundPath, outResolved)) {
+    if (!findIncludePath(currentFile, headerName, isSystem, foundPath, outResolved, isIncludeNext)) {
         return false;
     }
     return readFileText(foundPath, outContent);
@@ -1270,49 +1296,53 @@ bool Preprocessor::evaluateCondition(std::string_view expr, std::string_view cur
             ++i;
             continue;
         }
-        if (!inStr && !inChar && expr.substr(i).starts_with("__has_include")
-            && (i == 0 || !isIdentChar(expr[i - 1]))
-            && (i + 13 >= expr.size() || !isIdentChar(expr[i + 13]))) {
-            // [ISO/IEC 14882:2024 §15.2] Conditional inclusion __has_include operator.
-            size_t j = i + 13;
-            while (j < expr.size() && (expr[j] == ' ' || expr[j] == '\t')) {
-                ++j;
-            }
-            if (j < expr.size() && expr[j] == '(') {
-                ++j;
+        if (!inStr && !inChar
+            && (expr.substr(i).starts_with("__has_include_next") || expr.substr(i).starts_with("__has_include"))) {
+            const bool isNext = expr.substr(i).starts_with("__has_include_next");
+            const size_t opLen = isNext ? 18u : 13u;
+            if ((i == 0 || !isIdentChar(expr[i - 1]))
+                && (i + opLen >= expr.size() || !isIdentChar(expr[i + opLen]))) {
+                // [ISO/IEC 14882:2024 §15.2] Conditional inclusion __has_include and __has_include_next operators.
+                size_t j = i + opLen;
                 while (j < expr.size() && (expr[j] == ' ' || expr[j] == '\t')) {
                     ++j;
                 }
-                bool isSystem = false;
-                char closeDelim = '\0';
-                if (j < expr.size() && expr[j] == '<') {
-                    isSystem = true;
-                    closeDelim = '>';
+                if (j < expr.size() && expr[j] == '(') {
                     ++j;
-                } else if (j < expr.size() && expr[j] == '"') {
-                    isSystem = false;
-                    closeDelim = '"';
-                    ++j;
-                }
-                if (closeDelim != '\0') {
-                    const size_t hStart = j;
-                    while (j < expr.size() && expr[j] != closeDelim) {
-                        ++j;
-                    }
-                    const std::string_view headerName = expr.substr(hStart, j - hStart);
-                    if (j < expr.size() && expr[j] == closeDelim) {
-                        ++j;
-                    }
                     while (j < expr.size() && (expr[j] == ' ' || expr[j] == '\t')) {
                         ++j;
                     }
-                    if (j < expr.size() && expr[j] == ')') {
+                    bool isSystem = false;
+                    char closeDelim = '\0';
+                    if (j < expr.size() && expr[j] == '<') {
+                        isSystem = true;
+                        closeDelim = '>';
+                        ++j;
+                    } else if (j < expr.size() && expr[j] == '"') {
+                        isSystem = false;
+                        closeDelim = '"';
                         ++j;
                     }
-                    const bool exists = !headerName.empty() && hasInclude(currentFile, headerName, isSystem);
-                    withDefined.push_back(exists ? '1' : '0');
-                    i = j;
-                    continue;
+                    if (closeDelim != '\0') {
+                        const size_t hStart = j;
+                        while (j < expr.size() && expr[j] != closeDelim) {
+                            ++j;
+                        }
+                        const std::string_view headerName = expr.substr(hStart, j - hStart);
+                        if (j < expr.size() && expr[j] == closeDelim) {
+                            ++j;
+                        }
+                        while (j < expr.size() && (expr[j] == ' ' || expr[j] == '\t')) {
+                            ++j;
+                        }
+                        if (j < expr.size() && expr[j] == ')') {
+                            ++j;
+                        }
+                        const bool exists = !headerName.empty() && hasInclude(currentFile, headerName, isSystem, isNext);
+                        withDefined.push_back(exists ? '1' : '0');
+                        i = j;
+                        continue;
+                    }
                 }
             }
         }

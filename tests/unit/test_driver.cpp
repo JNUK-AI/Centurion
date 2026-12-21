@@ -58,5 +58,39 @@ int main()
         std::filesystem::remove(outFile);
     }
 
+    {
+        // Verify standalone hosted C++23 compilation resolves all Annex D C compatibility headers.
+        const std::filesystem::path stdlibDir = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "stdlib";
+        const char* hostedCSrc = "#include <cassert>\n"
+                                 "#include <cerrno>\n"
+                                 "#include <cfloat>\n"
+                                 "#include <climits>\n"
+                                 "#include <cmath>\n"
+                                 "#include <cstdio>\n"
+                                 "#include <cstdlib>\n"
+                                 "#include <cstring>\n"
+                                 "extern \"C\" int check_c_headers() {\n"
+                                 "    assert(INT_MAX > 0);\n"
+                                 "    double lim = DBL_MAX;\n"
+                                 "    errno = 0;\n"
+                                 "    void* p = std::malloc(16UL);\n"
+                                 "    std::free(p);\n"
+                                 "    unsigned long len = std::strlen(\"cc23\");\n"
+                                 "    double r = std::sqrt(16.0);\n"
+                                 "    std::printf(\"%lu\\n\", len);\n"
+                                 "    return (lim > 0.0 && r > 0.0) ? static_cast<int>(len) : 0;\n"
+                                 "}\n";
+
+        compiler::CompileOptions opts;
+        opts.mode = compiler::TargetMode::HostedUserspace;
+        opts.targetTriple = "x86_64-unknown-linux-gnu";
+        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        opts.inputPath = "hosted_c_headers.cpp";
+        opts.noStdLibInc = true;
+        opts.systemIncludeDirs.push_back(stdlibDir.string());
+        const auto res = compiler::CompilerDriver::compileSource(hostedCSrc, opts);
+        COMPILER_EXPECT_TRUE(res.success);
+    }
+
     return 0;
 }

@@ -107,6 +107,7 @@ private:
      * @param isSystem True for angle-bracket includes.
      * @param outPath Resolved filesystem path when found.
      * @param outResolved Canonical path string for pragma once tracking.
+     * @param isIncludeNext True to search only directories after the current file.
      * @return True if the header exists on disk.
      * @satisfies REQ-CPP23-15-01
      */
@@ -115,17 +116,23 @@ private:
         std::string_view headerName,
         bool isSystem,
         std::filesystem::path& outPath,
-        std::string& outResolved) const;
+        std::string& outResolved,
+        bool isIncludeNext = false) const;
 
     /**
-     * @brief Check if a header file exists for __has_include evaluation.
+     * @brief Check if a header file exists for __has_include or __has_include_next.
      * @param currentFile Path of the including file.
      * @param headerName Requested header name inside quotes or angle brackets.
      * @param isSystem True for angle-bracket includes.
+     * @param isIncludeNext True to search only directories after the current file.
      * @return True if the header exists on disk.
      * @satisfies REQ-CPP23-15-01
      */
-    bool hasInclude(std::string_view currentFile, std::string_view headerName, bool isSystem) const;
+    bool hasInclude(
+        std::string_view currentFile,
+        std::string_view headerName,
+        bool isSystem,
+        bool isIncludeNext = false) const;
 
     /**
      * @brief Locate and read an included header file on disk.
@@ -134,6 +141,7 @@ private:
      * @param isSystem True for angle-bracket includes.
      * @param outResolved Canonical path of the resolved header.
      * @param outContent Loaded file contents.
+     * @param isIncludeNext True to search only directories after the current file.
      * @return True when the header was found and read.
      * @satisfies REQ-CPP23-15-01
      */
@@ -142,7 +150,8 @@ private:
         std::string_view headerName,
         bool isSystem,
         std::string& outResolved,
-        std::string& outContent) const;
+        std::string& outContent,
+        bool isIncludeNext = false) const;
 
     /**
      * @brief Evaluate a C++23 __has_cpp_attribute query.

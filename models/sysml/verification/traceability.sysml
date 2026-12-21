@@ -1477,7 +1477,7 @@ package CenturionTraceability {
             subsystem = "Stdlib";
             status = "planned";
             targetPhase = "Phase 9";
-            component = "stdlib/stdarg.h, stdlib/stddef.h, stdlib/stdint.h";
+            component = "stdlib/assert.h, stdlib/errno.h, stdlib/float.h, stdlib/limits.h, stdlib/math.h, stdlib/stdarg.h, stdlib/stddef.h, stdlib/stdint.h, stdlib/stdio.h, stdlib/stdlib.h, stdlib/string.h";
             smtProof = "";
             bmcProof = "verification/bmc/stdlib_detail_bmc.cpp";
             tlaModel = "";

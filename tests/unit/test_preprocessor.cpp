@@ -99,7 +99,16 @@ int main()
                                 "#endif\n"
                                 "long exp_macro = __cpp_lib_expected;\n"
                                 "long opt_macro = __cpp_lib_optional;\n"
-                                "long bit_macro = __cpp_lib_bit_cast;\n";
+                                "long bit_macro = __cpp_lib_bit_cast;\n"
+                                "long inv_macro = __cpp_lib_invoke_r;\n"
+                                "#if defined(__cpp_lib_filesystem) || defined(__cpp_lib_format) || defined(__cpp_lib_print)"
+                                " || defined(__cpp_lib_chrono) || defined(__cpp_lib_atomic_ref) || defined(__cpp_lib_flat_map)"
+                                " || defined(__cpp_lib_barrier) || defined(__cpp_lib_semaphore) || defined(__cpp_lib_ranges_zip)"
+                                " || defined(__cpp_lib_algorithms_as_dispensers)\n"
+                                "int bad_unimpl_macro = 1;\n"
+                                "#else\n"
+                                "int ok_unimpl_macro = 1;\n"
+                                "#endif\n";
 
         const std::string out = pp.preprocess((tmpRoot / "check_has_inc.cpp").string(), src);
         COMPILER_EXPECT_FALSE(diag.hasErrors());
@@ -111,6 +120,9 @@ int main()
         COMPILER_EXPECT_TRUE(out.find("long exp_macro = 202211L;") != std::string::npos);
         COMPILER_EXPECT_TRUE(out.find("long opt_macro = 202110L;") != std::string::npos);
         COMPILER_EXPECT_TRUE(out.find("long bit_macro = 201806L;") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("long inv_macro = 202106L;") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int bad_unimpl_macro = 1;") == std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int ok_unimpl_macro = 1;") != std::string::npos);
     }
 
     {
@@ -171,6 +183,48 @@ int main()
         COMPILER_EXPECT_TRUE(out.find("#error must not trigger") != std::string::npos);
         COMPILER_EXPECT_TRUE(out.find("const char* sn = \"a b c\";") != std::string::npos);
         COMPILER_EXPECT_TRUE(out.find("int var_1 = 0xFF;") != std::string::npos);
+    }
+
+    {
+        // Verify #include_next and __has_include_next chaining across system include directories.
+        std::filesystem::create_directories(tmpRoot / "inc1");
+        std::filesystem::create_directories(tmpRoot / "inc2");
+        {
+            std::ofstream f1(tmpRoot / "inc1" / "chained.h");
+            f1 << "#if defined(__has_include_next) && __has_include_next(<chained.h>)\n"
+               << "#include_next <chained.h>\n"
+               << "int from_inc1 = 1;\n"
+               << "#else\n"
+               << "int bad_inc1 = 1;\n"
+               << "#endif\n";
+            std::ofstream f2(tmpRoot / "inc2" / "chained.h");
+            f2 << "#if __has_include_next(<chained.h>)\n"
+               << "int bad_inc2 = 1;\n"
+               << "#else\n"
+               << "int from_inc2 = 2;\n"
+               << "#endif\n";
+            std::ofstream f3(tmpRoot / "inc1" / "only_once.h");
+            f3 << "#if __has_include_next(<only_once.h>)\n"
+               << "int bad_only_once = 1;\n"
+               << "#else\n"
+               << "int ok_only_once = 1;\n"
+               << "#endif\n";
+        }
+        compiler::DiagnosticsEngine diag;
+        compiler::Preprocessor pp(diag, false);
+        pp.addSystemIncludeDir((tmpRoot / "inc1").string());
+        pp.addSystemIncludeDir((tmpRoot / "inc2").string());
+
+        const std::string src = "#include <chained.h>\n"
+                                "#include <only_once.h>\n";
+        const std::string out = pp.preprocess((tmpRoot / "chain_main.cpp").string(), src);
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+        COMPILER_EXPECT_TRUE(out.find("int from_inc1 = 1;") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int from_inc2 = 2;") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("int ok_only_once = 1;") != std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("bad_inc1") == std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("bad_inc2") == std::string::npos);
+        COMPILER_EXPECT_TRUE(out.find("bad_only_once") == std::string::npos);
     }
 
     std::filesystem::remove_all(tmpRoot);
