@@ -73,7 +73,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ClassModelUnit {
-        doc /* Class hierarchy, inheritance, access-control, and extended type-trait evaluation unit including trivially/nothrow constructible and implicit-lifetime traits. */
+        doc /* Class hierarchy, inheritance, access-control, single-TU ODR enforcement, complete-class context lookup (NSDMIs, default arguments, conditional noexcept), and extended type-trait evaluation unit including trivially/nothrow constructible and implicit-lifetime traits. */
         action checkClass : CheckClassHierarchyAndAccess;
     }
 
