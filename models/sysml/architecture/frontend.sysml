@@ -53,7 +53,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ScopeGraphUnit {
-        doc /* Hierarchical scope graph and name lookup component supporting inherited static, type, and method lookup and qualified using-declaration templates. */
+        doc /* Hierarchical scope graph and name lookup component supporting inherited static, type, and method lookup, chained using-declaration templates, elaborated type specifiers, and class-template hidden-friend ADL. */
         part scopeKinds : ScopeKindValues;
         action lookup : ResolveQualifiedAndAdlLookup;
     }
