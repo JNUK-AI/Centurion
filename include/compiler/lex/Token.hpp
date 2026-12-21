@@ -14,6 +14,7 @@ namespace compiler {
 /**
  * @brief Character or string literal encoding prefix kind.
  * @satisfies REQ-CPP23-5-01
+ * @satisfies REQ-CPP23-5-02
  */
 enum class LiteralEncoding {
     Ordinary, ///< Ordinary narrow literal encoding.
@@ -24,8 +25,22 @@ enum class LiteralEncoding {
 };
 
 /**
+ * @brief Extended C++23 floating-point literal suffix kind.
+ * @satisfies REQ-CPP23-5-02
+ */
+enum class ExtendedFloatSuffix : uint8_t {
+    None, ///< Standard float, double, or long double suffix.
+    Float16, ///< IEEE binary16 f16 or F16 suffix.
+    Float32, ///< IEEE binary32 f32 or F32 suffix.
+    Float64, ///< IEEE binary64 f64 or F64 suffix.
+    Float128, ///< IEEE binary128 f128 or F128 suffix.
+    BFloat16 ///< Brain floating-point bf16 or BF16 suffix.
+};
+
+/**
  * @brief Lexical token kinds for the C++23 compiler front-end.
  * @satisfies REQ-CPP23-5-01
+ * @satisfies REQ-CPP23-5-02
  */
 enum class TokenKind {
     EndOfFile, ///< End of translation unit input.
@@ -171,6 +186,7 @@ enum class TokenKind {
 /**
  * @brief Single lexical token with source location and literal payload.
  * @satisfies REQ-CPP23-5-01
+ * @satisfies REQ-CPP23-5-02
  */
 struct Token {
     TokenKind kind { TokenKind::EndOfFile }; ///< Token kind.
@@ -186,6 +202,7 @@ struct Token {
     LiteralEncoding encoding { LiteralEncoding::Ordinary }; ///< Literal encoding prefix.
     bool isSizeSuffix { false }; ///< True if integer literal has z/Z suffix.
     bool isLongDouble { false }; ///< True if floating-point literal has l/L suffix.
+    ExtendedFloatSuffix extendedFloatSuffix { ExtendedFloatSuffix::None }; ///< Optional C++23 extended float suffix.
     std::string udlSuffix; ///< Optional user-defined literal suffix identifier.
 };
 

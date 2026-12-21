@@ -2,6 +2,7 @@
  * @file test_lexer_parser.cpp
  * @brief TDD unit tests for Lexer, Parser, and ASTVerifier.
  * @verifies REQ-CPP23-5-01
+ * @verifies REQ-CPP23-5-02
  * @verifies REQ-ARCH-AST-01
  */
 
@@ -540,6 +541,112 @@ int main()
         COMPILER_EXPECT_EQ(lexCheck("p2362_umulti.cpp", "char16_t x = u'ab';\n", true), 0);
         COMPILER_EXPECT_EQ(lexCheck("p2362_u16ovf.cpp", "char16_t x = u'\\U0001F525';\n", true), 0);
         COMPILER_EXPECT_EQ(lexCheck("p2362_ok.cpp", "wchar_t w = L'a'; char16_t c16 = u'a'; char32_t c32 = U'\\U0001F525'; int m = 'ab';\n", false), 0);
+    }
+
+    {
+        // Phase 6 (REQ-CPP23-5-02): UAX #31 XID_Start/XID_Continue, \N{...} identifiers, \o{...} escapes, extended float suffixes, UTF char literal types.
+        compiler::SourceManager sm;
+        {
+            compiler::DiagnosticsEngine d;
+            const uint32_t fid = sm.addFile("xid_ok.cpp",
+                "\xCE\xB1 \xCE\xB2_1 \xE5\x8F\x98\xE9\x87\x8F a\\u0300 a\xCC\x80 \\u03B1 \\U000003B2 \\u{03B3} \\N{GREEK SMALL LETTER PI}\n");
+            compiler::Lexer lex(sm, d, fid);
+            auto toks = lex.tokenize();
+            COMPILER_EXPECT_FALSE(d.hasErrors());
+            COMPILER_EXPECT_EQ(toks.size(), 10u); // 9 identifiers + EOF
+            for (size_t i = 0; i < 9; ++i) {
+                COMPILER_EXPECT_TRUE(toks[i].kind == compiler::TokenKind::Identifier);
+            }
+            COMPILER_EXPECT_EQ(toks[5].lexeme, std::string("\xCE\xB1"));
+            COMPILER_EXPECT_EQ(toks[6].lexeme, std::string("\xCE\xB2"));
+            COMPILER_EXPECT_EQ(toks[7].lexeme, std::string("\xCE\xB3"));
+            COMPILER_EXPECT_EQ(toks[8].lexeme, std::string("\xCF\x80"));
+        }
+
+        auto expectLexErr = [&](const char* name, const char* code) {
+            compiler::DiagnosticsEngine d;
+            const uint32_t fid = sm.addFile(name, code);
+            compiler::Lexer lex(sm, d, fid);
+            (void)lex.tokenize();
+            if (!d.hasErrors()) {
+                return false;
+            }
+            return d.diagnostics()[0].id == compiler::DiagnosticId::UnexpectedCharacter;
+        };
+        COMPILER_EXPECT_TRUE(expectLexErr("xid_emoji.cpp", "int \xF0\x9F\x90\xB1 = 1;\n"));
+        COMPILER_EXPECT_TRUE(expectLexErr("xid_euro.cpp", "int \xE2\x82\xAC = 1;\n"));
+        COMPILER_EXPECT_TRUE(expectLexErr("xid_comb_utf8.cpp", "int \xCC\x80"
+                                                               "a = 1;\n"));
+        COMPILER_EXPECT_TRUE(expectLexErr("xid_comb_ucn.cpp", "int \\u0300a = 1;\n"));
+        COMPILER_EXPECT_TRUE(expectLexErr("xid_named_cat.cpp", "int \\N{CAT FACE} = 1;\n"));
+        COMPILER_EXPECT_TRUE(expectLexErr("xid_named_euro.cpp", "int \\N{EURO SIGN} = 1;\n"));
+        COMPILER_EXPECT_TRUE(expectLexErr("xid_named_unterm.cpp", "int \\N{GREEK SMALL LETTER PI\n"));
+
+        {
+            compiler::DiagnosticsEngine d;
+            const uint32_t fid = sm.addFile("delim_esc.cpp",
+                "\"\\o{101}\\x{42}\\u{43}\" \"\\o{141}\\o{142}\" \"\\N{EURO SIGN}\"\n");
+            compiler::Lexer lex(sm, d, fid);
+            auto toks = lex.tokenize();
+            COMPILER_EXPECT_FALSE(d.hasErrors());
+            COMPILER_EXPECT_EQ(toks[0].lexeme, std::string("ABC"));
+            COMPILER_EXPECT_EQ(toks[1].lexeme, std::string("ab"));
+            COMPILER_EXPECT_EQ(toks[2].lexeme, std::string("\xE2\x82\xAC"));
+        }
+        COMPILER_EXPECT_TRUE(expectLexErr("bad_o_empty.cpp", "\"\\o{}\"\n"));
+        COMPILER_EXPECT_TRUE(expectLexErr("bad_o_digit.cpp", "\"\\o{8}\"\n"));
+        COMPILER_EXPECT_TRUE(expectLexErr("bad_o_unterm.cpp", "\"\\o{101\"\n"));
+        COMPILER_EXPECT_TRUE(expectLexErr("bad_x_empty.cpp", "\"\\x{}\"\n"));
+        COMPILER_EXPECT_TRUE(expectLexErr("bad_x_overflow.cpp", "\"\\x{FFFFFFFFF}\"\n"));
+
+        {
+            compiler::DiagnosticsEngine d;
+            const uint32_t fid = sm.addFile("ext_float.cpp",
+                "1.5f16 1.5F16 2.5f32 2.5F32 3.5f64 3.5F64 4.5f128 4.5F128 5.5bf16 5.5BF16 \"hi\"_\\u03B1\n");
+            compiler::Lexer lex(sm, d, fid);
+            auto toks = lex.tokenize();
+            COMPILER_EXPECT_FALSE(d.hasErrors());
+            COMPILER_EXPECT_TRUE(toks[0].extendedFloatSuffix == compiler::ExtendedFloatSuffix::Float16);
+            COMPILER_EXPECT_TRUE(toks[1].extendedFloatSuffix == compiler::ExtendedFloatSuffix::Float16);
+            COMPILER_EXPECT_TRUE(toks[2].extendedFloatSuffix == compiler::ExtendedFloatSuffix::Float32);
+            COMPILER_EXPECT_TRUE(toks[3].extendedFloatSuffix == compiler::ExtendedFloatSuffix::Float32);
+            COMPILER_EXPECT_TRUE(toks[4].extendedFloatSuffix == compiler::ExtendedFloatSuffix::Float64);
+            COMPILER_EXPECT_TRUE(toks[5].extendedFloatSuffix == compiler::ExtendedFloatSuffix::Float64);
+            COMPILER_EXPECT_TRUE(toks[6].extendedFloatSuffix == compiler::ExtendedFloatSuffix::Float128);
+            COMPILER_EXPECT_TRUE(toks[7].extendedFloatSuffix == compiler::ExtendedFloatSuffix::Float128);
+            COMPILER_EXPECT_TRUE(toks[8].extendedFloatSuffix == compiler::ExtendedFloatSuffix::BFloat16);
+            COMPILER_EXPECT_TRUE(toks[9].extendedFloatSuffix == compiler::ExtendedFloatSuffix::BFloat16);
+            for (size_t i = 0; i < 10; ++i) {
+                COMPILER_EXPECT_TRUE(toks[i].kind == compiler::TokenKind::FloatLiteral);
+                COMPILER_EXPECT_TRUE(toks[i].udlSuffix.empty());
+            }
+            COMPILER_EXPECT_EQ(toks[10].udlSuffix, std::string("_\xCE\xB1"));
+        }
+
+        {
+            compiler::DiagnosticsEngine d;
+            const uint32_t fid = sm.addFile("utf_char_types.cpp",
+                "int main() { auto c8 = u8'A'; auto c16 = u'B'; auto c32 = U'C'; auto cw = L'D'; "
+                "auto f16 = 1.5f16; auto f32 = 2.5f32; auto f64 = 3.5f64; auto f128 = 4.5f128; auto bf = 5.5bf16; "
+                "return 0; }\n");
+            compiler::Lexer lex(sm, d, fid);
+            auto toks = lex.tokenize();
+            COMPILER_EXPECT_FALSE(d.hasErrors());
+            compiler::ASTContext ctx;
+            compiler::Parser parser(toks, ctx, d);
+            auto* tu = parser.parseTranslationUnit();
+            COMPILER_EXPECT_TRUE(tu != nullptr);
+            COMPILER_EXPECT_FALSE(d.hasErrors());
+            auto* body = tu->functions[0]->body;
+            auto* v0 = dynamic_cast<compiler::VarDeclStmt*>(body->statements[0]);
+            auto* v1 = dynamic_cast<compiler::VarDeclStmt*>(body->statements[1]);
+            auto* v2 = dynamic_cast<compiler::VarDeclStmt*>(body->statements[2]);
+            auto* v3 = dynamic_cast<compiler::VarDeclStmt*>(body->statements[3]);
+            COMPILER_EXPECT_TRUE(v0 != nullptr && v0->initializer->richType.base == compiler::BaseTypeKind::Char8);
+            COMPILER_EXPECT_TRUE(v1 != nullptr && v1->initializer->richType.base == compiler::BaseTypeKind::Char16);
+            COMPILER_EXPECT_TRUE(v2 != nullptr && v2->initializer->richType.base == compiler::BaseTypeKind::Char32);
+            COMPILER_EXPECT_TRUE(v3 != nullptr && v3->initializer->richType.base == compiler::BaseTypeKind::Wchar);
+        }
     }
 
     return 0;

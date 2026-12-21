@@ -6385,8 +6385,29 @@ Expr* Parser::parsePrimary()
         lit->location = tok.location;
         lit->value = tok.intValue;
         lit->is64Bit = false;
-        lit->isUnsigned = false;
-        lit->richType.base = BaseTypeKind::Int8;
+        // [ISO/IEC 14882:2024 §5.13.3] Map literal encoding prefix to its C++23 character type.
+        switch (tok.encoding) {
+        case LiteralEncoding::Utf8:
+            lit->isUnsigned = true;
+            lit->richType.base = BaseTypeKind::Char8;
+            break;
+        case LiteralEncoding::Utf16:
+            lit->isUnsigned = true;
+            lit->richType.base = BaseTypeKind::Char16;
+            break;
+        case LiteralEncoding::Utf32:
+            lit->isUnsigned = true;
+            lit->richType.base = BaseTypeKind::Char32;
+            break;
+        case LiteralEncoding::Wide:
+            lit->isUnsigned = false;
+            lit->richType.base = BaseTypeKind::Wchar;
+            break;
+        case LiteralEncoding::Ordinary:
+            lit->isUnsigned = false;
+            lit->richType.base = BaseTypeKind::Int8;
+            break;
+        }
         return lit;
     }
 

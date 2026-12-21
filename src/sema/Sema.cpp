@@ -4072,7 +4072,9 @@ bool Sema::analyzeExpr(Expr* expr)
     }
 
     if (auto* lit = dynamic_cast<IntLiteralExpr*>(expr)) {
-        if (lit->richType.base == BaseTypeKind::Int8) {
+        if (lit->richType.base == BaseTypeKind::Int8 || lit->richType.base == BaseTypeKind::Char8
+            || lit->richType.base == BaseTypeKind::Char16 || lit->richType.base == BaseTypeKind::Char32
+            || lit->richType.base == BaseTypeKind::Wchar) {
             lit->inferredType = TypeKind::Int32;
             return true;
         }

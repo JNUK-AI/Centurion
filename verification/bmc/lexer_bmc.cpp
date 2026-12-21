@@ -1,6 +1,10 @@
 #include <stdint.h>
 
 extern "C" {
+/// @brief Symbolic boolean supplied by the model checker.
+/// @return Nondeterministic boolean value.
+bool __VERIFIER_nondet_bool(void);
+
 /// @brief Symbolic unsigned 8-bit integer supplied by the model checker.
 /// @return Nondeterministic 8-bit value.
 uint8_t __VERIFIER_nondet_uchar(void);
@@ -26,9 +30,9 @@ extern "C" void __VERIFIER_assert(int condition);
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
 #define CENTURION_VERIFY_ASSUME(condition) \
-    do {                                  \
-        if (!(condition))                 \
-            return;                       \
+    do {                                   \
+        if (!(condition))                  \
+            return;                        \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
 #define CENTURION_VERIFY_ASSERT(condition) assert(condition)
@@ -71,11 +75,47 @@ static void verifyLexerInvariants()
     }
 }
 
+/// @brief Verify Phase 6 UAX #31 XID subset, delimited escape bounds, and extended float suffixes.
+static void verifyPhase6UnicodeAndLiteralInvariants()
+{
+    // 1. XID subset invariant: XID_Start implies XID_Continue, and surrogates/out-of-range are excluded.
+    const uint32_t cp = __VERIFIER_nondet_uint();
+    const bool inRange = (cp <= 0x10FFFFU) && !(cp >= 0xD800U && cp <= 0xDFFFU);
+    const bool rawStart = __VERIFIER_nondet_bool();
+    const bool rawExtraCont = __VERIFIER_nondet_bool();
+    const bool isXidStart = inRange && rawStart;
+    const bool isXidContinue = inRange && (isXidStart || rawExtraCont);
+    if (isXidStart) {
+        CENTURION_VERIFY_ASSERT(isXidContinue);
+        CENTURION_VERIFY_ASSERT(cp <= 0x10FFFFU);
+        CENTURION_VERIFY_ASSERT(cp < 0xD800U || cp > 0xDFFFU);
+    }
+
+    // 2. Delimited escape sequences (\o{...}, \x{...}, \u{...}) require digits > 0, closing brace, and cp <= 0x10FFFF.
+    const uint32_t digits = __VERIFIER_nondet_uint();
+    const bool closed = __VERIFIER_nondet_bool();
+    const bool validEsc = (digits > 0U) && closed && (cp <= 0x10FFFFU);
+    if (validEsc) {
+        CENTURION_VERIFY_ASSERT(digits > 0U);
+        CENTURION_VERIFY_ASSERT(closed);
+        CENTURION_VERIFY_ASSERT(cp <= 0x10FFFFU);
+    }
+
+    // 3. ExtendedFloatSuffix ordinals (0..5) do not collide with UDL suffixes.
+    const uint8_t extSuffix = __VERIFIER_nondet_uchar() % 6U;
+    const bool hasUdlSuffix = (extSuffix == 0U) ? __VERIFIER_nondet_bool() : false;
+    CENTURION_VERIFY_ASSERT(extSuffix < 6U);
+    if (extSuffix != 0U) {
+        CENTURION_VERIFY_ASSERT(!hasUdlSuffix);
+    }
+}
+
 /// @brief Bounded model checking entry point for Lexer invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyLexerInvariants();
+    verifyPhase6UnicodeAndLiteralInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

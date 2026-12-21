@@ -18,6 +18,7 @@ namespace compiler {
 /**
  * @brief Converts a C++23 source buffer into a token stream.
  * @satisfies REQ-CPP23-5-01
+ * @satisfies REQ-CPP23-5-02
  */
 class Lexer {
 public:
@@ -58,6 +59,7 @@ private:
      * @param loc Start source location.
      * @return Scanned identifier or keyword token.
      * @satisfies REQ-CPP23-5-01
+     * @satisfies REQ-CPP23-5-02
      */
     Token scanIdentifierOrUcn(size_t start, const SourceLocation& loc);
 
@@ -68,6 +70,7 @@ private:
      * @param loc Start source location.
      * @return Scanned numeric literal token.
      * @satisfies REQ-CPP23-5-01
+     * @satisfies REQ-CPP23-5-02
      */
     Token scanNumericLiteral(size_t start, char firstChar, const SourceLocation& loc);
 
@@ -80,6 +83,7 @@ private:
      * @param loc Start source location.
      * @return Scanned character or string literal token.
      * @satisfies REQ-CPP23-5-01
+     * @satisfies REQ-CPP23-5-02
      */
     Token scanStringOrCharLiteral(
         size_t start,
@@ -94,6 +98,7 @@ private:
      * @param outCodepoint Decoded Unicode scalar value when available.
      * @return Decoded UTF-8 byte sequence.
      * @satisfies REQ-CPP23-5-01
+     * @satisfies REQ-CPP23-5-02
      */
     std::string decodeEscapeSequence(const SourceLocation& loc, uint32_t& outCodepoint);
 

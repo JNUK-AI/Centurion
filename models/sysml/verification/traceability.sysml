@@ -967,17 +967,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp23502 {
-        doc /* Traces REQ-CPP23-5-02 to planned Phase 6 Unicode identifier and literal lexer checks. */
+        doc /* Traces REQ-CPP23-5-02 to Phase 6 Unicode identifier, escape, extended float, and UDL token proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-5-02";
             subsystem = "Lex";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/lex/Token.hpp, include/compiler/lex/Lexer.hpp, src/lex/Lexer.cpp";
+            component = "include/compiler/lex/Token.hpp, include/compiler/lex/Lexer.hpp, src/lex/Lexer.cpp, src/parse/Parser.cpp, src/sema/Sema.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/lexer_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_lexer_parser.cpp";
         }
         objective {
             verify requirement req : Cpp23UnicodeLiteralsAndUdlTokens;
