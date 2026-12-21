@@ -529,7 +529,7 @@ namespace {
 
                 currentBlock_ = thenBlock;
                 const uint32_t thenVal = lowerExpr(tern->thenExpr.get());
-                if (hasVal) {
+                if (hasVal && thenVal != 0u) {
                     SSAInstruction st { 0, SSAOpcode::Store, slotKind, 0, { }, { }, { tempSlot, thenVal }, "", 0, 0, false };
                     st.sizeBytes = width;
                     st.isUnsigned = isUnsignedRich(tern->richType);
@@ -540,7 +540,7 @@ namespace {
 
                 currentBlock_ = elseBlock;
                 const uint32_t elseVal = lowerExpr(tern->elseExpr.get());
-                if (hasVal) {
+                if (hasVal && elseVal != 0u) {
                     SSAInstruction st { 0, SSAOpcode::Store, slotKind, 0, { }, { }, { tempSlot, elseVal }, "", 0, 0, false };
                     st.sizeBytes = width;
                     st.isUnsigned = isUnsignedRich(tern->richType);

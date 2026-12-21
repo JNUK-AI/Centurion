@@ -3951,7 +3951,14 @@ bool Parser::parseQualifiedName(
         return false;
     }
 
-    std::string segName = advance().lexeme;
+    std::string segName;
+    if (check(TokenKind::Identifier) && current().lexeme == "operator") {
+        if (!parseOperatorName(segName)) {
+            return false;
+        }
+    } else {
+        segName = advance().lexeme;
+    }
     std::vector<Type> segArgs;
     bool segHasArgs = false;
 
@@ -4205,10 +4212,23 @@ bool Parser::looksLikeDeclaration()
         || check(TokenKind::KwChar32) || check(TokenKind::KwWchar) || check(TokenKind::KwSigned)
         || check(TokenKind::KwUnsigned) || check(TokenKind::KwBool) || check(TokenKind::KwFloat)
         || check(TokenKind::KwDouble)) {
-        // Distinguish functional cast expression `int(2.5);` from declaration `int (*fp)(int);` / `int x;`.
+        // Distinguish functional cast expression `int(2.5);` from declaration `int (*fp)(int);` / `int (C::*fp)(int);` / `int x;`.
         if (peekToken(1).kind == TokenKind::LParen && peekToken(2).kind != TokenKind::Star
             && peekToken(2).kind != TokenKind::Amp && peekToken(2).kind != TokenKind::AmpAmp) {
-            return false;
+            size_t look = 2;
+            if (peekToken(look).kind == TokenKind::ColonColon) {
+                ++look;
+            }
+            bool isPmf = false;
+            while (peekToken(look).kind == TokenKind::Identifier
+                && peekToken(look + 1).kind == TokenKind::ColonColon) {
+                look += 2;
+                if (peekToken(look).kind == TokenKind::Star) {
+                    isPmf = true;
+                    break;
+                }
+            }
+            return isPmf;
         }
         return true;
     }
@@ -5563,7 +5583,7 @@ Expr* Parser::parseTernary()
         if (thenExpr == nullptr || !expect(TokenKind::Colon, ":")) {
             return nullptr;
         }
-        Expr* elseExpr = parseTernary();
+        Expr* elseExpr = parseAssignment();
         if (elseExpr == nullptr) {
             return nullptr;
         }

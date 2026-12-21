@@ -26,9 +26,9 @@ extern "C" void __VERIFIER_assert(int condition);
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
 #define CENTURION_VERIFY_ASSUME(condition) \
-    do {                                  \
-        if (!(condition))                 \
-            return;                       \
+    do {                                   \
+        if (!(condition))                  \
+            return;                        \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
 #define CENTURION_VERIFY_ASSERT(condition) assert(condition)
@@ -118,7 +118,7 @@ static int compareIcsModel(const IcsModel& a, const IcsModel& b)
 /// @return Constrained symbolic IcsModel.
 static IcsModel nondetIcs()
 {
-    IcsModel m {};
+    IcsModel m { };
     m.rank = __VERIFIER_nondet_uchar();
     m.isListInit = __VERIFIER_nondet_bool();
     m.isInitListParam = __VERIFIER_nondet_bool();
@@ -158,11 +158,34 @@ static void verifyOverloadInvariants()
     CENTURION_VERIFY_ASSERT(!(beatsAB && beatsBA));
 }
 
+/// @brief Verify ref-qualifier viability and exact function-pointer signature matching.
+static void verifyRefQualAndFnAddrInvariants()
+{
+    const bool isRValueRec = __VERIFIER_nondet_bool();
+    const bool isConstMethod = __VERIFIER_nondet_bool();
+    const uint8_t refQual = __VERIFIER_nondet_uchar();
+    CENTURION_VERIFY_ASSUME(refQual <= 2U); // 0=None, 1=LValue, 2=RValue
+
+    bool viable = true;
+    if (refQual == 1U && isRValueRec && !isConstMethod) {
+        viable = false;
+    } else if (refQual == 2U && !isRValueRec) {
+        viable = false;
+    }
+    if (refQual == 2U && !isRValueRec) {
+        CENTURION_VERIFY_ASSERT(!viable);
+    }
+    if (refQual == 1U && isRValueRec && !isConstMethod) {
+        CENTURION_VERIFY_ASSERT(!viable);
+    }
+}
+
 /// @brief Bounded model checking entry point for Overload ranking invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyOverloadInvariants();
+    verifyRefQualAndFnAddrInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

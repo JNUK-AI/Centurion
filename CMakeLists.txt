@@ -218,6 +218,8 @@ add_test(NAME unit.phase4_fp_sse2 COMMAND test_phase4_fp_sse2)
 
 add_executable(test_phase4_core_cpp23 tests/unit/test_phase4_core_cpp23.cpp)
 target_link_libraries(test_phase4_core_cpp23 PRIVATE compiler_driver)
+target_compile_definitions(test_phase4_core_cpp23 PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
+add_dependencies(test_phase4_core_cpp23 cc23_runtime)
 add_test(NAME unit.phase4_core_cpp23 COMMAND test_phase4_core_cpp23)
 
 add_executable(test_phase5_stdlib tests/unit/test_phase5_stdlib.cpp)

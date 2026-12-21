@@ -422,5 +422,159 @@ int main() {
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "variadic_pack_e2e"), 51);
     }
 
+    // 9. [REQ-CPP23-7.2-01] Value categories, guaranteed copy elision, static/generic lambdas,
+    // over-aligned new/delete, destroying delete, pointer-to-member-fn, conditional throw/lvalue,
+    // and requires-expressions.
+    {
+        auto compileWithStdlib = [&](const std::string& src) {
+            compiler::CompileOptions opts;
+            opts.mode = compiler::TargetMode::HostedUserspace;
+            opts.targetTriple = "x86_64-unknown-linux-gnu";
+            opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+#ifdef COMPILER_TEST_STDLIB_DIR
+            opts.includeDirs.push_back(COMPILER_TEST_STDLIB_DIR);
+#endif
+            return compiler::CompilerDriver::compileSource(src, opts);
+        };
+
+        // 9a. Value categories (lvalue, const&, xvalue, prvalue) & guaranteed copy elision.
+        const std::string vcSrc = R"(
+int pick(int&) { return 1; }
+int pick(const int&) { return 2; }
+int pick(int&&) { return 3; }
+int make_prval() { return 5; }
+int&& make_xval(int& x) { return static_cast<int&&>(x); }
+struct NonMovable {
+    int v;
+    NonMovable(int x) : v(x) {}
+    NonMovable(const NonMovable&) = delete;
+    NonMovable(NonMovable&&) = delete;
+};
+NonMovable make_nm(int x) { return NonMovable(x); }
+int main() {
+    int a = 10;
+    const int ca = 20;
+    if (pick(a) != 1 || pick(ca) != 2 || pick(make_prval()) != 3 || pick(make_xval(a)) != 3) {
+        return 1;
+    }
+    NonMovable nm = make_nm(42);
+    return (nm.v == 42) ? 0 : 2;
+}
+)";
+        const auto vcRes = compileWithStdlib(vcSrc);
+        COMPILER_EXPECT_TRUE(vcRes.success);
+        COMPILER_EXPECT_EQ(runElf(vcRes.elfBytes, "value_cat_elision"), 0);
+
+        // 9b. static operator() on struct & lambda, generic & templated lambdas.
+        const std::string lamSrc = R"(
+struct Adder {
+    static int operator()(int a, int b) { return a + b; }
+};
+int main() {
+    Adder add;
+    auto staticLam = [](int x, int y) static { return x * y; };
+    int (*fp)(int, int) = &Adder::operator();
+    if (add(3, 4) != 7 || fp(5, 6) != 11 || staticLam(2, 9) != 18) {
+        return 1;
+    }
+    auto gen = [](auto x, auto y) { return x + y; };
+    auto templ = []<typename T>(T a, T b) { return a * b; };
+    if (gen(3, 4) != 7 || templ(5, 6) != 30) {
+        return 2;
+    }
+    return 0;
+}
+)";
+        const auto lamRes = compileWithStdlib(lamSrc);
+        COMPILER_EXPECT_TRUE(lamRes.success);
+        COMPILER_EXPECT_EQ(runElf(lamRes.elfBytes, "static_generic_lambda"), 0);
+
+        // 9c. Over-aligned new/delete and destroying operator delete.
+        const std::string alignedSrc = R"(
+#include <new>
+int destroyed_tag = 0;
+struct alignas(64) Aligned64 {
+    int x;
+    Aligned64(int v) : x(v) {}
+};
+struct Dyn {
+    int tag;
+    Dyn(int t) : tag(t) {}
+    void operator delete(Dyn* p, std::destroying_delete_t) {
+        destroyed_tag = p->tag;
+        ::operator delete(static_cast<void*>(p));
+    }
+};
+int main() {
+    Aligned64* p = new Aligned64(19);
+    unsigned long addr = reinterpret_cast<unsigned long>(p);
+    int val = p->x;
+    delete p;
+    if (val != 19 || (addr % 64UL) != 0UL) {
+        return 1;
+    }
+    Dyn* d = new Dyn(77);
+    delete d;
+    return (destroyed_tag == 77) ? 0 : 2;
+}
+)";
+        const auto alRes = compileWithStdlib(alignedSrc);
+        COMPILER_EXPECT_TRUE(alRes.success);
+        COMPILER_EXPECT_EQ(runElf(alRes.elfBytes, "aligned_destroying_new"), 0);
+
+        // 9d. Pointer-to-member-function and conditional throw/lvalue/void.
+        const std::string pmfTernSrc = R"(
+struct Calc {
+    int base;
+    int add(int x) const { return base + x; }
+    int mul(int x) const { return base * x; }
+};
+int main() {
+    Calc c{10};
+    int (Calc::*fn)(int) const = &Calc::add;
+    int r1 = (c.*fn)(5);
+    fn = &Calc::mul;
+    Calc* cp = &c;
+    int r2 = (cp->*fn)(3);
+    if (r1 != 15 || r2 != 30) {
+        return 1;
+    }
+    int a = 1;
+    int b = 2;
+    bool cond = true;
+    (cond ? a : b) = 99;
+    int x = cond ? 10 : throw 1;
+    cond ? (void)(b = 5) : (void)(b = 6);
+    return (a == 99 && b == 5 && x == 10) ? 0 : 2;
+}
+)";
+        const auto pmfRes = compileWithStdlib(pmfTernSrc);
+        COMPILER_EXPECT_TRUE(pmfRes.success);
+        COMPILER_EXPECT_EQ(runElf(pmfRes.elfBytes, "pmf_ternary"), 0);
+
+        // 9e. Requires-expression (type, compound noexcept->concept, nested requires).
+        const std::string reqSrc = R"(
+template <typename T>
+concept SameAsT = true;
+template <typename T>
+concept HasValueAndAdd = requires(T a, T b) {
+    typename T::value_type;
+    { a + b } noexcept -> SameAsT;
+    requires sizeof(T) >= 4;
+};
+struct Num {
+    using value_type = int;
+    int v;
+    Num operator+(Num o) const noexcept { return {v + o.v}; }
+};
+static_assert(HasValueAndAdd<Num>);
+static_assert(!HasValueAndAdd<int>);
+int main() { return 0; }
+)";
+        const auto reqRes = compileWithStdlib(reqSrc);
+        COMPILER_EXPECT_TRUE(reqRes.success);
+        COMPILER_EXPECT_EQ(runElf(reqRes.elfBytes, "requires_expr"), 0);
+    }
+
     return 0;
 }

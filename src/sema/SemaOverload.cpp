@@ -827,6 +827,13 @@ const OverloadCandidate* Sema::resolveOverloadCandidates(
         if (!isConstObject && a.isMemberMethod && b.isMemberMethod && a.isConstMethod != b.isConstMethod) {
             return !a.isConstMethod;
         }
+        // Tie-breaker 5: [ISO/IEC 14882:2024 §12.2.4.3] Rvalue ref-qualified method beats lvalue ref-qualified on rvalue receiver.
+        if (a.isMemberMethod && b.isMemberMethod && a.decl != nullptr && b.decl != nullptr
+            && a.decl->refQualifier != b.decl->refQualifier) {
+            if (a.decl->refQualifier == RefQualifier::RValue && b.decl->refQualifier == RefQualifier::LValue) {
+                return true;
+            }
+        }
         return false;
     };
 
@@ -1023,6 +1030,9 @@ bool Sema::applyDefaultArgsAndConversions(CallExpr* call, const OverloadCandidat
             }
         }
         if (ics.rank != ConversionRank::UserDefined || ics.userConvDecl == nullptr) {
+            if ((i + paramOffset) < decl->params.size() && call->args[i] != nullptr) {
+                resolveOverloadedFunctionAddress(call->args[i], decl->params[i + paramOffset].richType);
+            }
             continue;
         }
         if (ics.isUserConvCtor && (i + paramOffset) < decl->params.size()) {

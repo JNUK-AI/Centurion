@@ -113,6 +113,132 @@ void operator delete[](void* ptr, unsigned long size) noexcept
     }
 }
 
+namespace std {
+
+/**
+ * @brief Strongly-typed alignment value tag for over-aligned allocation hooks.
+ * @satisfies REQ-ITAN-3.1-01
+ * @satisfies REQ-CPP23-7.2-01
+ */
+enum class align_val_t : unsigned long { };
+
+} // namespace std
+
+/**
+ * @brief Allocate dynamic storage with alignment greater than 16 bytes.
+ * @param size Requested allocation size in bytes.
+ * @param al Requested power-of-two byte alignment.
+ * @return Non-null aligned pointer to allocated storage.
+ */
+static void* allocateAligned(unsigned long size, std::align_val_t al)
+{
+    unsigned long align = static_cast<unsigned long>(al);
+    if (align < 16UL) {
+        align = 16UL;
+    }
+    const unsigned long req = size == 0UL ? 1UL : size;
+    const unsigned long total = req + align + sizeof(void*);
+    void* raw = ::malloc(total);
+    if (raw == nullptr) {
+        ::abort();
+    }
+    const unsigned long baseAddr = reinterpret_cast<unsigned long>(raw) + sizeof(void*);
+    const unsigned long mask = align - 1UL;
+    const unsigned long alignedAddr = (baseAddr + mask) & ~mask;
+    void** slot = reinterpret_cast<void**>(alignedAddr - sizeof(void*));
+    *slot = raw;
+    return reinterpret_cast<void*>(alignedAddr);
+}
+
+/**
+ * @brief Release dynamic storage returned by allocateAligned.
+ * @param ptr Aligned pointer returned by allocateAligned, or nullptr.
+ */
+static void freeAligned(void* ptr) noexcept
+{
+    if (ptr == nullptr) {
+        return;
+    }
+    void** slot = reinterpret_cast<void**>(reinterpret_cast<unsigned long>(ptr) - sizeof(void*));
+    ::free(*slot);
+}
+
+/**
+ * @brief Allocate over-aligned dynamic storage for scalar new expressions.
+ * @param size Requested allocation size in bytes.
+ * @param al Requested byte alignment.
+ * @return Non-null aligned pointer.
+ * @satisfies REQ-CPP23-7.2-01
+ */
+void* operator new(unsigned long size, std::align_val_t al)
+{
+    return allocateAligned(size, al);
+}
+
+/**
+ * @brief Allocate over-aligned dynamic storage for array new[] expressions.
+ * @param size Requested allocation size in bytes.
+ * @param al Requested byte alignment.
+ * @return Non-null aligned pointer.
+ * @satisfies REQ-CPP23-7.2-01
+ */
+void* operator new[](unsigned long size, std::align_val_t al)
+{
+    return allocateAligned(size, al);
+}
+
+/**
+ * @brief Release over-aligned dynamic storage for scalar delete expressions.
+ * @param ptr Aligned pointer, or nullptr.
+ * @param al Original byte alignment (unused).
+ * @satisfies REQ-CPP23-7.2-01
+ */
+void operator delete(void* ptr, std::align_val_t al) noexcept
+{
+    (void)al;
+    freeAligned(ptr);
+}
+
+/**
+ * @brief Release over-aligned dynamic storage for array delete[] expressions.
+ * @param ptr Aligned pointer, or nullptr.
+ * @param al Original byte alignment (unused).
+ * @satisfies REQ-CPP23-7.2-01
+ */
+void operator delete[](void* ptr, std::align_val_t al) noexcept
+{
+    (void)al;
+    freeAligned(ptr);
+}
+
+/**
+ * @brief Sized release hook for over-aligned scalar delete expressions.
+ * @param ptr Aligned pointer, or nullptr.
+ * @param size Original allocation size (unused).
+ * @param al Original byte alignment (unused).
+ * @satisfies REQ-CPP23-7.2-01
+ */
+void operator delete(void* ptr, unsigned long size, std::align_val_t al) noexcept
+{
+    (void)size;
+    (void)al;
+    freeAligned(ptr);
+}
+
+/**
+ * @brief Sized release hook for over-aligned array delete[] expressions.
+ * @param ptr Aligned pointer, or nullptr.
+ * @param size Original allocation size (unused).
+ * @param al Original byte alignment (unused).
+ * @satisfies REQ-CPP23-7.2-01
+ */
+void operator delete[](void* ptr, unsigned long size, std::align_val_t al) noexcept
+{
+    (void)size;
+    (void)al;
+    freeAligned(ptr);
+}
+
 /**
  * @brief Trap calls to pure virtual functions per Itanium C++ ABI.
  */

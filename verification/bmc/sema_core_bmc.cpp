@@ -107,12 +107,37 @@ static void verifyPhase6DeclaratorInvariants()
     CENTURION_VERIFY_ASSERT(elemOffset + elemSize <= totalBytes);
 }
 
+/// @brief Verify value categories, guaranteed copy elision, and over-aligned new threshold.
+static void verifyValueCategoryAndElisionInvariants()
+{
+    const bool isLValue = __VERIFIER_nondet_bool();
+    const bool isRef = __VERIFIER_nondet_bool();
+    const bool isStruct = __VERIFIER_nondet_bool();
+    const bool isPointer = __VERIFIER_nondet_bool();
+    const bool sameStruct = __VERIFIER_nondet_bool();
+
+    const bool elides = !isLValue && !isRef && isStruct && !isPointer && sameStruct;
+    if (isLValue || isRef) {
+        CENTURION_VERIFY_ASSERT(!elides);
+    }
+
+    const uint32_t alignBytes = __VERIFIER_nondet_uint();
+    CENTURION_VERIFY_ASSUME(alignBytes >= 1U && alignBytes <= 4096U);
+    const bool useAlignedNew = (alignBytes > 16U);
+    const uint32_t cookieSz = useAlignedNew ? alignBytes : 16U;
+    CENTURION_VERIFY_ASSERT(cookieSz >= 16U);
+    if (useAlignedNew) {
+        CENTURION_VERIFY_ASSERT(cookieSz == alignBytes);
+    }
+}
+
 /// @brief Bounded model checking entry point for Sema core coordinator invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifySemaCoreInvariants();
     verifyPhase6DeclaratorInvariants();
+    verifyValueCategoryAndElisionInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

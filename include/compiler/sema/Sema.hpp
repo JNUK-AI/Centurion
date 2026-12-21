@@ -324,6 +324,14 @@ private:
     void declareImplicitSpecialMembers(StructDecl* sd);
 
     /**
+     * @brief Select a matching overload for a function-address expression.
+     * @param expr Candidate expression naming an overloaded function.
+     * @param targetType Target function or function-pointer type.
+     * @satisfies REQ-CPP23-12-01
+     */
+    void resolveOverloadedFunctionAddress(Expr* expr, const Type& targetType);
+
+    /**
      * @brief Compute inheritance hop distance between derivedStruct and baseStruct.
      * @param derivedStruct Qualified name of derived class or struct.
      * @param baseStruct Qualified name of candidate base class or struct.

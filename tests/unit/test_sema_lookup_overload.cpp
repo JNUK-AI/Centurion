@@ -748,5 +748,120 @@ int main() {
                 .success);
     }
 
+    // Phase 7 (REQ-CPP23-12-01): Rewritten/reversed operators, ref-to-array, contextual bool,
+    // ref-qualified member overloads, overloaded function address selection, and UDL resolution.
+    {
+        // 1. Rewritten and reversed == and <=> candidates.
+        const std::string rwSrc = R"(
+#include <compare>
+struct Num {
+    int v;
+    bool operator==(int rhs) const { return v == rhs; }
+    std::strong_ordering operator<=>(int rhs) const {
+        if (v < rhs) return std::strong_ordering::less;
+        if (v > rhs) return std::strong_ordering::greater;
+        return std::strong_ordering::equal;
+    }
+};
+int main() {
+    Num n{10};
+    if (!(n == 10)) return 1;
+    if (!(10 == n)) return 2;
+    if (!(n != 5)) return 3;
+    if (!(5 != n)) return 4;
+    if (!(n > 5)) return 5;
+    if (!(5 < n)) return 6;
+    if (!(15 > n)) return 7;
+    if (!(n <= 10 && 10 >= n)) return 8;
+    return 0;
+}
+)";
+        const auto rwRes = compileHosted(rwSrc);
+        COMPILER_EXPECT_TRUE(rwRes.success);
+        COMPILER_EXPECT_EQ(runElf(rwRes.elfBytes, "rewritten_ops"), 0);
+
+        // 2. Reference-to-array overload ranking and contextual explicit operator bool().
+        const std::string arrBoolSrc = R"(
+int pick_arr(int (&)[4]) { return 1; }
+int pick_arr(int*) { return 2; }
+struct Flag {
+    bool ok;
+    explicit operator bool() const { return ok; }
+};
+int main() {
+    int a[4] = {1, 2, 3, 4};
+    int* p = a;
+    if (pick_arr(a) != 1 || pick_arr(p) != 2) return 1;
+    Flag t{true};
+    Flag f{false};
+    int r = 0;
+    if (t) r += 1;
+    if (!f) r += 2;
+    if (t && !f) r += 4;
+    r += (t ? 8 : 0);
+    return (r == 15) ? 0 : 2;
+}
+)";
+        const auto abRes = compileHosted(arrBoolSrc);
+        COMPILER_EXPECT_TRUE(abRes.success);
+        COMPILER_EXPECT_EQ(runElf(abRes.elfBytes, "arr_rank_bool"), 0);
+
+        // 3. Ref-qualified member overloads (&, const&, &&, const&&).
+        const std::string refQualSrc = R"(
+struct Obj {
+    int get() & { return 1; }
+    int get() const& { return 2; }
+    int get() && { return 3; }
+    int get() const&& { return 4; }
+};
+const Obj make_const_obj() { return Obj{}; }
+int main() {
+    Obj o;
+    const Obj co{};
+    int r1 = o.get();
+    int r2 = co.get();
+    int r3 = Obj{}.get();
+    int r4 = make_const_obj().get();
+    return (r1 == 1 && r2 == 2 && r3 == 3 && r4 == 4) ? 0 : (r1 * 1000 + r2 * 100 + r3 * 10 + r4);
+}
+)";
+        const auto rqRes = compileHosted(refQualSrc);
+        COMPILER_EXPECT_TRUE(rqRes.success);
+        COMPILER_EXPECT_EQ(runElf(rqRes.elfBytes, "ref_qual_overloads"), 0);
+
+        // 4. Overloaded function address selection (init, assignment, argument).
+        const std::string fnAddrSrc = R"(
+int ov(int x) { return x + 1; }
+int ov(double x) { return static_cast<int>(x) + 10; }
+int call_with_fn(int (*fp)(int), int v) { return fp(v); }
+int main() {
+    int (*f1)(int) = &ov;
+    int (*f2)(double) = ov;
+    int r1 = f1(5);
+    int r2 = f2(5.0);
+    int r3 = call_with_fn(ov, 6);
+    if (r1 != 6 || r2 != 15 || r3 != 7) return 1;
+    return 0;
+}
+)";
+        const auto faRes = compileHosted(fnAddrSrc);
+        COMPILER_EXPECT_TRUE(faRes.success);
+        COMPILER_EXPECT_EQ(runElf(faRes.elfBytes, "overloaded_fn_addr"), 0);
+
+        // 5. UDL operator resolution (integer, floating-point, string).
+        const std::string udlSrc = R"(
+constexpr unsigned long long operator""_k(unsigned long long v) { return v * 1000ULL; }
+constexpr unsigned long operator""_len(const char*, unsigned long n) { return n; }
+int main() {
+    auto a = 3_k;
+    auto b = "hello"_len;
+    return (a == 3000ULL && b == 5UL) ? 0 : 1;
+}
+)";
+        const auto udlRes = compileHosted(udlSrc);
+        COMPILER_EXPECT_TRUE(udlRes.success);
+        COMPILER_EXPECT_EQ(runElf(udlRes.elfBytes, "udl_resolution"), 0);
+    }
+
     return 0;
 }

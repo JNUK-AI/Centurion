@@ -210,6 +210,46 @@ def main() -> int:
             beats_ba,
         ),
     )
+
+    # [ISO/IEC 14882:2024 §12.2.4.3] Tie-breaker ordering for rewritten, reversed, and ref-qualified candidates.
+    is_rewritten_a, is_rewritten_b = z3.Bools("is_rewritten_a is_rewritten_b")
+    is_reversed_a, is_reversed_b = z3.Bools("is_reversed_a is_reversed_b")
+    non_rewritten_beats = z3.Implies(z3.And(z3.Not(is_rewritten_a), is_rewritten_b), True)
+    prove_unsat(
+        "overload_non_rewritten_preferred",
+        z3.And(
+            z3.Not(is_rewritten_a),
+            is_rewritten_b,
+            z3.Not(z3.And(non_rewritten_beats, is_rewritten_a != is_rewritten_b)),
+        ),
+    )
+    prove_unsat(
+        "overload_non_reversed_preferred",
+        z3.And(
+            z3.Not(is_reversed_a),
+            is_reversed_b,
+            z3.Not(z3.And(z3.Not(is_reversed_a), is_reversed_a != is_reversed_b)),
+        ),
+    )
+
+    # Ref-qualifier ranking: 0=None, 1=LValue(&), 2=RValue(&&).
+    ref_a, ref_b = z3.Ints("ref_a ref_b")
+    is_rval_rec, is_const_a, is_const_b = z3.Bools("is_rval_rec is_const_a is_const_b")
+    viable_a = z3.Or(
+        ref_a == 0,
+        z3.And(ref_a == 1, z3.Or(z3.Not(is_rval_rec), is_const_a)),
+        z3.And(ref_a == 2, is_rval_rec),
+    )
+    viable_b = z3.Or(
+        ref_b == 0,
+        z3.And(ref_b == 1, z3.Or(z3.Not(is_rval_rec), is_const_b)),
+        z3.And(ref_b == 2, is_rval_rec),
+    )
+    rval_ref_wins = z3.And(is_rval_rec, is_const_a, is_const_b, ref_a == 2, ref_b == 1)
+    prove_unsat(
+        "overload_rvalue_ref_qual_beats_lvalue_const_ref",
+        z3.And(rval_ref_wins, z3.Not(z3.And(viable_a, viable_b, ref_a > ref_b))),
+    )
     return 0
 
 

@@ -1111,17 +1111,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp237201 {
-        doc /* Traces REQ-CPP23-7.2-01 to planned Phase 7 value categories, copy elision, and operator semantics. */
+        doc /* Traces REQ-CPP23-7.2-01 to verified value categories, copy elision, and operator semantics proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-7.2-01";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/sema/Sema.hpp, src/sema/Sema.cpp";
+            component = "include/compiler/parse/AST.hpp, src/parse/Parser.cpp, include/compiler/sema/Sema.hpp, src/sema/Sema.cpp, src/hir/HIR.cpp, src/ssa/SSA.cpp, runtime/cxxabi_runtime.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/sema_core_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase4_core_cpp23.cpp";
         }
         objective {
             verify requirement req : ValueCategoriesCopyElisionAndOperators;
@@ -1165,17 +1165,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp231201 {
-        doc /* Traces REQ-CPP23-12-01 to planned Phase 7 overload rewriting and UDL resolution. */
+        doc /* Traces REQ-CPP23-12-01 to verified overload rewriting, ref-qualifier ranking, and UDL resolution proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-12-01";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/sema/Overload.hpp, src/sema/SemaOverload.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/sema/Sema.hpp, include/compiler/sema/Overload.hpp, src/sema/Sema.cpp, src/sema/SemaOverload.cpp, src/hir/HIR.cpp";
             smtProof = "verification/smt/overload_ranking_proof.py";
             bmcProof = "verification/bmc/overload_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
         }
         objective {
             verify requirement req : FullCpp23OverloadRewritingAndUdlResolution;

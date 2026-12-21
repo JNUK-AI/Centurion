@@ -17,6 +17,8 @@
 
 namespace compiler {
 
+struct FunctionDecl;
+
 /**
  * @brief Function linkage specification.
  * @satisfies REQ-CPP23-7-01
@@ -197,6 +199,7 @@ struct StringLiteralExpr : Expr {
  */
 struct DeclRefExpr : Expr {
     std::string name; ///< Referenced identifier text.
+    FunctionDecl* resolvedFuncDecl { nullptr }; ///< Selected overload for function address selection.
 };
 
 /**
@@ -213,6 +216,7 @@ struct QualifiedRefExpr : Expr {
     std::string resolvedQualifiedName; ///< Resolved canonical symbol or constant name.
     bool isConceptId { false }; ///< True when expression evaluates a concept specialization.
     bool conceptValue { false }; ///< Evaluated boolean result of a concept-id expression.
+    FunctionDecl* resolvedFuncDecl { nullptr }; ///< Selected overload for function address selection.
 };
 
 /**
