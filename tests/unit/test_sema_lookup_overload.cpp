@@ -502,5 +502,101 @@ int main() {
         COMPILER_EXPECT_EQ(runElf(resMemUsing.elfBytes, "member_using"), 100);
     }
 
+    // Phase 6 (G5-007, G5-018, G5-046): Inherited statics/aliases/methods, member using access, using-decl templates, default-arg merge.
+    {
+        const std::string inhStaticSrc = R"(
+template <typename T, T v>
+struct ic {
+    static constexpr T value = v;
+    using value_type = T;
+};
+template <bool B>
+struct bc : ic<bool, B> { };
+struct tt : bc<true> { };
+template <typename A, typename B>
+struct same : bc<false> { };
+template <typename A>
+struct same<A, A> : tt { };
+
+struct Base {
+    static constexpr int K = 11;
+    static int add(int a, int b) { return a + b; }
+    static int get() { return 5; }
+};
+struct Derived : Base {
+    int f() { return K + get(); }
+};
+
+struct ProtBase {
+protected:
+    int x = 5;
+    static constexpr int PK = 10;
+    int foo(int a) { return a + 1; }
+};
+struct PubDerived : ProtBase {
+    using ProtBase::x;
+    using ProtBase::PK;
+    using ProtBase::foo;
+    int foo(double d) { return static_cast<int>(d); }
+};
+
+static_assert(same<int, int>::value);
+static_assert(!same<int, long>::value);
+
+int main() {
+    same<int, int>::value_type ok = same<int, int>::value;
+    Derived d;
+    PubDerived pd;
+    int r1 = ok ? 1 : 0;
+    int r2 = Derived::add(3, 4);
+    int r3 = d.f();
+    int r4 = pd.x + PubDerived::PK + pd.foo(2);
+    // 1 + 7 + 16 + 18 = 42.
+    return r1 + r2 + r3 + r4;
+}
+)";
+        const auto resInh = compileHosted(inhStaticSrc);
+        COMPILER_EXPECT_TRUE(resInh.success);
+        COMPILER_EXPECT_EQ(runElf(resInh.elfBytes, "inherited_static_lookup"), 42);
+
+        const std::string usingTmplSrc = R"(
+namespace detail {
+    template <typename T, typename U>
+    struct same { static constexpr bool value = false; };
+    template <typename T>
+    struct same<T, T> { static constexpr bool value = true; };
+    template <typename T, typename U>
+    inline constexpr bool same_v = same<T, U>::value;
+    template <typename T>
+    T id_fn(T v) { return v; }
+}
+namespace myns {
+    using detail::same;
+    using detail::same_v;
+    using detail::id_fn;
+}
+static_assert(myns::same<int, int>::value);
+static_assert(myns::same_v<int, int>);
+int main() {
+    return myns::id_fn<int>(7) + (myns::same_v<int, int> ? 3 : 0);
+}
+)";
+        const auto resUsingTmpl = compileHosted(usingTmplSrc);
+        COMPILER_EXPECT_TRUE(resUsingTmpl.success);
+        COMPILER_EXPECT_EQ(runElf(resUsingTmpl.elfBytes, "using_decl_templates"), 10);
+
+        const std::string defaultMergeSrc = R"(
+constexpr long foo(int x, int base = 10);
+constexpr int bar(int x) { return static_cast<int>(foo(x)); }
+constexpr long foo(int x, int base) { return x + base; }
+int main() {
+    return bar(5);
+}
+)";
+        const auto resDefMerge = compileHosted(defaultMergeSrc);
+        COMPILER_EXPECT_TRUE(resDefMerge.success);
+        COMPILER_EXPECT_EQ(runElf(resDefMerge.elfBytes, "default_arg_merge"), 15);
+    }
+
     return 0;
 }

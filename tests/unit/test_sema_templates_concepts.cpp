@@ -877,5 +877,42 @@ int main() {
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "group8_regressions"), 66);
     }
 
+    // Group 9 (G5-035 + ISO §13.7.6): Self-qualified nested types in explicit and partial specializations with primary defaults.
+    {
+        const std::string explSelfQualSrc = R"(
+template <typename T>
+struct Vec { using ref = T&; };
+template <>
+struct Vec<bool> {
+    using ref = bool;
+    Vec<bool>::ref get() { return true; }
+};
+int main() {
+    Vec<bool> v;
+    return v.get() ? 19 : 0;
+}
+)";
+        const auto resExpl = compileHosted(explSelfQualSrc);
+        COMPILER_EXPECT_TRUE(resExpl.success);
+        COMPILER_EXPECT_EQ(runElf(resExpl.elfBytes, "expl_self_qual"), 19);
+
+        const std::string partSelfQualSrc = R"(
+template <typename T, typename A = int>
+struct Vec { using ref = T&; };
+template <typename A>
+struct Vec<bool, A> {
+    using ref = bool;
+    Vec<bool, A>::ref get() { return true; }
+};
+int main() {
+    Vec<bool> v;
+    return v.get() ? 23 : 0;
+}
+)";
+        const auto resPart = compileHosted(partSelfQualSrc);
+        COMPILER_EXPECT_TRUE(resPart.success);
+        COMPILER_EXPECT_EQ(runElf(resPart.elfBytes, "part_self_qual"), 23);
+    }
+
     return 0;
 }

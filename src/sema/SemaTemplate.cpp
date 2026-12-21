@@ -454,7 +454,8 @@ namespace {
         if ((t.base == BaseTypeKind::Struct || t.base == BaseTypeKind::TemplateParam)
             && (t.hasTemplateArgs || !t.templateArgs.empty())) {
             const auto ttIt = typeBindings.find(t.structName);
-            if (ttIt != typeBindings.end() && !ttIt->second.structName.empty()) {
+            if (ttIt != typeBindings.end() && !ttIt->second.structName.empty()
+                && ttIt->second.structName.find('<') == std::string::npos) {
                 out.structName = ttIt->second.structName;
             }
         }
@@ -2532,6 +2533,10 @@ bool Sema::isClassTemplateName(const std::string& name, const std::vector<std::s
         return false;
     }
     std::vector<std::string> candidates;
+    std::string sgResolved;
+    if (scopeGraph_.resolveTypeName(name, scopeNamespaces, blockUsings_, sgResolved) && !sgResolved.empty()) {
+        candidates.push_back(sgResolved);
+    }
     for (size_t n = scopeNamespaces.size(); n > 0; --n) {
         std::string p;
         for (size_t i = 0; i < n; ++i) {
@@ -2564,16 +2569,36 @@ bool Sema::instantiateVarTemplate(QualifiedRefExpr* qref, const std::string& ful
             a = resolveType(a, activeNamespaces_);
         }
     }
+    std::vector<std::string> varCandidates;
+    {
+        std::string sgVal;
+        if (scopeGraph_.resolveValueOrConstantName(fullName, activeNamespaces_, blockUsings_, sgVal) && !sgVal.empty()) {
+            varCandidates.push_back(sgVal);
+        }
+        std::string sgTyp;
+        if (scopeGraph_.resolveTypeName(fullName, activeNamespaces_, blockUsings_, sgTyp) && !sgTyp.empty()
+            && std::find(varCandidates.begin(), varCandidates.end(), sgTyp) == varCandidates.end()) {
+            varCandidates.push_back(sgTyp);
+        }
+    }
+    if (std::find(varCandidates.begin(), varCandidates.end(), fullName) == varCandidates.end()) {
+        varCandidates.push_back(fullName);
+    }
     TemplateDecl* matchedVarTmpl = nullptr;
-    for (TemplateDecl* td : templates_) {
-        if (td->templatedVar != nullptr && (td->qualifiedName == fullName || td->name == fullName)) {
-            const bool isVariadic = !td->params.empty() && td->params.back().isParameterPack;
-            const bool arityOk = isVariadic ? (resolvedArgs.size() >= td->params.size() - 1)
-                                            : (td->params.size() == resolvedArgs.size());
-            if (arityOk) {
-                matchedVarTmpl = td;
-                break;
+    for (const std::string& vcand : varCandidates) {
+        for (TemplateDecl* td : templates_) {
+            if (td->templatedVar != nullptr && (td->qualifiedName == vcand || td->name == vcand)) {
+                const bool isVariadic = !td->params.empty() && td->params.back().isParameterPack;
+                const bool arityOk = isVariadic ? (resolvedArgs.size() >= td->params.size() - 1)
+                                                : (td->params.size() == resolvedArgs.size());
+                if (arityOk) {
+                    matchedVarTmpl = td;
+                    break;
+                }
             }
+        }
+        if (matchedVarTmpl != nullptr) {
+            break;
         }
     }
     if (matchedVarTmpl == nullptr) {
@@ -2725,6 +2750,17 @@ std::string Sema::instantiateStructTemplate(
 
     // Resolve template base name across enclosing namespaces.
     std::vector<std::string> nameCandidates;
+    {
+        std::string sgFn;
+        if (scopeGraph_.resolveValueOrConstantName(tmplName, scopeNamespaces, blockUsings_, sgFn) && !sgFn.empty()) {
+            nameCandidates.push_back(sgFn);
+        }
+        std::string sgTy;
+        if (scopeGraph_.resolveTypeName(tmplName, scopeNamespaces, blockUsings_, sgTy) && !sgTy.empty()
+            && std::find(nameCandidates.begin(), nameCandidates.end(), sgTy) == nameCandidates.end()) {
+            nameCandidates.push_back(sgTy);
+        }
+    }
     for (size_t n = scopeNamespaces.size(); n > 0; --n) {
         std::string p;
         if (scopeNamespaces[n - 1].find("::") != std::string::npos) {
@@ -2739,6 +2775,104 @@ std::string Sema::instantiateStructTemplate(
         nameCandidates.push_back(p + tmplName);
     }
     nameCandidates.push_back(tmplName);
+    {
+        std::string sgType;
+        if (scopeGraph_.resolveTypeName(tmplName, scopeNamespaces, blockUsings_, sgType) && !sgType.empty()
+            && std::find(nameCandidates.begin(), nameCandidates.end(), sgType) == nameCandidates.end()) {
+            nameCandidates.insert(nameCandidates.begin(), sgType);
+        }
+        std::string sgVal;
+        if (scopeGraph_.resolveValueOrConstantName(tmplName, scopeNamespaces, blockUsings_, sgVal) && !sgVal.empty()
+            && std::find(nameCandidates.begin(), nameCandidates.end(), sgVal) == nameCandidates.end()) {
+            nameCandidates.insert(nameCandidates.begin(), sgVal);
+        }
+    }
+
+    // [ISO/IEC 14882:2024 §13.7.6] Pad default template arguments from primary template before specialization lookup.
+    TemplateDecl* primaryTd = nullptr;
+    {
+        TemplateDecl* primaryFwd = nullptr;
+        for (const std::string& cand : nameCandidates) {
+            for (TemplateDecl* td : templates_) {
+                if ((td->templatedStruct == nullptr && td->templatedAlias == nullptr)
+                    || (td->qualifiedName != cand && td->name != cand)
+                    || td->isExplicitSpecialization || td->isPartialSpecialization) {
+                    continue;
+                }
+                if (td->templatedStruct != nullptr && td->templatedStruct->isForwardDecl) {
+                    if (primaryFwd == nullptr) {
+                        primaryFwd = td;
+                    }
+                    continue;
+                }
+                primaryTd = td;
+                break;
+            }
+            if (primaryTd != nullptr) {
+                break;
+            }
+        }
+        if (primaryTd == nullptr) {
+            primaryTd = primaryFwd;
+        }
+        if (primaryTd != nullptr && args.size() < primaryTd->params.size()
+            && !primaryTd->params[args.size()].isParameterPack && primaryTd->params[args.size()].hasDefault) {
+            SFINAEGuard sfinae(diagnostics_);
+            std::unordered_map<std::string, Type> padTypes;
+            std::unordered_map<std::string, int64_t> padVals;
+            PackBindings padPacks;
+            std::vector<Type> paddedArgs = args;
+            auto valEval = [&](Expr* defExpr, const std::unordered_map<std::string, Type>&, const std::unordered_map<std::string, int64_t>& vals, int64_t& outV) -> bool {
+                return evalConstExpr(defExpr, outV, &vals);
+            };
+            if (bindTemplateParams(
+                    primaryTd->params,
+                    paddedArgs,
+                    padTypes,
+                    padVals,
+                    padPacks,
+                    true,
+                    [&](const Type& defT) { return resolveType(defT, primaryTd->scopeNamespaces); },
+                    valEval,
+                    tu_)
+                && paddedArgs.size() > args.size()) {
+                args = std::move(paddedArgs);
+            }
+        }
+    }
+
+    // [ISO/IEC 14882:2024 §13.7.6.1] Pad omitted trailing arguments in specializations with primary defaults.
+    auto padSpecArgs = [&](const std::vector<Type>& rawSpecArgs) -> std::vector<Type> {
+        std::vector<Type> out = rawSpecArgs;
+        if (primaryTd == nullptr || out.size() >= args.size()) {
+            return out;
+        }
+        while (out.size() < args.size() && out.size() < primaryTd->params.size()) {
+            const TemplateParam& pp = primaryTd->params[out.size()];
+            if (pp.isParameterPack || !pp.hasDefault) {
+                break;
+            }
+            if (pp.isTypeParam) {
+                std::unordered_map<std::string, Type> localBind;
+                for (size_t bi = 0; bi < out.size(); ++bi) {
+                    localBind[primaryTd->params[bi].name] = out[bi];
+                }
+                const Type subDef = substituteType(pp.defaultType, localBind, nullptr, nullptr, tu_);
+                out.push_back(resolveType(subDef, primaryTd->scopeNamespaces));
+            } else {
+                int64_t val = 0;
+                if (pp.defaultExpr != nullptr && evalConstExpr(pp.defaultExpr, val)) {
+                    Type valT;
+                    valT.base = BaseTypeKind::TemplateParam;
+                    valT.structName = std::to_string(val);
+                    out.push_back(std::move(valT));
+                } else {
+                    out.push_back(pp.defaultType);
+                }
+            }
+        }
+        return out;
+    };
 
     TemplateDecl* chosen = nullptr;
     std::unordered_map<std::string, Type> typeBindings;
@@ -2753,10 +2887,11 @@ std::string Sema::instantiateStructTemplate(
                 || (td->qualifiedName != cand && td->name != cand) || !td->isExplicitSpecialization) {
                 continue;
             }
-            if (td->specializationArgs.size() == args.size()) {
+            const std::vector<Type> specArgs = padSpecArgs(td->specializationArgs);
+            if (specArgs.size() == args.size()) {
                 bool match = true;
                 for (size_t i = 0; i < args.size(); ++i) {
-                    const Type specResolved = resolveType(td->specializationArgs[i], td->scopeNamespaces);
+                    const Type specResolved = resolveType(specArgs[i], td->scopeNamespaces);
                     if (!sameTemplateArgOrValue(specResolved, args[i])) {
                         match = false;
                         break;
@@ -2840,14 +2975,15 @@ std::string Sema::instantiateStructTemplate(
                     partialCands.push_back(PartialCand { td, std::move(localBindings), { }, std::move(localPacks) });
                     continue;
                 }
-                if (td->specializationArgs.size() != args.size()) {
+                const std::vector<Type> specArgs = padSpecArgs(td->specializationArgs);
+                if (specArgs.size() != args.size()) {
                     continue;
                 }
                 std::unordered_map<std::string, Type> localBindings;
                 std::unordered_map<std::string, int64_t> localVals;
                 bool match = true;
                 for (size_t i = 0; i < args.size(); ++i) {
-                    if (!matchPatternType(td->specializationArgs[i], args[i], td->params, localBindings, &structs_)) {
+                    if (!matchPatternType(specArgs[i], args[i], td->params, localBindings, &structs_)) {
                         match = false;
                         break;
                     }
@@ -3818,6 +3954,17 @@ bool Sema::resolveFunctionTemplateCall(
     }
 
     std::vector<std::string> searchNames;
+    {
+        std::string sgFn;
+        if (scopeGraph_.resolveValueOrConstantName(lookupName, activeNamespaces_, blockUsings_, sgFn) && !sgFn.empty()) {
+            searchNames.push_back(sgFn);
+        }
+        std::string sgTy;
+        if (scopeGraph_.resolveTypeName(lookupName, activeNamespaces_, blockUsings_, sgTy) && !sgTy.empty()
+            && std::find(searchNames.begin(), searchNames.end(), sgTy) == searchNames.end()) {
+            searchNames.push_back(sgTy);
+        }
+    }
     for (size_t n = activeNamespaces_.size(); n > 0; --n) {
         std::string p;
         for (size_t i = 0; i < n; ++i) {
@@ -4328,6 +4475,17 @@ std::string Sema::instantiateFunctionTemplate(
     }
 
     std::vector<std::string> nameCandidates;
+    {
+        std::string sgFn;
+        if (scopeGraph_.resolveValueOrConstantName(tmplName, scopeNamespaces, blockUsings_, sgFn) && !sgFn.empty()) {
+            nameCandidates.push_back(sgFn);
+        }
+        std::string sgTy;
+        if (scopeGraph_.resolveTypeName(tmplName, scopeNamespaces, blockUsings_, sgTy) && !sgTy.empty()
+            && std::find(nameCandidates.begin(), nameCandidates.end(), sgTy) == nameCandidates.end()) {
+            nameCandidates.push_back(sgTy);
+        }
+    }
     for (size_t n = scopeNamespaces.size(); n > 0; --n) {
         std::string p;
         if (scopeNamespaces[n - 1].find("::") != std::string::npos) {
@@ -4663,6 +4821,17 @@ std::string Sema::deduceClassTemplateArgs(
     const std::vector<std::string>& scopeNamespaces)
 {
     std::vector<std::string> nameCandidates;
+    {
+        std::string sgFn;
+        if (scopeGraph_.resolveValueOrConstantName(tmplName, scopeNamespaces, blockUsings_, sgFn) && !sgFn.empty()) {
+            nameCandidates.push_back(sgFn);
+        }
+        std::string sgTy;
+        if (scopeGraph_.resolveTypeName(tmplName, scopeNamespaces, blockUsings_, sgTy) && !sgTy.empty()
+            && std::find(nameCandidates.begin(), nameCandidates.end(), sgTy) == nameCandidates.end()) {
+            nameCandidates.push_back(sgTy);
+        }
+    }
     for (size_t n = scopeNamespaces.size(); n > 0; --n) {
         std::string p;
         if (scopeNamespaces[n - 1].find("::") != std::string::npos) {

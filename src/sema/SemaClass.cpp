@@ -537,6 +537,26 @@ bool Sema::resolveFieldLookup(
         }
     }
     if (matchCount > 0) {
+        // [ISO/IEC 14882:2024 §9.9] Member using-declarations apply their own class access specifier.
+        for (const UsingDecl* mud : sd->memberUsings) {
+            if (mud == nullptr || mud->isDirective || mud->name != memberName || mud->scopes.empty()) {
+                continue;
+            }
+            std::string rawBase;
+            for (size_t si = 0; si < mud->scopes.size(); ++si) {
+                if (si > 0) {
+                    rawBase.append("::");
+                }
+                rawBase.append(mud->scopes[si]);
+            }
+            if (rawBase == winningField.ownerStruct
+                || rawBase == leafName(winningField.ownerStruct)
+                || isDerivedFrom(rawBase, winningField.ownerStruct)) {
+                winningField.access = mud->access;
+                winningField.ownerStruct = sd->qualifiedName;
+                break;
+            }
+        }
         outField = winningField;
         return true;
     }

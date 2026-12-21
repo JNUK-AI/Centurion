@@ -654,6 +654,7 @@ struct UsingDecl : Stmt {
     Type aliasTarget; ///< Target type when isTypeAlias is true.
     std::vector<std::string> enclosingNamespaces; ///< Active namespace stack where declared.
     bool isPackExpansion { false }; ///< True when declarator ends with ellipsis.
+    AccessSpecifier access { AccessSpecifier::Public }; ///< Effective class access specifier for member using-declarations.
 };
 
 /**

@@ -16,6 +16,58 @@ namespace compiler {
 namespace {
 
     /**
+     * @brief Collect unique transitive base class qualified names in derived-to-base order.
+     * @param sd Starting class or struct declaration.
+     * @param structs Registered struct table keyed by qualified name.
+     * @param outBases Output vector receiving base qualified names excluding sd itself.
+     */
+    void collectBaseClassNames(
+        const StructDecl* sd,
+        const std::unordered_map<std::string, StructDecl*>& structs,
+        std::vector<std::string>& outBases)
+    {
+        outBases.clear();
+        if (sd == nullptr) {
+            return;
+        }
+        std::queue<std::string> pending;
+        std::unordered_set<std::string> visited;
+        visited.insert(sd->qualifiedName);
+
+        auto enqueue = [&](const std::string& bname) {
+            if (!bname.empty() && visited.size() < 64u && visited.insert(bname).second) {
+                pending.push(bname);
+            }
+        };
+
+        auto enqueueFrom = [&](const StructDecl* cur) {
+            for (const BaseSubobjectInfo& sub : cur->baseSubobjects) {
+                enqueue(sub.baseQualifiedName);
+            }
+            for (const BaseSubobjectInfo& vb : cur->virtualBases) {
+                enqueue(vb.baseQualifiedName);
+            }
+            for (const BaseClassSpec& bs : cur->bases) {
+                enqueue(bs.baseName);
+            }
+            if (!cur->baseStructName.empty()) {
+                enqueue(cur->baseStructName);
+            }
+        };
+
+        enqueueFrom(sd);
+        while (!pending.empty()) {
+            const std::string curName = pending.front();
+            pending.pop();
+            outBases.push_back(curName);
+            const auto it = structs.find(curName);
+            if (it != structs.end() && it->second != nullptr) {
+                enqueueFrom(it->second);
+            }
+        }
+    }
+
+    /**
      * @brief Check if a resolved Type can participate in scalar arithmetic or pointer operations.
      * @param t Type descriptor.
      * @return True for scalar integers, booleans, enums, pointers, and nullptr_t.
@@ -873,6 +925,16 @@ bool Sema::analyze(TranslationUnit* tu)
                 if (existing.returnType != fn->returnRichType) {
                     diagnostics_.emitError(DiagnosticId::TypeMismatch, fn->location, fn->name);
                     return false;
+                }
+                // [ISO/IEC 14882:2024 §9.3.4.7] Merge default arguments across redeclarations and definition.
+                if (existing.decl != nullptr) {
+                    for (size_t pi = 0; pi < fn->params.size() && pi < existing.decl->params.size(); ++pi) {
+                        if (fn->params[pi].defaultValue == nullptr && existing.decl->params[pi].defaultValue != nullptr) {
+                            fn->params[pi].defaultValue = existing.decl->params[pi].defaultValue;
+                        } else if (existing.decl->params[pi].defaultValue == nullptr && fn->params[pi].defaultValue != nullptr) {
+                            existing.decl->params[pi].defaultValue = fn->params[pi].defaultValue;
+                        }
+                    }
                 }
                 if (!fn->isDeclarationOnly) {
                     existing.hasBody = true;
@@ -1887,6 +1949,55 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
         return base;
     };
 
+    auto resolveMemberInStruct = [&](const StructDecl* sd, const std::string& memberLeaf, Type& outType) -> bool {
+        if (sd == nullptr || memberLeaf.empty()) {
+            return false;
+        }
+        auto tryOwner = [&](const std::string& ownerName) -> bool {
+            const std::string memberKey = ownerName + "::" + memberLeaf;
+            Type memberAliased;
+            if (tryLookupAlias(memberKey, memberAliased)) {
+                outType = applyQualifiers(memberAliased, type);
+                return true;
+            }
+            if (enums_.contains(memberKey)) {
+                outType = type;
+                outType.base = BaseTypeKind::Enum;
+                outType.structName = memberKey;
+                outType.memberTypeName.clear();
+                if (const auto eit = enums_.find(memberKey); eit != enums_.end() && eit->second != nullptr) {
+                    outType.enumUnderlyingBase = eit->second->underlyingType.base;
+                }
+                return true;
+            }
+            if (structs_.contains(memberKey)) {
+                outType = type;
+                outType.base = BaseTypeKind::Struct;
+                outType.structName = memberKey;
+                outType.memberTypeName.clear();
+                return true;
+            }
+            if (const auto cit = constants_.find(memberKey); cit != constants_.end()) {
+                outType = Type { };
+                outType.base = BaseTypeKind::TemplateParam;
+                outType.structName = std::to_string(cit->second);
+                return true;
+            }
+            return false;
+        };
+        if (tryOwner(sd->qualifiedName)) {
+            return true;
+        }
+        std::vector<std::string> baseNames;
+        collectBaseClassNames(sd, structs_, baseNames);
+        for (const std::string& baseName : baseNames) {
+            if (tryOwner(baseName)) {
+                return true;
+            }
+        }
+        return false;
+    };
+
     if (type.hasTemplateArgs || !type.templateArgs.empty()) {
         const std::string instName = instantiateStructTemplate(type.structName, type.templateArgs, scopeNamespaces);
         if (!instName.empty()) {
@@ -1901,6 +2012,12 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
                     valT.base = BaseTypeKind::TemplateParam;
                     valT.structName = std::to_string(cit->second);
                     return valT;
+                }
+                if (const auto sit = structs_.find(instName); sit != structs_.end() && sit->second != nullptr) {
+                    Type resolvedMem;
+                    if (resolveMemberInStruct(sit->second, type.memberTypeName, resolvedMem)) {
+                        return resolvedMem;
+                    }
                 }
                 type.structName = instName;
                 type.templateArgs.clear();
@@ -1944,6 +2061,9 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
             outType.structName = memberKey;
             outType.memberTypeName.clear();
             return true;
+        }
+        if (const auto sit = structs_.find(aliased.structName); sit != structs_.end() && sit->second != nullptr) {
+            return resolveMemberInStruct(sit->second, memberLeaf, outType);
         }
         return false;
     };
@@ -2036,6 +2156,19 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
         if (hasParent) {
             Type resolvedMem;
             if (resolveMemberOnAlias(parentAliased, memberLeaf, resolvedMem)) {
+                return resolvedMem;
+            }
+        }
+        auto sit = structs_.find(parentName);
+        if (sit == structs_.end() || sit->second == nullptr) {
+            std::string sgParent;
+            if (scopeGraph_.resolveTypeName(parentName, scopeNamespaces, blockUsings_, sgParent)) {
+                sit = structs_.find(sgParent);
+            }
+        }
+        if (sit != structs_.end() && sit->second != nullptr) {
+            Type resolvedMem;
+            if (resolveMemberInStruct(sit->second, memberLeaf, resolvedMem)) {
                 return resolvedMem;
             }
         }
@@ -4156,6 +4289,19 @@ bool Sema::analyzeExpr(Expr* expr)
         }
         Type gType { };
         if (lookupVar(full, gType)) {
+            if (!scopeStr.empty() && !globals_.contains(full)) {
+                if (const auto sit = structs_.find(scopeStr); sit != structs_.end() && sit->second != nullptr) {
+                    std::vector<std::string> baseNames;
+                    collectBaseClassNames(sit->second, structs_, baseNames);
+                    for (const std::string& baseName : baseNames) {
+                        const std::string cand = baseName + "::" + qref->name;
+                        if (globals_.contains(cand)) {
+                            qref->resolvedQualifiedName = cand;
+                            break;
+                        }
+                    }
+                }
+            }
             qref->richType = gType;
             qref->inferredType = gType.toTypeKind();
             qref->isLValue = !gType.isArray();
@@ -6373,7 +6519,39 @@ bool Sema::analyzeExpr(Expr* expr)
                     objT.structName + "::" + mem->memberName);
                 return false;
             }
-            if (!checkMemberAccess(matchedDecl->ownerStruct, matchedDecl->access, call->location, resolvedMethodSym)) {
+            std::string accessOwner = matchedDecl->ownerStruct;
+            AccessSpecifier effectiveAccess = matchedDecl->access;
+            // [ISO/IEC 14882:2024 §9.9] A member using-declaration re-declares the base member with its own access.
+            if (matchedDecl->ownerStruct != objT.structName) {
+                if (const auto sitObj = structs_.find(objT.structName); sitObj != structs_.end() && sitObj->second != nullptr) {
+                    for (const UsingDecl* mud : sitObj->second->memberUsings) {
+                        if (mud == nullptr || mud->isDirective || mud->name != mem->memberName || mud->scopes.empty()) {
+                            continue;
+                        }
+                        std::string rawBase;
+                        for (size_t si = 0; si < mud->scopes.size(); ++si) {
+                            if (si > 0) {
+                                rawBase.append("::");
+                            }
+                            rawBase.append(mud->scopes[si]);
+                        }
+                        std::string targetBase;
+                        std::string sgBase;
+                        if (scopeGraph_.resolveTypeName(rawBase, mud->enclosingNamespaces, { }, sgBase) && structs_.contains(sgBase)) {
+                            targetBase = structs_.at(sgBase)->qualifiedName;
+                        } else if (const auto rbit = structs_.find(rawBase); rbit != structs_.end() && rbit->second != nullptr) {
+                            targetBase = rbit->second->qualifiedName;
+                        }
+                        if (!targetBase.empty()
+                            && (targetBase == matchedDecl->ownerStruct || isDerivedFrom(targetBase, matchedDecl->ownerStruct))) {
+                            accessOwner = objT.structName;
+                            effectiveAccess = mud->access;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!checkMemberAccess(accessOwner, effectiveAccess, call->location, resolvedMethodSym)) {
                 return false;
             }
             if (!applyDefaultArgsAndConversions(call, winningCand)) {
@@ -6862,6 +7040,32 @@ bool Sema::lookupVar(const std::string& name, Type& outType) const
         outType = gIt->second;
         return true;
     }
+    if (!activeStruct_.empty() && name.find("::") == std::string::npos) {
+        if (const auto sit = structs_.find(activeStruct_); sit != structs_.end() && sit->second != nullptr) {
+            std::vector<std::string> baseNames;
+            collectBaseClassNames(sit->second, structs_, baseNames);
+            for (const std::string& baseName : baseNames) {
+                if (const auto bit = globals_.find(baseName + "::" + name); bit != globals_.end()) {
+                    outType = bit->second;
+                    return true;
+                }
+            }
+        }
+    }
+    if (const size_t sep = name.rfind("::"); sep != std::string::npos) {
+        const std::string owner = name.substr(0, sep);
+        const std::string leaf = name.substr(sep + 2);
+        if (const auto sit = structs_.find(owner); sit != structs_.end() && sit->second != nullptr) {
+            std::vector<std::string> baseNames;
+            collectBaseClassNames(sit->second, structs_, baseNames);
+            for (const std::string& baseName : baseNames) {
+                if (const auto bit = globals_.find(baseName + "::" + leaf); bit != globals_.end()) {
+                    outType = bit->second;
+                    return true;
+                }
+            }
+        }
+    }
     for (size_t n = activeNamespaces_.size(); n > 0; --n) {
         std::string prefix;
         for (size_t i = 0; i < n; ++i) {
@@ -6904,6 +7108,32 @@ bool Sema::lookupConstant(const std::string& name, int64_t& outValue) const
         if (sit != constants_.end()) {
             outValue = sit->second;
             return true;
+        }
+        if (name.find("::") == std::string::npos) {
+            if (const auto stIt = structs_.find(activeStruct_); stIt != structs_.end() && stIt->second != nullptr) {
+                std::vector<std::string> baseNames;
+                collectBaseClassNames(stIt->second, structs_, baseNames);
+                for (const std::string& baseName : baseNames) {
+                    if (const auto bit = constants_.find(baseName + "::" + name); bit != constants_.end()) {
+                        outValue = bit->second;
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    if (const size_t sep = name.rfind("::"); sep != std::string::npos) {
+        const std::string owner = name.substr(0, sep);
+        const std::string leaf = name.substr(sep + 2);
+        if (const auto stIt = structs_.find(owner); stIt != structs_.end() && stIt->second != nullptr) {
+            std::vector<std::string> baseNames;
+            collectBaseClassNames(stIt->second, structs_, baseNames);
+            for (const std::string& baseName : baseNames) {
+                if (const auto bit = constants_.find(baseName + "::" + leaf); bit != constants_.end()) {
+                    outValue = bit->second;
+                    return true;
+                }
+            }
         }
     }
     for (size_t n = activeNamespaces_.size(); n > 0; --n) {

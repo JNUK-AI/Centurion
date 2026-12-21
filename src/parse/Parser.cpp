@@ -1696,6 +1696,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                 sd->staticConstants.push_back(aliasHolder);
             }
             if (memberUsing != nullptr) {
+                memberUsing->access = currentAccess;
                 sd->memberUsings.push_back(memberUsing);
             }
             continue;

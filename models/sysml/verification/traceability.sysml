@@ -1081,7 +1081,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "planned";
             targetPhase = "Phase 6";
-            component = "include/compiler/sema/ScopeGraph.hpp, src/sema/SemaLookup.cpp";
+            component = "include/compiler/parse/AST.hpp, src/parse/Parser.cpp, include/compiler/sema/ScopeGraph.hpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaConstEval.cpp, src/sema/SemaLookup.cpp, src/sema/SemaTemplate.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/scope_graph_bmc.cpp";
             tlaModel = "";

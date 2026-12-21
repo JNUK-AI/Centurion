@@ -1704,8 +1704,8 @@ private:
                     outValue = cit->second;
                     return true;
                 }
-                if (const auto ivIt = sema_.constants_.find(qref->resolvedQualifiedName);
-                    ivIt != sema_.constants_.end()) {
+                int64_t cval = 0;
+                if (sema_.lookupConstant(qref->resolvedQualifiedName, cval)) {
                     Type ty = qref->richType;
                     if (!ty.isIntegral() && ty.base != BaseTypeKind::Bool && ty.base != BaseTypeKind::Enum) {
                         ty = Type::fromTypeKind(TypeKind::Int64);
@@ -1713,7 +1713,7 @@ private:
                     bool isUns = false;
                     uint8_t bits = 64;
                     integerMetrics(ty, isUns, bits);
-                    outValue = APValue::makeInt(ivIt->second, isUns, bits, ty);
+                    outValue = APValue::makeInt(cval, isUns, bits, ty);
                     return true;
                 }
                 if (const auto fit = sema_.functions_.find(qref->resolvedQualifiedName);

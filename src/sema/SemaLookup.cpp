@@ -5,6 +5,7 @@
 #include "compiler/sema/Sema.hpp"
 
 #include <algorithm>
+#include <queue>
 #include <unordered_set>
 
 namespace compiler {
@@ -1024,6 +1025,58 @@ void Sema::collectCallCandidates(
                     }
                 }
             }
+            // [ISO/IEC 14882:2024 §6.5.3.2] Search inherited static member functions across base classes.
+            if (outDecls.empty() && !canonScope.empty()) {
+                auto stIt = structs_.find(canonScope);
+                if (stIt == structs_.end() || stIt->second == nullptr) {
+                    std::string sgScope;
+                    if (scopeGraph_.resolveTypeName(scopePrefix, activeNamespaces_, blockUsings_, sgScope)) {
+                        stIt = structs_.find(sgScope);
+                    }
+                }
+                if (stIt != structs_.end() && stIt->second != nullptr) {
+                    std::queue<std::string> pending;
+                    std::unordered_set<std::string> visited;
+                    visited.insert(stIt->second->qualifiedName);
+                    auto enqueueFrom = [&](const StructDecl* cur) {
+                        for (const BaseSubobjectInfo& sub : cur->baseSubobjects) {
+                            if (!sub.baseQualifiedName.empty() && visited.size() < 64u && visited.insert(sub.baseQualifiedName).second) {
+                                pending.push(sub.baseQualifiedName);
+                            }
+                        }
+                        for (const BaseSubobjectInfo& vb : cur->virtualBases) {
+                            if (!vb.baseQualifiedName.empty() && visited.size() < 64u && visited.insert(vb.baseQualifiedName).second) {
+                                pending.push(vb.baseQualifiedName);
+                            }
+                        }
+                        for (const BaseClassSpec& bs : cur->bases) {
+                            if (!bs.baseName.empty() && visited.size() < 64u && visited.insert(bs.baseName).second) {
+                                pending.push(bs.baseName);
+                            }
+                        }
+                        if (!cur->baseStructName.empty() && visited.size() < 64u && visited.insert(cur->baseStructName).second) {
+                            pending.push(cur->baseStructName);
+                        }
+                    };
+                    enqueueFrom(stIt->second);
+                    while (!pending.empty() && outDecls.empty()) {
+                        const std::string baseName = pending.front();
+                        pending.pop();
+                        if (const auto bov = overloads_.find(baseName + "::" + leaf); bov != overloads_.end()) {
+                            for (const FunctionSignature& sig : bov->second) {
+                                if (sig.decl != nullptr && sig.decl->isStatic && !sig.decl->isFriend) {
+                                    outDecls.push_back(sig.decl);
+                                }
+                            }
+                        }
+                        if (outDecls.empty()) {
+                            if (const auto bit = structs_.find(baseName); bit != structs_.end() && bit->second != nullptr) {
+                                enqueueFrom(bit->second);
+                            }
+                        }
+                    }
+                }
+            }
         }
         return;
     }
@@ -1034,6 +1087,51 @@ void Sema::collectCallCandidates(
             for (const FunctionSignature& sig : sit->second) {
                 if (sig.decl != nullptr && sig.decl->isStatic && !sig.decl->isFriend) {
                     outDecls.push_back(sig.decl);
+                }
+            }
+            if (!outDecls.empty()) {
+                return;
+            }
+        }
+        if (const auto stIt = structs_.find(activeStruct_); stIt != structs_.end() && stIt->second != nullptr) {
+            std::queue<std::string> pending;
+            std::unordered_set<std::string> visited;
+            visited.insert(stIt->second->qualifiedName);
+            auto enqueueFrom = [&](const StructDecl* cur) {
+                for (const BaseSubobjectInfo& sub : cur->baseSubobjects) {
+                    if (!sub.baseQualifiedName.empty() && visited.size() < 64u && visited.insert(sub.baseQualifiedName).second) {
+                        pending.push(sub.baseQualifiedName);
+                    }
+                }
+                for (const BaseSubobjectInfo& vb : cur->virtualBases) {
+                    if (!vb.baseQualifiedName.empty() && visited.size() < 64u && visited.insert(vb.baseQualifiedName).second) {
+                        pending.push(vb.baseQualifiedName);
+                    }
+                }
+                for (const BaseClassSpec& bs : cur->bases) {
+                    if (!bs.baseName.empty() && visited.size() < 64u && visited.insert(bs.baseName).second) {
+                        pending.push(bs.baseName);
+                    }
+                }
+                if (!cur->baseStructName.empty() && visited.size() < 64u && visited.insert(cur->baseStructName).second) {
+                    pending.push(cur->baseStructName);
+                }
+            };
+            enqueueFrom(stIt->second);
+            while (!pending.empty() && outDecls.empty()) {
+                const std::string baseName = pending.front();
+                pending.pop();
+                if (const auto bov = overloads_.find(baseName + "::" + lookupName); bov != overloads_.end()) {
+                    for (const FunctionSignature& sig : bov->second) {
+                        if (sig.decl != nullptr && sig.decl->isStatic && !sig.decl->isFriend) {
+                            outDecls.push_back(sig.decl);
+                        }
+                    }
+                }
+                if (outDecls.empty()) {
+                    if (const auto bit = structs_.find(baseName); bit != structs_.end() && bit->second != nullptr) {
+                        enqueueFrom(bit->second);
+                    }
                 }
             }
             if (!outDecls.empty()) {
