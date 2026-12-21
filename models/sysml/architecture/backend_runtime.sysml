@@ -53,7 +53,7 @@ package CenturionBackendRuntimeArchitecture {
     }
 
     part def CompilerDriverUnit {
-        doc /* CLI driver handling -ffunction-sections, target profiles, and BMI1 module interface coordination. */
+        doc /* CLI driver handling -ffunction-sections, -fhosted/-ffreestanding conformance modes, -Werror/-pedantic-errors warning promotion, target profiles, and BMI1 module interface coordination. */
         part symbolKinds : ModuleSymbolKindValues;
         action compile : OrchestrateCompilationPipeline;
     }

@@ -34,7 +34,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ParserUnit {
-        doc /* Recursive-descent parser handling bit_cast, weak/noreturn attributes, alignas expressions and packs, designators, string encodings, __underlying_type(T), extended type-trait builtins, P2360R0 init-statement alias-declarations, if [!] consteval, if constexpr, [[assume(expr)]], switch leading statements, noexcept(expr), UDL invocations, placement new[], friend templates, and ::template dependent template-ids. */
+        doc /* Recursive-descent parser handling bit_cast, weak/noreturn attributes, alignas expressions and packs, designators, string encodings, __underlying_type(T), extended type-trait builtins, P2360R0 init-statement alias-declarations, if [!] consteval, if constexpr, [[assume(expr)]], switch leading statements, noexcept(expr), UDL invocations, placement new[], friend templates, ::template dependent template-ids, and Annex B nesting limits. */
         part castKinds : CastKindValues;
         action parse : ParseTranslationUnit;
     }
