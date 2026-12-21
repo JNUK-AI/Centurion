@@ -34,7 +34,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ParserUnit {
-        doc /* Recursive-descent parser handling bit_cast, weak/noreturn attributes, alignas expressions, designators, string encodings, __underlying_type(T), extended type-trait builtins, P2360R0 init-statement alias-declarations, if [!] consteval, if constexpr, [[assume(expr)]], and switch leading statements. */
+        doc /* Recursive-descent parser handling bit_cast, weak/noreturn attributes, alignas expressions and packs, designators, string encodings, __underlying_type(T), extended type-trait builtins, P2360R0 init-statement alias-declarations, if [!] consteval, if constexpr, [[assume(expr)]], switch leading statements, noexcept(expr), UDL invocations, placement new[], friend templates, and ::template dependent template-ids. */
         part castKinds : CastKindValues;
         action parse : ParseTranslationUnit;
     }
@@ -82,7 +82,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def TemplateConceptUnit {
-        doc /* Template instantiation, array-reference deduction, parameter decay, long double promotions, self-qualified specialization types, specialization default-argument padding, and concept subsumption. */
+        doc /* Template instantiation, array-reference deduction, parameter decay, long double promotions, self-qualified specialization types, specialization default-argument padding, concept subsumption, lambda init-capture pack expansion, dependent member template substitution, and alignas(T...) expansion. */
         action instantiate : InstantiateTemplatesAndSubsumption;
     }
 
