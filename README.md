@@ -2,9 +2,9 @@
 
 **Centurion** (`cc23`) is a sovereign, clean-room **C++23** (`ISO/IEC 14882:2024`) compiler targeting the **x86-64** architecture (`x86_64-unknown-victorios`), developed in a **`linux-amd64`** host environment for the clean-sheet operating system in `../victorios`.
 
-**Current Status:** Phase 5 Complete — Full `SysML` v2 Formal Verification Closure & **VictoriOS** Boot Verified (`45` verified, `4` audited TCB, `0` planned requirements; `18` `.sysml` files, `20` refined enums / `279` enum values + `11` LP64 constants, `113/113` implementation files traced with `0` orphans, `591` Doxygen symbols traced across all `9` compiler core modules, `9` Z3 SMT proofs, `6` TLA+ specs, `36` ESBMC harnesses + vacuity probes, host `ASan`/`UBSan` + bounded `libFuzzer` smoke gates, and `43/43` VictoriOS C++23 TUs compiled & verified in QEMU). See [PLAN.md](PLAN.md).
+**Current Status:** Phase 5 Baseline Complete & Phase 6 In Progress — `SysML` v2 Formal Verification Baseline & **VictoriOS** Boot Verified (`88` total requirements: `45` verified, `4` audited TCB, `39` planned across Phases 6–10 for full ISO C++23 compliance; `20` `.sysml` files, `20` refined enums / `279` enum values + `11` LP64 constants, `121/121` implementation files traced with `0` orphans, `591` Doxygen symbols traced across all `9` compiler core modules, `9` Z3 SMT proofs, `6` TLA+ specs, `36` ESBMC harnesses + vacuity probes, host `ASan`/`UBSan` + bounded `libFuzzer` smoke gates, and `43/43` VictoriOS C++23 TUs compiled & verified in QEMU). See [PLAN.md](PLAN.md).
 
-*Remaining Roadmap:* All `SysML` v2 formal verification phases (Phases 0–5) are complete with zero `planned` requirements remaining.
+*Remaining Roadmap:* Phases 0–5 (VictoriOS bring-up & formal verification baseline) are complete. Phases 6–10 (`39` planned requirements) track full ISO/IEC 14882:2024 compliance in [PLAN.md](PLAN.md). Phase 6 is underway with Annex D C headers (`#include_next`), `<version>` cleanup, lookup/template/default-arg Sema fixes, and C++23 compiler intrinsics implemented.
 
 ---
 
@@ -44,7 +44,7 @@ Development runs under a two-tier LLM workflow governed by [AGENTS.md](AGENTS.md
 ## Project Documents
 
 * [GOAL.md](GOAL.md) — Authoritative project goal and technical requirements.
-* [PLAN.md](PLAN.md) — `SysML` v2 formal verification roadmap (Phases 0–5).
+* [PLAN.md](PLAN.md) — `SysML` v2 formal verification roadmap (Phases 0–10).
 * [ARCHITECTURE.md](ARCHITECTURE.md) — Sovereign Option C blueprint, dependency DAG, dual kernel/user modes, and IR verification strategy.
 * [AGENTS.md](AGENTS.md) — Mandatory rules, gates, and escalation protocol for Neon High and Hydrogen High.
 * [CONTRIBUTING.md](CONTRIBUTING.md) — Git commit convention, traceability trailers, and atomicity rules.
@@ -62,11 +62,11 @@ Run all 11 engineering gates (WebKit style, DAG check, Clang + GCC C++23 builds,
 bash tools/check_gates.sh
 ```
 
-Latest verified gate metrics (Phase 5 Formal Verification Closure, Sovereign `stdlib/`, & VictoriOS Bring-Up Passing):
-* **Sovereign Standard Library:** `49` freestanding/hosted C++23 headers + `3` Annex D C headers (`stdarg.h`, `stddef.h`, `stdint.h`) in [stdlib/](stdlib/) (`algorithm`, `any`, `array`, `bit`, `bitset`, `cassert`, `cerrno`, `cfloat`, `climits`, `cmath`, `compare`, `concepts`, `coroutine`, `cstdarg`, `cstddef`, `cstdint`, `cstdio`, `cstdlib`, `cstring`, `exception`, `expected`, `functional`, `initializer_list`, `iterator`, `limits`, `mdspan`, `memory`, `memory_resource`, `new`, `numeric`, `optional`, `ranges`, `scoped_allocator`, `source_location`, `span`, `stacktrace`, `stdexcept`, `stdfloat`, `string`, `string_view`, `system_error`, `tuple`, `typeindex`, `typeinfo`, `type_traits`, `utility`, `variant`, `vector`, `version`)
-* **Doxygen Coverage:** `2,454 / 2,454` entities (`100.00%`, `WARN_AS_ERROR=YES`, `509` UML SVGs across `53` compiler files)
-* **ASD-STE100 Linter:** `0` violations across `3,653` descriptions and `33` diagnostics
-* **Test Coverage (GCC `gcov`):** `76.38%` lines (`30,908/40,467`), `94.60%` functions (`894/945`), `62.61%` logical branches (`23,414/37,397`)
+Latest verified gate metrics (Phase 5 Baseline + Phase 6 Progress, Sovereign `stdlib/`, & VictoriOS Bring-Up Passing):
+* **Sovereign Standard Library:** `49` freestanding/hosted C++23 headers + `11` Annex D C headers (`assert.h`, `errno.h`, `float.h`, `limits.h`, `math.h`, `stdarg.h`, `stddef.h`, `stdint.h`, `stdio.h`, `stdlib.h`, `string.h`) in [stdlib/](stdlib/) (`algorithm`, `any`, `array`, `bit`, `bitset`, `cassert`, `cerrno`, `cfloat`, `climits`, `cmath`, `compare`, `concepts`, `coroutine`, `cstdarg`, `cstddef`, `cstdint`, `cstdio`, `cstdlib`, `cstring`, `exception`, `expected`, `functional`, `initializer_list`, `iterator`, `limits`, `mdspan`, `memory`, `memory_resource`, `new`, `numeric`, `optional`, `ranges`, `scoped_allocator`, `source_location`, `span`, `stacktrace`, `stdexcept`, `stdfloat`, `string`, `string_view`, `system_error`, `tuple`, `typeindex`, `typeinfo`, `type_traits`, `utility`, `variant`, `vector`, `version`)
+* **Doxygen Coverage:** `2,470 / 2,470` entities (`100.00%`, `WARN_AS_ERROR=YES`, `509` UML SVGs across `53` compiler files)
+* **ASD-STE100 Linter:** `0` violations across `3,673` descriptions and `33` diagnostics
+* **Test Coverage (GCC `gcov`):** `76.43%` lines (`31,523/41,245`), `94.38%` functions (`906/960`), `62.41%` logical branches (`24,117/38,643`)
 * **CTest Suite:** `47 / 47` passed on both Clang and GCC (`unit.*` including `unit.victorios_regressions`, `clauses.iso14882_2024`, `differential.clang_gcc_oracle` across `-O0`/`-O2` and `ET_REL` cross-links, `freestanding.victorios_kernel_smoke`, `conformance.runner_unit`, and `formal.sysml_verify`)
 * **VictoriOS End-to-End Verification:** `43/43` C++23 TUs compiled (`72/72` ELF64 `.o` files + `EfiMain.cpp` compile-check; `0` undefined builtins, `0` invalid instructions, `0` kernel red-zone violations, `0` `R_X86_64_32` kernel relocations), `22/22` linked targets (`kernel.elf`, Ring-3 servers, `libc.a`/`libm.a`/`libc.so`, `ld-victorios.so`, `xcu.elf`, dynamic & `dlfcn` apps, `ramdisk.tar`, `victorios-esp.img`), and `3/3` live QEMU suites (`test_boot.py`, `test_smp_boot.py`, `test_xcu_utilities.py` across all `89` sovereign XCU utilities)
 * **Open-Source C++23 Conformance Baseline:** `564 / 5,685` (`9.92%`, `243/4642` positive, `321/1043` strict negative, `0` crashes, `0` timeouts)

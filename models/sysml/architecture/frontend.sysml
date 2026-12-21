@@ -16,7 +16,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def PreprocessorUnit {
-        doc /* Preprocessor component implementing ISO C++23 Phase 4. */
+        doc /* Preprocessor component implementing ISO C++23 Phase 4, #include_next, __has_include_next, and __has_builtin probes. */
         action expand : ExpandMacrosAndDirectives;
     }
 
@@ -34,7 +34,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ParserUnit {
-        doc /* Recursive-descent parser handling bit_cast, weak/noreturn attributes, alignas expressions, designators, and string encodings. */
+        doc /* Recursive-descent parser handling bit_cast, weak/noreturn attributes, alignas expressions, designators, string encodings, __underlying_type(T), and extended type-trait builtins. */
         part castKinds : CastKindValues;
         action parse : ParseTranslationUnit;
     }
@@ -53,7 +53,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ScopeGraphUnit {
-        doc /* Hierarchical scope graph and name lookup component. */
+        doc /* Hierarchical scope graph and name lookup component supporting inherited static, type, and method lookup and qualified using-declaration templates. */
         part scopeKinds : ScopeKindValues;
         action lookup : ResolveQualifiedAndAdlLookup;
     }
@@ -63,7 +63,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def OverloadResolverUnit {
-        doc /* Overload resolution and partial-ordering component. */
+        doc /* Overload resolution, partial-ordering, function default-argument merging, and caller-site source-location propagation component. */
         part conversionRanks : ConversionRankValues;
         action resolveOverload : RankOverloadCandidates;
     }
@@ -73,7 +73,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ClassModelUnit {
-        doc /* Class hierarchy, inheritance, and access-control semantic unit. */
+        doc /* Class hierarchy, inheritance, access-control, and extended type-trait evaluation unit including trivially/nothrow constructible and implicit-lifetime traits. */
         action checkClass : CheckClassHierarchyAndAccess;
     }
 
@@ -82,7 +82,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def TemplateConceptUnit {
-        doc /* Template instantiation, array-reference deduction, parameter decay, long double promotions, and concept subsumption. */
+        doc /* Template instantiation, array-reference deduction, parameter decay, long double promotions, self-qualified specialization types, specialization default-argument padding, and concept subsumption. */
         action instantiate : InstantiateTemplatesAndSubsumption;
     }
 
@@ -91,7 +91,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ConstEvalUnit {
-        doc /* Constant evaluation VM supporting global static initialization, nested braced-init-lists, converting constructors, and NSDMIs. */
+        doc /* Constant evaluation VM supporting global static initialization, nested braced-init-lists, converting constructors, NSDMIs, __builtin_is_constant_evaluated, __builtin_addressof, and source-location builtins. */
         part valueKinds : APValueKindValues;
         action evaluate : EvaluateConstantExpression;
     }
