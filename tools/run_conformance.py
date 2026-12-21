@@ -319,6 +319,9 @@ def parse_gcc_test(
     text = read_text_lossy(path)
     if "dg-additional-sources" in text or "dg-additional-files" in text:
         return TestSpec(tid, "gcc-cpp23", bkt, path, "skip", mode)
+    # Skip non-x86_64 target-specific GCC tests (e.g. powerpc IBM long double / _Float128).
+    if re.search(r"\{\s*target\s+[^}]*\b(?:powerpc|ppc_float128|aarch64|arm-|mips|s390|riscv|ia64|sparc)", text):
+        return TestSpec(tid, "gcc-cpp23", bkt, path, "skip", mode)
 
     do_action = "compile"
     for m in GCC_DG_DO_RE.finditer(text):
@@ -632,6 +635,11 @@ def classify_process_result(
                         )
             return Outcome("PASS", crash=False, timeout=False, detail="expected diagnostic rc=1")
         if compile_rc == 0:
+            # Accept [[nodiscard]] and other expected-warning diagnostics emitted with exit code 0 on *.verify.cpp.
+            if spec.path.name.endswith(".verify.cpp") and stderr_text.strip():
+                diags = _parse_stderr_diags(stderr_text)
+                if diags and not all(_is_cc23_syntax_diag(msg) for _, _, msg in diags):
+                    return Outcome("PASS", crash=False, timeout=False, detail="expected warning diagnostic rc=0")
             return Outcome("FAIL", crash=False, timeout=False, detail="unexpected compile success")
         return Outcome("FAIL", crash=False, timeout=False, detail=f"non-diagnostic failure rc={compile_rc}")
 

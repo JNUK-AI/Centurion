@@ -13,12 +13,8 @@
 
 // [ISO/IEC 14882:2024 §25] Iterators library.
 
-#if defined(__CENTURION__)
-// [gap G5-023] Centurion rejects attributes on template declarations.
-#define __ITER_NODISCARD
-#else
+// [ISO/IEC 14882:2024 §25.8] Mark std::empty/size/ssize/data [[nodiscard]].
 #define __ITER_NODISCARD [[nodiscard]]
-#endif
 
 namespace std {
 

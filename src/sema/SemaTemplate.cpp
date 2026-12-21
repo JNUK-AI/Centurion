@@ -4896,6 +4896,10 @@ bool Sema::resolveFunctionTemplateCall(
         cf->isConstexpr = tmplFn->isConstexpr;
         cf->isConsteval = tmplFn->isConsteval;
         cf->isNoexcept = tmplFn->isNoexcept;
+        cf->isNoDiscard = tmplFn->isNoDiscard;
+        cf->isNoReturn = tmplFn->isNoReturn;
+        cf->isDeprecated = tmplFn->isDeprecated;
+        cf->isWeak = tmplFn->isWeak;
         cf->noexceptExpr = cloneExpr(tmplFn->noexceptExpr, typeBindings, valBindings, tu_, &packBindings);
         cf->isMemberMethod = tmplFn->isMemberMethod;
         cf->isStatic = tmplFn->isStatic;
@@ -4933,13 +4937,15 @@ bool Sema::resolveFunctionTemplateCall(
         cf->params = std::move(expandedParams);
         for (const MemberInit& origMi : tmplFn->memberInits) {
             MemberInit mi = origMi;
-            if (mi.value != nullptr) {
-                mi.value = cloneExpr(mi.value, typeBindings, valBindings, tu_, &packBindings);
-            }
-            for (Expr*& a : mi.args) {
-                if (a != nullptr) {
-                    a = cloneExpr(a, typeBindings, valBindings, tu_, &packBindings);
+            if (!mi.args.empty()) {
+                for (Expr*& a : mi.args) {
+                    if (a != nullptr) {
+                        a = cloneExpr(a, typeBindings, valBindings, tu_, &packBindings);
+                    }
                 }
+                mi.value = mi.args[0];
+            } else if (mi.value != nullptr) {
+                mi.value = cloneExpr(mi.value, typeBindings, valBindings, tu_, &packBindings);
             }
             cf->memberInits.push_back(std::move(mi));
         }
@@ -5326,6 +5332,10 @@ std::string Sema::instantiateFunctionTemplate(
     cf->isConstexpr = tmplFn->isConstexpr;
     cf->isConsteval = tmplFn->isConsteval;
     cf->isNoexcept = tmplFn->isNoexcept;
+    cf->isNoDiscard = tmplFn->isNoDiscard;
+    cf->isNoReturn = tmplFn->isNoReturn;
+    cf->isDeprecated = tmplFn->isDeprecated;
+    cf->isWeak = tmplFn->isWeak;
     cf->scopeNamespaces = chosen->scopeNamespaces;
     cf->isDeclarationOnly = tmplFn->isDeclarationOnly;
     cf->isDeleted = tmplFn->isDeleted;
@@ -6224,6 +6234,10 @@ std::string Sema::instantiateMemberTemplate(
     cf->isConstexpr = tmplFn->isConstexpr;
     cf->isConsteval = tmplFn->isConsteval;
     cf->isNoexcept = tmplFn->isNoexcept;
+    cf->isNoDiscard = tmplFn->isNoDiscard;
+    cf->isNoReturn = tmplFn->isNoReturn;
+    cf->isDeprecated = tmplFn->isDeprecated;
+    cf->isWeak = tmplFn->isWeak;
     cf->isMemberMethod = true;
     cf->ownerStruct = receiverStruct;
     cf->scopeNamespaces = td->scopeNamespaces;

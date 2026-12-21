@@ -129,7 +129,7 @@ public:
      * @brief Whether the span is empty.
      * @return True when size() == 0.
      */
-    constexpr bool empty() const CENTURION_SPAN_NOEXCEPT { return size_ == 0UL; }
+    [[nodiscard]] constexpr bool empty() const CENTURION_SPAN_NOEXCEPT { return size_ == 0UL; }
     /**
      * @brief Access element at idx.
      * @param idx Index.

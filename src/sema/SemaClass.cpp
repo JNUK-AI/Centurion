@@ -309,9 +309,26 @@ bool Sema::evaluateTypeTrait(
         if (sd == nullptr || sd->isForwardDecl) {
             return false;
         }
-        return !sd->isPolymorphic
-            && (sd->destructor == nullptr || (sd->destructor->isDefaulted && !sd->destructor->isDeleted))
-            && sd->isPodForLayout;
+        // [ISO/IEC 14882:2024 §11.4.7] A class is trivially destructible when its destructor is
+        // non-virtual and trivial, and all base classes and non-static data members are trivially destructible.
+        if (sd->isPolymorphic
+            || (sd->destructor != nullptr && (!sd->destructor->isDefaulted || sd->destructor->isDeleted))) {
+            return false;
+        }
+        for (const BaseClassSpec& base : sd->bases) {
+            Type baseType;
+            baseType.base = BaseTypeKind::Struct;
+            baseType.structName = base.baseName;
+            if (!self(self, baseType)) {
+                return false;
+            }
+        }
+        for (const StructField& field : sd->fields) {
+            if (!self(self, field.type)) {
+                return false;
+            }
+        }
+        return true;
     };
     auto hasUniqueRepr = [&](auto&& self, const Type& t) -> bool {
         if (t.isReference || t.isArray()) {

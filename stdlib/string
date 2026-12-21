@@ -608,7 +608,7 @@ public:
      * @brief Test whether the string is empty.
      * @return True when size is zero.
      */
-    constexpr bool empty() const noexcept { return this->size_ == 0UL; }
+    [[nodiscard]] constexpr bool empty() const noexcept { return this->size_ == 0UL; }
 
     /**
      * @brief Return an iterator to the first character.

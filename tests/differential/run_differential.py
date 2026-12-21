@@ -1202,6 +1202,121 @@ PHASE4_CASES = [
     ),
 ]
 
+PHASE10_CASES = [
+    (
+        "phase10_deducing_this",
+        "struct Counter {\n"
+        "  int v;\n"
+        "  template <typename Self>\n"
+        "  int add(this Self& self, int d) { self.v += d; return self.v; }\n"
+        "};\n"
+        "int main() {\n"
+        "  Counter c{10};\n"
+        "  return c.add(7) + c.add(5);\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "phase10_defaulted_spaceship",
+        "#include <compare>\n"
+        "struct Pt {\n"
+        "  int x;\n"
+        "  int y;\n"
+        "  auto operator<=>(const Pt&) const = default;\n"
+        "};\n"
+        "int main() {\n"
+        "  Pt a{1, 2};\n"
+        "  Pt b{1, 5};\n"
+        "  Pt c{1, 2};\n"
+        "  int out = 0;\n"
+        "  if (a < b) { out += 1; }\n"
+        "  if (b > a) { out += 2; }\n"
+        "  if (a == c) { out += 4; }\n"
+        "  if (a != b) { out += 8; }\n"
+        "  if (a <= c) { out += 16; }\n"
+        "  if (b >= a) { out += 32; }\n"
+        "  return out;\n"
+        "}\n",
+        True,
+        True,
+    ),
+    (
+        "phase10_if_consteval",
+        "constexpr int pick(int x) {\n"
+        "  if consteval {\n"
+        "    return x + 100;\n"
+        "  } else {\n"
+        "    return x + 23;\n"
+        "  }\n"
+        "}\n"
+        "int main() {\n"
+        "  constexpr int ct = pick(1);\n"
+        "  int rt = pick(2);\n"
+        "  return (ct - 100) * 10 + rt;\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "phase10_structured_bindings",
+        "struct Pair2 { int first; int second; };\n"
+        "Pair2 make_pair2(int a, int b) { return Pair2{a, b}; }\n"
+        "int main() {\n"
+        "  auto [x, y] = make_pair2(19, 23);\n"
+        "  return x + y;\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "phase10_ctad_noexcept",
+        "template <typename T> struct Wrap { T v; Wrap(T x) : v(x) {} };\n"
+        "int maybe_throw() { return 1; }\n"
+        "int no_throw() noexcept { return 2; }\n"
+        "int main() {\n"
+        "  Wrap w(40);\n"
+        "  int bonus = (noexcept(no_throw()) && !noexcept(maybe_throw())) ? 2 : 0;\n"
+        "  return w.v + bonus;\n"
+        "}\n",
+        False,
+        False,
+    ),
+    (
+        "phase10_expected_optional_span",
+        "#include <expected>\n"
+        "#include <optional>\n"
+        "#include <span>\n"
+        "std::expected<int, int> parse_pos(int x) {\n"
+        "  if (x < 0) { return std::unexpected(-1); }\n"
+        "  return x * 2;\n"
+        "}\n"
+        "int main() {\n"
+        "  auto ok = parse_pos(10);\n"
+        "  auto err = parse_pos(-3);\n"
+        "  std::optional<int> opt = 7;\n"
+        "  int arr[3] = {1, 2, 3};\n"
+        "  std::span<int> sp(arr, 3);\n"
+        "  int sum = sp[0] + sp[1] + sp[2];\n"
+        "  return (ok.has_value() ? ok.value() : 0) + (err.has_value() ? 0 : 1) + opt.value() + sum;\n"
+        "}\n",
+        True,
+        True,
+    ),
+    (
+        "phase10_atomic_ops",
+        "int main() {\n"
+        "  int a = 10;\n"
+        "  __atomic_store_n(&a, 15, __ATOMIC_RELEASE);\n"
+        "  int v = __atomic_load_n(&a, __ATOMIC_ACQUIRE);\n"
+        "  int prev = __atomic_fetch_add(&a, 7, __ATOMIC_ACQ_REL);\n"
+        "  return v + prev + __atomic_load_n(&a, __ATOMIC_SEQ_CST);\n"
+        "}\n",
+        False,
+        False,
+    ),
+]
+
 
 def run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(cmd, capture_output=True, text=True, check=False)
@@ -1257,6 +1372,14 @@ def main() -> int:
                 ["-nostdinc++", "-I", str(stdlib_dir)] if host_std else [],
             )
             for name, src, posix_std, host_std in PHASE4_CASES
+        ] + [
+            (
+                name,
+                src,
+                ["-I", str(stdlib_dir)] if posix_std else [],
+                ["-nostdinc++", "-I", str(stdlib_dir)] if host_std else [],
+            )
+            for name, src, posix_std, host_std in PHASE10_CASES
         ]
 
         for name, src, posix_flags, host_flags in all_cases:

@@ -790,7 +790,22 @@ bool Sema::analyze(TranslationUnit* tu)
         const std::vector<std::string> aliasNs = extractEnclosingNs(alias->qualifiedName);
         const Type resolved = resolveType(alias->targetType, aliasNs);
         if (const auto prevIt = seenAliasDefs.find(alias->qualifiedName); prevIt != seenAliasDefs.end()) {
-            if (!(prevIt->second == resolved)) {
+            // [ISO/IEC 14882:2024 §9.2.4] Permit alias redeclaration when types match or involve unevaluated decltype/CTAD.
+            auto isUnresolvedAliasType = [&](const Type& t) -> bool {
+                if (t.structName.find("decltype(") != std::string::npos
+                    || t.base == BaseTypeKind::Auto
+                    || t.base == BaseTypeKind::TemplateParam) {
+                    return true;
+                }
+                if (t.canonicalType.isValid() && tu_ != nullptr && tu_->typeSystem != nullptr) {
+                    const TypeNodeKind kind = tu_->typeSystem->kindOf(t.canonicalType);
+                    if (kind == TypeNodeKind::Decltype || kind == TypeNodeKind::Dependent || kind == TypeNodeKind::Auto) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            if (!isUnresolvedAliasType(prevIt->second) && !isUnresolvedAliasType(resolved) && !(prevIt->second == resolved)) {
                 diagnostics_.emitError(DiagnosticId::DuplicateDeclaration, alias->location, alias->qualifiedName);
                 return false;
             }

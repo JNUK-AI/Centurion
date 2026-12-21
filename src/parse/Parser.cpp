@@ -649,12 +649,52 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
                     }
                     MemberInit init;
                     init.memberName = advance().lexeme;
+                    // [ISO/IEC 14882:2024 §11.9.3] Allow qualified and template-id base-class names in mem-initializer-id.
+                    auto consumeTemplateArgs = [&]() -> bool {
+                        if (!check(TokenKind::Less)) {
+                            return true;
+                        }
+                        int depth = 0;
+                        while (!check(TokenKind::EndOfFile)) {
+                            const Token tok = advance();
+                            init.memberName.append(tok.lexeme);
+                            if (tok.kind == TokenKind::Less) {
+                                ++depth;
+                            } else if (tok.kind == TokenKind::Greater) {
+                                if (--depth <= 0) {
+                                    return true;
+                                }
+                            } else if (tok.kind == TokenKind::ShiftRight) {
+                                depth -= 2;
+                                if (depth <= 0) {
+                                    return true;
+                                }
+                            }
+                        }
+                        return false;
+                    };
+                    if (!consumeTemplateArgs()) {
+                        return false;
+                    }
+                    while (match(TokenKind::ColonColon)) {
+                        if (!check(TokenKind::Identifier)) {
+                            return false;
+                        }
+                        init.memberName.append("::");
+                        init.memberName.append(advance().lexeme);
+                        if (!consumeTemplateArgs()) {
+                            return false;
+                        }
+                    }
                     if (match(TokenKind::LParen)) {
                         if (!check(TokenKind::RParen)) {
                             while (true) {
                                 Expr* arg = parseExpression();
                                 if (arg == nullptr) {
                                     return false;
+                                }
+                                if (match(TokenKind::Ellipsis)) {
+                                    init.isPackExpansion = true;
                                 }
                                 init.args.push_back(arg);
                                 if (!match(TokenKind::Comma)) {
@@ -671,6 +711,9 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
                                 Expr* arg = parseExpression();
                                 if (arg == nullptr) {
                                     return false;
+                                }
+                                if (match(TokenKind::Ellipsis)) {
+                                    init.isPackExpansion = true;
                                 }
                                 init.args.push_back(arg);
                                 if (!match(TokenKind::Comma)) {
@@ -1134,10 +1177,13 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
     tmpl->requiresClause = implicitConstraint;
 
     // [ISO/IEC 14882:2024 §9.12] Allow attributes between template-head and templated declaration.
+    bool tmplIsWeak = false;
+    bool tmplIsNoReturn = false;
+    bool tmplIsNoDiscard = false;
+    bool tmplIsDeprecated = false;
     {
         bool ignoredPacked = false;
-        bool ignoredWeak = false;
-        parseAttributes(ignoredPacked, nullptr, &ignoredWeak);
+        parseAttributes(ignoredPacked, nullptr, &tmplIsWeak, &tmplIsNoReturn, &tmplIsNoDiscard, &tmplIsDeprecated);
     }
 
     // [ISO/IEC 14882:2024 §11.8.4] Friend template declaration inside a class body.
@@ -1317,17 +1363,84 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
                 }
                 MemberInit init;
                 init.memberName = advance().lexeme;
-                if (!expect(TokenKind::LParen, "(")) {
+                // [ISO/IEC 14882:2024 §11.9.3] Allow qualified and template-id base-class names in mem-initializer-id.
+                auto consumeTemplateArgs = [&]() -> bool {
+                    if (!check(TokenKind::Less)) {
+                        return true;
+                    }
+                    int depth = 0;
+                    while (!check(TokenKind::EndOfFile)) {
+                        const Token tok = advance();
+                        init.memberName.append(tok.lexeme);
+                        if (tok.kind == TokenKind::Less) {
+                            ++depth;
+                        } else if (tok.kind == TokenKind::Greater) {
+                            if (--depth <= 0) {
+                                return true;
+                            }
+                        } else if (tok.kind == TokenKind::ShiftRight) {
+                            depth -= 2;
+                            if (depth <= 0) {
+                                return true;
+                            }
+                        }
+                    }
+                    return false;
+                };
+                if (!consumeTemplateArgs()) {
                     restoreLocalTypes();
                     return false;
                 }
-                init.value = parseExpression();
-                if (init.value == nullptr || !expect(TokenKind::RParen, ")")) {
+                while (match(TokenKind::ColonColon)) {
+                    if (!check(TokenKind::Identifier)) {
+                        restoreLocalTypes();
+                        return false;
+                    }
+                    init.memberName.append("::");
+                    init.memberName.append(advance().lexeme);
+                    if (!consumeTemplateArgs()) {
+                        restoreLocalTypes();
+                        return false;
+                    }
+                }
+                const bool isBraced = match(TokenKind::LBrace);
+                if (!isBraced && !expect(TokenKind::LParen, "(")) {
+                    restoreLocalTypes();
+                    return false;
+                }
+                const TokenKind closeKind = isBraced ? TokenKind::RBrace : TokenKind::RParen;
+                const char* closeDetail = isBraced ? "}" : ")";
+                if (!check(closeKind)) {
+                    while (true) {
+                        Expr* arg = parseExpression();
+                        if (arg == nullptr) {
+                            restoreLocalTypes();
+                            return false;
+                        }
+                        // [ISO/IEC 14882:2024 §13.7.4] Allow pack expansion inside mem-initializer arguments.
+                        if (match(TokenKind::Ellipsis)) {
+                            init.isPackExpansion = true;
+                        }
+                        init.args.push_back(arg);
+                        if (!match(TokenKind::Comma)) {
+                            break;
+                        }
+                    }
+                }
+                if (!expect(closeKind, closeDetail)) {
                     restoreLocalTypes();
                     return false;
                 }
                 if (match(TokenKind::Ellipsis)) {
                     init.isPackExpansion = true;
+                }
+                if (init.args.empty()) {
+                    auto* zeroLit = context_.create<IntLiteralExpr>();
+                    zeroLit->location = current().location;
+                    zeroLit->value = 0;
+                    init.value = zeroLit;
+                } else {
+                    init.value = init.args[0];
                 }
                 ctor->memberInits.push_back(std::move(init));
                 if (!match(TokenKind::Comma)) {
@@ -1345,6 +1458,10 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
         tmpl->qualifiedName = ctor->qualifiedName;
         tmpl->isExported = parsingExport_;
         ctor->isExported = parsingExport_;
+        ctor->isWeak = ctor->isWeak || tmplIsWeak;
+        ctor->isNoReturn = ctor->isNoReturn || tmplIsNoReturn;
+        ctor->isNoDiscard = ctor->isNoDiscard || tmplIsNoDiscard;
+        ctor->isDeprecated = ctor->isDeprecated || tmplIsDeprecated;
         tmpl->templatedFunction = ctor;
         tu->templates.push_back(tmpl);
         return true;
@@ -1379,6 +1496,10 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
         tmpl->qualifiedName = fn->qualifiedName;
         tmpl->isExported = parsingExport_;
         fn->isExported = parsingExport_;
+        fn->isWeak = fn->isWeak || tmplIsWeak;
+        fn->isNoReturn = fn->isNoReturn || tmplIsNoReturn;
+        fn->isNoDiscard = fn->isNoDiscard || tmplIsNoDiscard;
+        fn->isDeprecated = fn->isDeprecated || tmplIsDeprecated;
         tmpl->templatedFunction = fn;
         tu->templates.push_back(tmpl);
         knownFuncTemplateNames_.push_back(fn->name);
@@ -1732,7 +1853,11 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
         }
         bool ignoredMemberPacked = false;
         bool memberNoUnique = false;
-        parseAttributes(ignoredMemberPacked, &memberNoUnique);
+        bool isMemberNoReturn = false;
+        bool isMemberNoDiscard = false;
+        bool isMemberDeprecated = false;
+        bool isMemberWeak = false;
+        parseAttributes(ignoredMemberPacked, &memberNoUnique, &isMemberWeak, &isMemberNoReturn, &isMemberNoDiscard, &isMemberDeprecated);
         if (match(TokenKind::Semicolon)) {
             continue;
         }
@@ -1867,6 +1992,8 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
         Expr* explicitCond = nullptr;
         uint64_t memberAlign = 0;
 
+        // Parse leading C++11/23 attributes before member specifiers (e.g. [[nodiscard]] constexpr bool empty()).
+        parseAttributes(ignoredMemberPacked, &memberNoUnique, &isMemberWeak, &isMemberNoReturn, &isMemberNoDiscard, &isMemberDeprecated);
         while (check(TokenKind::KwFriend) || check(TokenKind::KwStatic) || check(TokenKind::KwConstexpr)
             || check(TokenKind::KwConsteval) || check(TokenKind::KwInline) || check(TokenKind::KwVirtual)
             || check(TokenKind::KwMutable) || check(TokenKind::KwExplicit) || check(TokenKind::KwAlignas)) {
@@ -1897,7 +2024,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                     }
                 }
             }
-            parseAttributes(ignoredMemberPacked, &memberNoUnique);
+            parseAttributes(ignoredMemberPacked, &memberNoUnique, &isMemberWeak, &isMemberNoReturn, &isMemberNoDiscard, &isMemberDeprecated);
         }
 
         // [ISO/IEC 14882:2024 §11.8.4] Friend type or template declaration inside a class.
@@ -2080,6 +2207,43 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                     }
                     MemberInit init;
                     init.memberName = advance().lexeme;
+                    // [ISO/IEC 14882:2024 §11.9.3] Allow qualified and template-id base-class names in mem-initializer-id.
+                    auto consumeTemplateArgs = [&]() -> bool {
+                        if (!check(TokenKind::Less)) {
+                            return true;
+                        }
+                        int depth = 0;
+                        while (!check(TokenKind::EndOfFile)) {
+                            const Token tok = advance();
+                            init.memberName.append(tok.lexeme);
+                            if (tok.kind == TokenKind::Less) {
+                                ++depth;
+                            } else if (tok.kind == TokenKind::Greater) {
+                                if (--depth <= 0) {
+                                    return true;
+                                }
+                            } else if (tok.kind == TokenKind::ShiftRight) {
+                                depth -= 2;
+                                if (depth <= 0) {
+                                    return true;
+                                }
+                            }
+                        }
+                        return false;
+                    };
+                    if (!consumeTemplateArgs()) {
+                        return nullptr;
+                    }
+                    while (match(TokenKind::ColonColon)) {
+                        if (!check(TokenKind::Identifier)) {
+                            return nullptr;
+                        }
+                        init.memberName.append("::");
+                        init.memberName.append(advance().lexeme);
+                        if (!consumeTemplateArgs()) {
+                            return nullptr;
+                        }
+                    }
                     const bool isBraced = match(TokenKind::LBrace);
                     if (!isBraced && !expect(TokenKind::LParen, "(")) {
                         return nullptr;
@@ -2091,6 +2255,10 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                             Expr* arg = parseExpression();
                             if (arg == nullptr) {
                                 return nullptr;
+                            }
+                            // [ISO/IEC 14882:2024 §13.7.4] Allow pack expansion inside mem-initializer arguments.
+                            if (match(TokenKind::Ellipsis)) {
+                                init.isPackExpansion = true;
                             }
                             init.args.push_back(arg);
                             if (!match(TokenKind::Comma)) {
@@ -2221,6 +2389,10 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
             method->isInline = isInline;
             method->isVirtual = isVirtual;
             method->isExplicit = isExplicit;
+            method->isNoReturn = isMemberNoReturn;
+            method->isNoDiscard = isMemberNoDiscard;
+            method->isDeprecated = isMemberDeprecated;
+            method->isWeak = isMemberWeak;
             method->explicitCond = explicitCond;
             method->isFriend = isFriend;
             method->isVariadic = fnChunk.isVariadic;

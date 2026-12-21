@@ -41,7 +41,13 @@ inline void atomic_thread_fence(memory_order order) noexcept
 
 inline void atomic_signal_fence(memory_order order) noexcept
 {
+#if defined(__CENTURION__)
+    // [ISO/IEC 14882:2024 §33.10] Signal fence prevents compiler reordering on the current thread.
+    (void)order;
+    __atomic_thread_fence(0);
+#else
     __atomic_signal_fence(static_cast<int>(order));
+#endif
 }
 
 struct atomic_flag {
@@ -72,7 +78,11 @@ public:
     void wait(bool old, memory_order order = memory_order::seq_cst) const noexcept
     {
         while (test(order) == old) {
+#if defined(__CENTURION__)
+            asm volatile("pause");
+#else
             __builtin_ia32_pause();
+#endif
         }
     }
 
@@ -85,7 +95,11 @@ struct atomic {
     using value_type = T;
     using difference_type = T;
 
+#if defined(__CENTURION__)
+    static constexpr bool is_always_lock_free = (sizeof(T) <= 16UL);
+#else
     static constexpr bool is_always_lock_free = __atomic_always_lock_free(sizeof(T), 0);
+#endif
 
     constexpr atomic() noexcept = default;
     constexpr atomic(T desired) noexcept
@@ -97,7 +111,11 @@ struct atomic {
 
     bool is_lock_free() const noexcept
     {
+#if defined(__CENTURION__)
+        return sizeof(T) <= 16UL;
+#else
         return __atomic_is_lock_free(sizeof(T), &__val);
+#endif
     }
 
     void store(T desired, memory_order order = memory_order::seq_cst) noexcept
@@ -228,7 +246,11 @@ struct atomic {
     void wait(T old, memory_order order = memory_order::seq_cst) const noexcept
     {
         while (load(order) == old) {
+#if defined(__CENTURION__)
+            asm volatile("pause");
+#else
             __builtin_ia32_pause();
+#endif
         }
     }
 
@@ -244,7 +266,11 @@ class atomic_ref {
 public:
     using value_type = T;
     static constexpr size_t required_alignment = alignof(T);
+#if defined(__CENTURION__)
+    static constexpr bool is_always_lock_free = (sizeof(T) <= 16UL);
+#else
     static constexpr bool is_always_lock_free = __atomic_always_lock_free(sizeof(T), 0);
+#endif
 
     explicit atomic_ref(T& obj) noexcept
         : __ptr(&obj)
@@ -295,7 +321,11 @@ public:
     void wait(T old, memory_order order = memory_order::seq_cst) const noexcept
     {
         while (load(order) == old) {
+#if defined(__CENTURION__)
+            asm volatile("pause");
+#else
             __builtin_ia32_pause();
+#endif
         }
     }
 

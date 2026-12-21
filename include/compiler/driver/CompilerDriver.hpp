@@ -122,6 +122,7 @@ struct CompileResult {
 /**
  * @brief Orchestrates Preprocessor, Lexer, Parser, Verifiers, Sema, HIR, SSA, x86-64, and ELF64.
  * @satisfies REQ-ARCH-DRV-01
+ * @satisfies REQ-CPP23-4.1-02
  */
 class CompilerDriver {
 public:

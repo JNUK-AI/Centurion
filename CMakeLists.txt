@@ -340,6 +340,10 @@ target_compile_options(test_phase9_concurrency PRIVATE -nostdinc++ -isystem ${CM
 target_link_options(test_phase9_concurrency PRIVATE -pthread)
 add_test(NAME unit.phase9_concurrency COMMAND test_phase9_concurrency)
 
+add_executable(test_phase10_selfhost_conformance tests/unit/test_phase10_selfhost_conformance.cpp)
+target_link_libraries(test_phase10_selfhost_conformance PRIVATE compiler_driver)
+add_test(NAME unit.phase10_selfhost_conformance COMMAND test_phase10_selfhost_conformance)
+
 add_executable(test_coverage_boost tests/unit/test_coverage_boost.cpp)
 target_link_libraries(test_coverage_boost PRIVATE compiler_driver)
 add_test(NAME unit.coverage_boost COMMAND test_coverage_boost)

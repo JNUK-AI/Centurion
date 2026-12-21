@@ -184,7 +184,7 @@ public:
     {
         other.__size = 0;
     }
-    ~unordered_map() noexcept { clear(); }
+    ~unordered_map() noexcept { this->clear(); }
 
     unordered_map& operator=(const unordered_map& other)
     {
@@ -197,7 +197,7 @@ public:
     unordered_map& operator=(unordered_map&& other) noexcept
     {
         if (this != &other) {
-            clear();
+            this->clear();
             __buckets = static_cast<vector<__node*>&&>(other.__buckets);
             __size = other.__size;
             __max_load = other.__max_load;

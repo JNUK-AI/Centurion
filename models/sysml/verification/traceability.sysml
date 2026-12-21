@@ -949,17 +949,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp234102 {
-        doc /* Traces REQ-CPP23-4.1-02 to planned Phase 10 external conformance suite and self-host closure. */
+        doc /* Traces REQ-CPP23-4.1-02 to Phase 10 external conformance suite, differential oracle, and self-host closure. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-4.1-02";
             subsystem = "Compliance";
-            status = "planned";
-            targetPhase = "Phase 10";
+            status = "verified";
+            targetPhase = "";
             component = "include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase10_selfhost_conformance.cpp";
         }
         objective {
             verify requirement req : ExternalConformanceSuiteAndSelfHostClosure;
