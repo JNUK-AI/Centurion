@@ -86,4 +86,20 @@ package CenturionCpp23SemaRequirements {
          */
         subject sema : SemaModule;
     }
+
+    requirement def <'REQ-CPP23-6.9.3.2-01'> StaticConstantInitAndAggregateNsdmi {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "6.9.3.2 / 9.4.2";
+            normType = "shall";
+        }
+        doc /*
+         * Sema, ConstEval, and HIR shall perform static constant initialization
+         * of global structs and arrays with default member initializers, nested
+         * braced-init-lists, converting constructors, enum storage widths,
+         * long double promotions, and function-pointer alias resolution.
+         */
+        subject sema : SemaModule;
+    }
 }

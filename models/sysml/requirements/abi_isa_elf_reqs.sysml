@@ -128,4 +128,33 @@ package CenturionAbiIsaElfRequirements {
          */
         subject x64 : X64Module;
     }
+
+    requirement def <'REQ-SDM-2.2-02'> X64KernelAndFpuMnemonicSet {
+        @NormativeRef {
+            'standard' = "Intel SDM";
+            volume = "Vol. 2A / Vol. 1";
+            clause = "2.2 / 8";
+            normType = "shall";
+        }
+        doc /*
+         * X64Machine and X64Encoder shall model and encode kernel system,
+         * SSE2, and x87 FPU mnemonics matching X64MnemonicValues ordinals.
+         */
+        subject x64 : X64Module;
+    }
+
+    requirement def <'REQ-ELF-4.3-01'> Elf64SymbolLinkageAndFunctionSections {
+        @NormativeRef {
+            'standard' = "ELF64";
+            volume = "Base";
+            clause = "4.3 / 4.4";
+            normType = "shall";
+        }
+        doc /*
+         * HIR, SSA, x64, and ELF64Writer shall emit STB_LOCAL internal linkage,
+         * explicit and undefined STB_WEAK linkage with GotPcRel, data symbol
+         * relocations, and per-function .text sections under -ffunction-sections.
+         */
+        subject x64 : X64Module;
+    }
 }

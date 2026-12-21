@@ -25,7 +25,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def TypeSystemUnit {
-        doc /* Canonical recursive TypeSystem and QualType manager. */
+        doc /* Canonical recursive TypeSystem tracking enum underlying storage width and function-pointer aliases. */
         action intern : InternCanonicalType;
     }
 
@@ -34,7 +34,8 @@ package CenturionFrontendArchitecture {
     }
 
     part def ParserUnit {
-        doc /* Recursive-descent parser and AST construction component. */
+        doc /* Recursive-descent parser handling bit_cast, weak/noreturn attributes, alignas expressions, designators, and string encodings. */
+        part castKinds : CastKindValues;
         action parse : ParseTranslationUnit;
     }
 
@@ -81,7 +82,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def TemplateConceptUnit {
-        doc /* Template instantiation, deduction, and C++20/23 concept engine. */
+        doc /* Template instantiation, array-reference deduction, parameter decay, long double promotions, and concept subsumption. */
         action instantiate : InstantiateTemplatesAndSubsumption;
     }
 
@@ -90,7 +91,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ConstEvalUnit {
-        doc /* Compile-time constant evaluation virtual machine. */
+        doc /* Constant evaluation VM supporting global static initialization, nested braced-init-lists, converting constructors, and NSDMIs. */
         part valueKinds : APValueKindValues;
         action evaluate : EvaluateConstantExpression;
     }

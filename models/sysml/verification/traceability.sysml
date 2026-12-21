@@ -837,4 +837,58 @@ package CenturionTraceability {
             verify requirement req : StdlibCCompatAndInternalDetail;
         }
     }
+
+    verification def TraceCpp23693201 {
+        doc /* Traces REQ-CPP23-6.9.3.2-01 to static constant initialization, NSDMI, and aggregate coercion checks. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-6.9.3.2-01";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 4";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Type.hpp, src/sema/Sema.cpp, src/sema/SemaConstEval.cpp, src/hir/HIR.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/consteval_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_regressions.cpp";
+        }
+        objective {
+            verify requirement req : StaticConstantInitAndAggregateNsdmi;
+        }
+    }
+
+    verification def TraceSdm2202 {
+        doc /* Traces REQ-SDM-2.2-02 to X64Mnemonic kernel, SSE2, and x87 FPU modeling and encoding proofs. */
+        @VerificationTrace {
+            requirementId = "REQ-SDM-2.2-02";
+            subsystem = "X64";
+            status = "verified";
+            targetPhase = "Phase 4";
+            component = "include/compiler/x64/X64Machine.hpp, src/x64/X64Machine.cpp, src/x64/X64Encoder.cpp";
+            smtProof = "verification/smt/x64_encoder_proof.py";
+            bmcProof = "verification/bmc/x64_encoder_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_regressions.cpp";
+        }
+        objective {
+            verify requirement req : X64KernelAndFpuMnemonicSet;
+        }
+    }
+
+    verification def TraceElf4301 {
+        doc /* Traces REQ-ELF-4.3-01 to ELF64 linkage, weak undefined symbols, data relocations, and function sections. */
+        @VerificationTrace {
+            requirementId = "REQ-ELF-4.3-01";
+            subsystem = "X64";
+            status = "verified";
+            targetPhase = "Phase 4";
+            component = "include/compiler/target/TargetInfo.hpp, include/compiler/driver/CompilerDriver.hpp, include/compiler/hir/HIR.hpp, include/compiler/ssa/SSA.hpp, include/compiler/x64/X64Machine.hpp, include/compiler/x64/X64Encoder.hpp, src/x64/ELF64Writer.cpp";
+            smtProof = "verification/smt/elf64_reloc_proof.py";
+            bmcProof = "verification/bmc/elf64_writer_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_regressions.cpp";
+        }
+        objective {
+            verify requirement req : Elf64SymbolLinkageAndFunctionSections;
+        }
+    }
 }

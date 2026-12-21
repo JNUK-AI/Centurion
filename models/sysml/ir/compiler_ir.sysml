@@ -74,9 +74,29 @@ package CenturionCompilerIr {
         attribute Return : Integer = 29;
     }
 
+    part def CastKindValues {
+        doc /* Enumerator ordinals for compiler::CastKind. */
+        attribute Static : Integer = 0;
+        attribute Reinterpret : Integer = 1;
+        attribute Const : Integer = 2;
+        attribute CStyle : Integer = 3;
+        attribute BitCast : Integer = 4;
+    }
+
+    part def SymbolLinkagePolicy {
+        doc /* Symbol binding and section policy for internal, weak, undefined weak, and per-function sections. */
+        attribute internalBinding : String = "STB_LOCAL";
+        attribute explicitWeakBinding : String = "STB_WEAK";
+        attribute weakUndefReloc : String = "GotPcRel";
+        attribute functionSectionsEnabled : Boolean = true;
+        attribute comdatForImplicitWeak : Boolean = true;
+    }
+
     part diagnosticSeverityValues : DiagnosticSeverityValues;
     part scopeKindValues : ScopeKindValues;
     part conversionRankValues : ConversionRankValues;
     part apValueKindValues : APValueKindValues;
     part ssaOpcodeValues : SSAOpcodeValues;
+    part castKindValues : CastKindValues;
+    part symbolLinkagePolicy : SymbolLinkagePolicy;
 }

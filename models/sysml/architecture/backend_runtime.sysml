@@ -2,17 +2,19 @@ package CenturionBackendRuntimeArchitecture {
     doc /* Detailed architectural units and actions for x64, driver, runtime, and stdlib. */
     private import CenturionX64ElfAbi::*;
     private import CenturionSysVItaniumAbi::*;
+    private import CenturionCompilerIr::*;
 
     action def SelectInstructionsAndAllocateRegisters {
         doc /* Select x86-64 MIR instructions, allocate registers, and lower frames. */
     }
 
     part def X64MachineUnit {
-        doc /* x86-64 instruction selection, register allocation, and frame unit. */
+        doc /* x86-64 instruction selection covering kernel, SSE2, and x87 mnemonics, GotPcRel weak undefs, and function sections. */
         part gprs : X64RegisterValues;
         part xmms : X64XmmRegValues;
         part widths : X64WidthValues;
         part conditions : X64ConditionValues;
+        part mnemonics : X64MnemonicValues;
         action lowerMir : SelectInstructionsAndAllocateRegisters;
     }
 
@@ -30,7 +32,7 @@ package CenturionBackendRuntimeArchitecture {
     }
 
     part def X64EncoderUnit {
-        doc /* Native x86-64 REX/VEX/ModR/M/SIB machine-code encoder. */
+        doc /* Native x86-64 encoder emitting data relocations, per-function sections, and STB_LOCAL or STB_WEAK metadata. */
         part relocs : RelocationKindValues;
         action encodeBytes : EncodeX64MachineBytes;
     }
@@ -40,8 +42,9 @@ package CenturionBackendRuntimeArchitecture {
     }
 
     part def Elf64WriterUnit {
-        doc /* ELF64 emitter and structural validator component. */
+        doc /* ELF64 emitter handling STB_LOCAL, STB_WEAK, weakUndefSymbols, data relocations, and per-function sections. */
         part outputKinds : ELFOutputKindValues;
+        part linkagePolicy : SymbolLinkagePolicy;
         action emitElf : EmitAndValidateElf64;
     }
 
@@ -50,7 +53,7 @@ package CenturionBackendRuntimeArchitecture {
     }
 
     part def CompilerDriverUnit {
-        doc /* CLI driver and BMI1 module interface coordinator. */
+        doc /* CLI driver handling -ffunction-sections, target profiles, and BMI1 module interface coordination. */
         part symbolKinds : ModuleSymbolKindValues;
         action compile : OrchestrateCompilationPipeline;
     }

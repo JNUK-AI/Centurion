@@ -184,6 +184,24 @@ cpp_file = "include/compiler/ssa/SSA.hpp"
 cpp_enum = "SSAOpcode"
 ordinal_fallback = true
 
+[[abi.enums]]
+label = "CastKind"
+group = "enum_values"
+sysml_file = "models/sysml/ir/compiler_ir.sysml"
+sysml_part = "CastKindValues"
+cpp_file = "include/compiler/parse/AST.hpp"
+cpp_enum = "CastKind"
+ordinal_fallback = true
+
+[[abi.enums]]
+label = "X64Mnemonic"
+group = "enum_values"
+sysml_file = "models/sysml/abi/x64_elf64.sysml"
+sysml_part = "X64MnemonicValues"
+cpp_file = "include/compiler/x64/X64Machine.hpp"
+cpp_enum = "X64Mnemonic"
+ordinal_fallback = true
+
 [proofs]
 smt_dirs = ["verification/smt"]
 tla_dirs = ["verification/tla"]

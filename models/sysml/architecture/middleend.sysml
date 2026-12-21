@@ -8,7 +8,7 @@ package CenturionMiddleendArchitecture {
     }
 
     part def AbiInfoUnit {
-        doc /* System V AMD64 and Itanium C++ ABI classification and layout unit. */
+        doc /* System V AMD64 and Itanium C++ ABI unit with packed unaligned-field MEMORY classification and target accessor. */
         part argClasses : SysVArgClassValues;
         part ctorDtorVariants : CtorDtorVariantValues;
         action computeAbi : ComputeItaniumLayoutAndSysVClass;
@@ -19,8 +19,9 @@ package CenturionMiddleendArchitecture {
     }
 
     part def HirBuilderUnit {
-        doc /* AST-to-HIR lowering unit for control flow, lifetime, EH, and coroutines. */
+        doc /* AST-to-HIR lowering for linkage, weak undefs, data relocations, indirect calls, qualified decay, offset-0 addresses, and in-place value-init. */
         part sections : SectionKindValues;
+        part linkagePolicy : SymbolLinkagePolicy;
         action lowerHir : LowerAstToHir;
     }
 
@@ -38,8 +39,9 @@ package CenturionMiddleendArchitecture {
     }
 
     part def SsaBuilderUnit {
-        doc /* SSA IR representation and construction component. */
+        doc /* SSA IR representation and construction preserving linkage and weak undefined symbol metadata. */
         part opcodes : SSAOpcodeValues;
+        part linkagePolicy : SymbolLinkagePolicy;
         action buildSsa : ConstructSsaModule;
     }
 
