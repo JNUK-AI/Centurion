@@ -4,6 +4,8 @@ This document defines the phased roadmap to make the sovereign **C++23** (`ISO/I
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for system layering and [AGENTS.md](AGENTS.md) for mandatory contributor rules.
 
+> **Current Verification Status:** Phases 0–5 are complete. All `49` requirements are closed (`45` verified, `4` audited TCB, `0` planned) with `18` `SysML` v2 files, `20` refined enums (`279` enum values) + `11` LP64 constants, `113/113` files and `591` symbols traced, `47/47` CTest tests passing, and full `../victorios` compilation plus `3/3` live QEMU test suites (`test_boot.py`, `test_smp_boot.py`, `test_xcu_utilities.py`) passing.
+
 ---
 
 ## Goal and Verification Strategy

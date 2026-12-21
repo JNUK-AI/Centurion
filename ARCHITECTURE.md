@@ -24,11 +24,11 @@ Sharing System V AMD64, LP64, Itanium C++ ABI, and ELF64 with `linux-amd64` allo
 
 | Property | Freestanding Kernel Mode (`../victorios` kernel) | Hosted Userspace Mode (`../victorios` apps) |
 | :--- | :--- | :--- |
-| **Target Flags** | `-ffreestanding -mno-red-zone -mcmodel=kernel` | Hosted default (`-mcmodel=small`) |
+| **Target Flags** | `-ffreestanding -mno-red-zone -mcmodel=kernel -ffunction-sections` | Hosted default (`-mcmodel=small`, optional `-fPIC -ffunction-sections`) |
 | **Runtime Subset** | `-fno-exceptions -fno-rtti` (configurable) | Full Itanium EH (`.eh_frame`) + RTTI |
-| **Machine Features** | Privileged inline asm (`CR3`, `MSR`, `IDT`, `LGDT`) | Full SSE/AVX scalar and vector codegen |
-| **Standard Library** | Freestanding C++23 core (`<cstdint>`, `<type_traits>`, `<bit>`, `<span>`) | Sovereign C++23 stdlib + `victorios` sysroot + `libc` |
-| **Output Artifact** | ELF64 relocatable objects & static kernel image | ELF64 userspace executables & CRT (`crt0.o`, `crti.o`, `crtn.o`) |
+| **Machine Features** | Privileged inline asm (`CR3`, `MSR`, `IDT`, `LGDT`, `INVLPG`, `XGETBV`/`XSETBV`, `FXSAVE`/`FXRSTOR`, `MXCSR`, x87 FPU) | Full SSE2/x87 scalar and floating-point codegen |
+| **Standard Library** | Freestanding C++23 core (`<cstdint>`, `<type_traits>`, `<bit>`, `<span>`) | Sovereign C++23 stdlib + `victorios` sysroot + `libc` / `libm` |
+| **Output Artifact** | ELF64 relocatable objects & static kernel image (`STB_LOCAL`, `STB_WEAK`, weak-undef `GotPcRel`, `.data` relocs) | ELF64 static/dynamic executables, shared libraries (`libc.so`, `ld-victorios.so`, `dlfcn`), and CRT |
 
 ---
 
@@ -65,6 +65,7 @@ classDiagram
         +Triple arch_os_abi
         +bool is_freestanding
         +bool disable_red_zone
+        +bool function_sections
         +CodeModel code_model
         +DataLayout lp64_layout()
     }
@@ -91,6 +92,7 @@ classDiagram
         +evaluate_constexpr()
     }
     class ABIInfo {
+        +target() TargetInfo
         +compute_itanium_layout()
         +mangle_itanium_symbol()
         +classify_sysv_arg()
@@ -143,19 +145,20 @@ Option C absorbs full-stack complexity across C++23 semantics, SSA optimization,
 2. **`linux-amd64` Differential Oracle:** Run hosted C++23 test programs through both our compiler and host `clang++`/`g++` (`-std=c++23`). Compare runtime outputs, return codes, and ABI layouts automatically.
 3. **Static Kernel-Invariant Verification:** `MIRVerifier` statically asserts that `-mno-red-zone` functions never address negative stack offsets below `RSP` before frame allocation, and that `-mcmodel=kernel` emits valid 32-bit sign-extended relocations.
 4. **Independent Machine-Byte Audit:** Disassemble emitted `.o` and ELF64 binaries using an external disassembler (`objdump -d -M intel`) inside CI tests to verify exact opcode, ModR/M, SIB, and REX/VEX encodings against the Intel SDM.
-5. **Two-Tier Cognitive Partition:** Gemini 4 Neon High designs all global UML contracts, Sema invariants, and IR verifiers; Gemini 4 Hydrogen High implements isolated modules under TDD and escalates on any semantic or ABI mismatch.
+5. **Two-Tier Cognitive Partition:** Gemini 4 Neon High designs all global `SysML` v2 contracts, Sema invariants, and IR verifiers; Gemini 4 Hydrogen High implements isolated modules under TDD and escalates on any semantic or ABI mismatch.
 
 ---
 
 ## 6. Planned Repository Structure
 
 ```text
-standard/
+Centurion/
 ├── GOAL.md                         # Authoritative project goal & technical requirements
 ├── README.md                       # Project overview, standards & quick-start guide
 ├── AGENTS.md                       # Operating rules for Neon High & Hydrogen High
 ├── ARCHITECTURE.md                 # Sovereign Option C blueprint & UML seeds
 ├── PLAN.md                         # SysML v2 formal verification roadmap (Phases 0–5)
+├── vanguard.toml                   # Declarative SysML, ABI, DAG, STE100, and sanitizer config
 ├── Doxyfile                        # Strict Doxygen config (WARN_AS_ERROR, UML_LOOK, @satisfies/@verifies)
 ├── .clang-format                   # WebKit style configuration
 ├── models/
@@ -178,9 +181,10 @@ standard/
 │   ├── hir/                        # ABIInfo (SysV/Itanium) & AST-to-HIR lowering
 │   ├── ssa/                        # SSA IR, SSAVerifier, Mem2Reg & optimization passes
 │   └── x64/                        # x86-64 ISel, RegAlloc, Encoder & ELF64Writer
+├── runtime/                        # Sovereign Itanium C++ ABI runtime (cxxabi_runtime.cpp)
 ├── stdlib/                         # Sovereign freestanding & hosted C++23 headers
 ├── tests/
-│   ├── unit/                       # Component-level TDD suites
+│   ├── unit/                       # Component-level TDD & VictoriOS regression suites
 │   ├── clauses/                    # ISO/IEC 14882:2024 clause-by-clause tests
 │   ├── differential/               # linux-amd64 Clang/GCC oracle comparison tests
 │   └── freestanding/               # QEMU x86-64 kernel-mode smoke tests
@@ -191,7 +195,8 @@ standard/
 
 ## 7. Bring-Up Phases
 
-1. **Phase 0 — Architecture & Governance Spike:** Lock `x86_64-unknown-victorios` `TargetInfo`, approve initial UML 2.5 models, enforce WebKit/Doxygen/STE100 CI gates, and verify a vertical slice from lexer to `objdump`-audited ELF64 binary.
+1. **Phase 0 — Architecture & Governance Spike:** Lock `x86_64-unknown-victorios` `TargetInfo`, approve initial `SysML` v2 models, enforce WebKit/Doxygen/STE100 CI gates, and verify a vertical slice from lexer to `objdump`-audited ELF64 binary.
 2. **Phase 1 — Freestanding `victorios` Kernel Bring-Up:** Deliver C++23 core subset, `-ffreestanding`, `-mno-red-zone`, `-mcmodel=kernel`, inline assembly, freestanding headers, and QEMU `../victorios` kernel boot tests.
 3. **Phase 2 — Full Core C++23 Front-End & Itanium ABI:** Deliver two-phase template lookup, C++20/23 concepts subsumption, `deducing this`, `if consteval`, full `constexpr` evaluation, and Itanium vtables/RTTI/unwinding.
 4. **Phase 3 — SSA Optimizer, Modules, and Hosted Self-Hosting:** Deliver full SSA optimization passes, C++20/23 modules and coroutines, sovereign hosted C++23 standard library, and `victorios` userspace compilation.
+5. **Phase 4–5 — Formal Verification Closure & Full `victorios` Validation:** Close all `49` `SysML` v2 requirements (`45` verified, `4` audited TCB, `0` planned), compile all `43/43` `../victorios` C++23 translation units (`22/22` linked targets), and pass `test_boot.py`, `test_smp_boot.py`, and `test_xcu_utilities.py` (`89` XCU utilities) in live QEMU.

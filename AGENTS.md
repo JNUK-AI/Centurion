@@ -38,7 +38,7 @@ This compiler targets both the freestanding kernel and hosted userspace of `../v
 4. Review every PR that changes cross-module interfaces or fails twice under Hydrogen High.
 
 ### Executor Responsibilities (Gemini 4 Hydrogen High)
-1. Implement strictly bounded modules that conform to approved UML contracts.
+1. Implement strictly bounded modules that conform to approved SysML v2 contracts.
 2. Write failing TDD unit tests and ISO clause tests before writing implementation code.
 3. Write Doxygen comments for every datastructure, object, method, and constant.
 4. Format all C++23 code with `clang-format -style=WebKit`.
@@ -46,7 +46,7 @@ This compiler targets both the freestanding kernel and hosted userspace of `../v
 
 ### Mandatory Escalation Triggers (Hydrogen High → Neon High)
 Stop execution and escalate to Neon High immediately when any condition below occurs:
-1. A task requires changing a UML class interface, header dependency, or IR opcode.
+1. A task requires changing a SysML v2 interface, header dependency, or IR opcode.
 2. Two consecutive TDD attempts fail on C++23 semantic rules, template deduction, or `constexpr` evaluation.
 3. Output diverges from the `linux-amd64` Clang/GCC differential oracle on identical SysV/Itanium ELF64 code.
 4. Generated x86-64 machine code breaks `-mno-red-zone`, `-mcmodel=kernel`, stack alignment, or external `objdump` disassembly.
@@ -75,7 +75,7 @@ All owned code must pass every gate below before merge.
 
 1. **Read Contract:** Inspect the relevant section in [ARCHITECTURE.md](ARCHITECTURE.md), [PLAN.md](PLAN.md), and `models/sysml/`.
 2. **Write Tests First:** Add failing unit and ISO clause tests in `tests/`. Confirm that the tests fail for the expected reason.
-3. **Implement Bounded Slice:** Write clean C++23 code that matches the approved UML contract. Keep functions small and acyclic.
+3. **Implement Bounded Slice:** Write clean C++23 code that matches the approved SysML v2 contract. Keep functions small and acyclic.
 4. **Document and Cite:** Add complete Doxygen tags (`@brief`, `@param`, `@return`, `@note`) and cited inline comments.
 5. **Format and Lint:** Run `clang-format -style=WebKit`, Doxygen (`WARN_AS_ERROR = YES`), and the ASD-STE100 XML linter.
 6. **Verify Output:** Run all unit tests, IR verifiers, differential oracle comparisons (`linux-amd64` Clang/GCC), `objdump` checks, and `tools/vanguard` (`syster`, `Z3`, `TLC`, `ESBMC` with vacuity probes, and traceability audit).
@@ -88,5 +88,5 @@ All owned code must pass every gate below before merge.
 1. Do not disable compiler warnings, IR verifiers, or failing tests to make a build pass.
 2. Do not introduce circular dependencies between compiler layers. Maintain a strict Directed Acyclic Graph (DAG).
 3. Do not duplicate parsing, lowering, or instruction-encoding logic across modules. Extract shared helpers.
-4. Do not add speculative passes or unmodeled abstractions outside the approved UML design.
+4. Do not add speculative passes or unmodeled abstractions outside the approved SysML v2 design.
 5. Delete unused prototypes and dead branches immediately.

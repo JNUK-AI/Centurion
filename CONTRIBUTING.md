@@ -14,7 +14,7 @@ Use Conventional Commits 1.0.0 with mandatory scope and optional traceability tr
 
 [optional body: concise active-voice explanation]
 
-[optional trailers: Spec, UML, Agent]
+[optional trailers: Spec, SysML, Agent]
 ```
 
 ### Header Rules
@@ -34,7 +34,7 @@ Use Conventional Commits 1.0.0 with mandatory scope and optional traceability tr
 | :--- | :--- |
 | `feat` | Implement compiler, runtime, or standard-library behavior |
 | `fix` | Correct a semantic, optimization, encoding, or ABI defect |
-| `uml` | Add or update UML 2.5 models in `docs/uml/` |
+| `sysml` | Add or update `SysML` v2 models in `models/sysml/` |
 | `test` | Add or update TDD unit, ISO clause, oracle, or QEMU tests |
 | `refactor` | Restructure code without changing observable behavior |
 | `docs` | Add or update documentation, reports, or Doxygen prose |
@@ -43,7 +43,7 @@ Use Conventional Commits 1.0.0 with mandatory scope and optional traceability tr
 
 ### Scopes (`<scope>`)
 Use one primary module scope from [ARCHITECTURE.md](ARCHITECTURE.md):
-`driver`, `diag`, `lex`, `parse`, `ast`, `sema`, `hir`, `ssa`, `x64`, `elf`, `stdlib`, `victorios`, `uml`, `docs`, `ci`, `repo`.
+`driver`, `diag`, `lex`, `parse`, `ast`, `sema`, `hir`, `ssa`, `x64`, `elf`, `stdlib`, `victorios`, `sysml`, `docs`, `ci`, `repo`.
 
 ---
 
@@ -58,14 +58,14 @@ Use one primary module scope from [ARCHITECTURE.md](ARCHITECTURE.md):
 ### Traceability Trailers
 Include relevant trailers at the bottom of the commit message:
 * `Spec:` Exact clause citation (e.g., `ISO/IEC 14882:2024 §13.7.7.3`, `SysV AMD64 ABI §3.2.2`, `Itanium C++ ABI §2.5.2`).
-* `UML:` Approved model path in `docs/uml/` when code implements a modeled contract.
+* `SysML:` Approved model path in `models/sysml/` when code implements a modeled contract.
 * `Agent:` Model role that authored the commit (`Orchestrator (Gemini 4 Neon High)` or `Executor (Gemini 4 Hydrogen High)`).
 
 ---
 
 ## 4. Atomicity and Gate Rules
 
-1. Commit in workflow order: `uml` changes first, `test` cases before or with `feat`, and never mix unrelated modules.
+1. Commit in workflow order: `sysml` changes first, `test` cases before or with `feat`, and never mix unrelated modules.
 2. Never commit code that fails `-std=c++23 -Wall -Wextra -Wpedantic -Werror`, `clang-format -style=WebKit`, Doxygen `WARN_AS_ERROR`, IR verifiers, or the ASD-STE100 linter.
 3. Keep `style` reformatting commits separate from functional `feat` or `fix` commits.
 
@@ -74,12 +74,12 @@ Include relevant trailers at the bottom of the commit message:
 ## 5. Examples
 
 ```text
-uml(sema): model concept subsumption normalization contract
+sysml(sema): model concept subsumption normalization contract
 
 Define AST and Sema interfaces for normalized atomic constraints.
 
 Spec: ISO/IEC 14882:2024 §13.7.7.3
-UML: docs/uml/sema-concepts.puml
+SysML: models/sysml/requirements/cpp23_sema_reqs.sysml
 Agent: Orchestrator (Gemini 4 Neon High)
 ```
 
@@ -99,6 +99,6 @@ Write section header string table and x86-64 relocation entries.
 Verify encoded bytes against external objdump disassembly.
 
 Spec: ELF64 Specification §1.2
-UML: docs/uml/elf64-writer.puml
+SysML: models/sysml/abi/x64_elf64.sysml
 Agent: Executor (Gemini 4 Hydrogen High)
 ```
