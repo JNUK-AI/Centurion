@@ -58,4 +58,54 @@ package CenturionCpp23EhCoroModRequirements {
          */
         subject driver : DriverModule;
     }
+
+    requirement def <'REQ-CPP23-9.5.4-02'> FullCpp23CoroutineProtocolAndTransfer {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "9.5.4";
+            normType = "shall";
+        }
+        doc /*
+         * HirModule shall implement await_transform, symmetric transfer tail-calls,
+         * co_yield and co_return value and void dispatch, unhandled_exception,
+         * promise allocator hooks (operator new and
+         * get_return_object_on_allocation_failure), and coroutine parameter copy
+         * lifetimes.
+         */
+        subject hir : HirModule;
+    }
+
+    requirement def <'REQ-CPP23-10-02'> FullCpp23ModulesPartitionsHeaderUnitsAndStdModule {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "10.1 / 10.7";
+            normType = "shall";
+        }
+        doc /*
+         * DriverModule shall support the global module fragment, private module
+         * fragment, module interface and implementation partitions, header units,
+         * reachability versus visibility rules, module ownership attachment, and
+         * import std and import std.compat.
+         */
+        subject driver : DriverModule;
+    }
+
+    requirement def <'REQ-CPP23-14-02'> FullCpp23ExceptionsNoexceptTypeAndFreestandingHygiene {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "14.1 / 14.6";
+            normType = "shall";
+        }
+        doc /*
+         * HirModule and runtime support shall implement function-try-blocks, rethrow,
+         * noexcept(bool-expr) in function types, std::terminate on noexcept violations,
+         * full std::exception_ptr, current_exception, rethrow_exception, and
+         * uncaught_exceptions, and emit zero exception-runtime references in
+         * -fno-exceptions or freestanding translation units.
+         */
+        subject hir : HirModule;
+    }
 }

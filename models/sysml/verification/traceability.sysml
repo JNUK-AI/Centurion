@@ -9,6 +9,8 @@ package CenturionTraceability {
     private import CenturionCpp23EhCoroModRequirements::*;
     private import CenturionAbiIsaElfRequirements::*;
     private import CenturionCpp23StdlibRequirements::*;
+    private import CenturionCpp23ComplianceRequirements::*;
+    private import CenturionCpp23StdlibHostedRequirements::*;
 
     verification def TraceSysv31201 {
         doc /* Traces REQ-SYSV-3.1.2-01 to target layout code, proofs, and unit tests. */
@@ -889,6 +891,708 @@ package CenturionTraceability {
         }
         objective {
             verify requirement req : Elf64SymbolLinkageAndFunctionSections;
+        }
+    }
+
+    verification def TraceCpp234101 {
+        doc /* Traces REQ-CPP23-4.1-01 to planned Phase 6 compliance modes and diagnostics checks. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-4.1-01";
+            subsystem = "Compliance";
+            status = "planned";
+            targetPhase = "Phase 6";
+            component = "include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp, src/diag/Diagnostics.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/driver_options_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : ImplementationComplianceAndDiagnostics;
+        }
+    }
+
+    verification def TraceCpp234601 {
+        doc /* Traces REQ-CPP23-4.6-01 to planned Phase 7 sequencing and forward-progress checks. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-4.6-01";
+            subsystem = "HIR";
+            status = "planned";
+            targetPhase = "Phase 7";
+            component = "src/hir/HIR.cpp, src/ssa/SSA.cpp, src/ssa/SSAOptimizer.cpp";
+            smtProof = "verification/smt/ssa_translation_validation.py";
+            bmcProof = "verification/bmc/hir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : ProgramExecutionAndSequencingOrder;
+        }
+    }
+
+    verification def TraceCpp234701 {
+        doc /* Traces REQ-CPP23-4.7-01 to planned Phase 9 memory model and atomic lowering proofs. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-4.7-01";
+            subsystem = "X64";
+            status = "planned";
+            targetPhase = "Phase 9";
+            component = "src/x64/X64Machine.cpp, src/x64/X64Encoder.cpp";
+            smtProof = "verification/smt/x64_encoder_proof.py";
+            bmcProof = "verification/bmc/x64_encoder_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : MemoryModelAndAtomicLowering;
+        }
+    }
+
+    verification def TraceCpp234102 {
+        doc /* Traces REQ-CPP23-4.1-02 to planned Phase 10 external conformance suite and self-host closure. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-4.1-02";
+            subsystem = "Compliance";
+            status = "planned";
+            targetPhase = "Phase 10";
+            component = "include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : ExternalConformanceSuiteAndSelfHostClosure;
+        }
+    }
+
+    verification def TraceCpp23502 {
+        doc /* Traces REQ-CPP23-5-02 to planned Phase 6 Unicode identifier and literal lexer checks. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-5-02";
+            subsystem = "Lex";
+            status = "planned";
+            targetPhase = "Phase 6";
+            component = "include/compiler/lex/Token.hpp, include/compiler/lex/Lexer.hpp, src/lex/Lexer.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/lexer_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : Cpp23UnicodeLiteralsAndUdlTokens;
+        }
+    }
+
+    verification def TraceCpp231502 {
+        doc /* Traces REQ-CPP23-15-02 to planned Phase 6 preprocessor directives and compiler intrinsics. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-15-02";
+            subsystem = "Lex";
+            status = "planned";
+            targetPhase = "Phase 6";
+            component = "include/compiler/lex/Preprocessor.hpp, src/lex/Preprocessor.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/preprocessor_bmc.cpp";
+            tlaModel = "verification/tla/MacroHidingSet.tla";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : Cpp23PreprocessingDirectivesAndIntrinsics;
+        }
+    }
+
+    verification def TraceCpp23702 {
+        doc /* Traces REQ-CPP23-7-02 to planned Phase 6 full C++23 expression and declaration grammar. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7-02";
+            subsystem = "Parse";
+            status = "planned";
+            targetPhase = "Phase 6";
+            component = "include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, include/compiler/parse/AST.hpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : Cpp23FullExpressionAndDeclarationGrammar;
+        }
+    }
+
+    verification def TraceCpp23801 {
+        doc /* Traces REQ-CPP23-8-01 to planned Phase 6 C++23 statements and lifetime extension. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-8-01";
+            subsystem = "Parse";
+            status = "planned";
+            targetPhase = "Phase 6";
+            component = "include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : Cpp23StatementsAndLifetimeExtension;
+        }
+    }
+
+    verification def TraceCpp23901 {
+        doc /* Traces REQ-CPP23-9-01 to planned Phase 6 declarators, CTAD, structured bindings, and attributes. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-9-01";
+            subsystem = "Sema";
+            status = "planned";
+            targetPhase = "Phase 6";
+            component = "src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/sema_core_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : Cpp23DeclaratorsCtadStructuredBindingsAndAttributes;
+        }
+    }
+
+    verification def TraceCpp236301 {
+        doc /* Traces REQ-CPP23-6.3-01 to planned Phase 6 ODR and complete-class lookup checks. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-6.3-01";
+            subsystem = "Sema";
+            status = "planned";
+            targetPhase = "Phase 6";
+            component = "src/sema/Sema.cpp, src/sema/SemaLookup.cpp, src/sema/SemaClass.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/scope_graph_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : OdrScopesAndCompleteClassLookup;
+        }
+    }
+
+    verification def TraceCpp236502 {
+        doc /* Traces REQ-CPP23-6.5-02 to planned Phase 6 qualified using, inherited static, and hidden-friend lookup. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-6.5-02";
+            subsystem = "Sema";
+            status = "planned";
+            targetPhase = "Phase 6";
+            component = "include/compiler/sema/ScopeGraph.hpp, src/sema/SemaLookup.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/scope_graph_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : QualifiedUsingInheritedStaticAndHiddenFriendLookup;
+        }
+    }
+
+    verification def TraceCpp236601 {
+        doc /* Traces REQ-CPP23-6.6-01 to planned Phase 7 linkage, storage duration, lifetime, and init order checks. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-6.6-01";
+            subsystem = "HIR";
+            status = "planned";
+            targetPhase = "Phase 7";
+            component = "src/hir/HIR.cpp, runtime/cxxabi_runtime.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/hir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : LinkageStorageDurationsObjectLifetimesAndInitOrder;
+        }
+    }
+
+    verification def TraceCpp237201 {
+        doc /* Traces REQ-CPP23-7.2-01 to planned Phase 7 value categories, copy elision, and operator semantics. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7.2-01";
+            subsystem = "Sema";
+            status = "planned";
+            targetPhase = "Phase 7";
+            component = "include/compiler/sema/Sema.hpp, src/sema/Sema.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/sema_core_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : ValueCategoriesCopyElisionAndOperators;
+        }
+    }
+
+    verification def TraceCpp237702 {
+        doc /* Traces REQ-CPP23-7.7-02 to planned Phase 7 full C++23 constexpr and consteval engine. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7.7-02";
+            subsystem = "Sema";
+            status = "planned";
+            targetPhase = "Phase 7";
+            component = "include/compiler/sema/ConstEval.hpp, src/sema/SemaConstEval.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/consteval_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : FullCpp23ConstexprAndConstevalEngine;
+        }
+    }
+
+    verification def TraceCpp231102 {
+        doc /* Traces REQ-CPP23-11-02 to planned Phase 7 deducing this, defaulted comparisons, and class features. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-11-02";
+            subsystem = "Sema";
+            status = "planned";
+            targetPhase = "Phase 7";
+            component = "src/sema/SemaClass.cpp, src/sema/Sema.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/sema_class_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : Cpp23ClassFeaturesDeducingThisAndComparisons;
+        }
+    }
+
+    verification def TraceCpp231201 {
+        doc /* Traces REQ-CPP23-12-01 to planned Phase 7 overload rewriting and UDL resolution. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-12-01";
+            subsystem = "Sema";
+            status = "planned";
+            targetPhase = "Phase 7";
+            component = "include/compiler/sema/Overload.hpp, src/sema/SemaOverload.cpp";
+            smtProof = "verification/smt/overload_ranking_proof.py";
+            bmcProof = "verification/bmc/overload_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : FullCpp23OverloadRewritingAndUdlResolution;
+        }
+    }
+
+    verification def TraceCpp2313701 {
+        doc /* Traces REQ-CPP23-13.7-01 to planned Phase 7 partial specialization, variadic packs, and NTTPs. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.7-01";
+            subsystem = "Sema";
+            status = "planned";
+            targetPhase = "Phase 7";
+            component = "src/sema/SemaTemplate.cpp";
+            smtProof = "verification/smt/concept_subsumption_proof.py";
+            bmcProof = "verification/bmc/sema_template_bmc.cpp";
+            tlaModel = "verification/tla/TemplateDepth.tla";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : TemplatePartialSpecVariadicPacksAndClassNttps;
+        }
+    }
+
+    verification def TraceCpp2313801 {
+        doc /* Traces REQ-CPP23-13.8-01 to planned Phase 7 two-phase lookup and dependent expressions. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.8-01";
+            subsystem = "Sema";
+            status = "planned";
+            targetPhase = "Phase 7";
+            component = "src/sema/SemaTemplate.cpp, src/sema/SemaLookup.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/sema_template_bmc.cpp";
+            tlaModel = "verification/tla/TemplateDepth.tla";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : TwoPhaseTemplateLookupAndDependentExpressions;
+        }
+    }
+
+    verification def TraceCpp2395402 {
+        doc /* Traces REQ-CPP23-9.5.4-02 to planned Phase 7 full coroutine protocol and symmetric transfer. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-9.5.4-02";
+            subsystem = "HIR";
+            status = "planned";
+            targetPhase = "Phase 7";
+            component = "src/hir/HIR.cpp, src/driver/CompilerDriver.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/coroutine_frame_bmc.cpp";
+            tlaModel = "verification/tla/CoroutineLifecycle.tla";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : FullCpp23CoroutineProtocolAndTransfer;
+        }
+    }
+
+    verification def TraceCpp231002 {
+        doc /* Traces REQ-CPP23-10-02 to planned Phase 7 module fragments, partitions, header units, and std module. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-10-02";
+            subsystem = "Driver";
+            status = "planned";
+            targetPhase = "Phase 7";
+            component = "include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/bmi_module_bmc.cpp";
+            tlaModel = "verification/tla/ModuleImportDag.tla";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : FullCpp23ModulesPartitionsHeaderUnitsAndStdModule;
+        }
+    }
+
+    verification def TraceCpp231402 {
+        doc /* Traces REQ-CPP23-14-02 to planned Phase 7 exception handling, noexcept types, and freestanding hygiene. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-14-02";
+            subsystem = "HIR";
+            status = "planned";
+            targetPhase = "Phase 7";
+            component = "src/hir/HIR.cpp, src/ssa/SSA.cpp, src/x64/X64Machine.cpp, runtime/cxxabi_runtime.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/eh_unwind_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : FullCpp23ExceptionsNoexceptTypeAndFreestandingHygiene;
+        }
+    }
+
+    verification def TraceCpp231601 {
+        doc /* Traces REQ-CPP23-16-01 to planned Phase 8 library compliance and truthful feature-test macros. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-16-01";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 8";
+            component = "stdlib/version, stdlib/__detail/__config.hpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_lang_support_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibComplianceAndFeatureTestMacros;
+        }
+    }
+
+    verification def TraceCpp231702 {
+        doc /* Traces REQ-CPP23-17-02 to planned Phase 8 full language-support stdlib conformance. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-17-02";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 8";
+            component = "stdlib/compare, stdlib/source_location, stdlib/stdfloat, stdlib/limits, stdlib/exception, stdlib/typeinfo";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_lang_support_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibLanguageSupportFullConformance;
+        }
+    }
+
+    verification def TraceCpp231802 {
+        doc /* Traces REQ-CPP23-18-02 to planned Phase 8 full concepts library conformance. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-18-02";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 8";
+            component = "stdlib/concepts";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_concepts_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibConceptsFullConformance;
+        }
+    }
+
+    verification def TraceCpp231902 {
+        doc /* Traces REQ-CPP23-19-02 to planned Phase 8 diagnostics and stacktrace capture conformance. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-19-02";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 8";
+            component = "stdlib/stacktrace, stdlib/system_error, stdlib/stdexcept";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_diagnostics_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibDiagnosticsAndStacktraceCapture;
+        }
+    }
+
+    verification def TraceCpp232002 {
+        doc /* Traces REQ-CPP23-20-02 to planned Phase 8 full memory management C++23 conformance. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-20-02";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 8";
+            component = "stdlib/memory, stdlib/memory_resource, stdlib/scoped_allocator";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_memory_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibMemoryFullCpp23Conformance;
+        }
+    }
+
+    verification def TraceCpp232102 {
+        doc /* Traces REQ-CPP23-21-02 to planned Phase 8 intrinsic-backed type_traits and ratio. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-21-02";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 8";
+            component = "stdlib/type_traits";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_type_traits_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibMetaprogrammingIntrinsicsAndRatio;
+        }
+    }
+
+    verification def TraceCpp232202 {
+        doc /* Traces REQ-CPP23-22-02 to planned Phase 8 charconv, format, and vocabulary header conformance. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-22-02";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 8";
+            component = "stdlib/expected, stdlib/optional, stdlib/variant, stdlib/any, stdlib/tuple, stdlib/utility, stdlib/functional";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_vocab_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibCharconvFormatAndVocabConformance;
+        }
+    }
+
+    verification def TraceCpp232302 {
+        doc /* Traces REQ-CPP23-23-02 to planned Phase 8 strings, char classification, and UDLs. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-23-02";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 8";
+            component = "stdlib/string, stdlib/string_view, stdlib/cstring";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_strings_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibStringsCharClassificationAndUdls;
+        }
+    }
+
+    verification def TraceCpp232402 {
+        doc /* Traces REQ-CPP23-24-02 to planned Phase 8 sequence, associative, unordered, and flat containers. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-24-02";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 8";
+            component = "stdlib/array, stdlib/vector, stdlib/span, stdlib/mdspan";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_contiguous_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibSequenceAssociativeUnorderedAndFlatContainers;
+        }
+    }
+
+    verification def TraceCpp232602 {
+        doc /* Traces REQ-CPP23-26-02 to planned Phase 8 full ranges views and coroutine generator. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-26-02";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 8";
+            component = "stdlib/iterator, stdlib/ranges, stdlib/coroutine";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_ranges_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibFullRangesViewsAndGenerator;
+        }
+    }
+
+    verification def TraceCpp232702 {
+        doc /* Traces REQ-CPP23-27-02 to planned Phase 8 execution policies and full numerics. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-27-02";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 8";
+            component = "stdlib/algorithm, stdlib/numeric, stdlib/cmath";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_algorithms_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibExecutionPoliciesAndFullNumerics;
+        }
+    }
+
+    verification def TraceCpp23D02 {
+        doc /* Traces REQ-CPP23-D-02 to planned Phase 9 full Annex D C compatibility headers. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-D-02";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 9";
+            component = "stdlib/stdarg.h, stdlib/stddef.h, stdlib/stdint.h";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_detail_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibFullAnnexDCCompatibilityHeaders;
+        }
+    }
+
+    verification def TraceCpp232901 {
+        doc /* Traces REQ-CPP23-29-01 to planned Phase 9 chrono, calendars, time zones, and ctime. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-29-01";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 9";
+            component = "models/sysml/architecture/backend_runtime.sysml, stdlib/version";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibTimeChronoAndCalendars;
+        }
+    }
+
+    verification def TraceCpp233001 {
+        doc /* Traces REQ-CPP23-30-01 to planned Phase 9 locale and clocale headers. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-30-01";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 9";
+            component = "models/sysml/architecture/backend_runtime.sysml, stdlib/version";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibLocalizationAndFacets;
+        }
+    }
+
+    verification def TraceCpp233101 {
+        doc /* Traces REQ-CPP23-31-01 to planned Phase 9 iostreams, print, spanstream, and syncstream. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-31-01";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 9";
+            component = "models/sysml/architecture/backend_runtime.sysml, stdlib/cstdio, stdlib/version";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibIostreamsPrintAndSpanstream;
+        }
+    }
+
+    verification def TraceCpp23311201 {
+        doc /* Traces REQ-CPP23-31.12-01 to planned Phase 9 filesystem library. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-31.12-01";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 9";
+            component = "models/sysml/architecture/backend_runtime.sysml, stdlib/version";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibFilesystemLibrary;
+        }
+    }
+
+    verification def TraceCpp233201 {
+        doc /* Traces REQ-CPP23-32-01 to planned Phase 9 regular expressions library. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-32-01";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 9";
+            component = "models/sysml/architecture/backend_runtime.sysml, stdlib/version";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibRegularExpressionsLibrary;
+        }
+    }
+
+    verification def TraceCpp233301 {
+        doc /* Traces REQ-CPP23-33-01 to planned Phase 9 concurrency, atomics, threads, and sync primitives. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-33-01";
+            subsystem = "Stdlib";
+            status = "planned";
+            targetPhase = "Phase 9";
+            component = "models/sysml/architecture/backend_runtime.sysml, runtime/cxxabi_runtime.cpp, stdlib/version";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tools/run_conformance.py";
+        }
+        objective {
+            verify requirement req : StdlibConcurrencyAtomicsThreadsAndSync;
         }
     }
 }

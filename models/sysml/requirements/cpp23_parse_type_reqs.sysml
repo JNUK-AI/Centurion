@@ -44,4 +44,54 @@ package CenturionCpp23ParseTypeRequirements {
          */
         subject parse : ParseModule;
     }
+
+    requirement def <'REQ-CPP23-7-02'> Cpp23FullExpressionAndDeclarationGrammar {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7-9";
+            normType = "shall";
+        }
+        doc /*
+         * Parser shall parse noexcept(expr), explicit(bool-expr), UDL operator
+         * declarations, placement new, new T[n](), friend templates, ::template
+         * dependent template-ids, attributes on templates, lambdas, and statements,
+         * multidimensional operator[], auto(x) and auto{x}, and pack expansions
+         * in all ISO C++23 grammar contexts.
+         */
+        subject parse : ParseModule;
+    }
+
+    requirement def <'REQ-CPP23-8-01'> Cpp23StatementsAndLifetimeExtension {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "8";
+            normType = "shall";
+        }
+        doc /*
+         * Parser and Sema shall support if consteval and if !consteval, init-statements
+         * with alias-declarations, range-based for temporary lifetime extension (P2718),
+         * constexpr if branch discarding in templates, goto and switch initialization
+         * bypass diagnostics, and [[assume(expr)]].
+         */
+        subject parse : ParseModule;
+    }
+
+    requirement def <'REQ-CPP23-9-01'> Cpp23DeclaratorsCtadStructuredBindingsAndAttributes {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "9";
+            normType = "shall";
+        }
+        doc /*
+         * Sema shall implement constinit, thread_local, inline variables, class
+         * template argument deduction (including aggregate and alias CTAD),
+         * structured bindings (arrays, tuple-like, data members, static, thread_local,
+         * and lambda capture), using enum, extern "C" linkage, explicit(bool-expr),
+         * and standard [[...]] attribute semantics.
+         */
+        subject sema : SemaModule;
+    }
 }

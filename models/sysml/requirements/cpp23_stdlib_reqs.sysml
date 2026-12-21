@@ -1,5 +1,5 @@
 package CenturionCpp23StdlibRequirements {
-    doc /* Normative ISO/IEC 14882:2024 requirements covering all 59 sovereign stdlib headers. */
+    doc /* Normative ISO/IEC 14882:2024 requirements covering standard library clauses 16-28 and Annex D. */
     private import CenturionNormativeRef::*;
     private import CenturionPipeline::*;
 
@@ -167,6 +167,193 @@ package CenturionCpp23StdlibRequirements {
         doc /*
          * Sovereign Annex D C compatibility headers and stdlib/__detail helpers
          * shall supply freestanding primitives without host STL dependencies.
+         */
+        subject stdlib : StdlibModule;
+    }
+
+    requirement def <'REQ-CPP23-16-01'> StdlibComplianceAndFeatureTestMacros {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "16 / 17.3.2";
+            normType = "shall";
+        }
+        doc /*
+         * Sovereign stdlib headers shall satisfy freestanding and hosted library
+         * rules, maintain reserved-name hygiene, export std and std.compat modules,
+         * and define only truthful __cpp_lib_* feature-test macros in <version>.
+         */
+        subject stdlib : StdlibModule;
+    }
+
+    requirement def <'REQ-CPP23-17-02'> StdlibLanguageSupportFullConformance {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "17";
+            normType = "shall";
+        }
+        doc /*
+         * Sovereign language-support headers shall provide <csetjmp> and <csignal>,
+         * full <compare> (common_comparison_category and <typeinfo> <=>),
+         * intrinsic-backed <source_location>, complete <stdfloat> and <limits>
+         * (IEEE-754 infinity and NaN), and full std::exception_ptr support.
+         */
+        subject stdlib : StdlibModule;
+    }
+
+    requirement def <'REQ-CPP23-18-02'> StdlibConceptsFullConformance {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "18";
+            normType = "shall";
+        }
+        doc /*
+         * Sovereign <concepts> header shall implement all ISO Clause 18 concepts
+         * including full common_with and common_reference_with constraints verified
+         * against libc++ conformance tests.
+         */
+        subject stdlib : StdlibModule;
+    }
+
+    requirement def <'REQ-CPP23-19-02'> StdlibDiagnosticsAndStacktraceCapture {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "19";
+            normType = "shall";
+        }
+        doc /*
+         * Sovereign diagnostics headers shall capture real stack frames and symbols
+         * in <stacktrace> and pass full <system_error> and <stdexcept> conformance.
+         */
+        subject stdlib : StdlibModule;
+    }
+
+    requirement def <'REQ-CPP23-20-02'> StdlibMemoryFullCpp23Conformance {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "20";
+            normType = "shall";
+        }
+        doc /*
+         * Sovereign memory headers shall provide std::out_ptr, std::inout_ptr,
+         * std::start_lifetime_as, std::allocate_at_least, shared_ptr array and
+         * atomic specializations, and full allocator_traits without compiler-gap
+         * workarounds.
+         */
+        subject stdlib : StdlibModule;
+    }
+
+    requirement def <'REQ-CPP23-21-02'> StdlibMetaprogrammingIntrinsicsAndRatio {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "21";
+            normType = "shall";
+        }
+        doc /*
+         * Sovereign <type_traits> shall use compiler intrinsics for
+         * is_constant_evaluated, triviality, layout, enum, nothrow, array, and
+         * member-function traits without fallbacks, and stdlib shall provide <ratio>.
+         */
+        subject stdlib : StdlibModule;
+    }
+
+    requirement def <'REQ-CPP23-22-02'> StdlibCharconvFormatAndVocabConformance {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "22";
+            normType = "shall";
+        }
+        doc /*
+         * Sovereign utility library shall provide <charconv> (to_chars, from_chars),
+         * <format> (format, format_to, vformat, compile-time format checks),
+         * move_only_function, bind_back, and full libc++ conformance for <expected>,
+         * <optional>, <variant>, <any>, <tuple>, <utility>, and <functional>.
+         */
+        subject stdlib : StdlibModule;
+    }
+
+    requirement def <'REQ-CPP23-23-02'> StdlibStringsCharClassificationAndUdls {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "23";
+            normType = "shall";
+        }
+        doc /*
+         * Sovereign string library shall provide <cctype>, <cwctype>, <cwchar>,
+         * <cuchar>, constexpr std::basic_string, ""s and ""sv UDL operators,
+         * contains, resize_and_overwrite, and char, wchar_t, char8_t, char16_t,
+         * and char32_t specializations.
+         */
+        subject stdlib : StdlibModule;
+    }
+
+    requirement def <'REQ-CPP23-24-02'> StdlibSequenceAssociativeUnorderedAndFlatContainers {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "24";
+            normType = "shall";
+        }
+        doc /*
+         * Sovereign container library shall provide <deque>, <forward_list>, <list>,
+         * <map>, <set>, <unordered_map>, <unordered_set>, <queue>, <stack>,
+         * <flat_map>, <flat_set>, from_range_t construction and insertion, and
+         * full vector<bool> conformance.
+         */
+        subject stdlib : StdlibModule;
+    }
+
+    requirement def <'REQ-CPP23-26-02'> StdlibFullRangesViewsAndGenerator {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "25 / 26";
+            normType = "shall";
+        }
+        doc /*
+         * Sovereign iterator and ranges libraries shall provide basic_const_iterator,
+         * move_sentinel, zip, zip_transform, adjacent, adjacent_transform, join_with,
+         * slide, chunk, chunk_by, as_rvalue, as_const, repeat, stride,
+         * cartesian_product, enumerate, ranges::to, and coroutine <generator>.
+         */
+        subject stdlib : StdlibModule;
+    }
+
+    requirement def <'REQ-CPP23-27-02'> StdlibExecutionPoliciesAndFullNumerics {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "27 / 28";
+            normType = "shall";
+        }
+        doc /*
+         * Sovereign algorithms and numerics libraries shall provide <execution>
+         * parallel policies, full C++23 <algorithm> (ranges::fold_*, starts_with,
+         * ends_with, contains, constexpr algorithms), <complex>, <random>,
+         * <valarray>, <numbers>, <cfenv>, and constexpr <cmath>.
+         */
+        subject stdlib : StdlibModule;
+    }
+
+    requirement def <'REQ-CPP23-D-02'> StdlibFullAnnexDCCompatibilityHeaders {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "Annex D";
+            normType = "shall";
+        }
+        doc /*
+         * Sovereign Annex D headers shall provide <assert.h>, <ctype.h>, <errno.h>,
+         * <fenv.h>, <float.h>, <inttypes.h>, <limits.h>, <locale.h>, <math.h>,
+         * <setjmp.h>, <signal.h>, <stdbool.h>, <stdio.h>, <stdlib.h>, <string.h>,
+         * <tgmath.h>, <time.h>, <uchar.h>, <wchar.h>, <wctype.h>, and <strstream>.
          */
         subject stdlib : StdlibModule;
     }

@@ -72,7 +72,7 @@ package CenturionBackendRuntimeArchitecture {
     }
 
     part def StdlibCoreUnit {
-        doc /* Sovereign stdlib/ header collection covering ISO clauses 17-28 and Annex D. */
+        doc /* Sovereign stdlib/ header collection covering ISO clauses 16-33 and Annex D. */
         action provideHeaders : ProvideSovereignStdlibHeaders;
     }
 }
