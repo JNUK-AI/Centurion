@@ -2,6 +2,7 @@
  * @file test_sema_class_model.cpp
  * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.2 class object model.
  * @verifies REQ-CPP23-11-01
+ * @verifies REQ-CPP23-6.3-01
  */
 
 #include "TestHarness.hpp"
@@ -411,6 +412,145 @@ void g() {
 )";
         const auto resMultiNsShadow = compileHosted(multiNsShadowSrc);
         COMPILER_EXPECT_TRUE(!resMultiNsShadow.success);
+    }
+
+    // Phase 6 (REQ-CPP23-6.3-01): ODR rules, valid redeclarations, and complete-class context lookup.
+    {
+        // 1. Complete-class context: member bodies, ctor init, default args, NSDMI, and conditional noexcept(expr).
+        const std::string completeClassSrc = R"(
+template <typename T>
+concept NothrowWork = requires(T t) {
+    { t.work() } noexcept;
+};
+
+struct NonTmplComplete {
+    NonTmplComplete(int v) : x_(v), y_(kBase + v) {}
+    int get() const { return x_ + y_ + kSeed + helper(); }
+    int add(int a, int b = kDef) const { return a + b; }
+    int helper() const { return z_; }
+    int work() noexcept(kNoThrow) { return x_; }
+    int nsdmi_ = kSeed + makeVal();
+    static constexpr int makeVal() { return 6; }
+    int x_;
+    int y_;
+    int z_ = 2;
+    static constexpr int kBase = 3;
+    static constexpr int kSeed = 4;
+    static constexpr int kDef = 7;
+    static constexpr bool kNoThrow = true;
+};
+
+struct ThrowingGuard {
+    int work() noexcept(kNoThrow) { return 1; }
+    static constexpr bool kNoThrow = false;
+};
+
+template <typename T>
+struct TmplComplete {
+    T get() const { return v_ + offset(); }
+    T offset() const { return bias_; }
+    template <typename U>
+    T mix(U u) const { return get() + static_cast<T>(u); }
+    static T make(int x) { return static_cast<T>(x + kBias); }
+    int work() noexcept(kFlag) { return 1; }
+    T initVal = kSeed + makeInit();
+    static constexpr T makeInit() { return 5; }
+    T v_ = 10;
+    T bias_ = 4;
+    static constexpr int kBias = 6;
+    static constexpr T kSeed = 8;
+    static constexpr bool kFlag = true;
+};
+
+template <typename T>
+struct TmplThrowing {
+    int work() noexcept(kFlag) { return 1; }
+    static constexpr bool kFlag = false;
+};
+
+static_assert(NothrowWork<NonTmplComplete>);
+static_assert(!NothrowWork<ThrowingGuard>);
+static_assert(NothrowWork<TmplComplete<int>>);
+static_assert(!NothrowWork<TmplThrowing<int>>);
+
+int main() {
+    NonTmplComplete c(1);
+    TmplComplete<int> tc;
+    // c.get() = 1 + 4 + 4 + 2 = 11, c.add(2) = 9, c.nsdmi_ = 10
+    // tc.mix(3) = 17, TmplComplete<int>::make(1) = 7, tc.initVal = 13
+    // Total = 11 + 9 + 10 + 17 + 7 + 13 = 67.
+    return c.get() + c.add(2) + c.nsdmi_ + tc.mix(3) + TmplComplete<int>::make(1) + tc.initVal;
+}
+)";
+        const auto resComplete = compileHosted(completeClassSrc);
+        COMPILER_EXPECT_TRUE(resComplete.success);
+        COMPILER_EXPECT_EQ(runElf(resComplete.elfBytes, "complete_class_ctx"), 67);
+
+        // 2. Valid redeclarations (ISO §6.3 / §9.2.4 / G5-046 / G5-047).
+        const std::string validRedeclSrc = R"(
+constexpr int sq(int x);
+constexpr int sq(int x);
+constexpr int sq(int x) { return x * x; }
+static_assert(sq(4) == 16);
+
+extern int gShared;
+extern int gShared;
+int gShared = 9;
+extern int gShared;
+
+extern const int gConst;
+constexpr int gConst = 11;
+
+struct Fwd;
+struct Fwd { int a; };
+struct Fwd;
+
+using SameT = int;
+using SameT = int;
+
+enum { AnonA = 1 };
+enum { AnonB = 2 };
+
+namespace std_like {
+template <typename CharT>
+struct char_traits;
+template <typename CharT>
+struct char_traits { static constexpr int k = 1; };
+template <>
+struct char_traits<char> { static constexpr int k = 7; };
+template <typename CharT>
+struct char_traits;
+}
+
+template <typename T>
+T idFn(T x);
+template <typename T>
+T idFn(T x) { return x; }
+template <typename T>
+T idFn(T x);
+
+int main() {
+    Fwd f { 4 };
+    SameT s = AnonA + AnonB;
+    // 9 + 9 + 11 + 4 + 3 + 8 + 5 = 49.
+    return sq(3) + gShared + gConst + f.a + s + std_like::char_traits<char>::k
+        + std_like::char_traits<int>::k + idFn<int>(5);
+}
+)";
+        const auto resRedecl = compileHosted(validRedeclSrc);
+        COMPILER_EXPECT_TRUE(resRedecl.success);
+        COMPILER_EXPECT_EQ(runElf(resRedecl.elfBytes, "valid_redecls"), 49);
+
+        // 3. ODR violation negative diagnostics (ISO §6.3).
+        COMPILER_EXPECT_FALSE(compileHosted("struct Dup { int a; };\nstruct Dup { int b; };\nint main() { return 0; }\n").success);
+        COMPILER_EXPECT_FALSE(compileHosted("enum DupE { A = 1 };\nenum DupE { B = 2 };\nint main() { return 0; }\n").success);
+        COMPILER_EXPECT_FALSE(compileHosted("int gDup = 1;\nint gDup = 2;\nint main() { return gDup; }\n").success);
+        COMPILER_EXPECT_FALSE(compileHosted("template <typename T> struct DupT { T a; };\ntemplate <typename T> struct DupT { T b; };\nint main() { return 0; }\n").success);
+        COMPILER_EXPECT_FALSE(compileHosted("template <typename T> constexpr int v = 1;\ntemplate <typename T> constexpr int v = 2;\nint main() { return v<int>; }\n").success);
+        COMPILER_EXPECT_FALSE(compileHosted("using BadT = int;\nusing BadT = double;\nint main() { return 0; }\n").success);
+        COMPILER_EXPECT_FALSE(compileHosted("struct BadF { int a; int a; };\nint main() { return 0; }\n").success);
+        COMPILER_EXPECT_FALSE(compileHosted("int dup(int x) { return x; }\nint dup(int x) { return x + 1; }\nint main() { return dup(1); }\n").success);
+        COMPILER_EXPECT_FALSE(compileHosted("struct S { int f() { return 1; } int f() { return 2; } };\nint main() { return 0; }\n").success);
     }
 
     return 0;

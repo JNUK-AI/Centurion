@@ -674,7 +674,23 @@ bool Sema::analyze(TranslationUnit* tu)
             concepts_[cd->name] = cd;
         }
     }
+    // [ISO/IEC 14882:2024 §6.3] Track primary class and variable template definitions for single-TU ODR.
+    std::unordered_set<std::string> seenPrimaryStructTmpls;
+    std::unordered_set<std::string> seenPrimaryVarTmpls;
     for (TemplateDecl* tmpl : tu->templates) {
+        if (tmpl->templatedStruct != nullptr && !tmpl->templatedStruct->isForwardDecl
+            && !tmpl->isExplicitSpecialization && !tmpl->isPartialSpecialization) {
+            if (!seenPrimaryStructTmpls.insert(tmpl->qualifiedName).second) {
+                diagnostics_.emitError(DiagnosticId::DuplicateDeclaration, tmpl->location, tmpl->qualifiedName);
+                return false;
+            }
+        }
+        if (tmpl->templatedVar != nullptr && !tmpl->isExplicitSpecialization && !tmpl->isPartialSpecialization) {
+            if (!seenPrimaryVarTmpls.insert(tmpl->qualifiedName).second) {
+                diagnostics_.emitError(DiagnosticId::DuplicateDeclaration, tmpl->location, tmpl->qualifiedName);
+                return false;
+            }
+        }
         // [ISO/IEC 14882:2024 §13.2/12] Merge default template arguments from earlier forward declarations.
         if (tmpl->templatedStruct != nullptr && !tmpl->templatedStruct->isForwardDecl
             && !tmpl->isExplicitSpecialization && !tmpl->isPartialSpecialization) {
@@ -712,7 +728,12 @@ bool Sema::analyze(TranslationUnit* tu)
     };
 
     // 2. Pre-register enums and enumerator constants before alias resolution.
+    std::unordered_set<std::string> seenEnumDefs;
     for (EnumDecl* ed : tu->enums) {
+        if (!ed->name.empty() && !seenEnumDefs.insert(ed->qualifiedName).second) {
+            diagnostics_.emitError(DiagnosticId::DuplicateDeclaration, ed->location, ed->qualifiedName);
+            return false;
+        }
         enums_[ed->qualifiedName] = ed;
         if (ed->name != ed->qualifiedName && !enums_.contains(ed->name)) {
             enums_[ed->name] = ed;
@@ -731,7 +752,23 @@ bool Sema::analyze(TranslationUnit* tu)
     }
 
     // 3. Pre-register structs before alias resolution so templates can reference sibling types.
+    std::unordered_map<std::string, StructDecl*> seenStructDefs;
     for (StructDecl* sd : tu->structs) {
+        if (!sd->isTemplateInstantiation && !sd->name.empty() && !sd->isForwardDecl) {
+            if (const auto prevIt = seenStructDefs.find(sd->qualifiedName);
+                prevIt != seenStructDefs.end() && prevIt->second != sd) {
+                diagnostics_.emitError(DiagnosticId::DuplicateDeclaration, sd->location, sd->qualifiedName);
+                return false;
+            }
+            seenStructDefs[sd->qualifiedName] = sd;
+            std::unordered_set<std::string> seenFields;
+            for (const StructField& f : sd->fields) {
+                if (!f.name.empty() && !seenFields.insert(f.name).second) {
+                    diagnostics_.emitError(DiagnosticId::DuplicateDeclaration, sd->location, sd->qualifiedName + "::" + f.name);
+                    return false;
+                }
+            }
+        }
         const auto existingIt = structs_.find(sd->qualifiedName);
         if (existingIt == structs_.end() || existingIt->second == nullptr
             || (existingIt->second->isForwardDecl && !sd->isForwardDecl)) {
@@ -747,9 +784,18 @@ bool Sema::analyze(TranslationUnit* tu)
     }
 
     // 4. Register type aliases with enclosing namespace scope.
+    std::unordered_map<std::string, Type> seenAliasDefs;
     for (TypeAliasDecl* alias : tu->aliases) {
         const std::vector<std::string> aliasNs = extractEnclosingNs(alias->qualifiedName);
         const Type resolved = resolveType(alias->targetType, aliasNs);
+        if (const auto prevIt = seenAliasDefs.find(alias->qualifiedName); prevIt != seenAliasDefs.end()) {
+            if (!(prevIt->second == resolved)) {
+                diagnostics_.emitError(DiagnosticId::DuplicateDeclaration, alias->location, alias->qualifiedName);
+                return false;
+            }
+        } else {
+            seenAliasDefs.emplace(alias->qualifiedName, resolved);
+        }
         aliases_[alias->qualifiedName] = resolved;
         if (alias->name != alias->qualifiedName && !aliases_.contains(alias->name)) {
             aliases_[alias->name] = resolved;
@@ -1023,7 +1069,13 @@ bool Sema::analyze(TranslationUnit* tu)
 
     // 6. Register and check global variables.
     bool hasGlobalConstError = false;
+    std::unordered_set<std::string> seenGlobalDefs;
     for (GlobalVarDecl* gv : tu->globals) {
+        const bool isGlobalDef = !gv->isExtern || gv->initializer != nullptr || !gv->initValues.empty();
+        if (isGlobalDef && !gv->name.empty() && !seenGlobalDefs.insert(gv->qualifiedName).second) {
+            diagnostics_.emitError(DiagnosticId::DuplicateDeclaration, gv->location, gv->qualifiedName);
+            return false;
+        }
         std::vector<std::string> gvNamespaces;
         size_t nsPos = 0;
         while (true) {
@@ -1485,7 +1537,40 @@ bool Sema::analyze(TranslationUnit* tu)
         }
     }
 
-    // 7. Evaluate non-template struct static_assert and file-scope static_assert declarations.
+    // 7. Evaluate conditional noexcept(expr) in complete-class context and static_assert declarations.
+    auto evalDeferredNoexcept = [&](FunctionDecl* fn) {
+        if (fn == nullptr || fn->noexceptExpr == nullptr) {
+            return;
+        }
+        const auto savedNs = activeNamespaces_;
+        const std::string savedStruct = activeStruct_;
+        activeNamespaces_ = fn->scopeNamespaces;
+        activeStruct_ = fn->ownerStruct;
+        const size_t savedDiags = diagnostics_.snapshot();
+        int64_t val = 0;
+        if (analyzeExpr(fn->noexceptExpr) && evalConstExpr(fn->noexceptExpr, val)) {
+            fn->isNoexcept = (val != 0);
+        }
+        diagnostics_.restore(savedDiags);
+        fn->noexceptExpr = nullptr;
+        activeNamespaces_ = savedNs;
+        activeStruct_ = savedStruct;
+    };
+    for (StructDecl* sd : tu->structs) {
+        if (sd == nullptr || sd->isTemplateInstantiation || isDependentTemplateNestedStruct(sd)) {
+            continue;
+        }
+        for (FunctionDecl* m : sd->methods) {
+            evalDeferredNoexcept(m);
+        }
+        for (FunctionDecl* f : sd->friendFunctions) {
+            evalDeferredNoexcept(f);
+        }
+    }
+    for (FunctionDecl* fn : tu->functions) {
+        evalDeferredNoexcept(fn);
+    }
+
     for (StructDecl* sd : tu->structs) {
         if (sd == nullptr || sd->isTemplateInstantiation) {
             continue;

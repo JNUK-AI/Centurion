@@ -48,6 +48,7 @@ public:
         std::vector<ParamDecl> params; ///< Parsed parameters for Function chunks.
         bool isVariadic { false }; ///< True if function parameter list ends in '...'.
         bool isNoexcept { false }; ///< True if function chunk specifies noexcept.
+        Expr* noexceptExpr { nullptr }; ///< Optional conditional noexcept(expr) operand.
         RefQualifier refQual { RefQualifier::None }; ///< Ref-qualifier for Function chunks.
         bool hasTrailingReturn { false }; ///< True if trailing -> return type appeared.
         Type trailingReturn; ///< Parsed trailing return type when present.
@@ -284,10 +285,12 @@ private:
     /**
      * @brief Parse noexcept or noexcept(expr) exception specification.
      * @param outIsNoexcept Set to true when noexcept specification is active.
+     * @param outNoexceptExpr Optional output pointer for non-literal condition expressions.
      * @return True if absent or parsed cleanly.
      * @satisfies REQ-CPP23-7-01
+     * @satisfies REQ-CPP23-6.3-01
      */
-    bool parseNoexceptSpecifier(bool& outIsNoexcept);
+    bool parseNoexceptSpecifier(bool& outIsNoexcept, Expr** outNoexceptExpr = nullptr);
 
     /**
      * @brief Parse one or more catch clauses into @p outCatches.

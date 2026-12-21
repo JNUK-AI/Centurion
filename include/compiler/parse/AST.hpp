@@ -961,6 +961,7 @@ struct FunctionDecl : ASTNode {
     bool isFinal { false }; ///< True when marked final.
     bool isPureVirtual { false }; ///< True when marked pure virtual (= 0).
     bool isNoexcept { false }; ///< True when noexcept specifier is active.
+    Expr* noexceptExpr { nullptr }; ///< Optional conditional noexcept(expr) operand.
     bool isFunctionTryBlock { false }; ///< True when function body is a function-try-block.
     std::vector<CatchClause> functionTryCatches; ///< Catch handlers for constructor/destructor function-try-block.
     bool isExplicit { false }; ///< True when explicit specifier is active.

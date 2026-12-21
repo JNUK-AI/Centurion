@@ -628,7 +628,7 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
             if (!parseParamList(fn->params, false, true, &fn->isVariadic)) {
                 return false;
             }
-            if (check(TokenKind::KwNoexcept) && !parseNoexceptSpecifier(fn->isNoexcept)) {
+            if (check(TokenKind::KwNoexcept) && !parseNoexceptSpecifier(fn->isNoexcept, &fn->noexceptExpr)) {
                 return false;
             }
             if (!isDtor && match(TokenKind::Colon)) {
@@ -1822,7 +1822,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                     } else if (match(TokenKind::KwVolatile)) {
                         conv->isVolatileMethod = true;
                     } else if (check(TokenKind::KwNoexcept)) {
-                        if (!parseNoexceptSpecifier(conv->isNoexcept)) {
+                        if (!parseNoexceptSpecifier(conv->isNoexcept, &conv->noexceptExpr)) {
                             return nullptr;
                         }
                     } else if (match(TokenKind::KwOverride)) {
@@ -1875,7 +1875,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
             }
             while (check(TokenKind::KwNoexcept) || check(TokenKind::KwOverride) || check(TokenKind::KwFinal)) {
                 if (check(TokenKind::KwNoexcept)) {
-                    if (!parseNoexceptSpecifier(dtor->isNoexcept)) {
+                    if (!parseNoexceptSpecifier(dtor->isNoexcept, &dtor->noexceptExpr)) {
                         return nullptr;
                     }
                 } else if (match(TokenKind::KwOverride)) {
@@ -1918,7 +1918,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
             if (!expect(TokenKind::LParen, "(") || !parseParamList(ctor->params, false)) {
                 return nullptr;
             }
-            if (check(TokenKind::KwNoexcept) && !parseNoexceptSpecifier(ctor->isNoexcept)) {
+            if (check(TokenKind::KwNoexcept) && !parseNoexceptSpecifier(ctor->isNoexcept, &ctor->noexceptExpr)) {
                 return nullptr;
             }
             const bool isCtorTry = match(TokenKind::KwTry);
@@ -2024,7 +2024,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                     } else if (match(TokenKind::KwVolatile)) {
                         fnChunk.quals.isVolatile = true;
                     } else if (check(TokenKind::KwNoexcept)) {
-                        if (!parseNoexceptSpecifier(fnChunk.isNoexcept)) {
+                        if (!parseNoexceptSpecifier(fnChunk.isNoexcept, &fnChunk.noexceptExpr)) {
                             return nullptr;
                         }
                     } else if (match(TokenKind::AmpAmp)) {
@@ -2077,6 +2077,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
             method->isConstMethod = fnChunk.quals.isConst;
             method->isVolatileMethod = fnChunk.quals.isVolatile;
             method->isNoexcept = fnChunk.isNoexcept;
+            method->noexceptExpr = fnChunk.noexceptExpr;
             method->refQualifier = fnChunk.refQual;
             method->ownerStruct = sd->qualifiedName;
             method->access = currentAccess;
@@ -2546,6 +2547,7 @@ bool Parser::parseFunctionOrGlobal(
         fn->isConstexpr = isConstexpr;
         fn->isConsteval = isConsteval;
         fn->isNoexcept = fnChunk.isNoexcept;
+        fn->noexceptExpr = fnChunk.noexceptExpr;
         fn->isVariadic = fnChunk.isVariadic;
         fn->isExported = parsingExport_;
         fn->scopeNamespaces = namespaceStack_;
@@ -2967,7 +2969,7 @@ bool Parser::parseCatchClauses(std::vector<CatchClause>& outCatches)
     return true;
 }
 
-bool Parser::parseNoexceptSpecifier(bool& outIsNoexcept)
+bool Parser::parseNoexceptSpecifier(bool& outIsNoexcept, Expr** outNoexceptExpr)
 {
     if (!expect(TokenKind::KwNoexcept, "noexcept")) {
         return false;
@@ -2982,6 +2984,8 @@ bool Parser::parseNoexceptSpecifier(bool& outIsNoexcept)
             outIsNoexcept = bl->value;
         } else if (const auto* il = dynamic_cast<const IntLiteralExpr*>(cond)) {
             outIsNoexcept = (il->value != 0);
+        } else if (outNoexceptExpr != nullptr) {
+            *outNoexceptExpr = cond;
         }
     }
     return true;
@@ -3739,7 +3743,7 @@ bool Parser::parseDeclarator(
                 } else if (match(TokenKind::KwVolatile)) {
                     fn.quals.isVolatile = true;
                 } else if (check(TokenKind::KwNoexcept)) {
-                    if (!parseNoexceptSpecifier(fn.isNoexcept)) {
+                    if (!parseNoexceptSpecifier(fn.isNoexcept, &fn.noexceptExpr)) {
                         return false;
                     }
                 } else if (match(TokenKind::AmpAmp)) {
@@ -4241,6 +4245,7 @@ Stmt* Parser::parseStatement()
             fn->linkage = extLink;
             fn->isDeclarationOnly = true;
             fn->isNoexcept = fnChunk.isNoexcept;
+            fn->noexceptExpr = fnChunk.noexceptExpr;
             fn->isVariadic = fnChunk.isVariadic;
             fn->scopeNamespaces = namespaceStack_;
             fn->params = std::move(fnChunk.params);

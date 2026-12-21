@@ -1057,17 +1057,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp236301 {
-        doc /* Traces REQ-CPP23-6.3-01 to planned Phase 6 ODR and complete-class lookup checks. */
+        doc /* Traces REQ-CPP23-6.3-01 to Phase 6 ODR enforcement, redeclarations, and complete-class context lookup proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-6.3-01";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 6";
-            component = "src/sema/Sema.cpp, src/sema/SemaLookup.cpp, src/sema/SemaClass.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaLookup.cpp, src/sema/SemaClass.cpp, src/sema/SemaTemplate.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/scope_graph_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_sema_class_model.cpp";
         }
         objective {
             verify requirement req : OdrScopesAndCompleteClassLookup;

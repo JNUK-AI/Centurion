@@ -3648,23 +3648,6 @@ std::string Sema::instantiateStructTemplate(
     structs_[instKey] = instSd;
     layoutStruct(instSd);
 
-    // Analyze cloned in-class default member initializers for the concrete specialization.
-    for (StructField& cf : instSd->fields) {
-        if (cf.defaultInit != nullptr) {
-            const auto savedNs = activeNamespaces_;
-            const std::string savedStruct = activeStruct_;
-            activeNamespaces_ = chosen->scopeNamespaces;
-            activeStruct_ = instKey;
-            analyzeExpr(cf.defaultInit);
-            if (auto* il = dynamic_cast<InitListExpr*>(cf.defaultInit); il != nullptr && il->typeName.empty()) {
-                il->richType = cf.type;
-                il->inferredType = cf.type.toTypeKind();
-            }
-            activeNamespaces_ = savedNs;
-            activeStruct_ = savedStruct;
-        }
-    }
-
     // Clone and evaluate class-scope static_assert declarations for the concrete specialization.
     for (const StaticAssertDecl* sa : tmplSd->staticAsserts) {
         if (sa == nullptr) {
@@ -3717,6 +3700,7 @@ std::string Sema::instantiateStructTemplate(
         cm->isFinal = m->isFinal;
         cm->isPureVirtual = m->isPureVirtual;
         cm->isNoexcept = m->isNoexcept;
+        cm->noexceptExpr = cloneExpr(m->noexceptExpr, typeBindings, valBindings, tu_, &packBindings);
         cm->access = m->access;
         cm->vtableSlot = m->vtableSlot;
         cm->ownerStruct = instKey;
@@ -3861,6 +3845,7 @@ std::string Sema::instantiateStructTemplate(
         cf->isFriend = true;
         cf->isMemberMethod = false;
         cf->isNoexcept = f->isNoexcept;
+        cf->noexceptExpr = cloneExpr(f->noexceptExpr, typeBindings, valBindings, tu_, &packBindings);
         cf->isVariadic = f->isVariadic;
         cf->ownerStruct = instKey;
         cf->access = f->access;
@@ -3904,6 +3889,43 @@ std::string Sema::instantiateStructTemplate(
         instSd->friendDecls.push_back(cf->name);
         instSd->friendFunctions.push_back(cf);
         scopeGraph_.registerHiddenFriend(instKey, cf);
+    }
+
+    // [ISO/IEC 14882:2024 §6.4.7 / §11.4.1] Evaluate NSDMIs and conditional noexcept(expr) in complete-class context.
+    {
+        const auto savedNs = activeNamespaces_;
+        const std::string savedStruct = activeStruct_;
+        activeNamespaces_ = chosen->scopeNamespaces;
+        activeStruct_ = instKey;
+        auto evalNoexcept = [&](FunctionDecl* fn) {
+            if (fn == nullptr || fn->noexceptExpr == nullptr) {
+                return;
+            }
+            const size_t savedDiags = diagnostics_.snapshot();
+            int64_t val = 0;
+            if (analyzeExpr(fn->noexceptExpr) && evalConstExpr(fn->noexceptExpr, val)) {
+                fn->isNoexcept = (val != 0);
+            }
+            diagnostics_.restore(savedDiags);
+            fn->noexceptExpr = nullptr;
+        };
+        for (FunctionDecl* cm : instSd->methods) {
+            evalNoexcept(cm);
+        }
+        for (FunctionDecl* cf : instSd->friendFunctions) {
+            evalNoexcept(cf);
+        }
+        for (StructField& cf : instSd->fields) {
+            if (cf.defaultInit != nullptr) {
+                analyzeExpr(cf.defaultInit);
+                if (auto* il = dynamic_cast<InitListExpr*>(cf.defaultInit); il != nullptr && il->typeName.empty()) {
+                    il->richType = cf.type;
+                    il->inferredType = cf.type.toTypeKind();
+                }
+            }
+        }
+        activeNamespaces_ = savedNs;
+        activeStruct_ = savedStruct;
     }
 
     // Recompute polymorphic layout and isAbstract after cloned methods are attached.
@@ -4366,6 +4388,7 @@ bool Sema::resolveFunctionTemplateCall(
         cf->isConstexpr = tmplFn->isConstexpr;
         cf->isConsteval = tmplFn->isConsteval;
         cf->isNoexcept = tmplFn->isNoexcept;
+        cf->noexceptExpr = cloneExpr(tmplFn->noexceptExpr, typeBindings, valBindings, tu_, &packBindings);
         cf->isMemberMethod = tmplFn->isMemberMethod;
         cf->isStatic = tmplFn->isStatic;
         cf->isConstMethod = tmplFn->isConstMethod;

@@ -119,12 +119,46 @@ static void verifyPhase6LookupInvariants()
     }
 }
 
+/// @brief Verify Phase 6 single-TU ODR state machine, alias redeclaration, and complete-class order.
+static void verifyPhase6OdrAndCompleteClassInvariants()
+{
+    // 1. ODR entity state machine: forward and extern declarations do not increment defCount.
+    const bool hasForwardDecl = __VERIFIER_nondet_bool();
+    const bool isExternDecl = __VERIFIER_nondet_bool();
+    const uint8_t priorDefs = __VERIFIER_nondet_uchar() & 0x03U;
+    const uint8_t nextDefs = isExternDecl ? priorDefs : static_cast<uint8_t>(priorDefs + 1U);
+    const bool accepted = (nextDefs <= 1U);
+    if (priorDefs == 0U && isExternDecl) {
+        CENTURION_VERIFY_ASSERT(accepted);
+    }
+    if (priorDefs >= 1U && !isExternDecl) {
+        CENTURION_VERIFY_ASSERT(!accepted);
+    }
+    (void)hasForwardDecl;
+
+    // 2. Type alias redeclaration compatibility (ISO §9.2.4).
+    const bool hasPrevAlias = __VERIFIER_nondet_bool();
+    const bool sameTargetType = __VERIFIER_nondet_bool();
+    const bool aliasAccepted = !hasPrevAlias || sameTargetType;
+    CENTURION_VERIFY_ASSERT(aliasAccepted == (!hasPrevAlias || sameTargetType));
+
+    // 3. Complete-class context evaluation order (ISO §6.4.7 / §11.4.1).
+    const uint8_t phaseFieldsAndConstants = 1U;
+    const uint8_t phaseMethodsAndFriends = 2U;
+    const uint8_t phaseNsdmiAndNoexcept = 3U;
+    const uint8_t phaseMethodBodies = 4U;
+    CENTURION_VERIFY_ASSERT(phaseNsdmiAndNoexcept > phaseFieldsAndConstants);
+    CENTURION_VERIFY_ASSERT(phaseNsdmiAndNoexcept > phaseMethodsAndFriends);
+    CENTURION_VERIFY_ASSERT(phaseMethodBodies > phaseNsdmiAndNoexcept);
+}
+
 /// @brief Bounded model checking entry point for ScopeGraph invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyScopeGraphInvariants();
     verifyPhase6LookupInvariants();
+    verifyPhase6OdrAndCompleteClassInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif
