@@ -146,7 +146,9 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
     bool ignoredPacked = false;
     bool isWeak = false;
     bool isNoReturn = false;
-    parseAttributes(ignoredPacked, nullptr, &isWeak, &isNoReturn);
+    bool isNoDiscard = false;
+    bool isDeprecated = false;
+    parseAttributes(ignoredPacked, nullptr, &isWeak, &isNoReturn, &isNoDiscard, &isDeprecated);
     if (match(TokenKind::Semicolon)) {
         return true;
     }
@@ -722,6 +724,8 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
         FunctionDecl* parsedFn = tu->functions.back();
         parsedFn->isWeak = parsedFn->isWeak || isWeak;
         parsedFn->isNoReturn = parsedFn->isNoReturn || isNoReturn;
+        parsedFn->isNoDiscard = parsedFn->isNoDiscard || isNoDiscard;
+        parsedFn->isDeprecated = parsedFn->isDeprecated || isDeprecated;
         if (insideAnonNamespace_) {
             parsedFn->isStatic = true;
         }
@@ -1390,15 +1394,19 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
     sd->isUnion = isUnion;
 
     bool isPacked = false;
-    parseAttributes(isPacked);
+    bool isNoDiscard = false;
+    bool isDeprecated = false;
+    parseAttributes(isPacked, nullptr, nullptr, nullptr, &isNoDiscard, &isDeprecated);
     uint64_t alignBytes = 0;
     Expr* alignExpr = nullptr;
     std::vector<Type> alignTypes;
     if (check(TokenKind::KwAlignas) && !parseAlignas(alignBytes, &alignExpr, &alignTypes)) {
         return nullptr;
     }
-    parseAttributes(isPacked);
+    parseAttributes(isPacked, nullptr, nullptr, nullptr, &isNoDiscard, &isDeprecated);
     sd->isPacked = isPacked;
+    sd->isNoDiscard = isNoDiscard;
+    sd->isDeprecated = isDeprecated;
     sd->alignAsBytes = alignBytes;
     sd->alignAsExpr = alignExpr;
     sd->alignAsTypes = std::move(alignTypes);
@@ -2592,7 +2600,7 @@ bool Parser::parseFunctionOrGlobal(
 
         {
             bool ignoredPacked = false;
-            parseAttributes(ignoredPacked, nullptr, &fn->isWeak, &fn->isNoReturn);
+            parseAttributes(ignoredPacked, nullptr, &fn->isWeak, &fn->isNoReturn, &fn->isNoDiscard, &fn->isDeprecated);
         }
 
         if (match(TokenKind::KwRequires)) {
@@ -2604,7 +2612,7 @@ bool Parser::parseFunctionOrGlobal(
 
         {
             bool ignoredPacked = false;
-            parseAttributes(ignoredPacked, nullptr, &fn->isWeak, &fn->isNoReturn);
+            parseAttributes(ignoredPacked, nullptr, &fn->isWeak, &fn->isNoReturn, &fn->isNoDiscard, &fn->isDeprecated);
         }
 
         if (!parseFunctionBodyOrEnding(fn, false, false)) {
@@ -3047,7 +3055,13 @@ bool Parser::parseNoexceptSpecifier(bool& outIsNoexcept, Expr** outNoexceptExpr)
     return true;
 }
 
-void Parser::parseAttributes(bool& outPacked, bool* outNoUniqueAddress, bool* outWeak, bool* outNoReturn)
+void Parser::parseAttributes(
+    bool& outPacked,
+    bool* outNoUniqueAddress,
+    bool* outWeak,
+    bool* outNoReturn,
+    bool* outNoDiscard,
+    bool* outDeprecated)
 {
     // [ISO/IEC 14882:2024 §9.12] Consume balanced [[...]] and GNU __attribute__((...)) sequences.
     while (true) {
@@ -3122,6 +3136,10 @@ void Parser::parseAttributes(bool& outPacked, bool* outNoUniqueAddress, bool* ou
                         } else if ((current().lexeme == "noreturn" || current().lexeme == "_Noreturn")
                             && outNoReturn != nullptr) {
                             *outNoReturn = true;
+                        } else if (current().lexeme == "nodiscard" && outNoDiscard != nullptr) {
+                            *outNoDiscard = true;
+                        } else if (current().lexeme == "deprecated" && outDeprecated != nullptr) {
+                            *outDeprecated = true;
                         }
                     } else if (check(TokenKind::Comma)) {
                         sawAssume = false;

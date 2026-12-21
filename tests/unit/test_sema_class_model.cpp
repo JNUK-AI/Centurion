@@ -3,6 +3,7 @@
  * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.2 class object model.
  * @verifies REQ-CPP23-11-01
  * @verifies REQ-CPP23-6.3-01
+ * @verifies REQ-CPP23-9-01
  */
 
 #include "TestHarness.hpp"
@@ -551,6 +552,279 @@ int main() {
         COMPILER_EXPECT_FALSE(compileHosted("struct BadF { int a; int a; };\nint main() { return 0; }\n").success);
         COMPILER_EXPECT_FALSE(compileHosted("int dup(int x) { return x; }\nint dup(int x) { return x + 1; }\nint main() { return dup(1); }\n").success);
         COMPILER_EXPECT_FALSE(compileHosted("struct S { int f() { return 1; } int f() { return 2; } };\nint main() { return 0; }\n").success);
+    }
+
+    // REQ-CPP23-9-01: constinit, thread_local, inline variables, CTAD, structured bindings,
+    // using enum, extern "C", explicit(bool-expr), and standard [[...]] attribute semantics.
+    {
+        // 1. constinit, inline variables, and thread_local.
+        const std::string declSrc = R"(
+constexpr int makeVal() { return 42; }
+constinit int gVal = makeVal();
+inline int gInline = 10;
+inline int gInline2 = 5;
+struct Counter {
+    inline static int count = 3;
+};
+int main() {
+    static thread_local int localTls = 2;
+    gVal += 1;
+    localTls += 1;
+    return gVal + gInline + gInline2 + Counter::count + localTls;
+}
+)";
+        const auto declRes = compileHosted(declSrc);
+        COMPILER_EXPECT_TRUE(declRes.success);
+        // 43 + 10 + 5 + 3 + 3 = 64.
+        COMPILER_EXPECT_EQ(runElf(declRes.elfBytes, "constinit_inline_tls"), 64);
+
+        // Negative: non-constant constinit initializer must fail.
+        COMPILER_EXPECT_FALSE(compileHosted("int dyn() { return 5; }\nconstinit int gBad = dyn();\nint main() { return gBad; }\n").success);
+
+        // Global thread_local emits .tdata/.tbss in a relocatable ELF object.
+        {
+            compiler::CompileOptions objOpts;
+            objOpts.mode = compiler::TargetMode::HostedUserspace;
+            objOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+            objOpts.targetTriple = "x86_64-unknown-linux-gnu";
+            objOpts.optLevel = compiler::OptLevel::O1;
+            const auto tlsObj = compiler::CompilerDriver::compileSource(
+                "thread_local int gTls = 7;\nint main() { gTls += 1; return gTls; }\n",
+                objOpts);
+            COMPILER_EXPECT_TRUE(tlsObj.success);
+        }
+
+        // 2. CTAD: constructor, non-template/template deduction guides, aggregate, and alias CTAD.
+        const std::string ctadSrc = R"(
+template <typename T>
+struct Wrap {
+    T v;
+    Wrap(T x) : v(x) {}
+};
+
+template <typename T>
+struct Guided {
+    T v;
+    Guided(int x) : v(static_cast<T>(x)) {}
+};
+Guided(int) -> Guided<long>;
+
+template <typename T>
+struct Boxed {
+    T v;
+    Boxed(T x) : v(x) {}
+};
+template <typename T>
+Boxed(T) -> Boxed<T>;
+
+template <typename T, typename U>
+struct Pair {
+    T first;
+    U second;
+};
+
+template <typename T, typename U>
+struct CPair {
+    T first;
+    U second;
+    CPair(T a, U b) : first(a), second(b) {}
+};
+
+template <typename T>
+using SamePair = CPair<T, T>;
+
+int main() {
+    Wrap w(11);
+    Guided g(5);
+    Boxed bx(4);
+    Pair p { 3, 4 };
+    Pair p2(5, 6);
+    SamePair sp(7, 8);
+    return w.v + static_cast<int>(g.v) + static_cast<int>(sizeof(g.v))
+        + bx.v + p.first + p.second + p2.first + p2.second + sp.first + sp.second;
+}
+)";
+        const auto ctadRes = compileHosted(ctadSrc);
+        COMPILER_EXPECT_TRUE(ctadRes.success);
+        // 11 + 5 + 8 + 4 + 3 + 4 + 5 + 6 + 7 + 8 = 61.
+        COMPILER_EXPECT_EQ(runElf(ctadRes.elfBytes, "ctad_all"), 61);
+
+        // Negative alias CTAD: conflicting deduced type arguments for SamePair<T>.
+        COMPILER_EXPECT_FALSE(compileHosted(R"(
+template <typename T, typename U>
+struct CPair {
+    T first;
+    U second;
+    CPair(T a, U b) : first(a), second(b) {}
+};
+template <typename T>
+using SamePair = CPair<T, T>;
+int main() {
+    SamePair bad(7, 3.5);
+    return bad.first;
+}
+)")
+                .success);
+
+        // 3. Structured bindings: arrays, ref bindings, data members, tuple-like, static, tls, lambda capture.
+        const std::string sbSrc = R"(
+namespace std {
+template <typename T> struct tuple_size;
+template <unsigned long I, typename T> struct tuple_element;
+}
+struct MyPair {
+    int a;
+    int b;
+    template <unsigned long I>
+    int get() const {
+        if constexpr (I == 0) return a;
+        else return b;
+    }
+};
+namespace std {
+template <> struct tuple_size<MyPair> { static constexpr unsigned long value = 2; };
+template <> struct tuple_element<0, MyPair> { using type = int; };
+template <> struct tuple_element<1, MyPair> { using type = int; };
+}
+struct Pt { int x; int y; };
+int main() {
+    int arr[2] = { 3, 4 };
+    auto [a, b] = arr;
+    auto& [ra, rb] = arr;
+    ra += 10;
+    Pt pt { 5, 6 };
+    auto& [px, py] = pt;
+    px += 1;
+    MyPair mp { 10, 20 };
+    auto [mx, my] = mp;
+    static auto [sx, sy] = Pt { 1, 2 };
+    static thread_local auto [tx, ty] = Pt { 2, 3 };
+    auto [lx, ly] = Pt { 3, 4 };
+    auto fn = [lx, &ly]() { ly += 2; return lx + ly; };
+    return (a + b) + (arr[0] + rb) + (pt.x + py) + (mx + my) + (sx + sy) + (tx + ty) + fn();
+}
+)";
+        const auto sbRes = compileHosted(sbSrc);
+        COMPILER_EXPECT_TRUE(sbRes.success);
+        // 7 + 17 + 12 + 30 + 3 + 5 + 9 = 83.
+        COMPILER_EXPECT_EQ(runElf(sbRes.elfBytes, "sb_all"), 83);
+
+        // 4. using enum and extern "C" linkage.
+        const std::string enumCSrc = R"(
+enum class Color { Red = 1, Green = 2, Blue = 4 };
+extern "C" int c_add(int a, int b) { return a + b; }
+extern "C" {
+    int c_mul(int a, int b) { return a * b; }
+}
+int main() {
+    using enum Color;
+    return static_cast<int>(Red) + static_cast<int>(Green) + static_cast<int>(Blue)
+        + c_add(3, 4) + c_mul(2, 5);
+}
+)";
+        const auto enumCRes = compileHosted(enumCSrc);
+        COMPILER_EXPECT_TRUE(enumCRes.success);
+        // 7 + 7 + 10 = 24.
+        COMPILER_EXPECT_EQ(runElf(enumCRes.elfBytes, "using_enum_extern_c"), 24);
+
+        // 5. explicit(bool-expr) in class templates.
+        const std::string expOkSrc = R"(
+template <bool E>
+struct Box {
+    int v;
+    explicit(E) Box(int x) : v(x) {}
+    explicit(E) operator int() const { return v; }
+};
+int takeFalse(Box<false> b) { return b.v; }
+int main() {
+    Box<false> b = 5;
+    int x = b;
+    return takeFalse(6) + x;
+}
+)";
+        const auto expOkRes = compileHosted(expOkSrc);
+        COMPILER_EXPECT_TRUE(expOkRes.success);
+        COMPILER_EXPECT_EQ(runElf(expOkRes.elfBytes, "explicit_false"), 11);
+
+        COMPILER_EXPECT_FALSE(compileHosted(R"(
+template <bool E>
+struct Box {
+    int v;
+    explicit(E) Box(int x) : v(x) {}
+};
+int takeTrue(Box<true> b) { return b.v; }
+int main() { return takeTrue(5); }
+)")
+                .success);
+
+        COMPILER_EXPECT_FALSE(compileHosted(R"(
+template <bool E>
+struct Box {
+    int v;
+    explicit(E) Box(int x) : v(x) {}
+    explicit(E) operator int() const { return v; }
+};
+int main() {
+    Box<true> b(5);
+    int x = b;
+    return x;
+}
+)")
+                .success);
+
+        // 6. Standard [[nodiscard]], [[deprecated]], and [[noreturn]] attribute semantics.
+        const auto warnRes = compileHosted(R"(
+struct [[nodiscard]] MustUse {
+    int v;
+};
+[[nodiscard]] int important() { return 7; }
+MustUse makeMustUse() { return MustUse { 3 }; }
+[[deprecated("use newFn")]] int oldFn() { return 2; }
+[[noreturn]] void deadEnd() { __builtin_unreachable(); }
+int checkedPath(int k) {
+    if (k == 0) deadEnd();
+    return k;
+}
+int main() {
+    important();
+    makeMustUse();
+    int r = oldFn() + checkedPath(3);
+    return r;
+}
+)");
+        COMPILER_EXPECT_TRUE(warnRes.success);
+        uint32_t nodiscardWarns = 0u;
+        uint32_t deprecatedWarns = 0u;
+        for (const auto& d : warnRes.diagnostics) {
+            if (d.severity == compiler::DiagnosticSeverity::Warning) {
+                if (d.message.find("nodiscard") != std::string::npos) {
+                    ++nodiscardWarns;
+                }
+                if (d.message.find("deprecated") != std::string::npos) {
+                    ++deprecatedWarns;
+                }
+            }
+        }
+        COMPILER_EXPECT_EQ(nodiscardWarns, 2u);
+        COMPILER_EXPECT_EQ(deprecatedWarns, 1u);
+
+        // Casting a [[nodiscard]] result to void suppresses the warning.
+        const auto supRes = compileHosted(R"(
+[[nodiscard]] int important() { return 7; }
+int main() {
+    (void)important();
+    return 0;
+}
+)");
+        COMPILER_EXPECT_TRUE(supRes.success);
+        uint32_t supWarns = 0u;
+        for (const auto& d : supRes.diagnostics) {
+            if (d.severity == compiler::DiagnosticSeverity::Warning
+                && d.message.find("nodiscard") != std::string::npos) {
+                ++supWarns;
+            }
+        }
+        COMPILER_EXPECT_EQ(supWarns, 0u);
     }
 
     return 0;

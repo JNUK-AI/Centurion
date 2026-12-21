@@ -2830,9 +2830,9 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
             }
             if (sit == structs_.end()) {
                 for (const TemplateDecl* td : templates_) {
-                    if (td->templatedStruct != nullptr
+                    if ((td->templatedStruct != nullptr || td->templatedAlias != nullptr)
                         && (td->qualifiedName == varDecl->richType.structName || td->name == varDecl->richType.structName)) {
-                        // [ISO/IEC 14882:2024 §13.7.1] Reject unspecialized class template as concrete variable type.
+                        // [ISO/IEC 14882:2024 §13.7.1] Reject unspecialized class/alias template as concrete variable type.
                         diagnostics_.emitError(DiagnosticId::TypeMismatch, varDecl->location, varDecl->richType.structName);
                         return false;
                     }
@@ -3023,6 +3023,10 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                     convCall->inferredType = convIcs.userConvDecl->returnRichType.toTypeKind();
                     varDecl->initializer = convCall.get();
                     tu_->synthesizedNodes.push_back(std::move(convCall));
+                } else {
+                    // [ISO/IEC 14882:2024 §9.4.1] Reject copy-initialization from struct without non-explicit conversion.
+                    diagnostics_.emitError(DiagnosticId::TypeMismatch, varDecl->location, varDecl->name);
+                    return false;
                 }
             }
         }
@@ -3463,11 +3467,27 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
         if (!analyzeExpr(exprStmt->expr)) {
             return false;
         }
-        if (const auto* call = dynamic_cast<const CallExpr*>(exprStmt->expr);
-            call != nullptr
-            && ((call->resolvedDecl != nullptr && call->resolvedDecl->isNoReturn)
-                || call->resolvedCallee == "__builtin_unreachable")) {
-            outAlwaysReturns = true;
+        if (const auto* call = dynamic_cast<const CallExpr*>(exprStmt->expr); call != nullptr) {
+            if ((call->resolvedDecl != nullptr && call->resolvedDecl->isNoReturn)
+                || call->resolvedCallee == "__builtin_unreachable") {
+                outAlwaysReturns = true;
+            }
+            // [ISO/IEC 14882:2024 §9.12.9] Warn when discarding a [[nodiscard]] function or type result.
+            bool isNoDiscard = (call->resolvedDecl != nullptr && call->resolvedDecl->isNoDiscard);
+            if (!isNoDiscard && call->richType.base == BaseTypeKind::Struct
+                && !call->richType.isPointer() && !call->richType.isReference) {
+                if (const auto sit = structs_.find(call->richType.structName);
+                    sit != structs_.end() && sit->second != nullptr && sit->second->isNoDiscard) {
+                    isNoDiscard = true;
+                }
+            }
+            if (isNoDiscard) {
+                diagnostics_.emit(
+                    DiagnosticId::PreprocessorWarning,
+                    DiagnosticSeverity::Warning,
+                    call->location,
+                    "nodiscard return value discarded");
+            }
         }
         return true;
     }
@@ -7437,6 +7457,14 @@ bool Sema::analyzeExpr(Expr* expr)
         if (winningFreeCand.decl->isDeleted) {
             diagnostics_.emitError(DiagnosticId::DeletedFunctionCall, call->location, lookupName);
             return false;
+        }
+        if (winningFreeCand.decl->isDeprecated) {
+            // [ISO/IEC 14882:2024 §9.12.5] Warn when calling a [[deprecated]] function.
+            diagnostics_.emit(
+                DiagnosticId::PreprocessorWarning,
+                DiagnosticSeverity::Warning,
+                call->location,
+                "deprecated function called");
         }
         if (!applyDefaultArgsAndConversions(call, winningFreeCand)) {
             return false;

@@ -2606,30 +2606,47 @@ bool Sema::isClassTemplateName(const std::string& name, const std::vector<std::s
     if (name.empty()) {
         return false;
     }
-    std::vector<std::string> candidates;
-    std::string sgResolved;
-    if (scopeGraph_.resolveTypeName(name, scopeNamespaces, blockUsings_, sgResolved) && !sgResolved.empty()) {
-        candidates.push_back(sgResolved);
-    }
-    for (size_t n = scopeNamespaces.size(); n > 0; --n) {
-        std::string p;
-        for (size_t i = 0; i < n; ++i) {
-            p.append(scopeNamespaces[i]);
-            p.append("::");
+    auto checkDepth = [&](auto& self, const std::string& targetName, int depth) -> bool {
+        if (targetName.empty() || depth > 8) {
+            return false;
         }
-        candidates.push_back(p + name);
-    }
-    candidates.push_back(name);
-    for (const std::string& cand : candidates) {
-        for (const TemplateDecl* td : templates_) {
-            if (td != nullptr && td->templatedStruct != nullptr
-                && !td->isPartialSpecialization && !td->isExplicitSpecialization
-                && (td->qualifiedName == cand || td->name == cand)) {
-                return true;
+        std::vector<std::string> candidates;
+        std::string sgResolved;
+        if (scopeGraph_.resolveTypeName(targetName, scopeNamespaces, blockUsings_, sgResolved) && !sgResolved.empty()) {
+            candidates.push_back(sgResolved);
+        }
+        for (size_t n = scopeNamespaces.size(); n > 0; --n) {
+            std::string p;
+            for (size_t i = 0; i < n; ++i) {
+                p.append(scopeNamespaces[i]);
+                p.append("::");
+            }
+            candidates.push_back(p + targetName);
+        }
+        candidates.push_back(targetName);
+        for (const std::string& cand : candidates) {
+            for (const TemplateDecl* td : templates_) {
+                if (td == nullptr || td->isPartialSpecialization || td->isExplicitSpecialization) {
+                    continue;
+                }
+                if (td->qualifiedName != cand && td->name != cand) {
+                    continue;
+                }
+                if (td->templatedStruct != nullptr) {
+                    return true;
+                }
+                // [ISO/IEC 14882:2024 §13.7.2.3] Support alias CTAD (P1814R0).
+                if (td->templatedAlias != nullptr
+                    && td->templatedAlias->targetType.base == BaseTypeKind::Struct
+                    && !td->templatedAlias->targetType.structName.empty()
+                    && self(self, td->templatedAlias->targetType.structName, depth + 1)) {
+                    return true;
+                }
             }
         }
-    }
-    return false;
+        return false;
+    };
+    return checkDepth(checkDepth, name, 0);
 }
 
 bool Sema::instantiateVarTemplate(QualifiedRefExpr* qref, const std::string& fullName)
@@ -3769,6 +3786,10 @@ std::string Sema::instantiateStructTemplate(
         cm->isPureVirtual = m->isPureVirtual;
         cm->isNoexcept = m->isNoexcept;
         cm->noexceptExpr = cloneExpr(m->noexceptExpr, typeBindings, valBindings, tu_, &packBindings);
+        cm->isExplicit = m->isExplicit;
+        cm->explicitCond = cloneExpr(m->explicitCond, typeBindings, valBindings, tu_, &packBindings);
+        cm->isNoDiscard = m->isNoDiscard;
+        cm->isDeprecated = m->isDeprecated;
         cm->access = m->access;
         cm->vtableSlot = m->vtableSlot;
         cm->ownerStruct = instKey;
@@ -3966,16 +3987,27 @@ std::string Sema::instantiateStructTemplate(
         activeNamespaces_ = chosen->scopeNamespaces;
         activeStruct_ = instKey;
         auto evalNoexcept = [&](FunctionDecl* fn) {
-            if (fn == nullptr || fn->noexceptExpr == nullptr) {
+            if (fn == nullptr) {
                 return;
             }
-            const size_t savedDiags = diagnostics_.snapshot();
-            int64_t val = 0;
-            if (analyzeExpr(fn->noexceptExpr) && evalConstExpr(fn->noexceptExpr, val)) {
-                fn->isNoexcept = (val != 0);
+            if (fn->noexceptExpr != nullptr) {
+                const size_t savedDiags = diagnostics_.snapshot();
+                int64_t val = 0;
+                if (analyzeExpr(fn->noexceptExpr) && evalConstExpr(fn->noexceptExpr, val)) {
+                    fn->isNoexcept = (val != 0);
+                }
+                diagnostics_.restore(savedDiags);
+                fn->noexceptExpr = nullptr;
             }
-            diagnostics_.restore(savedDiags);
-            fn->noexceptExpr = nullptr;
+            if (fn->isExplicit && fn->explicitCond != nullptr) {
+                const size_t savedDiags = diagnostics_.snapshot();
+                int64_t val = 1;
+                if (analyzeExpr(fn->explicitCond) && evalConstExpr(fn->explicitCond, val)) {
+                    fn->isExplicit = (val != 0);
+                }
+                diagnostics_.restore(savedDiags);
+                fn->explicitCond = nullptr;
+            }
         };
         for (FunctionDecl* cm : instSd->methods) {
             evalNoexcept(cm);
@@ -5047,7 +5079,70 @@ std::string Sema::deduceClassTemplateArgs(
         }
     }
     if (primary == nullptr) {
-        return "";
+        // [ISO/IEC 14882:2024 §13.7.2.3] Alias CTAD (P1814R0).
+        TemplateDecl* aliasTmpl = nullptr;
+        for (const std::string& cand : nameCandidates) {
+            for (TemplateDecl* td : templates_) {
+                if (td != nullptr && td->templatedAlias != nullptr
+                    && (td->qualifiedName == cand || td->name == cand)) {
+                    aliasTmpl = td;
+                    break;
+                }
+            }
+            if (aliasTmpl != nullptr) {
+                break;
+            }
+        }
+        if (aliasTmpl == nullptr) {
+            return "";
+        }
+        const Type& aliasTarget = aliasTmpl->templatedAlias->targetType;
+        if (aliasTarget.base != BaseTypeKind::Struct || aliasTarget.structName.empty()) {
+            return "";
+        }
+        const std::string baseInst = deduceClassTemplateArgs(aliasTarget.structName, ctorArgs, scopeNamespaces);
+        if (baseInst.empty()) {
+            return "";
+        }
+        const auto sit = structs_.find(baseInst);
+        if (sit == structs_.end() || sit->second == nullptr) {
+            return "";
+        }
+        const StructDecl* instSd = sit->second;
+        if (aliasTarget.templateArgs.size() > instSd->templateSpecArgs.size()) {
+            return "";
+        }
+        std::unordered_set<std::string> tpNames;
+        std::unordered_set<std::string> typeParamNames;
+        for (const TemplateParam& tp : aliasTmpl->params) {
+            tpNames.insert(tp.name);
+            if (tp.isTypeParam) {
+                typeParamNames.insert(tp.name);
+            }
+        }
+        std::unordered_map<std::string, Type> deducedMap;
+        for (size_t i = 0; i < aliasTarget.templateArgs.size(); ++i) {
+            if (!deducePatternAgainstArgType(
+                    aliasTarget.templateArgs[i],
+                    instSd->templateSpecArgs[i],
+                    false,
+                    aliasTmpl->params,
+                    typeParamNames,
+                    tpNames,
+                    deducedMap,
+                    &structs_,
+                    &templates_)) {
+                return "";
+            }
+        }
+        if (aliasTmpl->requiresClause != nullptr) {
+            std::unordered_map<std::string, int64_t> vBinds;
+            SFINAEGuard sfinae(diagnostics_);
+            if (!satisfiesConstraint(aliasTmpl->requiresClause, deducedMap, vBinds)) {
+                return "";
+            }
+        }
+        return baseInst;
     }
 
     std::vector<Type> argTypes;
@@ -5065,10 +5160,32 @@ std::string Sema::deduceClassTemplateArgs(
             if (dg == nullptr || (dg->name != tmplName && dg->qualifiedName != primary->qualifiedName)) {
                 continue;
             }
+            if (dg->templateParams.empty()) {
+                if (dg->params.size() != argTypes.size()) {
+                    continue;
+                }
+                bool allMatch = true;
+                for (size_t i = 0; i < argTypes.size(); ++i) {
+                    const Type pT = resolveType(dg->params[i].richType, scopeNamespaces);
+                    if (rankConversion(argTypes[i], pT) < 0) {
+                        allMatch = false;
+                        break;
+                    }
+                }
+                if (!allMatch) {
+                    continue;
+                }
+                std::vector<Type> targetArgs;
+                targetArgs.reserve(dg->targetType.templateArgs.size());
+                for (const Type& ta : dg->targetType.templateArgs) {
+                    targetArgs.push_back(resolveType(ta, scopeNamespaces));
+                }
+                return instantiateStructTemplate(dg->targetType.structName, targetArgs, scopeNamespaces);
+            }
             FunctionDecl synthGuideFn;
             synthGuideFn.params = dg->params;
             TemplateDecl synthGuideTmpl;
-            synthGuideTmpl.params = dg->templateParams.empty() ? primary->params : dg->templateParams;
+            synthGuideTmpl.params = dg->templateParams;
             synthGuideTmpl.templatedFunction = &synthGuideFn;
             std::vector<Type> deducedGuideArgs;
             if (!deduceFunctionTemplateFromTypes(&synthGuideTmpl, { }, argTypes, argLVals, deducedGuideArgs, &structs_)) {

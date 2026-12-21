@@ -960,6 +960,8 @@ struct FunctionDecl : ASTNode {
     bool isInline { false }; ///< True if declared inline.
     bool isWeak { false }; ///< True if declared with __attribute__((weak)).
     bool isNoReturn { false }; ///< True if declared with noreturn attribute.
+    bool isNoDiscard { false }; ///< True if declared with [[nodiscard]].
+    bool isDeprecated { false }; ///< True if declared with [[deprecated]].
     bool isConstexpr { false }; ///< True if declared constexpr.
     bool isConsteval { false }; ///< True if declared consteval.
     bool isStatic { false }; ///< True if static linkage or static member.
@@ -1051,6 +1053,8 @@ struct StructDecl : ASTNode {
     std::vector<UsingDecl*> memberUsings; ///< Member using declarations that import base class members.
     std::vector<Type> templateSpecArgs; ///< Optional specialization pattern arguments.
     bool isPacked { false }; ///< True when packed attribute is active.
+    bool isNoDiscard { false }; ///< True when [[nodiscard]] attribute is active.
+    bool isDeprecated { false }; ///< True when [[deprecated]] attribute is active.
     bool isUnion { false }; ///< True when declared with union tag keyword.
     bool isClass { false }; ///< True when declared with class tag keyword.
     uint64_t alignAsBytes { 0 }; ///< Requested alignas alignment, or zero.

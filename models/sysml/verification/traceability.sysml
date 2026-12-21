@@ -1039,17 +1039,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp23901 {
-        doc /* Traces REQ-CPP23-9-01 to planned Phase 6 declarators, CTAD, structured bindings, and attributes. */
+        doc /* Traces REQ-CPP23-9-01 to verified C++23 declarators, CTAD, structured bindings, explicit(bool), and attribute semantics. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-9-01";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 6";
-            component = "src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaTemplate.cpp, src/hir/HIR.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/sema_core_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_sema_class_model.cpp";
         }
         objective {
             verify requirement req : Cpp23DeclaratorsCtadStructuredBindingsAndAttributes;

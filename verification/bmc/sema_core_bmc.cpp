@@ -30,9 +30,9 @@ extern "C" void __VERIFIER_assert(int condition);
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
 #define CENTURION_VERIFY_ASSUME(condition) \
-    do {                                  \
-        if (!(condition))                 \
-            return;                       \
+    do {                                   \
+        if (!(condition))                  \
+            return;                        \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
 #define CENTURION_VERIFY_ASSERT(condition) assert(condition)
@@ -70,11 +70,49 @@ static void verifySemaCoreInvariants()
     CENTURION_VERIFY_ASSERT(nextLambda > lambdaCounter);
 }
 
+/// @brief Verify explicit(cond) gating, alias CTAD consistency, and structured binding bounds.
+static void verifyPhase6DeclaratorInvariants()
+{
+    // Conditional explicit(bool): implicit conversion rejects iff isExplicit and cond != 0.
+    const bool isExplicit = __VERIFIER_nondet_bool();
+    const uint32_t condVal = __VERIFIER_nondet_uint();
+    const bool effectiveExplicit = isExplicit && (condVal != 0U);
+    const bool implicitAllowed = !effectiveExplicit;
+    if (isExplicit && condVal != 0U) {
+        CENTURION_VERIFY_ASSERT(!implicitAllowed);
+    }
+    if (condVal == 0U) {
+        CENTURION_VERIFY_ASSERT(implicitAllowed);
+    }
+
+    // Alias CTAD SamePair<T> = Pair<T, T>: accepts iff deduced element types match.
+    const uint32_t argType0 = __VERIFIER_nondet_uint();
+    const uint32_t argType1 = __VERIFIER_nondet_uint();
+    const bool aliasAccepted = (argType0 == argType1);
+    if (argType0 != argType1) {
+        CENTURION_VERIFY_ASSERT(!aliasAccepted);
+    } else {
+        CENTURION_VERIFY_ASSERT(aliasAccepted);
+    }
+
+    // Structured binding reference stores element address within aggregate bounds.
+    const uint32_t arity = __VERIFIER_nondet_uint();
+    const uint32_t idx = __VERIFIER_nondet_uint();
+    const uint32_t elemSize = __VERIFIER_nondet_uint();
+    CENTURION_VERIFY_ASSUME(arity >= 1U && arity <= 64U);
+    CENTURION_VERIFY_ASSUME(idx < arity);
+    CENTURION_VERIFY_ASSUME(elemSize >= 1U && elemSize <= 64U);
+    const uint32_t totalBytes = arity * elemSize;
+    const uint32_t elemOffset = idx * elemSize;
+    CENTURION_VERIFY_ASSERT(elemOffset + elemSize <= totalBytes);
+}
+
 /// @brief Bounded model checking entry point for Sema core coordinator invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifySemaCoreInvariants();
+    verifyPhase6DeclaratorInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

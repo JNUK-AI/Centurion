@@ -7219,6 +7219,7 @@ namespace {
                 return node;
             }
             if (const auto* sb = dynamic_cast<const StructuredBindingStmt*>(stmt)) {
+                // [ISO/IEC 14882:2024 §9.6] Lower structured bindings with single initializer evaluation and reference preservation.
                 auto block = std::make_unique<HIRBlockStmt>();
                 Type initT = sb->initializer->richType;
                 initT.isReference = false;
@@ -7227,17 +7228,21 @@ namespace {
                     ? findStructDecl(tu_, initT.structName)
                     : nullptr;
 
-                uint32_t aggSlot = 0;
-                if (!sb->initializer->isLValue) {
-                    aggSlot = declareLocal("__sb_agg_" + std::to_string(func_.localTypes.size()), initT);
-                    auto aggDecl = std::make_unique<HIRVarDeclStmt>();
-                    aggDecl->localIndex = aggSlot;
-                    aggDecl->type = initT.toTypeKind();
-                    aggDecl->richType = initT;
-                    aggDecl->initializer = lowerExpr(sb->initializer);
-                    block->stmts.push_back(std::move(aggDecl));
+                Type u64T { };
+                u64T.base = BaseTypeKind::UInt64;
+                const uint32_t ptrSlot = declareLocal("__sb_ptr_" + std::to_string(func_.localTypes.size()), u64T);
+                auto ptrDecl = std::make_unique<HIRVarDeclStmt>();
+                ptrDecl->localIndex = ptrSlot;
+                ptrDecl->type = TypeKind::Int64;
+                ptrDecl->richType = u64T;
+                if (initT.isArray() || sb->initializer->isLValue) {
+                    ptrDecl->initializer = lowerLValueAddr(sb->initializer);
+                } else {
+                    ptrDecl->initializer = lowerStructAddr(sb->initializer);
                 }
+                block->stmts.push_back(std::move(ptrDecl));
 
+                const bool isRefBind = sb->declType.isReference;
                 for (size_t i = 0; i < sb->names.size(); ++i) {
                     Type elemT = initT;
                     uint64_t offBytes = 0;
@@ -7246,44 +7251,59 @@ namespace {
                         offBytes = sd->fields[i].offsetBytes;
                     } else if (initT.isArray()) {
                         elemT.arrayLength = 0;
+                        elemT.canonicalType = QualType { };
                         offBytes = i * sizeOfType(elemT);
                     }
-                    std::unique_ptr<HIRExpr> baseAddr = sb->initializer->isLValue
-                        ? lowerLValueAddr(sb->initializer)
-                        : [&]() {
-                              auto a = std::make_unique<HIRAddrOfLocalExpr>();
-                              a->type = TypeKind::Int64;
-                              a->richType.base = BaseTypeKind::UInt64;
-                              a->localIndex = aggSlot;
-                              return a;
-                          }();
+                    std::unique_ptr<HIRExpr> elemAddr = std::make_unique<HIRLocalRef>();
+                    elemAddr->type = TypeKind::Int64;
+                    elemAddr->richType = u64T;
+                    static_cast<HIRLocalRef*>(elemAddr.get())->localIndex = ptrSlot;
                     if (offBytes > 0) {
                         auto c = std::make_unique<HIRIntConst>();
                         c->type = TypeKind::Int64;
-                        c->richType.base = BaseTypeKind::UInt64;
+                        c->richType = u64T;
                         c->value = static_cast<int64_t>(offBytes);
                         auto add = std::make_unique<HIRBinaryExpr>();
                         add->type = TypeKind::Int64;
-                        add->richType.base = BaseTypeKind::UInt64;
+                        add->richType = u64T;
                         add->op = BinaryOp::Add;
-                        add->lhs = std::move(baseAddr);
+                        add->lhs = std::move(elemAddr);
                         add->rhs = std::move(c);
-                        baseAddr = std::move(add);
+                        elemAddr = std::move(add);
                     }
-                    auto load = std::make_unique<HIRLoadMemExpr>();
-                    load->type = elemT.toTypeKind();
-                    load->richType = elemT;
-                    load->address = std::move(baseAddr);
-                    load->sizeBytes = static_cast<uint8_t>(elemT.scalarSizeBytes());
-                    load->isSigned = elemT.isSigned();
 
-                    const uint32_t bSlot = declareLocal(sb->names[i], elemT);
+                    Type bindT = elemT;
+                    bindT.isConst = bindT.isConst || sb->declType.isConst;
+                    bindT.isReference = isRefBind;
+                    const uint32_t bSlot = declareLocal(sb->names[i], bindT);
                     auto vDecl = std::make_unique<HIRVarDeclStmt>();
                     vDecl->localIndex = bSlot;
-                    vDecl->type = elemT.toTypeKind();
-                    vDecl->richType = elemT;
-                    vDecl->initializer = std::move(load);
-                    block->stmts.push_back(std::move(vDecl));
+                    if (isRefBind) {
+                        vDecl->type = TypeKind::Int64;
+                        vDecl->richType = bindT;
+                        vDecl->initializer = std::move(elemAddr);
+                        block->stmts.push_back(std::move(vDecl));
+                    } else if (elemT.base == BaseTypeKind::Struct && !elemT.isPointer()) {
+                        vDecl->type = elemT.toTypeKind();
+                        vDecl->richType = bindT;
+                        block->stmts.push_back(std::move(vDecl));
+                        auto dstAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                        dstAddr->type = TypeKind::Int64;
+                        dstAddr->richType = u64T;
+                        dstAddr->localIndex = bSlot;
+                        emitCopyBytes(std::move(dstAddr), std::move(elemAddr), sizeOfType(elemT), block->stmts);
+                    } else {
+                        auto load = std::make_unique<HIRLoadMemExpr>();
+                        load->type = elemT.toTypeKind();
+                        load->richType = elemT;
+                        load->address = std::move(elemAddr);
+                        load->sizeBytes = static_cast<uint8_t>(elemT.scalarSizeBytes());
+                        load->isSigned = elemT.isSigned();
+                        vDecl->type = elemT.toTypeKind();
+                        vDecl->richType = bindT;
+                        vDecl->initializer = std::move(load);
+                        block->stmts.push_back(std::move(vDecl));
+                    }
                 }
                 return block;
             }

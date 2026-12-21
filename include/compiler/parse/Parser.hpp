@@ -231,13 +231,17 @@ private:
      * @param outNoUniqueAddress Optional flag set true for no_unique_address.
      * @param outWeak Optional flag set true for weak symbol linkage.
      * @param outNoReturn Optional flag set true for noreturn attribute.
+     * @param outNoDiscard Optional flag set true for nodiscard attribute.
+     * @param outDeprecated Optional flag set true for deprecated attribute.
      * @satisfies REQ-CPP23-7-01
      */
     void parseAttributes(
         bool& outPacked,
         bool* outNoUniqueAddress = nullptr,
         bool* outWeak = nullptr,
-        bool* outNoReturn = nullptr);
+        bool* outNoReturn = nullptr,
+        bool* outNoDiscard = nullptr,
+        bool* outDeprecated = nullptr);
 
     /**
      * @brief Parse a base decl-specifier-seq and trailing/reference qualifiers into outType.
