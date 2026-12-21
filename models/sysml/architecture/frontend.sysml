@@ -34,7 +34,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ParserUnit {
-        doc /* Recursive-descent parser handling bit_cast, weak/noreturn attributes, alignas expressions, designators, string encodings, __underlying_type(T), and extended type-trait builtins. */
+        doc /* Recursive-descent parser handling bit_cast, weak/noreturn attributes, alignas expressions, designators, string encodings, __underlying_type(T), extended type-trait builtins, P2360R0 init-statement alias-declarations, if [!] consteval, if constexpr, [[assume(expr)]], and switch leading statements. */
         part castKinds : CastKindValues;
         action parse : ParseTranslationUnit;
     }
@@ -53,7 +53,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ScopeGraphUnit {
-        doc /* Hierarchical scope graph and name lookup component supporting inherited static, type, and method lookup, chained using-declaration templates, elaborated type specifiers, and class-template hidden-friend ADL. */
+        doc /* Hierarchical scope graph and name lookup component supporting inherited static, type, and method lookup, chained using-declaration templates, elaborated type specifiers, class-template hidden-friend ADL, scoped init-statement blockUsings_, and ISO 8.8 goto/switch initialization-bypass diagnostics. */
         part scopeKinds : ScopeKindValues;
         action lookup : ResolveQualifiedAndAdlLookup;
     }
