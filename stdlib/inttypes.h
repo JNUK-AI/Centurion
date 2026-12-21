@@ -5,7 +5,7 @@
 #pragma once
 
 // [ISO/IEC 14882:2024 Annex D] C library format conversion of integer types.
-#if defined(__has_include_next)
+#if !defined(__CENTURION_LINUX_HOST__) && defined(__has_include_next)
 #if __has_include_next(<inttypes.h>)
 #include_next <inttypes.h>
 #define __CENTURION_USED_NEXT_INTTYPES_H 1

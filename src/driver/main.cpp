@@ -74,9 +74,9 @@ int main(int argc, char** argv)
         } else if (arg == "--victorios-root" && (idx + 1) < argc) {
             options.victoriosRoot = argv[++idx];
         } else if (arg.starts_with("--sysroot=")) {
-            options.victoriosRoot = arg.substr(10);
+            options.sysroot = arg.substr(10);
         } else if (arg == "--sysroot" && (idx + 1) < argc) {
-            options.victoriosRoot = argv[++idx];
+            options.sysroot = argv[++idx];
         } else if (arg.starts_with("--stdlib-dir=")) {
             options.stdlibDir = arg.substr(13);
         } else if (arg.starts_with("--linker=")) {
@@ -131,7 +131,8 @@ int main(int argc, char** argv)
 
     const compiler::CompileResult result = compiler::CompilerDriver::compileFile(options);
     for (const compiler::Diagnostic& diag : result.diagnostics) {
-        std::cerr << options.inputPath << ":" << diag.location.line << ":" << diag.location.column
+        const std::string& diagPath = diag.filePath.empty() ? options.inputPath : diag.filePath;
+        std::cerr << diagPath << ":" << diag.location.line << ":" << diag.location.column
                   << ": " << diag.message << "\n";
     }
     return result.success ? 0 : 1;

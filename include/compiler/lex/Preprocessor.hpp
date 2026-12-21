@@ -5,7 +5,9 @@
 #pragma once
 
 #include "compiler/diag/Diagnostics.hpp"
+#include "compiler/diag/SourceManager.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -16,9 +18,20 @@
 namespace compiler {
 
 /**
+ * @brief Origin mapping record emitted for a preprocessed output line.
+ * @satisfies REQ-CPP23-15-03
+ */
+struct PreprocessedLineMapEntry {
+    uint32_t physicalLine { 1 }; ///< One-based physical line in the preprocessed output.
+    std::string originPath; ///< Logical origin file path.
+    uint32_t originLine { 1 }; ///< One-based logical line in the origin file.
+};
+
+/**
  * @brief Expands include directives, conditional blocks, and object-like macros.
  * @satisfies REQ-CPP23-15-01
  * @satisfies REQ-CPP23-15-02
+ * @satisfies REQ-CPP23-15-03
  */
 class Preprocessor {
 public:
@@ -26,10 +39,12 @@ public:
      * @brief Construct a preprocessor with default freestanding or hosted macros.
      * @param diagnostics Diagnostic sink for missing includes and directive errors.
      * @param isFreestanding True when targeting freestanding kernel mode.
+     * @param sourceManager Optional source manager for diagnostic origin FileID lookup.
      * @satisfies REQ-CPP23-15-01
      * @satisfies REQ-CPP23-15-02
+     * @satisfies REQ-CPP23-15-03
      */
-    Preprocessor(DiagnosticsEngine& diagnostics, bool isFreestanding);
+    Preprocessor(DiagnosticsEngine& diagnostics, bool isFreestanding, SourceManager* sourceManager = nullptr);
 
     /**
      * @brief Add a user include directory searched for -I paths.
@@ -68,6 +83,22 @@ public:
      * @satisfies REQ-CPP23-15-01
      */
     std::string preprocess(std::string_view inputPath, std::string_view source);
+
+    /**
+     * @brief Return the recorded origin line-map entries for the last preprocess call.
+     * @return Constant reference to the ordered line-map entries.
+     * @satisfies REQ-CPP23-15-03
+     */
+    const std::vector<PreprocessedLineMapEntry>& lineMap() const;
+
+    /**
+     * @brief Populate a SourceManager file with the recorded origin line map.
+     * @param sourceManager Target source manager receiving virtual files and map entries.
+     * @param fileId One-based identifier of the preprocessed buffer file.
+     * @param physicalLineOffset Line shift added to each physical line number.
+     * @satisfies REQ-CPP23-15-03
+     */
+    void populateLineMap(SourceManager& sourceManager, uint32_t fileId, uint32_t physicalLineOffset = 0u) const;
 
 private:
     /**
@@ -214,11 +245,34 @@ private:
         std::unordered_set<std::string>& active,
         int depth) const;
 
+    /**
+     * @brief Record an origin transition for the current output line when non-contiguous.
+     * @param originFile Origin logical file path.
+     * @param originLine One-based origin logical line number.
+     * @satisfies REQ-CPP23-15-03
+     */
+    void recordOrigin(std::string_view originFile, uint32_t originLine);
+
+    /**
+     * @brief Append text to outText and advance the tracked output line counter.
+     * @param outText Destination preprocessed buffer.
+     * @param chunk Text fragment to append.
+     * @satisfies REQ-CPP23-15-03
+     */
+    void appendOutput(std::string& outText, std::string_view chunk);
+
     std::vector<std::string> includeDirs_; ///< User -I search paths.
     std::vector<std::string> systemIncludeDirs_; ///< System -isystem search paths.
     std::unordered_map<std::string, MacroDef> macros_; ///< Active object-like and function-like macros.
     std::unordered_set<std::string> pragmaOnceFiles_; ///< Canonical paths guarded by pragma once.
     DiagnosticsEngine& diagnostics_; ///< Diagnostic output engine.
+    SourceManager* sourceManager_ { nullptr }; ///< Optional source manager for FileID resolution.
+    std::vector<PreprocessedLineMapEntry> lineMap_; ///< Recorded origin transitions for the output buffer.
+    uint32_t outLine_ { 1 }; ///< Current one-based physical line in the output buffer.
+    bool hasLastMap_ { false }; ///< True once at least one line-map entry was emitted.
+    uint32_t lastMappedPhysLine_ { 1 }; ///< Physical line of the previous line-map entry.
+    uint32_t lastMappedOrigLine_ { 1 }; ///< Origin line of the previous line-map entry.
+    std::string lastMappedFile_; ///< Origin file path of the previous line-map entry.
     mutable uint64_t counter_ { 0 }; ///< Monotonic counter for __COUNTER__ expansion.
     std::string logicalFile_; ///< Active logical file name for __FILE__ expansion.
     int64_t lineDelta_ { 0 }; ///< Logical line offset from line directives.

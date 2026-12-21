@@ -100,6 +100,38 @@ def main() -> int:
         ),
     )
 
+    # 4. SourceManager line-map saturating lookup monotonicity and no uint32 overflow.
+    seg_phys = z3.BitVec("seg_phys", 32)
+    orig_line = z3.BitVec("orig_line", 32)
+    p1 = z3.BitVec("p1", 32)
+    p2 = z3.BitVec("p2", 32)
+
+    map_pre = z3.And(
+        z3.UGE(seg_phys, z3.BitVecVal(1, 32)),
+        z3.UGE(orig_line, z3.BitVecVal(1, 32)),
+        z3.ULE(seg_phys, p1),
+        z3.ULE(p1, p2),
+    )
+
+    def map_line(p: z3.BitVecRef) -> z3.BitVecRef:
+        delta = p - seg_phys
+        return z3.If(z3.ULE(orig_line, max_u32 - delta), orig_line + delta, max_u32)
+
+    m1 = map_line(p1)
+    m2 = map_line(p2)
+    prove_unsat(
+        "line_map_monotonicity_and_no_overflow",
+        z3.And(
+            map_pre,
+            z3.Or(
+                z3.ULT(m1, orig_line),
+                z3.ULT(m2, orig_line),
+                z3.UGT(m1, m2),
+                z3.UGT(m2, max_u32),
+            ),
+        ),
+    )
+
     return 0
 
 

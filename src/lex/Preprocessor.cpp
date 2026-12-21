@@ -7,6 +7,7 @@
 #include <cctype>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 
 namespace compiler {
@@ -688,8 +689,9 @@ namespace {
 
 } // namespace
 
-Preprocessor::Preprocessor(DiagnosticsEngine& diagnostics, bool isFreestanding)
+Preprocessor::Preprocessor(DiagnosticsEngine& diagnostics, bool isFreestanding, SourceManager* sourceManager)
     : diagnostics_(diagnostics)
+    , sourceManager_(sourceManager)
 {
     // [ISO/IEC 14882:2024 §15.11] Predefined C++23 and target architecture macros.
     defineMacro("__cplusplus", "202302L");
@@ -782,6 +784,12 @@ void Preprocessor::undefineMacro(std::string_view name)
 std::string Preprocessor::preprocess(std::string_view inputPath, std::string_view source)
 {
     pragmaOnceFiles_.clear();
+    lineMap_.clear();
+    outLine_ = 1u;
+    hasLastMap_ = false;
+    lastMappedPhysLine_ = 1u;
+    lastMappedOrigLine_ = 1u;
+    lastMappedFile_.clear();
     counter_ = 0;
     logicalFile_ = std::string(inputPath);
     lineDelta_ = 0;
@@ -790,6 +798,67 @@ std::string Preprocessor::preprocess(std::string_view inputPath, std::string_vie
     out.reserve(source.size());
     processBuffer(inputPath, source, out, 0);
     return out;
+}
+
+const std::vector<PreprocessedLineMapEntry>& Preprocessor::lineMap() const
+{
+    return lineMap_;
+}
+
+void Preprocessor::populateLineMap(SourceManager& sourceManager, uint32_t fileId, uint32_t physicalLineOffset) const
+{
+    std::vector<LineMapEntry> mapped;
+    mapped.reserve(lineMap_.size());
+    std::unordered_map<std::string, uint32_t> fileIds;
+    const uint32_t maxU32 = std::numeric_limits<uint32_t>::max();
+    for (const PreprocessedLineMapEntry& entry : lineMap_) {
+        auto it = fileIds.find(entry.originPath);
+        uint32_t originId = 0u;
+        if (it == fileIds.end()) {
+            originId = sourceManager.getOrAddVirtualFile(entry.originPath);
+            fileIds.emplace(entry.originPath, originId);
+        } else {
+            originId = it->second;
+        }
+        const uint32_t shiftedPhys = (entry.physicalLine <= (maxU32 - physicalLineOffset))
+            ? (entry.physicalLine + physicalLineOffset)
+            : maxU32;
+        mapped.push_back(LineMapEntry { shiftedPhys, originId, entry.originLine });
+    }
+    sourceManager.setLineMap(fileId, std::move(mapped));
+}
+
+void Preprocessor::recordOrigin(std::string_view originFile, uint32_t originLine)
+{
+    const uint32_t safeOriginLine = (originLine == 0u) ? 1u : originLine;
+    // Emit a new entry only when the file changes or the line delta jumps.
+    if (hasLastMap_ && originFile == lastMappedFile_) {
+        const uint64_t expectedLine = static_cast<uint64_t>(lastMappedOrigLine_)
+            + static_cast<uint64_t>(outLine_ - lastMappedPhysLine_);
+        if (expectedLine == static_cast<uint64_t>(safeOriginLine)) {
+            return;
+        }
+    }
+    if (!lineMap_.empty() && lineMap_.back().physicalLine == outLine_) {
+        lineMap_.back().originPath = std::string(originFile);
+        lineMap_.back().originLine = safeOriginLine;
+    } else {
+        lineMap_.push_back(PreprocessedLineMapEntry { outLine_, std::string(originFile), safeOriginLine });
+    }
+    hasLastMap_ = true;
+    lastMappedPhysLine_ = outLine_;
+    lastMappedOrigLine_ = safeOriginLine;
+    lastMappedFile_ = std::string(originFile);
+}
+
+void Preprocessor::appendOutput(std::string& outText, std::string_view chunk)
+{
+    outText.append(chunk);
+    for (char ch : chunk) {
+        if (ch == '\n') {
+            ++outLine_;
+        }
+    }
 }
 
 void Preprocessor::processBuffer(std::string_view filePath, std::string_view text, std::string& outText, int depth)
@@ -808,7 +877,11 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
 
     // Splice CRLF and backslash-newlines into logical lines while preserving raw strings verbatim.
     std::vector<std::string> lines;
+    std::vector<uint32_t> lineStartRawLines;
+    std::vector<uint32_t> lineEndRawLines;
     std::string current;
+    uint32_t rawLine = 1u;
+    uint32_t currentStartRaw = 1u;
     bool splitRaw = false;
     std::string splitDelim;
     bool splitStr = false;
@@ -823,7 +896,11 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
         if (splitRaw) {
             if (ch == '\n') {
                 lines.push_back(std::move(current));
+                lineStartRawLines.push_back(currentStartRaw);
+                lineEndRawLines.push_back(rawLine);
                 current.clear();
+                ++rawLine;
+                currentStartRaw = rawLine;
                 continue;
             }
             if (ch == ')' && idx + 1 + splitDelim.size() < text.size()
@@ -849,10 +926,12 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
         if (ch == '\\') {
             if ((idx + 1) < text.size() && text[idx + 1] == '\n') {
                 ++idx;
+                ++rawLine;
                 continue;
             }
             if ((idx + 2) < text.size() && text[idx + 1] == '\r' && text[idx + 2] == '\n') {
                 idx += 2;
+                ++rawLine;
                 continue;
             }
         }
@@ -895,13 +974,19 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
         }
         if (ch == '\n') {
             lines.push_back(std::move(current));
+            lineStartRawLines.push_back(currentStartRaw);
+            lineEndRawLines.push_back(rawLine);
             current.clear();
+            ++rawLine;
+            currentStartRaw = rawLine;
         } else {
             current.push_back(ch);
         }
     }
     if (!current.empty()) {
         lines.push_back(std::move(current));
+        lineStartRawLines.push_back(currentStartRaw);
+        lineEndRawLines.push_back(rawLine);
     }
 
     std::vector<CondFrame> condStack;
@@ -910,10 +995,13 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
     };
 
     bool inBlockComment = false;
+    bool blockCommentFromDirective = false;
     bool inRawString = false;
     std::string rawDelim;
     for (size_t lineIdx = 0; lineIdx < lines.size(); ++lineIdx) {
-        currentPhysicalLine_ = lineIdx + 1;
+        currentPhysicalLine_ = lineStartRawLines[lineIdx];
+        const int64_t logicalSigned = static_cast<int64_t>(currentPhysicalLine_) + lineDelta_;
+        const uint32_t logicalLine = (logicalSigned > 0) ? static_cast<uint32_t>(logicalSigned) : 1u;
         const std::string& line = lines[lineIdx];
         const std::string_view trimmed = trimSpaces(line);
 
@@ -925,6 +1013,9 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
             }
             const std::string_view cmd = rest.substr(0, endCmd);
             std::string argClean = stripDirectiveComments(trimSpaces(rest.substr(endCmd)), inBlockComment);
+            if (inBlockComment) {
+                blockCommentFromDirective = true;
+            }
             std::string_view arg = argClean;
 
             if (cmd == "ifdef" || cmd == "ifndef") {
@@ -933,7 +1024,7 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                 const bool cond = (cmd == "ifdef") ? hasMacro : !hasMacro;
                 const bool active = parent && cond;
                 condStack.push_back(CondFrame { parent, active, active });
-                outText.push_back('\n');
+                appendOutput(outText, "\n");
                 continue;
             }
             if (cmd == "if") {
@@ -941,7 +1032,7 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                 const bool cond = parent && evaluateCondition(arg, filePath);
                 const bool active = parent && cond;
                 condStack.push_back(CondFrame { parent, active, active });
-                outText.push_back('\n');
+                appendOutput(outText, "\n");
                 continue;
             }
             if (cmd == "elif") {
@@ -954,7 +1045,7 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                         top.currentlyActive = false;
                     }
                 }
-                outText.push_back('\n');
+                appendOutput(outText, "\n");
                 continue;
             }
             if (cmd == "elifdef" || cmd == "elifndef") {
@@ -969,7 +1060,7 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                         top.currentlyActive = false;
                     }
                 }
-                outText.push_back('\n');
+                appendOutput(outText, "\n");
                 continue;
             }
             if (cmd == "else") {
@@ -978,19 +1069,19 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                     top.currentlyActive = top.parentActive && !top.branchTaken;
                     top.branchTaken = true;
                 }
-                outText.push_back('\n');
+                appendOutput(outText, "\n");
                 continue;
             }
             if (cmd == "endif") {
                 if (!condStack.empty()) {
                     condStack.pop_back();
                 }
-                outText.push_back('\n');
+                appendOutput(outText, "\n");
                 continue;
             }
 
             if (!isActive()) {
-                outText.push_back('\n');
+                appendOutput(outText, "\n");
                 continue;
             }
 
@@ -1000,13 +1091,14 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                     const auto canon = std::filesystem::weakly_canonical(std::filesystem::path(filePath), ec);
                     pragmaOnceFiles_.insert(ec ? std::string(filePath) : canon.string());
                 }
-                outText.push_back('\n');
+                appendOutput(outText, "\n");
                 continue;
             }
             if (cmd == "warning") {
-                const SourceLocation loc { 1, 0, static_cast<uint32_t>(lineIdx + 1), 1 };
+                const uint32_t diagFileId = (sourceManager_ != nullptr) ? sourceManager_->getOrAddVirtualFile(logicalFile_) : 1u;
+                const SourceLocation loc { diagFileId, 0, logicalLine, 1 };
                 diagnostics_.emit(DiagnosticId::PreprocessorWarning, DiagnosticSeverity::Warning, loc, arg);
-                outText.push_back('\n');
+                appendOutput(outText, "\n");
                 continue;
             }
             if (cmd == "line") {
@@ -1018,19 +1110,20 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                 }
                 if (numEnd > 0) {
                     const int64_t targetLine = std::stoll(std::string(lv.substr(0, numEnd)));
-                    lineDelta_ = targetLine - static_cast<int64_t>(lineIdx + 2);
+                    lineDelta_ = targetLine - static_cast<int64_t>(lineEndRawLines[lineIdx] + 1u);
                     std::string_view fileRest = trimSpaces(lv.substr(numEnd));
                     if (fileRest.size() >= 2 && fileRest.front() == '"' && fileRest.back() == '"') {
                         logicalFile_ = std::string(fileRest.substr(1, fileRest.size() - 2));
                     }
                 }
-                outText.push_back('\n');
+                appendOutput(outText, "\n");
                 continue;
             }
             if (cmd == "error") {
-                const SourceLocation loc { 1, 0, static_cast<uint32_t>(lineIdx + 1), 1 };
+                const uint32_t diagFileId = (sourceManager_ != nullptr) ? sourceManager_->getOrAddVirtualFile(logicalFile_) : 1u;
+                const SourceLocation loc { diagFileId, 0, logicalLine, 1 };
                 diagnostics_.emitError(DiagnosticId::PreprocessorError, loc, arg);
-                outText.push_back('\n');
+                appendOutput(outText, "\n");
                 continue;
             }
             if (cmd == "define") {
@@ -1063,12 +1156,12 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                     }
                     macros_[name] = std::move(def);
                 }
-                outText.push_back('\n');
+                appendOutput(outText, "\n");
                 continue;
             }
             if (cmd == "undef") {
                 macros_.erase(std::string(trimSpaces(arg)));
-                outText.push_back('\n');
+                appendOutput(outText, "\n");
                 continue;
             }
             if (cmd == "include" || cmd == "include_next") {
@@ -1090,7 +1183,8 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                 std::string resolved;
                 std::string includedContent;
                 if (headerName.empty() || !resolveInclude(filePath, headerName, isSystem, resolved, includedContent, isNext)) {
-                    SourceLocation loc { 1, 0, static_cast<uint32_t>(lineIdx + 1), 1 };
+                    const uint32_t diagFileId = (sourceManager_ != nullptr) ? sourceManager_->getOrAddVirtualFile(logicalFile_) : 1u;
+                    SourceLocation loc { diagFileId, 0, logicalLine, 1 };
                     diagnostics_.emitError(DiagnosticId::IncludeNotFound, loc, headerName);
                     logicalFile_ = prevLogicalFile;
                     lineDelta_ = prevLineDelta;
@@ -1100,77 +1194,89 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                 if (!pragmaOnceFiles_.contains(resolved)) {
                     processBuffer(resolved, includedContent, outText, depth + 1);
                 }
-                outText.push_back('\n');
+                appendOutput(outText, "\n");
                 continue;
             }
 
-            outText.push_back('\n');
+            appendOutput(outText, "\n");
             continue;
         }
 
         const bool startsInRaw = inRawString;
+        std::string_view effectiveLine = line;
+        if (blockCommentFromDirective) {
+            const size_t closePos = line.find("*/");
+            if (closePos == std::string::npos) {
+                appendOutput(outText, "\n");
+                continue;
+            }
+            inBlockComment = false;
+            blockCommentFromDirective = false;
+            effectiveLine = std::string_view(line).substr(closePos + 2);
+        }
         if (isActive()) {
+            recordOrigin(logicalFile_, logicalLine);
             if (startsInRaw) {
-                outText.append(line);
+                appendOutput(outText, effectiveLine);
             } else {
-                outText.append(expandMacros(line));
+                appendOutput(outText, expandMacros(effectiveLine));
             }
         }
-        outText.push_back('\n');
+        appendOutput(outText, "\n");
 
         // Track block comments and raw string literals across physical lines.
         bool lineStr = false;
         bool lineChar = false;
-        for (size_t i = 0; i < line.size(); ++i) {
+        for (size_t i = 0; i < effectiveLine.size(); ++i) {
             if (inRawString) {
-                if (line[i] == ')' && i + 1 + rawDelim.size() < line.size()
-                    && std::string_view(line.data() + i + 1, rawDelim.size()) == rawDelim
-                    && line[i + 1 + rawDelim.size()] == '"') {
+                if (effectiveLine[i] == ')' && i + 1 + rawDelim.size() < effectiveLine.size()
+                    && std::string_view(effectiveLine.data() + i + 1, rawDelim.size()) == rawDelim
+                    && effectiveLine[i + 1 + rawDelim.size()] == '"') {
                     inRawString = false;
                     i += 1 + rawDelim.size();
                 }
                 continue;
             }
             if (inBlockComment) {
-                if (line[i] == '*' && (i + 1) < line.size() && line[i + 1] == '/') {
+                if (effectiveLine[i] == '*' && (i + 1) < effectiveLine.size() && effectiveLine[i + 1] == '/') {
                     inBlockComment = false;
                     ++i;
                 }
                 continue;
             }
             if (lineStr) {
-                if (line[i] == '\\' && i + 1 < line.size()) {
+                if (effectiveLine[i] == '\\' && i + 1 < effectiveLine.size()) {
                     ++i;
-                } else if (line[i] == '"') {
+                } else if (effectiveLine[i] == '"') {
                     lineStr = false;
                 }
                 continue;
             }
             if (lineChar) {
-                if (line[i] == '\\' && i + 1 < line.size()) {
+                if (effectiveLine[i] == '\\' && i + 1 < effectiveLine.size()) {
                     ++i;
-                } else if (line[i] == '\'') {
+                } else if (effectiveLine[i] == '\'') {
                     lineChar = false;
                 }
                 continue;
             }
-            if (line[i] == '/' && (i + 1) < line.size() && line[i + 1] == '/') {
+            if (effectiveLine[i] == '/' && (i + 1) < effectiveLine.size() && effectiveLine[i + 1] == '/') {
                 break;
             }
-            if (line[i] == '/' && (i + 1) < line.size() && line[i + 1] == '*') {
+            if (effectiveLine[i] == '/' && (i + 1) < effectiveLine.size() && effectiveLine[i + 1] == '*') {
                 inBlockComment = true;
                 ++i;
                 continue;
             }
             size_t bodyStart = 0;
-            if (matchRawStringStart(line, i, rawDelim, bodyStart)) {
+            if (matchRawStringStart(effectiveLine, i, rawDelim, bodyStart)) {
                 inRawString = true;
                 i = bodyStart - 1;
                 continue;
             }
-            if (line[i] == '"') {
+            if (effectiveLine[i] == '"') {
                 lineStr = true;
-            } else if (line[i] == '\'') {
+            } else if (effectiveLine[i] == '\'') {
                 lineChar = true;
             }
         }

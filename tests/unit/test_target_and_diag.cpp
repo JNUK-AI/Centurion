@@ -6,6 +6,7 @@
  * @verifies REQ-SYSV-3.5.1-01
  * @verifies REQ-ARCH-DIAG-01
  * @verifies REQ-ARCH-SRC-01
+ * @verifies REQ-CPP23-15-03
  */
 
 #include "TestHarness.hpp"
@@ -114,6 +115,42 @@ int main()
         COMPILER_EXPECT_EQ(diag.errorCount(), 1u);
         COMPILER_EXPECT_EQ(diag.diagnostics().size(), 3u);
         COMPILER_EXPECT_TRUE(diag.diagnostics()[2].message.find("foo") != std::string::npos);
+    }
+
+    {
+        // Verify FileID line-map normalization, lookup remapping, and diagnostic file paths.
+        compiler::SourceManager sm;
+        const uint32_t mainId = sm.addFile("main.cpp", "a\nb\nc\nd\n");
+        const uint32_t hdrId = sm.getOrAddVirtualFile("inc/header.hpp");
+        COMPILER_EXPECT_EQ(hdrId, sm.getOrAddVirtualFile("inc/header.hpp"));
+        COMPILER_EXPECT_EQ(sm.filePath(hdrId), std::string_view("inc/header.hpp"));
+        COMPILER_EXPECT_EQ(sm.filePath(999u), std::string_view(""));
+
+        // Deliberately unsorted entries with a duplicate physical line; last entry wins.
+        sm.setLineMap(mainId, {
+                                  { 3u, hdrId, 42u },
+                                  { 1u, mainId, 10u },
+                                  { 3u, hdrId, 50u },
+                                  { 0u, mainId, 0u },
+                              });
+        const auto l1 = sm.resolveLocation(mainId, 0u);
+        COMPILER_EXPECT_EQ(l1.fileId, mainId);
+        COMPILER_EXPECT_EQ(l1.line, 1u);
+        const auto l2 = sm.resolveLocation(mainId, 2u);
+        COMPILER_EXPECT_EQ(l2.fileId, mainId);
+        COMPILER_EXPECT_EQ(l2.line, 2u);
+        const auto l3 = sm.resolveLocation(mainId, 4u);
+        COMPILER_EXPECT_EQ(l3.fileId, hdrId);
+        COMPILER_EXPECT_EQ(l3.line, 50u);
+        const auto l4 = sm.resolveLocation(mainId, 6u);
+        COMPILER_EXPECT_EQ(l4.fileId, hdrId);
+        COMPILER_EXPECT_EQ(l4.line, 51u);
+
+        compiler::DiagnosticsEngine diag;
+        diag.setSourceManager(&sm);
+        diag.emitError(compiler::DiagnosticId::UndeclaredIdentifier, l3, "sym");
+        COMPILER_EXPECT_EQ(diag.diagnostics().size(), 1u);
+        COMPILER_EXPECT_EQ(diag.diagnostics()[0].filePath, std::string("inc/header.hpp"));
     }
 
     return 0;

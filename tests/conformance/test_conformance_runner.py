@@ -437,6 +437,86 @@ class NegativeDiagnosticFidelityTests(unittest.TestCase):
         )
         self.assertEqual(out_any.status, "PASS")
 
+    def test_failure_category_classification_and_histogram(self) -> None:
+        rc = import_runner()
+        pos_spec = rc.TestSpec(
+            test_id="clang-cxx::expr/pos.cpp",
+            suite="clang-cxx",
+            bucket="expr",
+            path=pathlib.Path("pos.cpp"),
+            kind="positive_compile",
+            mode="cc23",
+        )
+        out_syn = rc.classify_process_result(
+            pos_spec,
+            compile_rc=1,
+            run_rc=None,
+            timed_out=False,
+            output_exists=False,
+            stderr_text="pos.cpp:4:2: Parser requires the expected token. Detail: }.\n",
+        )
+        self.assertEqual(out_syn.failure_category, "syntax_error")
+
+        out_sema = rc.classify_process_result(
+            pos_spec,
+            compile_rc=1,
+            run_rc=None,
+            timed_out=False,
+            output_exists=False,
+            stderr_text="pos.cpp:4:2: Identifier has no prior declaration in scope. Detail: x.\n",
+        )
+        self.assertEqual(out_sema.failure_category, "sema_reject")
+
+        out_link = rc.classify_process_result(
+            pos_spec,
+            compile_rc=1,
+            run_rc=None,
+            timed_out=False,
+            output_exists=False,
+            stderr_text="pos.cpp:1:1: Internal verifier detected an invalid invariant. Detail: ELF64 emission failed.\n",
+        )
+        self.assertEqual(out_link.failure_category, "codegen_link_fail")
+
+        neg_spec = rc.TestSpec(
+            test_id="clang-cxx::basic/neg.cpp",
+            suite="clang-cxx",
+            bucket="basic",
+            path=pathlib.Path("neg.cpp"),
+            kind="negative",
+            mode="cc23",
+            expected_error_lines=(10,),
+            allows_syntax_error=False,
+            allows_any_line=False,
+        )
+        out_miss = rc.classify_process_result(
+            neg_spec, compile_rc=0, run_rc=None, timed_out=False, output_exists=True, stderr_text=""
+        )
+        self.assertEqual(out_miss.failure_category, "missing_diag")
+
+        out_line = rc.classify_process_result(
+            neg_spec,
+            compile_rc=1,
+            run_rc=None,
+            timed_out=False,
+            output_exists=False,
+            stderr_text="neg.cpp:2:1: Identifier has no prior declaration in scope. Detail: x.\n",
+        )
+        self.assertEqual(out_line.failure_category, "wrong_diag_line")
+
+        hist = rc.build_failure_histograms(
+            [
+                rc.TestResult("t1", "clang-cxx", "expr", "positive_compile", "cc23", "FAIL", False, False, "compile failed", "syntax_error"),
+                rc.TestResult("t2", "clang-cxx", "expr", "positive_compile", "cc23", "PASS", False, False, "ok", ""),
+                rc.TestResult("t3", "clang-cxx", "basic", "negative", "cc23", "FAIL", False, False, "missed line", "wrong_diag_line"),
+            ],
+            pathlib.Path("build/cc23"),
+            ROOT_DIR,
+        )
+        self.assertEqual(hist["total_failures"], 2)
+        self.assertEqual(hist["totals_by_category"]["syntax_error"], 1)
+        self.assertEqual(hist["totals_by_category"]["wrong_diag_line"], 1)
+        self.assertEqual(hist["by_bucket"]["clang-cxx"]["expr"]["syntax_error"], 1)
+
 
 class SyntheticSuiteIntegrationTests(unittest.TestCase):
     """End-to-end integration tests running tools/run_conformance.py against real cc23."""
@@ -509,6 +589,7 @@ class SyntheticSuiteIntegrationTests(unittest.TestCase):
             baseline_file = tmp_dir / "baseline.json"
             out_json = tmp_dir / "conformance.json"
             out_md = tmp_dir / "conformance_scorecard.md"
+            out_failures = tmp_dir / "conformance_failures.json"
 
             cmd = [
                 sys.executable,
@@ -532,6 +613,8 @@ class SyntheticSuiteIntegrationTests(unittest.TestCase):
                 str(out_json),
                 "--out-md",
                 str(out_md),
+                "--out-failures",
+                str(out_failures),
                 "--jobs",
                 "2",
             ]
@@ -541,6 +624,11 @@ class SyntheticSuiteIntegrationTests(unittest.TestCase):
             self.assertTrue(baseline_file.exists())
             self.assertTrue(out_json.exists())
             self.assertTrue(out_md.exists())
+            self.assertTrue(out_failures.exists())
+            failures_data = json.loads(out_failures.read_text(encoding="utf-8"))
+            self.assertIn("totals_by_category", failures_data)
+            self.assertIn("by_suite", failures_data)
+            self.assertIn("by_bucket", failures_data)
 
             baseline = json.loads(baseline_file.read_text(encoding="utf-8"))
             self.assertEqual(baseline["version"], 1)

@@ -1,0 +1,44 @@
+{
+  "generated_utc": "2026-12-21 20:46:41 UTC",
+  "cc23": "/home/jon/Documents/Code/JNUKAi/Centurion/build-cov/cc23",
+  "git_sha": "d0247be",
+  "total_failures": 2,
+  "totals_by_category": {
+    "sema_reject": 1,
+    "syntax_error": 1
+  },
+  "by_suite": {
+    "clang-cxx": {
+      "syntax_error": 1
+    },
+    "gcc-cpp23": {
+      "sema_reject": 1
+    }
+  },
+  "by_bucket": {
+    "clang-cxx": {
+      "basic": {
+        "syntax_error": 1
+      }
+    },
+    "gcc-cpp23": {
+      "cpp23": {
+        "sema_reject": 1
+      }
+    }
+  },
+  "samples_by_category": {
+    "sema_reject": [
+      {
+        "test_id": "gcc-cpp23::cpp23/bad_gap.C",
+        "detail": "compile failed rc=1"
+      }
+    ],
+    "syntax_error": [
+      {
+        "test_id": "clang-cxx::basic/ok.cpp",
+        "detail": "compile failed rc=1"
+      }
+    ]
+  }
+}

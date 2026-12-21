@@ -6,6 +6,11 @@
 
 namespace compiler {
 
+void DiagnosticsEngine::setSourceManager(const SourceManager* sourceManager)
+{
+    sourceManager_ = sourceManager;
+}
+
 void DiagnosticsEngine::emit(DiagnosticId id, DiagnosticSeverity severity, SourceLocation loc, std::string_view detail)
 {
     std::string text(templateFor(id));
@@ -23,7 +28,12 @@ void DiagnosticsEngine::emit(DiagnosticId id, DiagnosticSeverity severity, Sourc
         ++errorCount_;
     }
 
-    diagnostics_.push_back(Diagnostic { id, severity, loc, std::move(text) });
+    std::string path;
+    if (sourceManager_ != nullptr && loc.isValid()) {
+        path = std::string(sourceManager_->filePath(loc.fileId));
+    }
+
+    diagnostics_.push_back(Diagnostic { id, severity, loc, std::move(text), std::move(path) });
 }
 
 void DiagnosticsEngine::emitError(DiagnosticId id, SourceLocation loc, std::string_view detail)

@@ -94,6 +94,7 @@ struct CompileOptions {
     OptLevel optLevel { OptLevel::O0 }; ///< Optimization pipeline level (O0, O1, or O2).
     bool emitBmi { false }; ///< True to emit a serialized .pcm module interface instead of ELF64.
     std::string targetTriple { "x86_64-unknown-victorios" }; ///< Target triple string.
+    std::string sysroot; ///< Optional hosted C/POSIX sysroot root directory.
     std::string victoriosRoot; ///< Optional path to victorios root containing libc/include and build/libc.
     std::string stdlibDir; ///< Optional path to C++23 stdlib header directory.
     std::string runtimeObjPath; ///< Optional path to prebuilt cc23_cxxabi.o runtime object.

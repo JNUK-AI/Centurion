@@ -12,7 +12,7 @@ require_wired_defs = true
 
 [traceability]
 normative_ref_fields = ["standard", "volume", "clause", "normType"]
-valid_planned_phases = ["Phase 1", "Phase 2", "Phase 3", "Phase 4", "Phase 5", "Phase 6", "Phase 7", "Phase 8", "Phase 9", "Phase 10"]
+valid_planned_phases = ["Phase 1", "Phase 2", "Phase 3", "Phase 4", "Phase 5", "Phase 6", "Phase 7", "Phase 8", "Phase 9", "Phase 10", "Phase 11", "Phase 12", "Phase 13", "Phase 14", "Phase 15", "Phase 16", "Phase 17", "Phase 18"]
 require_planned_evidence = true
 impl_roots = ["include/compiler", "src", "runtime", "stdlib"]
 extensions = ["", ".hpp", ".cpp", ".h"]

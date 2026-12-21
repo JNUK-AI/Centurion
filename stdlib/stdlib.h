@@ -5,7 +5,7 @@
 #pragma once
 
 // [ISO/IEC 14882:2024 §21.5] C library general utilities header.
-#if defined(__has_include_next)
+#if !defined(__CENTURION_LINUX_HOST__) && defined(__has_include_next)
 #if __has_include_next(<stdlib.h>)
 #include_next <stdlib.h>
 #define __CENTURION_USED_NEXT_STDLIB_H 1

@@ -5,7 +5,7 @@
 #pragma once
 
 // [ISO/IEC 14882:2024 §29.13] C library date and time header.
-#if defined(__has_include_next)
+#if !defined(__CENTURION_LINUX_HOST__) && defined(__has_include_next)
 #if __has_include_next(<time.h>)
 #include_next <time.h>
 #define __CENTURION_USED_NEXT_TIME_H 1

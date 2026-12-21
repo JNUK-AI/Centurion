@@ -64,4 +64,19 @@ package CenturionCpp23LexPpRequirements {
          */
         subject lex : LexModule;
     }
+
+    requirement def <'REQ-CPP23-15-03'> PreprocessorSourceMapAndLineDirectiveFidelity {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "15.1 / 15.5";
+            normType = "shall";
+        }
+        doc /*
+         * Preprocessor and SourceManager shall map every preprocessed line back to its
+         * exact origin FileID and logical line across nested #include expansions,
+         * line continuations, and #line directives.
+         */
+        subject lex : LexModule;
+    }
 }

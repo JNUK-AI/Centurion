@@ -5,7 +5,7 @@
 #pragma once
 
 // [ISO/IEC 14882:2024 Annex D] C library signal handling header.
-#if defined(__has_include_next)
+#if !defined(__CENTURION_LINUX_HOST__) && defined(__has_include_next)
 #if __has_include_next(<signal.h>)
 #include_next <signal.h>
 #define __CENTURION_USED_NEXT_SIGNAL_H 1

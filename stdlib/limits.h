@@ -5,7 +5,7 @@
 #pragma once
 
 // [ISO/IEC 14882:2024 §17.3.6] Integral limits header for LP64 x86-64.
-#if defined(__has_include_next)
+#if !defined(__CENTURION_LINUX_HOST__) && defined(__has_include_next)
 #if __has_include_next(<limits.h>)
 #include_next <limits.h>
 #define __CENTURION_USED_NEXT_LIMITS_H 1

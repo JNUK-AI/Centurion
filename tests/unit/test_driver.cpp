@@ -3,6 +3,8 @@
  * @brief TDD unit tests for CompilerDriver success and per-stage failure paths.
  * @verifies REQ-ARCH-DRV-01
  * @verifies REQ-CPP23-4.1-01
+ * @verifies REQ-CPP23-4.1-03
+ * @verifies REQ-CPP23-15-03
  */
 
 #include "TestHarness.hpp"
@@ -225,6 +227,93 @@ int main()
         COMPILER_EXPECT_FALSE(incRes.success);
         COMPILER_EXPECT_TRUE(!incRes.diagnostics.empty());
         COMPILER_EXPECT_TRUE(incRes.diagnostics[0].id == compiler::DiagnosticId::IncludeNotFound);
+    }
+
+    // REQ-CPP23-15-03: End-to-end nested #include origin file and line accuracy.
+    {
+        const auto tmpDir = std::filesystem::temp_directory_path() / "cc23_drv_linemap_test";
+        std::filesystem::create_directories(tmpDir);
+        const auto hdrPath = tmpDir / "nested_err.hpp";
+        const auto mainPath = tmpDir / "main_err.cpp";
+        {
+            std::ofstream hdr(hdrPath);
+            hdr << "// line 1\n"
+                << "// line 2\n"
+                << "int bad_hdr_fn() { return missing_in_hdr; }\n";
+        }
+        const std::string mainSrc = "#include \"nested_err.hpp\"\n"
+                                    "int ok_after_hdr() { return 0; }\n";
+
+        compiler::CompileOptions opts;
+        opts.mode = compiler::TargetMode::HostedUserspace;
+        opts.targetTriple = "x86_64-unknown-linux-gnu";
+        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        opts.inputPath = mainPath.string();
+        opts.includeDirs.push_back(tmpDir.string());
+
+        const auto res = compiler::CompilerDriver::compileSource(mainSrc, opts);
+        COMPILER_EXPECT_FALSE(res.success);
+        COMPILER_EXPECT_TRUE(!res.diagnostics.empty());
+        const auto& diag = res.diagnostics[0];
+        COMPILER_EXPECT_TRUE(diag.id == compiler::DiagnosticId::UndeclaredIdentifier);
+        COMPILER_EXPECT_EQ(diag.location.line, 3u);
+        COMPILER_EXPECT_TRUE(diag.filePath.find("nested_err.hpp") != std::string::npos);
+
+        std::error_code ec;
+        std::filesystem::remove_all(tmpDir, ec);
+    }
+
+    // REQ-CPP23-4.1-03: Hosted POSIX sysroot search order and freestanding isolation.
+    {
+        const auto tmpRoot = std::filesystem::temp_directory_path() / "cc23_drv_sysroot_test";
+        const auto fakeUsrInc = tmpRoot / "usr" / "include";
+        std::filesystem::create_directories(fakeUsrInc);
+        {
+            std::ofstream h1(fakeUsrInc / "fake_posix_hdr.h");
+            h1 << "int fake_posix_val() { return 77; }\n";
+            // Confirm sovereign stdlib/ beats sysroot even if a conflicting name exists.
+            std::ofstream h2(fakeUsrInc / "cstdint");
+            h2 << "#error sysroot_shadowed_stdlib\n";
+        }
+
+        compiler::CompileOptions sysOpts;
+        sysOpts.mode = compiler::TargetMode::HostedUserspace;
+        sysOpts.targetTriple = "x86_64-unknown-linux-gnu";
+        sysOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        sysOpts.inputPath = "sysroot_check.cpp";
+        sysOpts.sysroot = tmpRoot.string();
+
+        const auto sysRes = compiler::CompilerDriver::compileSource(
+            "#include <cstdint>\n#include <fake_posix_hdr.h>\nint caller() { return fake_posix_val(); }\n",
+            sysOpts);
+        COMPILER_EXPECT_TRUE(sysRes.success);
+
+        // Hosted Linux default discovery locates real POSIX headers without explicit -isystem /usr/include.
+        compiler::CompileOptions linuxOpts;
+        linuxOpts.mode = compiler::TargetMode::HostedUserspace;
+        linuxOpts.targetTriple = "x86_64-unknown-linux-gnu";
+        linuxOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        linuxOpts.inputPath = "host_posix_probe.cpp";
+        const auto linuxRes = compiler::CompilerDriver::compileSource(
+            "#if !__has_include(<unistd.h>) || !__has_include(<dirent.h>)\n#error missing_posix\n#endif\n"
+            "int posix_ok() { return 1; }\n",
+            linuxOpts);
+        COMPILER_EXPECT_TRUE(linuxRes.success);
+
+        // Freestanding kernel mode remains strictly isolated from host POSIX headers.
+        compiler::CompileOptions kernelOpts;
+        kernelOpts.mode = compiler::TargetMode::FreestandingKernel;
+        kernelOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        kernelOpts.inputPath = "kernel_posix_isolation.cpp";
+        const auto kernelRes = compiler::CompilerDriver::compileSource(
+            "#include <unistd.h>\nint kbad() { return 0; }\n",
+            kernelOpts);
+        COMPILER_EXPECT_FALSE(kernelRes.success);
+        COMPILER_EXPECT_TRUE(!kernelRes.diagnostics.empty());
+        COMPILER_EXPECT_TRUE(kernelRes.diagnostics[0].id == compiler::DiagnosticId::IncludeNotFound);
+
+        std::error_code ec;
+        std::filesystem::remove_all(tmpRoot, ec);
     }
 
     return 0;

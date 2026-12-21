@@ -90,6 +90,27 @@ static void verifyDiagnosticsRollbackInvariant()
     CENTURION_VERIFY_ASSERT(newSize >= target);
 }
 
+/// @brief Verify line-map delta saturation and monotonicity without uint32 wrap.
+static void verifySourceManagerLineMap()
+{
+    const uint32_t maxU32 = 0xFFFFFFFFU;
+    const uint32_t segPhys = __VERIFIER_nondet_uint();
+    const uint32_t origLine = __VERIFIER_nondet_uint();
+    const uint32_t p1 = __VERIFIER_nondet_uint();
+    const uint32_t p2 = __VERIFIER_nondet_uint();
+    CENTURION_VERIFY_ASSUME(segPhys >= 1U);
+    CENTURION_VERIFY_ASSUME(origLine >= 1U);
+    CENTURION_VERIFY_ASSUME(p1 >= segPhys);
+    CENTURION_VERIFY_ASSUME(p2 >= p1);
+
+    const uint32_t d1 = p1 - segPhys;
+    const uint32_t d2 = p2 - segPhys;
+    const uint32_t m1 = (origLine <= (maxU32 - d1)) ? (origLine + d1) : maxU32;
+    const uint32_t m2 = (origLine <= (maxU32 - d2)) ? (origLine + d2) : maxU32;
+    CENTURION_VERIFY_ASSERT(m1 >= origLine);
+    CENTURION_VERIFY_ASSERT(m2 >= m1);
+}
+
 /// @brief Bounded model checking entry point for target and diag modules.
 /// @return Zero when all assertions hold.
 int main()
@@ -97,6 +118,7 @@ int main()
     verifyTargetLayout();
     verifySourceLocationAndClamp();
     verifyDiagnosticsRollbackInvariant();
+    verifySourceManagerLineMap();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

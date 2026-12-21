@@ -3,6 +3,7 @@
  * @brief TDD unit tests for Phase 1 Preprocessor directives, guards, and macros.
  * @verifies REQ-CPP23-15-01
  * @verifies REQ-CPP23-15-02
+ * @verifies REQ-CPP23-15-03
  */
 
 #include "TestHarness.hpp"
@@ -395,6 +396,98 @@ int main()
         COMPILER_EXPECT_FALSE(fsDiag.hasErrors());
         COMPILER_EXPECT_TRUE(fsOut.find("int fs_macros_ok = 1;") != std::string::npos);
         COMPILER_EXPECT_TRUE(fsOut.find("int fs_macros_bad = 1;") == std::string::npos);
+    }
+
+    // REQ-CPP23-15-03: Source-map fidelity across nested #include, line splicing, and #line directives.
+    {
+        const auto innerHdr = tmpRoot / "inner_map.hpp";
+        const auto outerHdr = tmpRoot / "outer_map.hpp";
+        {
+            std::ofstream inner(innerHdr);
+            inner << "// inner line 1\n"
+                  << "int inner_sym = 10;\n"
+                  << "#error inner_boom\n";
+            std::ofstream outer(outerHdr);
+            outer << "// outer line 1\n"
+                  << "#include \"inner_map.hpp\"\n"
+                  << "int outer_sym = 20;\n";
+        }
+        const std::string rootSrc = "int before_inc = 0;\n"
+                                    "#include \"outer_map.hpp\"\n"
+                                    "int spliced = \\\n"
+                                    "    30;\n"
+                                    "int after_splice = 40;\n"
+                                    "#line 500 \"gen.cpp\"\n"
+                                    "int remapped = 50;\n";
+
+        compiler::SourceManager sm;
+        compiler::DiagnosticsEngine diag;
+        diag.setSourceManager(&sm);
+        compiler::Preprocessor pp(diag, false, &sm);
+        pp.addIncludeDir(tmpRoot.string());
+
+        const std::string rootPath = (tmpRoot / "root_map.cpp").string();
+        const std::string expanded = pp.preprocess(rootPath, rootSrc);
+        const uint32_t rootId = sm.addFile(rootPath, expanded);
+        pp.populateLineMap(sm, rootId, 0u);
+
+        auto locateSubstr = [&](std::string_view needle) -> compiler::SourceLocation {
+            const size_t pos = expanded.find(needle);
+            if (pos == std::string::npos) {
+                return compiler::SourceLocation { };
+            }
+            return sm.resolveLocation(rootId, static_cast<uint32_t>(pos));
+        };
+
+        const auto locBefore = locateSubstr("int before_inc");
+        COMPILER_EXPECT_TRUE(locBefore.isValid());
+        COMPILER_EXPECT_EQ(sm.filePath(locBefore.fileId), std::string_view(rootPath));
+        COMPILER_EXPECT_EQ(locBefore.line, 1u);
+
+        const auto locInner = locateSubstr("int inner_sym");
+        COMPILER_EXPECT_TRUE(locInner.isValid());
+        COMPILER_EXPECT_TRUE(sm.filePath(locInner.fileId).find("inner_map.hpp") != std::string::npos);
+        COMPILER_EXPECT_EQ(locInner.line, 2u);
+
+        const auto locOuter = locateSubstr("int outer_sym");
+        COMPILER_EXPECT_TRUE(locOuter.isValid());
+        COMPILER_EXPECT_TRUE(sm.filePath(locOuter.fileId).find("outer_map.hpp") != std::string::npos);
+        COMPILER_EXPECT_EQ(locOuter.line, 3u);
+
+        const auto locSpliced = locateSubstr("int spliced");
+        COMPILER_EXPECT_TRUE(locSpliced.isValid());
+        COMPILER_EXPECT_EQ(sm.filePath(locSpliced.fileId), std::string_view(rootPath));
+        COMPILER_EXPECT_EQ(locSpliced.line, 3u);
+
+        const auto locAfterSplice = locateSubstr("int after_splice");
+        COMPILER_EXPECT_TRUE(locAfterSplice.isValid());
+        COMPILER_EXPECT_EQ(sm.filePath(locAfterSplice.fileId), std::string_view(rootPath));
+        COMPILER_EXPECT_EQ(locAfterSplice.line, 5u);
+
+        const auto locRemapped = locateSubstr("int remapped");
+        COMPILER_EXPECT_TRUE(locRemapped.isValid());
+        COMPILER_EXPECT_EQ(sm.filePath(locRemapped.fileId), std::string_view("gen.cpp"));
+        COMPILER_EXPECT_EQ(locRemapped.line, 500u);
+
+        COMPILER_EXPECT_TRUE(diag.hasErrors());
+        COMPILER_EXPECT_TRUE(diag.diagnostics()[0].id == compiler::DiagnosticId::PreprocessorError);
+        COMPILER_EXPECT_EQ(diag.diagnostics()[0].location.line, 3u);
+        COMPILER_EXPECT_TRUE(diag.diagnostics()[0].filePath.find("inner_map.hpp") != std::string::npos);
+
+        // Multiline block comment opened on a #define line must not leak text into output.
+        compiler::DiagnosticsEngine comDiag;
+        compiler::Preprocessor comPp(comDiag, false);
+        const std::string comSrc = "#define FLAG 1 /* comment line 1\n"
+                                   "    comment tail */\n"
+                                   "/** Doxygen\n"
+                                   " * still comment */\n"
+                                   "int flag_val = FLAG;\n";
+        const std::string comOut = comPp.preprocess("com_test.cpp", comSrc);
+        COMPILER_EXPECT_FALSE(comDiag.hasErrors());
+        COMPILER_EXPECT_TRUE(comOut.find("comment tail") == std::string::npos);
+        COMPILER_EXPECT_TRUE(comOut.find("/** Doxygen") != std::string::npos);
+        COMPILER_EXPECT_TRUE(comOut.find("still comment */") != std::string::npos);
+        COMPILER_EXPECT_TRUE(comOut.find("int flag_val = 1;") != std::string::npos);
     }
 
     std::filesystem::remove_all(tmpRoot);

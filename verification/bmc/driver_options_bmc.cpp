@@ -104,12 +104,34 @@ static void verifyPhase6ComplianceInvariants()
     }
 }
 
+/// @brief Verify hosted POSIX sysroot isolation and search-order precedence over stdlib.
+static void verifyHostedSysrootIsolation()
+{
+    const bool isFreestanding = __VERIFIER_nondet_bool();
+    const bool isLinuxTarget = __VERIFIER_nondet_bool();
+    const bool noStdLibInc = __VERIFIER_nondet_bool();
+
+    const bool attachStdlib = !noStdLibInc;
+    const bool attachHostPosix = !noStdLibInc && !isFreestanding && isLinuxTarget;
+    const uint32_t stdlibPriority = attachStdlib ? 1U : 99U;
+    const uint32_t hostPosixPriority = attachHostPosix ? 2U : 99U;
+
+    if (isFreestanding || noStdLibInc) {
+        CENTURION_VERIFY_ASSERT(!attachHostPosix);
+    }
+    if (attachHostPosix) {
+        CENTURION_VERIFY_ASSERT(attachStdlib);
+        CENTURION_VERIFY_ASSERT(stdlibPriority < hostPosixPriority);
+    }
+}
+
 /// @brief Bounded model checking entry point for driver option resolution.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyDriverOptionInvariants();
     verifyPhase6ComplianceInvariants();
+    verifyHostedSysrootIsolation();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

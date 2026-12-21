@@ -62,4 +62,19 @@ package CenturionCpp23ComplianceRequirements {
          */
         subject compiler : CompilerSystem;
     }
+
+    requirement def <'REQ-CPP23-4.1-03'> HostedPosixSysrootSearchOrder {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.1 / 15.3";
+            normType = "shall";
+        }
+        doc /*
+         * CompilerDriver shall search hosted C and POSIX sysroot headers strictly
+         * after sovereign stdlib headers in hosted Linux mode while keeping
+         * freestanding kernel mode isolated from host headers.
+         */
+        subject compiler : CompilerSystem;
+    }
 }

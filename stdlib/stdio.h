@@ -9,7 +9,7 @@
 typedef __builtin_va_list __gnuc_va_list;
 #define __GNUC_VA_LIST
 #endif
-#if defined(__has_include_next)
+#if !defined(__CENTURION_LINUX_HOST__) && defined(__has_include_next)
 #if __has_include_next(<stdio.h>)
 #include_next <stdio.h>
 #define __CENTURION_USED_NEXT_STDIO_H 1

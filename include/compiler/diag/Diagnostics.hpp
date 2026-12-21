@@ -71,6 +71,7 @@ struct Diagnostic {
     DiagnosticSeverity severity; ///< Diagnostic severity.
     SourceLocation location; ///< Origin source location.
     std::string message; ///< Formatted ASD-STE100 diagnostic text.
+    std::string filePath { }; ///< Resolved origin file path when available.
 };
 
 /**
@@ -92,6 +93,13 @@ struct TranslationLimits {
  */
 class DiagnosticsEngine {
 public:
+    /**
+     * @brief Bind a SourceManager to resolve origin file paths for diagnostics.
+     * @param sourceManager Optional source manager pointer, or nullptr to detach.
+     * @satisfies REQ-CPP23-15-03
+     */
+    void setSourceManager(const SourceManager* sourceManager);
+
     /**
      * @brief Record a diagnostic message with the given severity.
      * @param id Stable diagnostic identifier.
@@ -170,6 +178,7 @@ public:
 
 private:
     std::vector<Diagnostic> diagnostics_; ///< Recorded diagnostics.
+    const SourceManager* sourceManager_ { nullptr }; ///< Optional source manager for file path lookup.
     uint32_t errorCount_ { 0 }; ///< Total error count.
     bool warningsAsErrors_ { false }; ///< True when warnings promote to errors.
 };

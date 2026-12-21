@@ -90,12 +90,14 @@ namespace {
         while (std::getline(in, line)) {
             const std::string trimmed = trimBoth(line);
             if (trimmed == "module;" || trimmed == "module ;") {
+                out << '\n';
                 continue;
             }
             if (trimmed == "module :private;" || trimmed == "module:private;" || trimmed == "module :private ;") {
                 if (stopAtPrivateFragment) {
                     break;
                 }
+                out << '\n';
                 continue;
             }
             if (trimmed.rfind("export module ", 0) == 0 || trimmed.rfind("module ", 0) == 0) {
@@ -117,6 +119,7 @@ namespace {
                         outImportedModules.push_back(m);
                     }
                 }
+                out << '\n';
                 continue;
             }
             if (trimmed.rfind("import ", 0) == 0 || trimmed.rfind("export import ", 0) == 0) {
@@ -126,11 +129,13 @@ namespace {
                 if (semi != std::string::npos) {
                     recordImportTarget(trimmed.substr(start, semi - start), isExpImp);
                 }
+                out << '\n';
                 continue;
             }
             if (trimmed == "export {" || trimmed == "export{") {
                 pendingExportBlock = true;
                 exportBraceDepth = 1;
+                out << '\n';
                 continue;
             }
             if (pendingExportBlock) {
@@ -145,6 +150,7 @@ namespace {
                 exportBraceDepth += delta;
                 if (exportBraceDepth <= 0) {
                     pendingExportBlock = false;
+                    out << '\n';
                     continue;
                 }
             }
@@ -347,6 +353,9 @@ namespace {
                 pp.defineMacro("__cpp_rtti", "199711L");
             }
             pp.defineMacro("__CENTURION__", "1");
+            if (options.targetTriple.find("linux") != std::string::npos) {
+                pp.defineMacro("__CENTURION_LINUX_HOST__", "1");
+            }
             pp.defineMacro("__ATOMIC_RELAXED", "0");
             pp.defineMacro("__ATOMIC_CONSUME", "1");
             pp.defineMacro("__ATOMIC_ACQUIRE", "2");
@@ -386,6 +395,9 @@ namespace {
         };
         if (!options.victoriosRoot.empty()) {
             return std::filesystem::path(options.victoriosRoot);
+        }
+        if (!options.sysroot.empty() && isValidRoot(std::filesystem::path(options.sysroot))) {
+            return std::filesystem::path(options.sysroot);
         }
         if (const char* envRoot = std::getenv("VICTORIOS_ROOT"); envRoot != nullptr && *envRoot != '\0') {
             return std::filesystem::path(envRoot);
@@ -561,6 +573,87 @@ namespace {
         return false;
     }
 
+    /**
+     * @brief Discover hosted Linux C and POSIX sysroot include directories.
+     * @param options Active compile options containing optional sysroot path.
+     * @return Ordered list of existing C/POSIX header directories excluding host C++ headers.
+     */
+    std::vector<std::filesystem::path> resolveHostPosixIncludeDirs(const CompileOptions& options)
+    {
+        // [ISO/IEC 14882:2024 §4.1] Permit only C/POSIX sysroot headers strictly after sovereign stdlib.
+        std::vector<std::filesystem::path> dirs;
+        std::error_code ec;
+        auto pushIfDir = [&](const std::filesystem::path& p) {
+            if (std::filesystem::is_directory(p, ec)) {
+                dirs.push_back(p);
+            }
+        };
+
+        if (!options.sysroot.empty()) {
+            const std::filesystem::path root(options.sysroot);
+            pushIfDir(root / "usr" / "include" / "x86_64-linux-gnu");
+            pushIfDir(root / "usr" / "include");
+            pushIfDir(root / "include");
+            return dirs;
+        }
+
+        pushIfDir("/usr/include/x86_64-linux-gnu");
+        pushIfDir("/usr/include");
+
+        auto findLatestBuiltinInclude = [&](const std::filesystem::path& base) -> std::filesystem::path {
+            std::filesystem::path best;
+            std::string bestName;
+            if (!std::filesystem::is_directory(base, ec)) {
+                return best;
+            }
+            for (const auto& entry : std::filesystem::directory_iterator(base, ec)) {
+                if (!entry.is_directory(ec)) {
+                    continue;
+                }
+                const std::filesystem::path incDir = entry.path() / "include";
+                if (!std::filesystem::is_directory(incDir, ec)) {
+                    continue;
+                }
+                const std::string verName = entry.path().filename().string();
+                if (best.empty() || verName > bestName) {
+                    best = incDir;
+                    bestName = verName;
+                }
+            }
+            return best;
+        };
+
+        const std::filesystem::path clangBuiltin = findLatestBuiltinInclude("/usr/lib/clang");
+        if (!clangBuiltin.empty()) {
+            dirs.push_back(clangBuiltin);
+        } else {
+            const std::filesystem::path gccBuiltin = findLatestBuiltinInclude("/usr/lib/gcc/x86_64-linux-gnu");
+            if (!gccBuiltin.empty()) {
+                dirs.push_back(gccBuiltin);
+            }
+        }
+        return dirs;
+    }
+
+    /**
+     * @brief Fill missing origin file paths on recorded diagnostics.
+     * @param diagnostics Output diagnostic list to normalize.
+     * @param sourceManager Source manager storing virtual and physical file records.
+     * @param fallbackPath Default input path when no fileId matches.
+     */
+    void populateDiagnosticFilePaths(
+        std::vector<Diagnostic>& diagnostics,
+        const SourceManager& sourceManager,
+        const std::string& fallbackPath)
+    {
+        for (Diagnostic& diag : diagnostics) {
+            if (diag.filePath.empty()) {
+                const std::string_view resolved = sourceManager.filePath(diag.location.fileId);
+                diag.filePath = resolved.empty() ? fallbackPath : std::string(resolved);
+            }
+        }
+    }
+
 } // namespace
 
 std::string ModuleInterface::serialize() const
@@ -727,10 +820,11 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
 
     SourceManager sourceManager;
     DiagnosticsEngine diagnostics;
+    diagnostics.setSourceManager(&sourceManager);
     diagnostics.setWarningsAsErrors(options.warningsAsErrors);
 
     // Stage 0: Translation phase 4 preprocessing.
-    Preprocessor preprocessor(diagnostics, target.isFreestanding);
+    Preprocessor preprocessor(diagnostics, target.isFreestanding, &sourceManager);
     // [ISO/IEC 14882:2024 §15.11] Synchronize exception and RTTI feature-test macros with target flags.
     if (target.noExceptions) {
         preprocessor.undefineMacro("__cpp_exceptions");
@@ -743,6 +837,9 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
         preprocessor.defineMacro("__cpp_rtti", "199711L");
     }
     preprocessor.defineMacro("__CENTURION__", "1");
+    if (target.triple.find("linux") != std::string::npos) {
+        preprocessor.defineMacro("__CENTURION_LINUX_HOST__", "1");
+    }
     preprocessor.defineMacro("__ATOMIC_RELAXED", "0");
     preprocessor.defineMacro("__ATOMIC_CONSUME", "1");
     preprocessor.defineMacro("__ATOMIC_ACQUIRE", "2");
@@ -756,17 +853,54 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
         preprocessor.addSystemIncludeDir(dir);
     }
     if (!options.noStdLibInc) {
-        if (!options.stdlibDir.empty() || target.triple == "x86_64-unknown-victorios") {
-            const std::filesystem::path stdlibPath = resolveStdlibDir(options);
-            if (!stdlibPath.empty() && !hasIncludeDir(options, stdlibPath)) {
-                preprocessor.addSystemIncludeDir(stdlibPath.string());
-            }
-        }
-        if (!target.isFreestanding && !victoriosRoot.empty()) {
-            const std::filesystem::path libcInc = victoriosRoot / "libc" / "include";
+        std::vector<std::filesystem::path> addedSystemDirs;
+        auto isInSystemIncludeDirs = [&](const std::filesystem::path& dir) {
             std::error_code ec;
-            if (std::filesystem::is_directory(libcInc, ec)) {
-                preprocessor.addSystemIncludeDir(libcInc.string());
+            const std::filesystem::path norm = std::filesystem::weakly_canonical(dir, ec);
+            for (const std::string& d : options.systemIncludeDirs) {
+                const std::filesystem::path ep = std::filesystem::weakly_canonical(std::filesystem::path(d), ec);
+                if ((!norm.empty() && ep == norm) || (d == dir.string())) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        auto addSysDirUnique = [&](const std::filesystem::path& candidate, bool allowIfInUserInclude) {
+            if (candidate.empty()) {
+                return;
+            }
+            if (allowIfInUserInclude ? isInSystemIncludeDirs(candidate) : hasIncludeDir(options, candidate)) {
+                return;
+            }
+            std::error_code ec;
+            const std::filesystem::path norm = std::filesystem::weakly_canonical(candidate, ec);
+            for (const std::filesystem::path& existing : addedSystemDirs) {
+                const std::filesystem::path exNorm = std::filesystem::weakly_canonical(existing, ec);
+                if ((!norm.empty() && exNorm == norm) || existing == candidate) {
+                    return;
+                }
+            }
+            preprocessor.addSystemIncludeDir(candidate.string());
+            addedSystemDirs.push_back(candidate);
+        };
+
+        // Keep sovereign stdlib/ strictly ahead of any C/POSIX sysroot directories,
+        // even when callers pass stdlib/ via -I instead of -isystem.
+        const std::filesystem::path stdlibPath = resolveStdlibDir(options);
+        if (!stdlibPath.empty()) {
+            addSysDirUnique(stdlibPath, true);
+        }
+        if (!target.isFreestanding) {
+            if (target.triple == "x86_64-unknown-victorios" && !victoriosRoot.empty()) {
+                const std::filesystem::path libcInc = victoriosRoot / "libc" / "include";
+                std::error_code ec;
+                if (std::filesystem::is_directory(libcInc, ec)) {
+                    addSysDirUnique(libcInc, false);
+                }
+            } else if (target.triple.find("linux") != std::string::npos) {
+                for (const std::filesystem::path& sysDir : resolveHostPosixIncludeDirs(options)) {
+                    addSysDirUnique(sysDir, false);
+                }
             }
         }
     }
@@ -776,6 +910,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
     std::string preprocessed = preprocessor.preprocess(options.inputPath, source);
     if (diagnostics.hasErrors()) {
         result.diagnostics = diagnostics.diagnostics();
+        populateDiagnosticFilePaths(result.diagnostics, sourceManager, options.inputPath);
         return result;
     }
 
@@ -785,6 +920,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
     std::string declaredMod;
     bool declaredIsInterface = false;
     std::string combinedSource = preprocessed;
+    uint32_t prefixLines = 0u;
     {
         std::vector<std::string> directImports;
         const std::string cleanedCaller = stripModuleSyntaxForImport(
@@ -794,10 +930,12 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
             // Tokenize caller alone first so ModulePrivateAccess checks only caller tokens.
             SourceManager callerSm;
             const uint32_t callerFileId = callerSm.addFile(options.inputPath, preprocessed);
+            preprocessor.populateLineMap(callerSm, callerFileId, 0u);
             Lexer callerLexer(callerSm, diagnostics, callerFileId);
             const std::vector<Token> callerTokens = callerLexer.tokenize();
             if (diagnostics.hasErrors()) {
                 result.diagnostics = diagnostics.diagnostics();
+                populateDiagnosticFilePaths(result.diagnostics, callerSm, options.inputPath);
                 return result;
             }
 
@@ -860,18 +998,26 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
                 }
             }
 
+            const std::string injectedPrefix = injected.str();
+            for (char ch : injectedPrefix) {
+                if (ch == '\n') {
+                    ++prefixLines;
+                }
+            }
             injected << cleanedCaller;
             combinedSource = injected.str();
         }
     }
 
     const uint32_t fileId = sourceManager.addFile(options.inputPath, std::move(combinedSource));
+    preprocessor.populateLineMap(sourceManager, fileId, prefixLines);
 
     // Stage 1: Lexical analysis (Phases 1-3).
     Lexer lexer(sourceManager, diagnostics, fileId);
     const std::vector<Token> tokens = lexer.tokenize();
     if (diagnostics.hasErrors()) {
         result.diagnostics = diagnostics.diagnostics();
+        populateDiagnosticFilePaths(result.diagnostics, sourceManager, options.inputPath);
         return result;
     }
 
@@ -881,6 +1027,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
     TranslationUnit* tu = parser.parseTranslationUnit();
     if (tu == nullptr || diagnostics.hasErrors() || !ASTVerifier::verify(tu, diagnostics)) {
         result.diagnostics = diagnostics.diagnostics();
+        populateDiagnosticFilePaths(result.diagnostics, sourceManager, options.inputPath);
         return result;
     }
     tu->sourceFilePath = options.inputPath;
@@ -889,6 +1036,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
     Sema sema(target, diagnostics);
     if (!sema.analyze(tu) || diagnostics.hasErrors()) {
         result.diagnostics = diagnostics.diagnostics();
+        populateDiagnosticFilePaths(result.diagnostics, sourceManager, options.inputPath);
         return result;
     }
 
@@ -1179,6 +1327,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
     result.success = true;
     result.elfBytes = std::move(elfBytes);
     result.diagnostics = diagnostics.diagnostics();
+    populateDiagnosticFilePaths(result.diagnostics, sourceManager, options.inputPath);
     return result;
 }
 

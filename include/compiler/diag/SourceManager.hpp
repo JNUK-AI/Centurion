@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace compiler {
@@ -30,6 +31,16 @@ struct SourceLocation {
 };
 
 /**
+ * @brief Maps a physical preprocessed line span to an origin file and line.
+ * @satisfies REQ-CPP23-15-03
+ */
+struct LineMapEntry {
+    uint32_t physicalLine { 1 }; ///< One-based physical line in the preprocessed buffer.
+    uint32_t originFileId { 1 }; ///< One-based file identifier of the origin file.
+    uint32_t originLine { 1 }; ///< One-based logical line number in the origin file.
+};
+
+/**
  * @brief In-memory source file record with precomputed line offsets.
  * @satisfies REQ-ARCH-SRC-01
  */
@@ -38,11 +49,13 @@ struct SourceFile {
     std::string path; ///< Logical file path for diagnostics.
     std::string content; ///< Raw UTF-8 source buffer.
     std::vector<uint32_t> lineOffsets; ///< Byte offsets where each line starts.
+    std::vector<LineMapEntry> lineMap { }; ///< Sorted origin line map for preprocessed buffers.
 };
 
 /**
  * @brief Registry of source files and offset-to-line lookup.
  * @satisfies REQ-ARCH-SRC-01
+ * @satisfies REQ-CPP23-15-03
  */
 class SourceManager {
 public:
@@ -54,6 +67,30 @@ public:
      * @satisfies REQ-ARCH-SRC-01
      */
     uint32_t addFile(std::string path, std::string content);
+
+    /**
+     * @brief Return an existing file identifier for path or register a virtual file.
+     * @param path Logical file path.
+     * @return Existing or newly assigned one-based file identifier.
+     * @satisfies REQ-CPP23-15-03
+     */
+    uint32_t getOrAddVirtualFile(std::string path);
+
+    /**
+     * @brief Attach a normalized origin line map to a registered source file.
+     * @param fileId One-based file identifier.
+     * @param entries Origin line-map entries to normalize and store.
+     * @satisfies REQ-CPP23-15-03
+     */
+    void setLineMap(uint32_t fileId, std::vector<LineMapEntry> entries);
+
+    /**
+     * @brief Return the logical path of a registered source file.
+     * @param fileId One-based file identifier.
+     * @return Stored file path view, or an empty view when invalid.
+     * @satisfies REQ-CPP23-15-03
+     */
+    std::string_view filePath(uint32_t fileId) const;
 
     /**
      * @brief Return a registered source file by identifier.

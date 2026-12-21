@@ -92,6 +92,7 @@ class Outcome:
     crash: bool
     timeout: bool
     detail: str
+    failure_category: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -107,6 +108,7 @@ class TestResult:
     crash: bool
     timeout: bool
     detail: str
+    failure_category: str = ""
 
 
 def read_text_lossy(path: pathlib.Path) -> str:
@@ -578,6 +580,30 @@ def _parse_stderr_diags(stderr_text: str) -> list[tuple[str, int, str]]:
     return diags
 
 
+def _classify_positive_compile_failure(stderr_text: str, mode: str) -> str:
+    """Classify a failed compile invocation into a failure histogram category."""
+    diags = _parse_stderr_diags(stderr_text)
+    if mode == "cc23":
+        if diags and all(_is_cc23_syntax_diag(msg) for _, _, msg in diags):
+            return "syntax_error"
+        for _, _, msg in diags:
+            if msg.startswith("Internal verifier") or msg.startswith("ELF64") or "link" in msg.lower():
+                return "codegen_link_fail"
+        if diags:
+            return "sema_reject"
+        lower = stderr_text.lower()
+        if "ld" in lower or "undefined reference" in lower or "elf64" in lower:
+            return "codegen_link_fail"
+        return "sema_reject"
+
+    lower = stderr_text.lower()
+    if "undefined reference" in lower or "linker command failed" in lower or "ld:" in lower:
+        return "codegen_link_fail"
+    if "error: expected" in lower or "syntax error" in lower or "stray '" in lower:
+        return "syntax_error"
+    return "sema_reject"
+
+
 def classify_process_result(
     spec: TestSpec,
     compile_rc: int | None,
@@ -588,13 +614,13 @@ def classify_process_result(
 ) -> Outcome:
     """Classify subprocess return codes, treating crashes and timeouts as FAIL."""
     if timed_out:
-        return Outcome("FAIL", crash=False, timeout=True, detail="timeout")
+        return Outcome("FAIL", crash=False, timeout=True, detail="timeout", failure_category="timeout")
 
     if compile_rc is None:
-        return Outcome("FAIL", crash=False, timeout=False, detail="missing compile exit code")
+        return Outcome("FAIL", crash=False, timeout=False, detail="missing compile exit code", failure_category="crash")
 
     if compile_rc < 0 or compile_rc >= 128:
-        return Outcome("FAIL", crash=True, timeout=False, detail=f"compiler crash rc={compile_rc}")
+        return Outcome("FAIL", crash=True, timeout=False, detail=f"compiler crash rc={compile_rc}", failure_category="crash")
 
     if spec.kind == "negative":
         if compile_rc == 1:
@@ -607,6 +633,7 @@ def classify_process_result(
                             crash=False,
                             timeout=False,
                             detail="rejected by syntax/lexer error instead of semantic diagnostic",
+                            failure_category="syntax_error",
                         )
                 if spec.expected_error_lines and not spec.allows_any_line:
                     target_name = spec.path.name
@@ -632,6 +659,7 @@ def classify_process_result(
                             crash=False,
                             timeout=False,
                             detail=f"diagnostic lines {sorted(set(actual_lines))} missed expected {list(spec.expected_error_lines)}",
+                            failure_category="wrong_diag_line",
                         )
             return Outcome("PASS", crash=False, timeout=False, detail="expected diagnostic rc=1")
         if compile_rc == 0:
@@ -640,23 +668,24 @@ def classify_process_result(
                 diags = _parse_stderr_diags(stderr_text)
                 if diags and not all(_is_cc23_syntax_diag(msg) for _, _, msg in diags):
                     return Outcome("PASS", crash=False, timeout=False, detail="expected warning diagnostic rc=0")
-            return Outcome("FAIL", crash=False, timeout=False, detail="unexpected compile success")
-        return Outcome("FAIL", crash=False, timeout=False, detail=f"non-diagnostic failure rc={compile_rc}")
+            return Outcome("FAIL", crash=False, timeout=False, detail="unexpected compile success", failure_category="missing_diag")
+        return Outcome("FAIL", crash=False, timeout=False, detail=f"non-diagnostic failure rc={compile_rc}", failure_category="crash")
 
     if compile_rc != 0 or not output_exists:
-        return Outcome("FAIL", crash=False, timeout=False, detail=f"compile failed rc={compile_rc}")
+        category = _classify_positive_compile_failure(stderr_text, spec.mode)
+        return Outcome("FAIL", crash=False, timeout=False, detail=f"compile failed rc={compile_rc}", failure_category=category)
 
     if spec.kind == "positive_compile":
         return Outcome("PASS", crash=False, timeout=False, detail="compile ok")
 
     if run_rc is None:
-        return Outcome("FAIL", crash=False, timeout=False, detail="missing runtime exit code")
+        return Outcome("FAIL", crash=False, timeout=False, detail="missing runtime exit code", failure_category="runtime_abort")
     if run_rc in {-6, 134}:
-        return Outcome("FAIL", crash=False, timeout=False, detail=f"runtime assert abort rc={run_rc}")
+        return Outcome("FAIL", crash=False, timeout=False, detail=f"runtime assert abort rc={run_rc}", failure_category="runtime_abort")
     if run_rc < 0 or run_rc >= 128:
-        return Outcome("FAIL", crash=True, timeout=False, detail=f"runtime crash rc={run_rc}")
+        return Outcome("FAIL", crash=True, timeout=False, detail=f"runtime crash rc={run_rc}", failure_category="crash")
     if run_rc != 0:
-        return Outcome("FAIL", crash=False, timeout=False, detail=f"runtime exit rc={run_rc}")
+        return Outcome("FAIL", crash=False, timeout=False, detail=f"runtime exit rc={run_rc}", failure_category="runtime_abort")
     return Outcome("PASS", crash=False, timeout=False, detail="run ok")
 
 
@@ -763,7 +792,7 @@ def execute_single_test(
             )
         except subprocess.TimeoutExpired:
             out = classify_process_result(spec, None, None, timed_out=True, output_exists=False)
-            return TestResult(spec.test_id, spec.suite, spec.bucket, spec.kind, spec.mode, out.status, out.crash, out.timeout, out.detail)
+            return TestResult(spec.test_id, spec.suite, spec.bucket, spec.kind, spec.mode, out.status, out.crash, out.timeout, out.detail, out.failure_category)
 
         run_rc: int | None = None
         timed_out = False
@@ -790,7 +819,7 @@ def execute_single_test(
             output_exists=out_exists,
             stderr_text=comp_proc.stderr,
         )
-        return TestResult(spec.test_id, spec.suite, spec.bucket, spec.kind, spec.mode, out.status, out.crash, out.timeout, out.detail)
+        return TestResult(spec.test_id, spec.suite, spec.bucket, spec.kind, spec.mode, out.status, out.crash, out.timeout, out.detail, out.failure_category)
 
 
 def discover_tests(
@@ -1050,6 +1079,58 @@ def build_report(
     }
 
 
+def build_failure_histograms(
+    results: list[TestResult],
+    cc23: pathlib.Path,
+    root: pathlib.Path,
+) -> dict:
+    """Aggregate categorized failure histograms across suites and buckets."""
+    git_res = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=root, capture_output=True, text=True, check=False)
+    git_sha = git_res.stdout.strip() if git_res.returncode == 0 else "unknown"
+    generated_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+    totals: dict[str, int] = {}
+    by_suite: dict[str, dict[str, int]] = {}
+    by_bucket: dict[str, dict[str, dict[str, int]]] = {}
+    samples: dict[str, list[dict[str, str]]] = {}
+
+    for r in results:
+        if r.status != "FAIL":
+            continue
+        cat = r.failure_category or "sema_reject"
+        totals[cat] = totals.get(cat, 0) + 1
+
+        s_hist = by_suite.setdefault(r.suite, {})
+        s_hist[cat] = s_hist.get(cat, 0) + 1
+
+        sb_hist = by_bucket.setdefault(r.suite, {}).setdefault(r.bucket, {})
+        sb_hist[cat] = sb_hist.get(cat, 0) + 1
+
+        cat_samples = samples.setdefault(cat, [])
+        if len(cat_samples) < 25:
+            cat_samples.append({"test_id": r.test_id, "detail": r.detail})
+
+    return {
+        "generated_utc": generated_utc,
+        "cc23": str(cc23),
+        "git_sha": git_sha,
+        "total_failures": sum(totals.values()),
+        "totals_by_category": dict(sorted(totals.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "by_suite": {
+            suite: dict(sorted(hist.items(), key=lambda kv: (-kv[1], kv[0])))
+            for suite, hist in sorted(by_suite.items())
+        },
+        "by_bucket": {
+            suite: {
+                bucket: dict(sorted(hist.items(), key=lambda kv: (-kv[1], kv[0])))
+                for bucket, hist in sorted(buckets.items())
+            }
+            for suite, buckets in sorted(by_bucket.items())
+        },
+        "samples_by_category": dict(sorted(samples.items())),
+    }
+
+
 def render_markdown(report: dict) -> str:
     """Format a concise Markdown conformance scorecard."""
     t = report["totals"]
@@ -1149,7 +1230,7 @@ def main() -> int:
     parser.add_argument("--cache-dir", default=".conformance-cache", help="External suite cache directory")
     parser.add_argument("--stdlib-dir", default="stdlib", help="Sovereign C++23 stdlib header directory")
     parser.add_argument("--suites", default="all", help="Comma-separated: clang-cxx,gcc-cpp23,libcxx-stdlib or all")
-    parser.add_argument("--gcc-subdirs", default="cpp23", help="Comma-separated subdirs under g++.dg/")
+    parser.add_argument("--gcc-subdirs", default="cpp23,cpp2b,cpp2a,concepts,coroutines", help="Comma-separated subdirs under g++.dg/")
     parser.add_argument("--all-gcc-subdirs", action="store_true", help="Evaluate all fetched GCC subdirs (cpp23,cpp2a,cpp2b,concepts,coroutines)")
     parser.add_argument("--libcxx-mode", default="both", choices=["cc23", "host-header-audit", "both"], help="libc++ evaluation mode")
     parser.add_argument("--host-cxx", default="/usr/bin/clang++", help="Host C++ compiler for header audit")
@@ -1158,6 +1239,7 @@ def main() -> int:
     parser.add_argument("--check-regressions", action="store_true", help="Exit 1 if any baselined passing test fails")
     parser.add_argument("--out-json", default="docs/dashboard/conformance.json", help="Output JSON scorecard path")
     parser.add_argument("--out-md", default="docs/dashboard/conformance_scorecard.md", help="Output Markdown scorecard path")
+    parser.add_argument("--out-failures", default="docs/dashboard/conformance_failures.json", help="Output failure histogram JSON path")
     parser.add_argument("--jobs", type=int, default=os.cpu_count() or 4, help="Parallel worker threads")
     parser.add_argument("--timeout", type=float, default=5.0, help="Subprocess timeout in seconds")
     parser.add_argument("--bucket", default="", help="Optional substring filter on clause/header bucket")
@@ -1177,6 +1259,7 @@ def main() -> int:
     baseline_path = resolve_path(args.baseline)
     out_json = resolve_path(args.out_json)
     out_md = resolve_path(args.out_md)
+    out_failures = resolve_path(args.out_failures)
 
     if not cc23.exists():
         print(f"Error: cc23 binary not found at {cc23}", file=sys.stderr)
@@ -1232,11 +1315,14 @@ def main() -> int:
         baseline_passing = load_baseline(baseline_path)
 
     report = build_report(all_results, baseline_passing, cc23, cache_dir, root)
+    failures_report = build_failure_histograms(all_results, cc23, root)
 
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     out_md.parent.mkdir(parents=True, exist_ok=True)
     out_md.write_text(render_markdown(report), encoding="utf-8")
+    out_failures.parent.mkdir(parents=True, exist_ok=True)
+    out_failures.write_text(json.dumps(failures_report, indent=2) + "\n", encoding="utf-8")
 
     t = report["totals"]
     print(

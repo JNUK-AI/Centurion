@@ -1595,4 +1595,40 @@ package CenturionTraceability {
             verify requirement req : StdlibConcurrencyAtomicsThreadsAndSync;
         }
     }
+
+    verification def TraceCpp231503 {
+        doc /* Traces REQ-CPP23-15-03 to preprocessor line-map fidelity, FileID tracking, and #line remapping. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-15-03";
+            subsystem = "Lex";
+            status = "verified";
+            targetPhase = "Phase 11";
+            component = "include/compiler/diag/SourceManager.hpp, src/diag/SourceManager.cpp, include/compiler/lex/Preprocessor.hpp, src/lex/Preprocessor.cpp";
+            smtProof = "verification/smt/target_layout_proof.py";
+            bmcProof = "verification/bmc/target_diag_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_preprocessor.cpp";
+        }
+        objective {
+            verify requirement req : PreprocessorSourceMapAndLineDirectiveFidelity;
+        }
+    }
+
+    verification def TraceCpp234103 {
+        doc /* Traces REQ-CPP23-4.1-03 to hosted C/POSIX sysroot search order and freestanding isolation. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-4.1-03";
+            subsystem = "Driver";
+            status = "verified";
+            targetPhase = "Phase 11";
+            component = "include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp, src/driver/main.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/driver_options_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_driver.cpp";
+        }
+        objective {
+            verify requirement req : HostedPosixSysrootSearchOrder;
+        }
+    }
 }

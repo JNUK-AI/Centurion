@@ -5,7 +5,7 @@
 #pragma once
 
 // [ISO/IEC 14882:2024 §28.7] C mathematical functions header.
-#if defined(__has_include_next)
+#if !defined(__CENTURION_LINUX_HOST__) && defined(__has_include_next)
 #if __has_include_next(<math.h>)
 #include_next <math.h>
 #define __CENTURION_USED_NEXT_MATH_H 1

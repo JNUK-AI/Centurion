@@ -5,7 +5,7 @@
 #pragma once
 
 // [ISO/IEC 14882:2024 §19.4] Error numbers header.
-#if defined(__has_include_next)
+#if !defined(__CENTURION_LINUX_HOST__) && defined(__has_include_next)
 #if __has_include_next(<errno.h>)
 #include_next <errno.h>
 #define __CENTURION_USED_NEXT_ERRNO_H 1
