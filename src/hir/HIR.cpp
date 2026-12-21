@@ -1921,6 +1921,10 @@ namespace {
                     const bool baseHoldsAddr = mem->isArrow
                         || (mem->base->richType.isReference && dynamic_cast<const SubscriptExpr*>(mem->base) == nullptr);
                     baseAddr = baseHoldsAddr ? lowerExpr(mem->base) : lowerLValueAddr(mem->base);
+                    if (baseAddr == nullptr) {
+                        // [ISO/IEC 14882:2024 §7.3.5] Materialize temporary prvalue struct such as InitListExpr.
+                        baseAddr = lowerExpr(mem->base);
+                    }
                 }
                 if (mem->resolvedOffsetBytes == 0) {
                     if (baseAddr != nullptr) {
@@ -10333,6 +10337,9 @@ namespace {
                 // [ISO/IEC 14882:2024 §9.2.6/2, §11.4.2] Constexpr, inline, and defaulted special functions use COMDAT weak linkage.
                 hirFn.comdatGroup = hirFn.symbolName;
                 hirFn.isWeak = true;
+                if (fn->isExplicitInstantiation) {
+                    hirFn.isExplicitWeak = true;
+                }
             }
 
             const SysVParamABI retParamABI = abi.classifySysVType(fn->returnRichType, &tu);

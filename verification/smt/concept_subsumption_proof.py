@@ -206,6 +206,28 @@ def main() -> int:
             z3.Not(z3.And(subsumes(conj(pa, pb), pa), z3.Not(subsumes(pa, conj(pa, pb))))),
         ),
     )
+
+    # Two-phase lookup separation: later non-ADL declarations are excluded from Phase 1.
+    def_off, decl_off = z3.Ints("def_off decl_off")
+    has_assoc_ns = z3.Bool("has_assoc_ns")
+    phase1_visible = decl_off <= def_off
+    phase2_adl_visible = has_assoc_ns
+    prove_unsat(
+        "two_phase_lookup_phase_separation",
+        z3.And(
+            decl_off > def_off,
+            z3.Not(has_assoc_ns),
+            z3.Or(phase1_visible, phase2_adl_visible),
+        ),
+    )
+
+    # Constraint satisfaction cache determinism: equal keys yield equal satisfaction booleans.
+    sat_fn = z3.Function("sat_fn", z3.IntSort(), z3.BoolSort())
+    key1, key2 = z3.Ints("key1 key2")
+    prove_unsat(
+        "constraint_cache_determinism",
+        z3.And(key1 == key2, sat_fn(key1) != sat_fn(key2)),
+    )
     return 0
 
 

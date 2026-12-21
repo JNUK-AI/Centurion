@@ -1003,6 +1003,9 @@ struct FunctionDecl : ASTNode {
     int32_t vtableSlot { -1 }; ///< Assigned primary vtable slot index, or -1 if non-virtual.
     Expr* requiresClause { nullptr }; ///< Optional trailing requires constraint expression.
     bool isExported { false }; ///< True when declaration is exported from a C++23 module.
+    bool isExplicitInstantiation { false }; ///< True when explicitly instantiated in this translation unit.
+    uint32_t templateDefFileId { 0 }; ///< Source file identifier of originating template definition.
+    uint32_t templateDefOffset { 0 }; ///< Byte offset of originating template definition for two-phase lookup.
     bool isCoroutine { false }; ///< True when body uses co_await, co_yield, or co_return.
     std::string promiseStructName; ///< Qualified coroutine promise_type struct name.
     std::string ownerStruct; ///< Qualified owning struct name for methods.
@@ -1232,6 +1235,19 @@ struct ImportDecl : ASTNode {
 };
 
 /**
+ * @brief Explicit template instantiation definition or extern declaration.
+ * @satisfies REQ-CPP23-13.7-01
+ */
+struct ExplicitInstantiationDecl : ASTNode {
+    bool isExtern { false }; ///< True for extern template declaration.
+    bool isStruct { false }; ///< True for class/struct/union template instantiation.
+    std::string name; ///< Qualified template name.
+    std::vector<Type> templateArgs; ///< Explicit template arguments.
+    std::vector<std::string> scopeNamespaces; ///< Enclosing namespace components.
+    std::vector<Type> funcParamTypes; ///< Function parameter types when isStruct is false.
+};
+
+/**
  * @brief Root AST node representing one translation unit.
  * @satisfies REQ-CPP23-7-01
  */
@@ -1246,6 +1262,7 @@ struct TranslationUnit : ASTNode {
     std::vector<ConceptDecl*> concepts; ///< Declared concepts.
     std::vector<StaticAssertDecl*> staticAsserts; ///< File-scope static assertions.
     std::vector<TemplateDecl*> templates; ///< Uninstantiated templates and specializations.
+    std::vector<ExplicitInstantiationDecl*> explicitInstantiations; ///< Explicit template instantiations.
     std::vector<DeductionGuideDecl*> deductionGuides; ///< Explicit class template deduction guides.
     std::vector<UsingDecl*> usingDecls; ///< File-scope and namespace-scope using declarations and directives.
     std::vector<std::string> inlineNamespaces; ///< Qualified names of inline namespaces.

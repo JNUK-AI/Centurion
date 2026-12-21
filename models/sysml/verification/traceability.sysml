@@ -1183,17 +1183,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp2313701 {
-        doc /* Traces REQ-CPP23-13.7-01 to planned Phase 7 partial specialization, variadic packs, and NTTPs. */
+        doc /* Traces REQ-CPP23-13.7-01 to partial specializations, variadic packs, class/float/auto NTTPs, and explicit instantiation. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-13.7-01";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 7";
-            component = "src/sema/SemaTemplate.cpp";
+            component = "include/compiler/parse/Type.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaTemplate.cpp";
             smtProof = "verification/smt/concept_subsumption_proof.py";
             bmcProof = "verification/bmc/sema_template_bmc.cpp";
             tlaModel = "verification/tla/TemplateDepth.tla";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
         }
         objective {
             verify requirement req : TemplatePartialSpecVariadicPacksAndClassNttps;
@@ -1201,17 +1201,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp2313801 {
-        doc /* Traces REQ-CPP23-13.8-01 to planned Phase 7 two-phase lookup and dependent expressions. */
+        doc /* Traces REQ-CPP23-13.8-01 to two-phase name lookup, dependent expressions, partial ordering, and constraint caching. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-13.8-01";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 7";
             component = "src/sema/SemaTemplate.cpp, src/sema/SemaLookup.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/sema_template_bmc.cpp";
             tlaModel = "verification/tla/TemplateDepth.tla";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
         }
         objective {
             verify requirement req : TwoPhaseTemplateLookupAndDependentExpressions;

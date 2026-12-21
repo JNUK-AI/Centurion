@@ -99,6 +99,15 @@ private:
     bool parseTemplateDecl(TranslationUnit* tu, const std::string& enclosingStructName = "");
 
     /**
+     * @brief Parse an explicit template instantiation definition or extern declaration.
+     * @param tu Output translation unit.
+     * @param isExtern True when preceded by extern keyword.
+     * @return True on success.
+     * @satisfies REQ-CPP23-13.7-01
+     */
+    bool parseExplicitInstantiation(TranslationUnit* tu, bool isExtern);
+
+    /**
      * @brief Parse a template parameter list enclosed in angle brackets.
      * @param outParams Output parsed template parameters.
      * @param outLocalTypeNames Output registered temporary type parameter names.
@@ -175,6 +184,7 @@ private:
      * @param isConstexpr True if constexpr specifier appeared.
      * @param isExtern True if extern specifier appeared.
      * @param isConsteval True if consteval specifier appeared.
+     * @param outVarSpecArgs Optional output vector for variable template specialization arguments.
      * @return True on success.
      * @satisfies REQ-CPP23-7-01
      */
@@ -185,7 +195,8 @@ private:
         bool isInline,
         bool isConstexpr,
         bool isExtern,
-        bool isConsteval = false);
+        bool isConsteval = false,
+        std::vector<Type>* outVarSpecArgs = nullptr);
 
     /**
      * @brief Parse a parenthesized function or method parameter list.

@@ -2,6 +2,8 @@
  * @file test_sema_templates_concepts.cpp
  * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.3 templates and concepts.
  * @verifies REQ-CPP23-13.7.7.3-01
+ * @verifies REQ-CPP23-13.7-01
+ * @verifies REQ-CPP23-13.8-01
  * @verifies REQ-CPP23-6.5-02
  */
 
@@ -913,6 +915,149 @@ int main() {
         const auto resPart = compileHosted(partSelfQualSrc);
         COMPILER_EXPECT_TRUE(resPart.success);
         COMPILER_EXPECT_EQ(runElf(resPart.elfBytes, "part_self_qual"), 23);
+    }
+
+    // Group 10: [REQ-CPP23-13.7-01] Partial/explicit specs (T[], T[N], const T*, T&&, R (C::*)()),
+    // variable template specializations, default/float/class/auto NTTPs, template template params,
+    // and explicit instantiation.
+    {
+        const std::string psSrc = R"(
+template <typename T> struct Kind { static constexpr int v = 0; };
+template <typename T> struct Kind<T[]> { static constexpr int v = 1; };
+template <typename T, unsigned long N> struct Kind<T[N]> { static constexpr int v = 2; };
+template <typename T> struct Kind<const T*> { static constexpr int v = 3; };
+template <typename T> struct Kind<T&&> { static constexpr int v = 4; };
+template <typename R, typename C> struct Kind<R (C::*)()> { static constexpr int v = 5; };
+struct S { int f(); };
+static_assert(Kind<int>::v == 0);
+static_assert(Kind<int[]>::v == 1);
+static_assert(Kind<int[4]>::v == 2);
+static_assert(Kind<const int*>::v == 3);
+static_assert(Kind<int*>::v == 0);
+static_assert(Kind<int&&>::v == 4);
+static_assert(Kind<int&>::v == 0);
+static_assert(Kind<int (S::*)()>::v == 5);
+int main() {
+    return Kind<int[]>::v + Kind<int[4]>::v + Kind<const int*>::v + Kind<int&&>::v + Kind<int (S::*)()>::v;
+}
+)";
+        const auto psRes = compileHosted(psSrc);
+        COMPILER_EXPECT_TRUE(psRes.success);
+        COMPILER_EXPECT_EQ(runElf(psRes.elfBytes, "partial_specs_all"), 15);
+
+        const std::string vtSrc = R"(
+template <typename T> constexpr int tag = 0;
+template <typename T> constexpr int tag<T*> = 1;
+template <> constexpr int tag<int> = 2;
+template <int N = 7> constexpr int def_v = N * 3;
+static_assert(tag<double> == 0);
+static_assert(tag<double*> == 1);
+static_assert(tag<int> == 2);
+static_assert(def_v<> == 21);
+int main() {
+    return tag<double> + tag<double*> + tag<int> + def_v<>;
+}
+)";
+        const auto vtRes = compileHosted(vtSrc);
+        COMPILER_EXPECT_TRUE(vtRes.success);
+        COMPILER_EXPECT_EQ(runElf(vtRes.elfBytes, "var_tmpl_specs"), 24);
+
+        const std::string nttpSrc = R"(
+struct Pt { int x; int y; };
+template <Pt P> constexpr int sum_p() { return P.x + P.y; }
+template <double D> constexpr int scaled() { return static_cast<int>(D * 2.0); }
+template <auto V> constexpr int echo_v() { return static_cast<int>(V); }
+static_assert(sum_p<Pt{3, 4}>() == 7);
+static_assert(scaled<2.5>() == 5);
+static_assert(echo_v<9>() == 9);
+int main() {
+    return sum_p<Pt{3, 4}>() + scaled<2.5>() + echo_v<9>();
+}
+)";
+        const auto nttpRes = compileHosted(nttpSrc);
+        COMPILER_EXPECT_TRUE(nttpRes.success);
+        COMPILER_EXPECT_EQ(runElf(nttpRes.elfBytes, "nttp_class_float_auto"), 21);
+
+        const std::string eiSrc = R"(
+template <typename T> struct Box { T v; T get() const { return v; } };
+template struct Box<int>;
+template <typename T> T add1(T x) { return x + 1; }
+template int add1<int>(int);
+template <template <typename> class C, typename T>
+struct Wrap {
+    C<T> inner;
+};
+int main() {
+    Wrap<Box, int> w;
+    w.inner.v = 41;
+    return add1(w.inner.get());
+}
+)";
+        const auto eiRes = compileHosted(eiSrc);
+        COMPILER_EXPECT_TRUE(eiRes.success);
+        COMPILER_EXPECT_EQ(runElf(eiRes.elfBytes, "explicit_inst_all"), 42);
+    }
+
+    // Group 11: [REQ-CPP23-13.8-01] Two-phase lookup (Phase-1 definition-point visibility + Phase-2 ADL),
+    // dependent member/local operators, dependent ::template alias, trailing decltype, partial ordering,
+    // and cached concept satisfaction checks.
+    {
+        const std::string twoPhaseSrc = R"(
+int g(int) { return 1; }
+template <typename T>
+int call_g(T x) { return g(x); }
+int g(double) { return 2; }
+
+namespace adl_ns {
+struct Tag {};
+}
+template <typename T>
+int call_h(T x) { return h(x); }
+namespace adl_ns {
+int h(Tag) { return 7; }
+}
+
+int main() {
+    return call_g(3.5) * 10 + call_h(adl_ns::Tag {});
+}
+)";
+        const auto tpRes = compileHosted(twoPhaseSrc);
+        COMPILER_EXPECT_TRUE(tpRes.success);
+        COMPILER_EXPECT_EQ(runElf(tpRes.elfBytes, "two_phase_lookup"), 17);
+
+        const std::string depSrc = R"(
+struct Counter {
+    int v;
+    Counter& operator++() { v += 1; return *this; }
+    Counter& operator--() { v -= 1; return *this; }
+    int operator-() const { return -v; }
+    bool operator==(const Counter& o) const { return v == o.v; }
+};
+template <typename T>
+struct Outer {
+    template <typename U> using PairT = U;
+};
+template <typename T>
+auto test_dep(T c) -> decltype(c.v) {
+    ++c;
+    ++c;
+    --c;
+    typename Outer<T>::template PairT<int> k = -c;
+    Counter d { c.v };
+    return (c == d) ? (c.v - k) : 0;
+}
+template <typename T> int pick(T) { return 1; }
+template <typename T> int pick(T*) { return 2; }
+int main() {
+    Counter c { 5 };
+    int x = 0;
+    return test_dep(c) + pick(x) + pick(&x);
+}
+)";
+        const auto depRes = compileHosted(depSrc);
+        COMPILER_EXPECT_TRUE(depRes.success);
+        // (6 - (-6)) + 1 + 2 = 15.
+        COMPILER_EXPECT_EQ(runElf(depRes.elfBytes, "dep_ops_and_ordering"), 15);
     }
 
     return 0;

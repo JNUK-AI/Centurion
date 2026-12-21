@@ -476,8 +476,14 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
             }
             // [ISO/IEC 14882:2024 §9.11/7] Single-declaration linkage-specification implies extern.
             isExtern = true;
+            if (check(TokenKind::KwTemplate)) {
+                return parseExplicitInstantiation(tu, true);
+            }
         } else {
             isExtern = true;
+            if (check(TokenKind::KwTemplate)) {
+                return parseExplicitInstantiation(tu, true);
+            }
         }
     }
 
@@ -558,6 +564,9 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
             isInline = true;
         } else if (match(TokenKind::KwExtern)) {
             isExtern = true;
+            if (check(TokenKind::KwTemplate)) {
+                return parseExplicitInstantiation(tu, true);
+            }
         } else if (match(TokenKind::KwConstexpr)) {
             isConstexpr = true;
         } else if (match(TokenKind::KwConsteval)) {
@@ -1096,8 +1105,14 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
         tmpl->isExplicitSpecialization = true;
         advance();
         advance();
-    } else if (!parseTemplateParamList(tmpl->params, localTypeNames, &implicitConstraint)) {
-        return false;
+    } else if (check(TokenKind::Less)) {
+        if (!parseTemplateParamList(tmpl->params, localTypeNames, &implicitConstraint)) {
+            return false;
+        }
+    } else {
+        // [ISO/IEC 14882:2024 §13.9.3] Explicit template instantiation without angle brackets after template keyword.
+        --cursor_;
+        return parseExplicitInstantiation(tu, false);
     }
 
     auto restoreLocalTypes = [&]() {
@@ -1336,7 +1351,8 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
     }
 
     TranslationUnit scratch;
-    if (!parseFunctionOrGlobal(&scratch, LinkageKind::CPlusPlus, isStatic, isInline, isConstexpr, false, isConsteval)) {
+    if (!parseFunctionOrGlobal(
+            &scratch, LinkageKind::CPlusPlus, isStatic, isInline, isConstexpr, false, isConsteval, &tmpl->specializationArgs)) {
         restoreLocalTypes();
         return false;
     }
@@ -1374,6 +1390,7 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
         tmpl->qualifiedName = gv->qualifiedName;
         tmpl->isExported = parsingExport_;
         gv->isExported = parsingExport_;
+        tmpl->isPartialSpecialization = !tmpl->isExplicitSpecialization && !tmpl->specializationArgs.empty();
         tmpl->templatedVar = gv;
         tu->templates.push_back(tmpl);
         knownTypeNames_.push_back(tmpl->name);
@@ -1381,6 +1398,91 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
         return true;
     }
     return false;
+}
+
+bool Parser::parseExplicitInstantiation(TranslationUnit* tu, bool isExtern)
+{
+    const SourceLocation startLoc = current().location;
+    if (!expect(TokenKind::KwTemplate, "template")) {
+        return false;
+    }
+    auto* ei = context_.create<ExplicitInstantiationDecl>();
+    ei->location = startLoc;
+    ei->isExtern = isExtern;
+    ei->scopeNamespaces = namespaceStack_;
+
+    if (match(TokenKind::KwStruct) || match(TokenKind::KwClass) || match(TokenKind::KwUnion)) {
+        ei->isStruct = true;
+        std::vector<std::string> scopes;
+        std::vector<std::vector<Type>> scopeArgs;
+        std::string name;
+        if (!parseQualifiedName(scopes, scopeArgs, name, ei->templateArgs)) {
+            return false;
+        }
+        std::string fullName;
+        for (size_t i = 0; i < scopes.size(); ++i) {
+            if (i > 0) {
+                fullName.append("::");
+            }
+            fullName.append(scopes[i]);
+        }
+        if (!fullName.empty()) {
+            fullName.append("::");
+        }
+        fullName.append(name);
+        ei->name = qualifyName(fullName);
+        if (!expect(TokenKind::Semicolon, ";")) {
+            return false;
+        }
+        tu->explicitInstantiations.push_back(ei);
+        return true;
+    }
+
+    Type retType;
+    if (!parseType(retType)) {
+        return false;
+    }
+    std::vector<std::string> scopes;
+    std::vector<std::vector<Type>> scopeArgs;
+    std::string name;
+    if (!parseQualifiedName(scopes, scopeArgs, name, ei->templateArgs)) {
+        return false;
+    }
+    std::string fullName;
+    for (size_t i = 0; i < scopes.size(); ++i) {
+        if (i > 0) {
+            fullName.append("::");
+        }
+        fullName.append(scopes[i]);
+    }
+    if (!fullName.empty()) {
+        fullName.append("::");
+    }
+    fullName.append(name);
+    ei->name = qualifyName(fullName);
+    if (!expect(TokenKind::LParen, "(")) {
+        return false;
+    }
+    std::vector<ParamDecl> params;
+    if (!parseParamList(params, false, true)) {
+        return false;
+    }
+    for (const ParamDecl& p : params) {
+        ei->funcParamTypes.push_back(p.richType);
+    }
+    while (match(TokenKind::KwConst) || match(TokenKind::KwVolatile)) {
+    }
+    if (check(TokenKind::KwNoexcept)) {
+        bool ignored = false;
+        if (!parseNoexceptSpecifier(ignored)) {
+            return false;
+        }
+    }
+    if (!expect(TokenKind::Semicolon, ";")) {
+        return false;
+    }
+    tu->explicitInstantiations.push_back(ei);
+    return true;
 }
 
 StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrailingSemicolon)
@@ -2559,7 +2661,8 @@ bool Parser::parseFunctionOrGlobal(
     bool isInline,
     bool isConstexpr,
     bool isExtern,
-    bool isConsteval)
+    bool isConsteval,
+    std::vector<Type>* outVarSpecArgs)
 {
     const SourceLocation startLoc = current().location;
     Type declType;
@@ -2571,6 +2674,28 @@ bool Parser::parseFunctionOrGlobal(
     std::vector<DeclaratorChunk> chunks;
     if (!parseDeclarator(declName, chunks, true, false, true)) {
         return false;
+    }
+
+    // [ISO/IEC 14882:2024 §13.7.6] Parse variable template specialization arguments: tag<T*>.
+    if (chunks.empty() && outVarSpecArgs != nullptr && match(TokenKind::Less)) {
+        while (!check(TokenKind::Greater) && !check(TokenKind::ShiftRight) && !check(TokenKind::EndOfFile)) {
+            Type specArg;
+            if (!parseTypeId(specArg)) {
+                Expr* nttp = parseLogicalOr();
+                if (nttp == nullptr) {
+                    return false;
+                }
+                specArg.base = BaseTypeKind::TemplateParam;
+                specArg.nonTypeExpr = nttp;
+            }
+            outVarSpecArgs->push_back(std::move(specArg));
+            if (!match(TokenKind::Comma)) {
+                break;
+            }
+        }
+        if (!expectTemplateGreater()) {
+            return false;
+        }
     }
 
     if (!chunks.empty() && chunks.back().kind == DeclaratorChunkKind::Function) {
@@ -3907,6 +4032,7 @@ void Parser::applyDeclaratorChunks(Type& baseType, const std::vector<DeclaratorC
         case DeclaratorChunkKind::Array:
             qt = context_.types().getArrayOf(qt, ch.arrayLength, ch.arrayLengthParam);
             baseType.arrayLength = ch.arrayLength;
+            baseType.isUnboundedArray = (ch.arrayLength == 0 && ch.arrayLengthParam.empty() && ch.arrayLengthExpr == nullptr);
             baseType.arrayLengthParam = ch.arrayLengthParam;
             baseType.arrayLengthExpr = ch.arrayLengthExpr;
             break;

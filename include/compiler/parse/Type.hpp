@@ -225,6 +225,7 @@ struct Type {
     bool hasTemplateArgs { false }; ///< True when explicit template angle brackets appear.
     bool isPackExpansion { false }; ///< True when type pattern expands a parameter pack.
     uint64_t arrayLength { 0 }; ///< Non-zero fixed array element count.
+    bool isUnboundedArray { false }; ///< True for unbounded array type T[].
     std::string arrayLengthParam; ///< Optional non-type template parameter name for array length.
     Expr* arrayLengthExpr { nullptr }; ///< Optional unevaluated constant-expression array bound.
     Expr* nonTypeExpr { nullptr }; ///< Optional non-type template argument expression AST node.
@@ -454,6 +455,7 @@ struct Type {
             && structName == other.structName && memberTypeName == other.memberTypeName
             && templateArgs == other.templateArgs && hasTemplateArgs == other.hasTemplateArgs
             && isPackExpansion == other.isPackExpansion && arrayLength == other.arrayLength
+            && isUnboundedArray == other.isUnboundedArray
             && arrayLengthParam == other.arrayLengthParam && isUnderlyingType == other.isUnderlyingType;
     }
 };

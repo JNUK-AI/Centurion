@@ -5,6 +5,7 @@
 #include "compiler/sema/Sema.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -1613,6 +1614,7 @@ bool Sema::analyze(TranslationUnit* tu)
                         || primary->params[i].isParameterPack != tmpl->params[i].isParameterPack
                         || arg.pointerDepth != 0 || arg.isReference || arg.isConst || arg.isVolatile
                         || arg.isPointeeConst || arg.isPointeeVolatile || arg.arrayLength != 0
+                        || arg.isUnboundedArray
                         || !arg.templateArgs.empty() || arg.structName != tmpl->params[i].name
                         || arg.isPackExpansion != tmpl->params[i].isParameterPack) {
                         identicalToPrimary = false;
@@ -1726,6 +1728,37 @@ bool Sema::analyze(TranslationUnit* tu)
         }
     }
 
+    // [ISO/IEC 14882:2024 §13.9.3] Process explicit template instantiation definitions.
+    for (ExplicitInstantiationDecl* ei : tu->explicitInstantiations) {
+        if (ei == nullptr || ei->isExtern) {
+            continue;
+        }
+        if (ei->isStruct) {
+            const std::string instName = instantiateStructTemplate(ei->name, ei->templateArgs, ei->scopeNamespaces);
+            if (instName.empty()) {
+                diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, ei->location, ei->name);
+                return false;
+            }
+            if (const auto sit = structs_.find(instName); sit != structs_.end() && sit->second != nullptr) {
+                for (FunctionDecl* m : sit->second->methods) {
+                    if (m != nullptr && !m->isDeclarationOnly && m->body != nullptr) {
+                        m->isExplicitInstantiation = true;
+                    }
+                }
+            }
+        } else {
+            const std::string instName = instantiateFunctionTemplate(
+                ei->name, ei->templateArgs, ei->scopeNamespaces, ei->funcParamTypes.size());
+            if (instName.empty()) {
+                diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, ei->location, ei->name);
+                return false;
+            }
+            if (const auto fit = functions_.find(instName); fit != functions_.end() && fit->second.decl != nullptr) {
+                fit->second.decl->isExplicitInstantiation = true;
+            }
+        }
+    }
+
     size_t sIdx = 0;
     while (fnIdx < tu->functions.size() || sIdx < tu->structs.size()) {
         while (fnIdx < tu->functions.size()) {
@@ -1766,13 +1799,53 @@ bool Sema::analyze(TranslationUnit* tu)
 Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespaces)
 {
     if (type.nonTypeExpr != nullptr) {
+        std::function<std::string(const APValue&)> formatNttpKey = [&](const APValue& ap) -> std::string {
+            if (ap.kind == APValueKind::Int) {
+                return std::to_string(ap.intVal);
+            }
+            if (ap.kind == APValueKind::Float) {
+                return "__nttp_f:" + std::to_string(std::bit_cast<uint64_t>(ap.floatVal)) + (ap.isFloat32 ? "f" : "d");
+            }
+            if (ap.kind == APValueKind::Struct) {
+                std::string k = "__nttp_s:" + ap.valueType.structName + "{";
+                std::vector<std::string> fNames;
+                fNames.reserve(ap.fields.size());
+                for (const auto& [fname, fval] : ap.fields) {
+                    (void)fval;
+                    fNames.push_back(fname);
+                }
+                std::sort(fNames.begin(), fNames.end());
+                bool first = true;
+                for (const std::string& fname : fNames) {
+                    if (!first) {
+                        k.push_back(',');
+                    }
+                    first = false;
+                    k.append(fname);
+                    k.push_back('=');
+                    k.append(formatNttpKey(ap.fields.at(fname)));
+                }
+                k.push_back('}');
+                return k;
+            }
+            return "__nttp_v";
+        };
         if (analyzeExpr(type.nonTypeExpr)) {
             int64_t val = 0;
+            APValue apVal;
             if (evalConstExpr(type.nonTypeExpr, val)) {
                 type.base = BaseTypeKind::TemplateParam;
                 type.structName = (type.nonTypeExpr->richType.base == BaseTypeKind::Bool)
                     ? (val != 0 ? "true" : "false")
                     : std::to_string(val);
+                type.nonTypeExpr = nullptr;
+            } else if (evalConstValue(type.nonTypeExpr, apVal)
+                && (apVal.kind == APValueKind::Float || apVal.kind == APValueKind::Struct)) {
+                // [ISO/IEC 14882:2024 §13.4.3] Accept floating-point and structural class NTTPs.
+                const std::string key = formatNttpKey(apVal);
+                nttpValues_[key] = apVal;
+                type.base = BaseTypeKind::TemplateParam;
+                type.structName = key;
                 type.nonTypeExpr = nullptr;
             } else if (type.nonTypeExpr->richType.base == BaseTypeKind::Void
                 && type.nonTypeExpr->richType.pointerDepth == 1

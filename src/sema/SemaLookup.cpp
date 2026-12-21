@@ -1189,6 +1189,19 @@ void Sema::collectCallCandidates(
         }
     }
     scopeGraph_.collectUnqualifiedFunctions(lookupName, activeNamespaces_, blockUsings_, outDecls);
+    // [ISO/IEC 14882:2024 §13.8.4.2] Phase-1 unqualified lookup in a template instantiation
+    // considers only declarations visible at the point of template definition.
+    if (activeFuncDecl_ != nullptr && activeFuncDecl_->isTemplateInstantiation
+        && activeFuncDecl_->templateDefOffset > 0u) {
+        const uint32_t defFile = activeFuncDecl_->templateDefFileId;
+        const uint32_t defOff = activeFuncDecl_->templateDefOffset;
+        outDecls.erase(
+            std::remove_if(outDecls.begin(), outDecls.end(), [defFile, defOff](const FunctionDecl* d) {
+                return d != nullptr && !d->isTemplateInstantiation
+                    && d->location.fileId == defFile && d->location.offset > defOff;
+            }),
+            outDecls.end());
+    }
     const bool hasBlockDeclShadow = std::any_of(
         scopes_.rbegin(),
         scopes_.rend(),

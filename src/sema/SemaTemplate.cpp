@@ -5,7 +5,9 @@
 #include "compiler/sema/Sema.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <charconv>
+#include <functional>
 #include <memory>
 #include <unordered_set>
 
@@ -149,8 +151,25 @@ namespace {
             s.append("fn");
             break;
         case BaseTypeKind::MemberPointer:
-            s.append("memptr");
+            s.append("memptr<");
+            s.append(t.structName);
+            if (t.canonicalType.isValid()) {
+                s.push_back('#');
+                s.append(std::to_string(t.canonicalType.id));
+            }
+            s.push_back('>');
             break;
+        }
+        if (t.isUnboundedArray) {
+            s.append("[]");
+        } else if (t.arrayLength > 0) {
+            s.push_back('[');
+            s.append(std::to_string(t.arrayLength));
+            s.push_back(']');
+        } else if (!t.arrayLengthParam.empty()) {
+            s.push_back('[');
+            s.append(t.arrayLengthParam);
+            s.push_back(']');
         }
         for (uint8_t i = 0; i < t.pointerDepth; ++i) {
             s.push_back('*');
@@ -523,8 +542,121 @@ namespace {
         const Type& concrete,
         const std::vector<TemplateParam>& params,
         std::unordered_map<std::string, Type>& outBindings,
-        const std::unordered_map<std::string, StructDecl*>* structs = nullptr)
+        const std::unordered_map<std::string, StructDecl*>* structs = nullptr,
+        const TypeSystem* typeSystem = nullptr)
     {
+        // [ISO/IEC 14882:2024 §13.7.6] Match unbounded array partial specialization T[].
+        if (pattern.isUnboundedArray) {
+            if (!concrete.isUnboundedArray || concrete.arrayLength > 0
+                || pattern.pointerDepth != concrete.pointerDepth
+                || pattern.isReference != concrete.isReference) {
+                return false;
+            }
+            Type patElem = pattern;
+            patElem.isUnboundedArray = false;
+            patElem.canonicalType = QualType { };
+            Type conElem = concrete;
+            conElem.isUnboundedArray = false;
+            conElem.canonicalType = QualType { };
+            return matchPatternType(patElem, conElem, params, outBindings, structs, typeSystem);
+        }
+
+        // [ISO/IEC 14882:2024 §13.7.6] Match bounded array partial specialization T[N].
+        if (pattern.arrayLength > 0 || !pattern.arrayLengthParam.empty()) {
+            if (concrete.arrayLength == 0 || pattern.pointerDepth != concrete.pointerDepth
+                || pattern.isReference != concrete.isReference) {
+                return false;
+            }
+            if (!pattern.arrayLengthParam.empty()) {
+                const size_t nIdx = findTemplateParamIndex(params, pattern.arrayLengthParam);
+                if (nIdx >= params.size()) {
+                    return false;
+                }
+                Type nVal { };
+                nVal.base = BaseTypeKind::TemplateParam;
+                nVal.structName = std::to_string(concrete.arrayLength);
+                const auto existing = outBindings.find(pattern.arrayLengthParam);
+                if (existing != outBindings.end() && existing->second.structName != nVal.structName) {
+                    return false;
+                }
+                outBindings[pattern.arrayLengthParam] = std::move(nVal);
+            } else if (pattern.arrayLength != concrete.arrayLength) {
+                return false;
+            }
+            Type patElem = pattern;
+            patElem.arrayLength = 0;
+            patElem.arrayLengthParam.clear();
+            patElem.canonicalType = QualType { };
+            Type conElem = concrete;
+            conElem.arrayLength = 0;
+            conElem.arrayLengthParam.clear();
+            conElem.canonicalType = QualType { };
+            return matchPatternType(patElem, conElem, params, outBindings, structs, typeSystem);
+        }
+
+        // [ISO/IEC 14882:2024 §13.7.6] Match pointer-to-member partial specialization R (C::*)(Args...).
+        if (pattern.base == BaseTypeKind::MemberPointer) {
+            if (concrete.base != BaseTypeKind::MemberPointer
+                || pattern.isConst != concrete.isConst
+                || pattern.isVolatile != concrete.isVolatile) {
+                return false;
+            }
+            Type patCls { };
+            patCls.base = BaseTypeKind::Struct;
+            patCls.structName = pattern.structName;
+            Type conCls { };
+            conCls.base = BaseTypeKind::Struct;
+            conCls.structName = concrete.structName;
+            if (!matchPatternType(patCls, conCls, params, outBindings, structs, typeSystem)) {
+                return false;
+            }
+            if (typeSystem != nullptr && pattern.canonicalType.isValid() && concrete.canonicalType.isValid()) {
+                const TypeNode& pn = typeSystem->nodeOf(pattern.canonicalType.id);
+                const TypeNode& cn = typeSystem->nodeOf(concrete.canonicalType.id);
+                if (pn.kind != TypeNodeKind::MemberPointer || cn.kind != TypeNodeKind::MemberPointer) {
+                    return false;
+                }
+                if (pn.pointee.isValid() && cn.pointee.isValid()) {
+                    const TypeNode& pPt = typeSystem->nodeOf(pn.pointee.id);
+                    const TypeNode& cPt = typeSystem->nodeOf(cn.pointee.id);
+                    if (pPt.kind == TypeNodeKind::Function && cPt.kind == TypeNodeKind::Function) {
+                        if (pPt.paramTypes.size() != cPt.paramTypes.size()) {
+                            return false;
+                        }
+                        if (!matchPatternType(
+                                typeSystem->toLegacyType(pPt.returnType),
+                                typeSystem->toLegacyType(cPt.returnType),
+                                params,
+                                outBindings,
+                                structs,
+                                typeSystem)) {
+                            return false;
+                        }
+                        for (size_t i = 0; i < pPt.paramTypes.size(); ++i) {
+                            if (!matchPatternType(
+                                    typeSystem->toLegacyType(pPt.paramTypes[i]),
+                                    typeSystem->toLegacyType(cPt.paramTypes[i]),
+                                    params,
+                                    outBindings,
+                                    structs,
+                                    typeSystem)) {
+                                return false;
+                            }
+                        }
+                        return true;
+                    }
+                    return matchPatternType(
+                        typeSystem->toLegacyType(pn.pointee),
+                        typeSystem->toLegacyType(cn.pointee),
+                        params,
+                        outBindings,
+                        structs,
+                        typeSystem);
+                }
+            }
+            return true;
+        }
+
         const size_t tpIdx = findTemplateParamIndex(params, pattern.structName);
         if ((pattern.base == BaseTypeKind::Struct || pattern.base == BaseTypeKind::TemplateParam)
             && tpIdx < params.size() && !pattern.hasTemplateArgs && pattern.templateArgs.empty()) {
@@ -611,7 +743,7 @@ namespace {
                     return false;
                 }
                 for (size_t i = 0; i < pattern.templateArgs.size(); ++i) {
-                    if (!matchPatternType(pattern.templateArgs[i], cSd->templateSpecArgs[i], params, outBindings, structs)) {
+                    if (!matchPatternType(pattern.templateArgs[i], cSd->templateSpecArgs[i], params, outBindings, structs, typeSystem)) {
                         return false;
                     }
                 }
@@ -1072,8 +1204,79 @@ namespace {
             if (valBindings.contains(ref->name)) {
                 const auto tit = typeBindings.find(ref->name);
                 if (tit != typeBindings.end() && isSymbolicNonTypeArg(tit->second)) {
+                    const std::string& sym = tit->second.structName;
+                    // [ISO/IEC 14882:2024 §13.4.3] Materialize floating-point and structural class NTTPs.
+                    if (sym.starts_with("__nttp_f:") && sym.size() > 10u) {
+                        const bool isF32 = (sym.back() == 'f');
+                        const uint64_t bits = std::stoull(sym.substr(9u, sym.size() - 10u));
+                        auto fl = std::make_unique<FloatLiteralExpr>();
+                        fl->location = ref->location;
+                        fl->value = std::bit_cast<double>(bits);
+                        fl->isFloat32 = isF32;
+                        fl->richType = Type::fromTypeKind(isF32 ? TypeKind::Float32 : TypeKind::Float64);
+                        fl->inferredType = fl->richType.toTypeKind();
+                        return keep(std::move(fl));
+                    }
+                    if (sym.starts_with("__nttp_s:")) {
+                        std::function<Expr*(const std::string&)> parseNttp = [&](const std::string& text) -> Expr* {
+                            if (text.starts_with("__nttp_f:") && text.size() > 10u) {
+                                const bool isF32 = (text.back() == 'f');
+                                const uint64_t bits = std::stoull(text.substr(9u, text.size() - 10u));
+                                auto fl = std::make_unique<FloatLiteralExpr>();
+                                fl->location = ref->location;
+                                fl->value = std::bit_cast<double>(bits);
+                                fl->isFloat32 = isF32;
+                                fl->richType = Type::fromTypeKind(isF32 ? TypeKind::Float32 : TypeKind::Float64);
+                                fl->inferredType = fl->richType.toTypeKind();
+                                return keep(std::move(fl));
+                            }
+                            if (text.starts_with("__nttp_s:")) {
+                                const size_t brace = text.find('{');
+                                const size_t endBrace = text.rfind('}');
+                                if (brace != std::string::npos && endBrace != std::string::npos && endBrace >= brace) {
+                                    auto il = std::make_unique<InitListExpr>();
+                                    il->location = ref->location;
+                                    il->typeName = text.substr(9u, brace - 9u);
+                                    il->richType.base = BaseTypeKind::Struct;
+                                    il->richType.structName = il->typeName;
+                                    il->inferredType = TypeKind::Int64;
+                                    const std::string body = text.substr(brace + 1u, endBrace - brace - 1u);
+                                    size_t pos = 0;
+                                    while (pos < body.size()) {
+                                        size_t depth = 0;
+                                        size_t end = pos;
+                                        while (end < body.size()) {
+                                            if (body[end] == '{') {
+                                                ++depth;
+                                            } else if (body[end] == '}') {
+                                                if (depth > 0) {
+                                                    --depth;
+                                                }
+                                            } else if (body[end] == ',' && depth == 0) {
+                                                break;
+                                            }
+                                            ++end;
+                                        }
+                                        const std::string entry = body.substr(pos, end - pos);
+                                        const size_t eq = entry.find('=');
+                                        if (eq != std::string::npos) {
+                                            il->designators.push_back(entry.substr(0u, eq));
+                                            il->elements.push_back(parseNttp(entry.substr(eq + 1u)));
+                                        }
+                                        pos = end + 1u;
+                                    }
+                                    return keep(std::move(il));
+                                }
+                            }
+                            auto il = std::make_unique<IntLiteralExpr>();
+                            il->location = ref->location;
+                            il->value = std::stoll(text);
+                            return keep(std::move(il));
+                        };
+                        return parseNttp(sym);
+                    }
                     auto n = std::make_unique<DeclRefExpr>(*ref);
-                    n->name = tit->second.structName;
+                    n->name = sym;
                     return keep(std::move(n));
                 }
             }
@@ -2678,10 +2881,15 @@ bool Sema::instantiateVarTemplate(QualifiedRefExpr* qref, const std::string& ful
     TemplateDecl* matchedVarTmpl = nullptr;
     for (const std::string& vcand : varCandidates) {
         for (TemplateDecl* td : templates_) {
-            if (td->templatedVar != nullptr && (td->qualifiedName == vcand || td->name == vcand)) {
+            if (td->templatedVar != nullptr && !td->isExplicitSpecialization && !td->isPartialSpecialization
+                && (td->qualifiedName == vcand || td->name == vcand)) {
                 const bool isVariadic = !td->params.empty() && td->params.back().isParameterPack;
+                size_t required = td->params.size();
+                while (required > 0 && td->params[required - 1].hasDefault && !td->params[required - 1].isParameterPack) {
+                    --required;
+                }
                 const bool arityOk = isVariadic ? (resolvedArgs.size() >= td->params.size() - 1)
-                                                : (td->params.size() == resolvedArgs.size());
+                                                : (resolvedArgs.size() >= required && resolvedArgs.size() <= td->params.size());
                 if (arityOk) {
                     matchedVarTmpl = td;
                     break;
@@ -2696,6 +2904,81 @@ bool Sema::instantiateVarTemplate(QualifiedRefExpr* qref, const std::string& ful
         return false;
     }
 
+    // Pad trailing default template arguments for canonical specialization lookup and cache key.
+    while (resolvedArgs.size() < matchedVarTmpl->params.size()
+        && matchedVarTmpl->params[resolvedArgs.size()].hasDefault
+        && !matchedVarTmpl->params[resolvedArgs.size()].isParameterPack) {
+        const TemplateParam& dp = matchedVarTmpl->params[resolvedArgs.size()];
+        if (dp.isTypeParam) {
+            resolvedArgs.push_back(resolveType(dp.defaultType, matchedVarTmpl->scopeNamespaces));
+        } else if (dp.defaultExpr != nullptr) {
+            int64_t dv = 0;
+            if (evalConstExpr(dp.defaultExpr, dv)) {
+                Type nt { };
+                nt.base = BaseTypeKind::TemplateParam;
+                nt.structName = std::to_string(dv);
+                resolvedArgs.push_back(std::move(nt));
+            } else {
+                break;
+            }
+        } else {
+            break;
+        }
+    }
+
+    // [ISO/IEC 14882:2024 §13.7.6] Select matching explicit or partial variable template specialization.
+    TemplateDecl* chosenVarTmpl = matchedVarTmpl;
+    std::unordered_map<std::string, Type> specTypeBindings;
+    bool usedSpecBindings = false;
+    for (TemplateDecl* td : templates_) {
+        if (td->templatedVar == nullptr || !td->isExplicitSpecialization
+            || td->qualifiedName != matchedVarTmpl->qualifiedName) {
+            continue;
+        }
+        if (td->specializationArgs.size() != resolvedArgs.size()) {
+            continue;
+        }
+        bool allMatch = true;
+        for (size_t i = 0; i < resolvedArgs.size(); ++i) {
+            const Type specResolved = resolveType(td->specializationArgs[i], td->scopeNamespaces);
+            if (!sameTemplateArgOrValue(specResolved, resolvedArgs[i])) {
+                allMatch = false;
+                break;
+            }
+        }
+        if (allMatch) {
+            chosenVarTmpl = td;
+            usedSpecBindings = true;
+            break;
+        }
+    }
+    if (!usedSpecBindings) {
+        for (TemplateDecl* td : templates_) {
+            if (td->templatedVar == nullptr || !td->isPartialSpecialization
+                || td->qualifiedName != matchedVarTmpl->qualifiedName) {
+                continue;
+            }
+            if (td->specializationArgs.size() != resolvedArgs.size()) {
+                continue;
+            }
+            std::unordered_map<std::string, Type> localBind;
+            bool allMatch = true;
+            for (size_t i = 0; i < resolvedArgs.size(); ++i) {
+                const Type patT = resolveType(td->specializationArgs[i], td->scopeNamespaces);
+                if (!matchPatternType(patT, resolvedArgs[i], td->params, localBind, &structs_, tu_ != nullptr ? tu_->typeSystem : nullptr)) {
+                    allMatch = false;
+                    break;
+                }
+            }
+            if (allMatch) {
+                chosenVarTmpl = td;
+                specTypeBindings = std::move(localBind);
+                usedSpecBindings = true;
+                break;
+            }
+        }
+    }
+
     std::string instKey = matchedVarTmpl->qualifiedName + "<";
     for (size_t i = 0; i < resolvedArgs.size(); ++i) {
         if (i > 0) {
@@ -2706,30 +2989,43 @@ bool Sema::instantiateVarTemplate(QualifiedRefExpr* qref, const std::string& ful
     instKey.push_back('>');
 
     if (!constants_.contains(instKey)) {
-        std::unordered_map<std::string, Type> typeBindings;
+        std::unordered_map<std::string, Type> typeBindings = std::move(specTypeBindings);
         std::unordered_map<std::string, int64_t> valBindings;
         PackBindings packBindings;
-        auto valEval = [&](Expr* defExpr, const std::unordered_map<std::string, Type>&, const std::unordered_map<std::string, int64_t>& vals, int64_t& outV) -> bool {
-            return evalConstExpr(defExpr, outV, &vals);
-        };
-        bindTemplateParams(
-            matchedVarTmpl->params,
-            resolvedArgs,
-            typeBindings,
-            valBindings,
-            packBindings,
-            true,
-            [&](const Type& defT) { return resolveType(defT, matchedVarTmpl->scopeNamespaces); },
-            valEval,
-            tu_);
+        if (!usedSpecBindings) {
+            auto valEval = [&](Expr* defExpr, const std::unordered_map<std::string, Type>&, const std::unordered_map<std::string, int64_t>& vals, int64_t& outV) -> bool {
+                return evalConstExpr(defExpr, outV, &vals);
+            };
+            bindTemplateParams(
+                chosenVarTmpl->params,
+                resolvedArgs,
+                typeBindings,
+                valBindings,
+                packBindings,
+                true,
+                [&](const Type& defT) { return resolveType(defT, chosenVarTmpl->scopeNamespaces); },
+                valEval,
+                tu_);
+        } else {
+            for (const TemplateParam& tp : chosenVarTmpl->params) {
+                if (!tp.isTypeParam) {
+                    if (const auto it = typeBindings.find(tp.name); it != typeBindings.end()) {
+                        int64_t v = 0;
+                        if (tryParseNonTypeInt(it->second.structName, v)) {
+                            valBindings[tp.name] = v;
+                        }
+                    }
+                }
+            }
+        }
         Expr* clonedInit = cloneExpr(
-            matchedVarTmpl->templatedVar->initializer,
+            chosenVarTmpl->templatedVar->initializer,
             typeBindings,
             valBindings,
             tu_,
             &packBindings);
         const auto savedNs = activeNamespaces_;
-        activeNamespaces_ = matchedVarTmpl->scopeNamespaces;
+        activeNamespaces_ = chosenVarTmpl->scopeNamespaces;
         if (clonedInit != nullptr && analyzeExpr(clonedInit)) {
             int64_t val = 0;
             if (evalConstExpr(clonedInit, val)) {
@@ -2739,7 +3035,7 @@ bool Sema::instantiateVarTemplate(QualifiedRefExpr* qref, const std::string& ful
         activeNamespaces_ = savedNs;
     }
     qref->resolvedQualifiedName = instKey;
-    qref->richType = resolveType(matchedVarTmpl->templatedVar->type, matchedVarTmpl->scopeNamespaces);
+    qref->richType = resolveType(chosenVarTmpl->templatedVar->type, chosenVarTmpl->scopeNamespaces);
     qref->inferredType = qref->richType.toTypeKind();
     const auto cvIt = constants_.find(instKey);
     if (cvIt != constants_.end()) {
@@ -3047,7 +3343,7 @@ std::string Sema::instantiateStructTemplate(
                     std::unordered_map<std::string, Type> localBindings;
                     bool match = true;
                     for (size_t i = 0; i < packPos; ++i) {
-                        if (!matchPatternType(td->specializationArgs[i], args[i], td->params, localBindings, &structs_)) {
+                        if (!matchPatternType(td->specializationArgs[i], args[i], td->params, localBindings, &structs_, tu_ != nullptr ? tu_->typeSystem : nullptr)) {
                             match = false;
                             break;
                         }
@@ -3063,7 +3359,7 @@ std::string Sema::instantiateStructTemplate(
                         std::unordered_map<std::string, Type> elemBind;
                         Type pat = td->specializationArgs[packPos];
                         pat.isPackExpansion = false;
-                        if (!matchPatternType(pat, args[i], td->params, elemBind, &structs_)) {
+                        if (!matchPatternType(pat, args[i], td->params, elemBind, &structs_, tu_ != nullptr ? tu_->typeSystem : nullptr)) {
                             match = false;
                             break;
                         }
@@ -3091,7 +3387,7 @@ std::string Sema::instantiateStructTemplate(
                 std::unordered_map<std::string, int64_t> localVals;
                 bool match = true;
                 for (size_t i = 0; i < args.size(); ++i) {
-                    if (!matchPatternType(specArgs[i], args[i], td->params, localBindings, &structs_)) {
+                    if (!matchPatternType(specArgs[i], args[i], td->params, localBindings, &structs_, tu_ != nullptr ? tu_->typeSystem : nullptr)) {
                         match = false;
                         break;
                     }
@@ -4614,6 +4910,8 @@ bool Sema::resolveFunctionTemplateCall(
         cf->isDefaulted = tmplFn->isDefaulted;
         cf->isVariadic = tmplFn->isVariadic;
         cf->isTemplateInstantiation = true;
+        cf->templateDefFileId = win.td->location.fileId;
+        cf->templateDefOffset = win.td->location.offset;
         cf->templateBaseName = tmplFn->qualifiedName.empty() ? tmplFn->name : tmplFn->qualifiedName;
         cf->templateReturnPattern = tmplFn->returnRichType;
         for (const ParamDecl& tp : tmplFn->params) {
@@ -5034,6 +5332,8 @@ std::string Sema::instantiateFunctionTemplate(
     cf->isDefaulted = tmplFn->isDefaulted;
     cf->isVariadic = tmplFn->isVariadic;
     cf->isTemplateInstantiation = true;
+    cf->templateDefFileId = chosen->location.fileId;
+    cf->templateDefOffset = chosen->location.offset;
     cf->templateBaseName = tmplFn->qualifiedName.empty() ? tmplFn->name : tmplFn->qualifiedName;
     cf->templateReturnPattern = tmplFn->returnRichType;
     for (const ParamDecl& tp : tmplFn->params) {
@@ -5673,19 +5973,54 @@ bool Sema::satisfiesConstraint(
     if (constraint == nullptr) {
         return true;
     }
+    // [ISO/IEC 14882:2024 §13.5.3] Memoize constraint satisfaction results by normalized binding key.
+    std::string cacheKey = std::to_string(reinterpret_cast<uintptr_t>(constraint));
+    if (!typeBindings.empty()) {
+        std::vector<std::string> tKeys;
+        tKeys.reserve(typeBindings.size());
+        for (const auto& [k, v] : typeBindings) {
+            tKeys.push_back(k + "=" + formatTypeKey(v));
+        }
+        std::sort(tKeys.begin(), tKeys.end());
+        for (const std::string& tk : tKeys) {
+            cacheKey.push_back('|');
+            cacheKey.append(tk);
+        }
+    }
+    if (!valBindings.empty()) {
+        std::vector<std::string> vKeys;
+        vKeys.reserve(valBindings.size());
+        for (const auto& [k, v] : valBindings) {
+            vKeys.push_back(k + "#" + std::to_string(v));
+        }
+        std::sort(vKeys.begin(), vKeys.end());
+        for (const std::string& vk : vKeys) {
+            cacheKey.push_back('|');
+            cacheKey.append(vk);
+        }
+    }
+    if (const auto cit = constraintSatisfactionCache_.find(cacheKey); cit != constraintSatisfactionCache_.end()) {
+        return cit->second;
+    }
     if (const auto* bin = dynamic_cast<const BinaryExpr*>(constraint)) {
         if (bin->op == BinaryOp::LogicalAnd) {
-            return satisfiesConstraint(bin->lhs, typeBindings, valBindings)
+            const bool res = satisfiesConstraint(bin->lhs, typeBindings, valBindings)
                 && satisfiesConstraint(bin->rhs, typeBindings, valBindings);
+            constraintSatisfactionCache_[cacheKey] = res;
+            return res;
         }
         if (bin->op == BinaryOp::LogicalOr) {
-            return satisfiesConstraint(bin->lhs, typeBindings, valBindings)
+            const bool res = satisfiesConstraint(bin->lhs, typeBindings, valBindings)
                 || satisfiesConstraint(bin->rhs, typeBindings, valBindings);
+            constraintSatisfactionCache_[cacheKey] = res;
+            return res;
         }
     }
     if (const auto* un = dynamic_cast<const UnaryExpr*>(constraint)) {
         if (un->op == UnaryOp::LogicalNot) {
-            return !satisfiesConstraint(un->operand, typeBindings, valBindings);
+            const bool res = !satisfiesConstraint(un->operand, typeBindings, valBindings);
+            constraintSatisfactionCache_[cacheKey] = res;
+            return res;
         }
     }
     if (const auto* qref = dynamic_cast<const QualifiedRefExpr*>(constraint)) {
@@ -5897,6 +6232,8 @@ std::string Sema::instantiateMemberTemplate(
     cf->isDefaulted = tmplFn->isDefaulted;
     cf->isVariadic = tmplFn->isVariadic;
     cf->isTemplateInstantiation = true;
+    cf->templateDefFileId = td->location.fileId;
+    cf->templateDefOffset = td->location.offset;
     cf->templateBaseName = tmplFn->qualifiedName.empty() ? tmplFn->name : tmplFn->qualifiedName;
     cf->templateReturnPattern = tmplFn->returnRichType;
     for (const ParamDecl& tp : tmplFn->params) {

@@ -605,6 +605,8 @@ private:
     std::unordered_map<std::string, Type> globals_; ///< Global variable types.
     std::unordered_map<std::string, int64_t> constants_; ///< Constexpr and enum integer values.
     std::unordered_map<std::string, APValue> constValues_; ///< Global and static constexpr object values.
+    std::unordered_map<std::string, APValue> nttpValues_; ///< Evaluated floating-point and structural class NTTP values.
+    mutable std::unordered_map<std::string, bool> constraintSatisfactionCache_; ///< Memoized constraint satisfaction results.
     std::vector<std::unordered_map<std::string, APValue>> localConstValues_; ///< Scoped local constexpr object values.
     std::unordered_map<std::string, Type> aliases_; ///< Type alias definitions.
     std::unordered_map<std::string, StructDecl*> structs_; ///< Struct definitions by qualified name.

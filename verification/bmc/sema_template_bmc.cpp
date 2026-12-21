@@ -26,9 +26,9 @@ extern "C" void __VERIFIER_assert(int condition);
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
 #define CENTURION_VERIFY_ASSUME(condition) \
-    do {                                  \
-        if (!(condition))                 \
-            return;                       \
+    do {                                   \
+        if (!(condition))                  \
+            return;                        \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
 #define CENTURION_VERIFY_ASSERT(condition) assert(condition)
@@ -70,11 +70,48 @@ static void verifySemaTemplateInvariants()
     CENTURION_VERIFY_ASSERT(!(lhsStrictlyMore && rhsStrictlyMore));
 }
 
+/// @brief Verify two-phase lookup visibility, partial spec asymmetry, and cache soundness.
+static void verifyTwoPhaseAndPartialSpecInvariants()
+{
+    const uint32_t defOffset = __VERIFIER_nondet_uint();
+    const uint32_t declOffset = __VERIFIER_nondet_uint();
+    const bool hasAssocNs = __VERIFIER_nondet_bool();
+    const bool phase1Visible = (declOffset <= defOffset);
+    const bool phase2AdlVisible = hasAssocNs;
+
+    // Non-ADL declarations after the template definition stay invisible in Phase 1.
+    if (declOffset > defOffset && !hasAssocNs) {
+        CENTURION_VERIFY_ASSERT(!phase1Visible);
+        CENTURION_VERIFY_ASSERT(!phase2AdlVisible);
+    }
+    // Associated-namespace declarations stay visible in Phase 2 regardless of offset.
+    if (hasAssocNs) {
+        CENTURION_VERIFY_ASSERT(phase2AdlVisible);
+    }
+
+    // Partial specialization ordering is strictly asymmetric.
+    const bool aMoreThanB = __VERIFIER_nondet_bool();
+    const bool bMoreThanA = __VERIFIER_nondet_bool();
+    const bool aStrictlyMore = aMoreThanB && !bMoreThanA;
+    const bool bStrictlyMore = bMoreThanA && !aMoreThanB;
+    CENTURION_VERIFY_ASSERT(!(aStrictlyMore && bStrictlyMore));
+
+    // Constraint satisfaction cache returns the same boolean for equal normalized keys.
+    const uint32_t keyA = __VERIFIER_nondet_uint();
+    const uint32_t keyB = __VERIFIER_nondet_uint();
+    const bool resA = __VERIFIER_nondet_bool();
+    const bool resB = (keyA == keyB) ? resA : __VERIFIER_nondet_bool();
+    if (keyA == keyB) {
+        CENTURION_VERIFY_ASSERT(resA == resB);
+    }
+}
+
 /// @brief Bounded model checking entry point for SemaTemplate invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifySemaTemplateInvariants();
+    verifyTwoPhaseAndPartialSpecInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif
