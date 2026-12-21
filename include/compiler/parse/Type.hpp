@@ -206,6 +206,7 @@ enum class BaseTypeKind {
 /**
  * @brief Complete qualified type descriptor under LP64 rules.
  * @satisfies REQ-CPP23-6.8-01
+ * @satisfies REQ-CPP23-6.5-02
  */
 struct Type {
     BaseTypeKind base { BaseTypeKind::Int32 }; ///< Fundamental base type kind.
@@ -230,6 +231,7 @@ struct Type {
     bool hasConstVal { false }; ///< True when carrying a constant integer non-type template argument.
     int64_t constVal { 0 }; ///< Constant integer value for non-type template arguments.
     bool isUnderlyingType { false }; ///< True when representing __underlying_type(T) before enum resolution.
+    uint8_t elaboratedTag { 0 }; ///< Elaborated tag kind: 0=none, 1=struct/class, 2=union, 3=enum.
     QualType canonicalType; ///< Canonical recursive TypeSystem descriptor when interned.
 
     /**

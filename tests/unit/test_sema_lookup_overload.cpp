@@ -2,6 +2,7 @@
  * @file test_sema_lookup_overload.cpp
  * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.1 lookup, ADL, conversions, and overloads.
  * @verifies REQ-CPP23-6.5-01
+ * @verifies REQ-CPP23-6.5-02
  * @verifies REQ-CPP23-12.2-01
  */
 
@@ -596,6 +597,155 @@ int main() {
         const auto resDefMerge = compileHosted(defaultMergeSrc);
         COMPILER_EXPECT_TRUE(resDefMerge.success);
         COMPILER_EXPECT_EQ(runElf(resDefMerge.elfBytes, "default_arg_merge"), 15);
+    }
+
+    // Phase 6 (REQ-CPP23-6.5-02): Chained using-declarations, template hidden-friend ADL, and elaborated type specifiers.
+    {
+        // 1. Chained namespace using-declarations (A -> B -> C).
+        const std::string chainedUsingSrc = R"(
+namespace A {
+    struct Tag { static constexpr int K = 4; };
+    using Alias = Tag;
+    enum class E { V = 5 };
+    constexpr int val = 6;
+    int fn(int x) { return x + 1; }
+    template <typename T>
+    struct Box { static constexpr int N = 2; };
+}
+namespace B {
+    using A::Tag;
+    using A::Alias;
+    using A::E;
+    using A::val;
+    using A::fn;
+    using A::Box;
+}
+namespace C {
+    using B::Tag;
+    using B::Alias;
+    using B::E;
+    using B::val;
+    using B::fn;
+    using B::Box;
+}
+int main() {
+    C::Alias a;
+    (void)a;
+    return C::Tag::K + static_cast<int>(C::E::V) + C::val + C::fn(2) + C::Box<int>::N;
+}
+)";
+        const auto resChain = compileHosted(chainedUsingSrc);
+        COMPILER_EXPECT_TRUE(resChain.success);
+        // 4 + 5 + 6 + 3 + 2 = 20.
+        COMPILER_EXPECT_EQ(runElf(resChain.elfBytes, "chained_using"), 20);
+
+        // 2. Hidden-friend ADL in class templates across two specializations + base-class derived call.
+        const std::string tmplFriendSrc = R"(
+namespace N {
+template <typename T>
+class Wrap {
+    T v_;
+public:
+    Wrap(T x) : v_(x) {}
+    friend T unwrap(const Wrap& w) { return w.v_; }
+    friend bool operator==(const Wrap& a, const Wrap& b) { return a.v_ == b.v_; }
+};
+struct Base {
+    int v;
+    friend int readBase(const Base& b) { return b.v; }
+};
+struct Derived : Base { };
+}
+int main() {
+    N::Wrap<int> a(10);
+    N::Wrap<int> b(10);
+    N::Wrap<long> l(7L);
+    N::Derived d;
+    d.v = 9;
+    return unwrap(a) + static_cast<int>(unwrap(l)) + (a == b ? 5 : 0) + readBase(d);
+}
+)";
+        const auto resTmplFriend = compileHosted(tmplFriendSrc);
+        COMPILER_EXPECT_TRUE(resTmplFriend.success);
+        // 10 + 7 + 5 + 9 = 31.
+        COMPILER_EXPECT_EQ(runElf(resTmplFriend.elfBytes, "tmpl_hidden_friend"), 31);
+
+        // Negative: hidden friend with no associated argument must be rejected.
+        const std::string badNoArgFriend = R"(
+struct S {
+    friend int secret() { return 1; }
+};
+int main() {
+    return secret();
+}
+)";
+        COMPILER_EXPECT_FALSE(compileHosted(badNoArgFriend).success);
+
+        // Negative: qualified call to template hidden friend must be rejected.
+        const std::string badQualTmplFriend = R"(
+namespace N {
+template <typename T>
+struct Wrap {
+    T v;
+    friend T unwrap(const Wrap& w) { return w.v; }
+};
+}
+int main() {
+    N::Wrap<int> a { 4 };
+    return N::unwrap(a);
+}
+)";
+        COMPILER_EXPECT_FALSE(compileHosted(badQualTmplFriend).success);
+
+        // 3. Elaborated type specifiers (ISO §6.5.5 / §9.2.9.4).
+        const std::string elabOkSrc = R"(
+struct LocalS { int x; };
+namespace N {
+    struct S { int x; };
+    int S() { return 3; }
+    enum Color { Red = 3, Blue = 8 };
+}
+enum GlobalColor { GC = 2 };
+enum GlobalColor gColor = GC;
+union U { int a; };
+typedef struct CTag { int x; } CTag;
+int main() {
+    int LocalS = 5;
+    struct LocalS ls { 7 };
+    struct N::S ns { 4 };
+    int Color = 1;
+    enum N::Color nc = N::Red;
+    int U = 2;
+    union U u { 9 };
+    struct CTag ct { 6 };
+    // 5 + 7 + 3 + 4 + 1 + 3 + 2 + 2 + 9 + 6 = 42.
+    return LocalS + ls.x + N::S() + ns.x + Color + static_cast<int>(nc) + static_cast<int>(gColor) + U + u.a + ct.x;
+}
+)";
+        const auto resElabOk = compileHosted(elabOkSrc);
+        COMPILER_EXPECT_TRUE(resElabOk.success);
+        COMPILER_EXPECT_EQ(runElf(resElabOk.elfBytes, "elab_types_ok"), 42);
+
+        // Negative: elaborated struct cannot name a pure alias.
+        COMPILER_EXPECT_FALSE(compileHosted(
+            "struct Real { int x; };\nusing Alias = Real;\nint main() { struct Alias a { 1 }; return a.x; }\n")
+                .success);
+        // Negative: elaborated struct cannot name an enum.
+        COMPILER_EXPECT_FALSE(compileHosted(
+            "enum E { A = 1 };\nint main() { struct E x; return 0; }\n")
+                .success);
+        // Negative: elaborated enum cannot name a struct.
+        COMPILER_EXPECT_FALSE(compileHosted(
+            "struct Real { int x; };\nint main() { enum Real x; return 0; }\n")
+                .success);
+        // Negative: elaborated union cannot name a struct.
+        COMPILER_EXPECT_FALSE(compileHosted(
+            "struct Real { int x; };\nint main() { union Real x; return 0; }\n")
+                .success);
+        // Negative: elaborated struct cannot name a union.
+        COMPILER_EXPECT_FALSE(compileHosted(
+            "union U { int a; };\nint main() { struct U x; return 0; }\n")
+                .success);
     }
 
     return 0;

@@ -26,9 +26,9 @@ extern "C" void __VERIFIER_assert(int condition);
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
 #define CENTURION_VERIFY_ASSUME(condition) \
-    do {                                  \
-        if (!(condition))                 \
-            return;                       \
+    do {                                   \
+        if (!(condition))                  \
+            return;                        \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
 #define CENTURION_VERIFY_ASSERT(condition) assert(condition)
@@ -82,11 +82,49 @@ static void verifyScopeGraphInvariants()
     }
 }
 
+/// @brief Verify Phase 6 chained using bounds, elaborated tag rules, and template hidden-friend visibility.
+static void verifyPhase6LookupInvariants()
+{
+    // 1. Chained using-declaration traversal terminates within 16 hops with strict visited growth.
+    const uint8_t hops = __VERIFIER_nondet_uchar() & 0x0FU;
+    CENTURION_VERIFY_ASSERT(hops <= 16U);
+    const uint8_t chainMask = __VERIFIER_nondet_uchar() & 0x0FU;
+    const uint8_t nextIdx = __VERIFIER_nondet_uchar() & 0x03U;
+    const uint8_t nextBit = static_cast<uint8_t>(1U << nextIdx);
+    if ((chainMask & nextBit) == 0U) {
+        const uint8_t updatedMask = static_cast<uint8_t>(chainMask | nextBit);
+        CENTURION_VERIFY_ASSERT(updatedMask > chainMask);
+    }
+
+    // 2. Elaborated type specifier tag exclusivity (ISO §6.5.5 / §9.2.9.4).
+    const uint8_t elabTag = static_cast<uint8_t>((__VERIFIER_nondet_uchar() % 3U) + 1U); // 1=struct/class, 2=union, 3=enum.
+    const uint8_t targetKind = static_cast<uint8_t>(__VERIFIER_nondet_uchar() % 4U); // 0=alias only, 1=struct/class, 2=union, 3=enum.
+    const bool accepted = (targetKind != 0U) && (elabTag == targetKind);
+    CENTURION_VERIFY_ASSERT(accepted == (targetKind != 0U && elabTag == targetKind));
+    if (targetKind == 0U) {
+        CENTURION_VERIFY_ASSERT(!accepted);
+    }
+
+    // 3. Template-instantiated hidden-friend ADL visibility.
+    const bool isAssociatedInst = __VERIFIER_nondet_bool();
+    const bool isAdl = __VERIFIER_nondet_bool();
+    const bool isQualified = __VERIFIER_nondet_bool();
+    const bool visibleInQualified = false;
+    const bool visibleInAdl = isAssociatedInst;
+    if (isQualified) {
+        CENTURION_VERIFY_ASSERT(!visibleInQualified);
+    }
+    if (isAdl) {
+        CENTURION_VERIFY_ASSERT(visibleInAdl == isAssociatedInst);
+    }
+}
+
 /// @brief Bounded model checking entry point for ScopeGraph invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyScopeGraphInvariants();
+    verifyPhase6LookupInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

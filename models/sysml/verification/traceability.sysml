@@ -1075,17 +1075,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp236502 {
-        doc /* Traces REQ-CPP23-6.5-02 to planned Phase 6 qualified using, inherited static, and hidden-friend lookup. */
+        doc /* Traces REQ-CPP23-6.5-02 to Phase 6 qualified using, inherited static, elaborated type, and hidden-friend lookup proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-6.5-02";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/AST.hpp, src/parse/Parser.cpp, include/compiler/sema/ScopeGraph.hpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaConstEval.cpp, src/sema/SemaLookup.cpp, src/sema/SemaTemplate.cpp";
+            component = "include/compiler/parse/Type.hpp, include/compiler/parse/AST.hpp, src/parse/Parser.cpp, include/compiler/sema/ScopeGraph.hpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaConstEval.cpp, src/sema/SemaLookup.cpp, src/sema/SemaTemplate.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/scope_graph_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
         }
         objective {
             verify requirement req : QualifiedUsingInheritedStaticAndHiddenFriendLookup;

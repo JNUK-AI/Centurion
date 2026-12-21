@@ -464,7 +464,7 @@ void ScopeGraph::gatherFunctionsInScope(
     if (uit != node->usingDecls.end()) {
         std::string targetScope;
         std::string targetLeaf;
-        splitPrefixAndLeaf(uit->second, targetScope, targetLeaf);
+        splitPrefixAndLeaf(resolveUsingChain(uit->second), targetScope, targetLeaf);
         const ScopeNode* tNode = findNode(targetScope);
         if (tNode != nullptr) {
             std::unordered_set<std::string> innerVis;
@@ -755,6 +755,45 @@ void ScopeGraph::collectADLFunctions(
     }
 }
 
+void ScopeGraph::registerHiddenFriend(const std::string& ownerStruct, FunctionDecl* friendFn)
+{
+    if (ownerStruct.empty() || friendFn == nullptr) {
+        return;
+    }
+    auto& friends = hiddenFriends_[ownerStruct];
+    for (const FunctionDecl* existing : friends) {
+        if (existing == friendFn) {
+            return;
+        }
+    }
+    friends.push_back(friendFn);
+}
+
+std::string ScopeGraph::resolveUsingChain(const std::string& targetQName) const
+{
+    // [ISO/IEC 14882:2024 §9.9] Follow chained namespace using-declarations with cycle protection.
+    std::string cur = targetQName;
+    std::unordered_set<std::string> seen;
+    for (int hops = 0; hops < 16; ++hops) {
+        if (!seen.insert(cur).second) {
+            break;
+        }
+        std::string scopePrefix;
+        std::string leaf;
+        splitPrefixAndLeaf(cur, scopePrefix, leaf);
+        const ScopeNode* node = findNode(scopePrefix);
+        if (node == nullptr) {
+            break;
+        }
+        const auto uit = node->usingDecls.find(leaf);
+        if (uit == node->usingDecls.end()) {
+            break;
+        }
+        cur = uit->second;
+    }
+    return cur;
+}
+
 bool ScopeGraph::resolveTypeName(
     const std::string& rawName,
     const std::vector<std::string>& activeNamespaces,
@@ -776,13 +815,18 @@ bool ScopeGraph::resolveTypeName(
         }
         const auto uit = node->usingDecls.find(leaf);
         if (uit != node->usingDecls.end()) {
-            foundKey = uit->second;
+            foundKey = resolveUsingChain(uit->second);
             return true;
         }
         for (const ScopeNode* ic : node->inlineChildren) {
             const std::string icCand = ic->qualifiedName + "::" + leaf;
             if (ic->aliases.contains(leaf) || ic->enums.contains(leaf) || ic->structs.contains(leaf)) {
                 foundKey = icCand;
+                return true;
+            }
+            const auto icUit = ic->usingDecls.find(leaf);
+            if (icUit != ic->usingDecls.end()) {
+                foundKey = resolveUsingChain(icUit->second);
                 return true;
             }
         }
@@ -829,7 +873,7 @@ bool ScopeGraph::resolveTypeName(
             }
             if (!ud->isDirective && !ud->isEnum && !ud->isNamespaceAlias && ud->name == leaf) {
                 const std::string canonPrefix = canonicalizeNamespace(joinNamespacePath(ud->scopes), activeNamespaces);
-                outResolved = canonPrefix.empty() ? leaf : (canonPrefix + "::" + leaf);
+                outResolved = resolveUsingChain(canonPrefix.empty() ? leaf : (canonPrefix + "::" + leaf));
                 return true;
             }
             if (ud->isDirective) {
@@ -891,13 +935,18 @@ bool ScopeGraph::resolveValueOrConstantName(
         }
         const auto uit = node->usingDecls.find(leaf);
         if (uit != node->usingDecls.end()) {
-            foundKey = uit->second;
+            foundKey = resolveUsingChain(uit->second);
             return true;
         }
         for (const ScopeNode* ic : node->inlineChildren) {
             const std::string icCand = ic->qualifiedName + "::" + leaf;
             if (ic->constants.contains(leaf) || ic->globals.contains(leaf)) {
                 foundKey = icCand;
+                return true;
+            }
+            const auto icUit = ic->usingDecls.find(leaf);
+            if (icUit != ic->usingDecls.end()) {
+                foundKey = resolveUsingChain(icUit->second);
                 return true;
             }
         }
@@ -944,7 +993,7 @@ bool ScopeGraph::resolveValueOrConstantName(
                 }
             } else if (!ud->isDirective && !ud->isNamespaceAlias && ud->name == leaf) {
                 const std::string canonPrefix = canonicalizeNamespace(joinNamespacePath(ud->scopes), activeNamespaces);
-                outResolved = canonPrefix.empty() ? leaf : (canonPrefix + "::" + leaf);
+                outResolved = resolveUsingChain(canonPrefix.empty() ? leaf : (canonPrefix + "::" + leaf));
                 return true;
             } else if (ud->isDirective) {
                 std::vector<std::string> segs = ud->scopes;

@@ -51,6 +51,7 @@ struct ScopeNode {
 /**
  * @brief Unified scope graph supporting qualified, unqualified, using, inline namespace, and ADL lookup.
  * @satisfies REQ-CPP23-6.5-01
+ * @satisfies REQ-CPP23-6.5-02
  */
 class ScopeGraph {
 public:
@@ -96,6 +97,7 @@ public:
      * @param blockUsings Stack of block-local using declarations.
      * @param outDecls Output vector appended with matching FunctionDecl pointers.
      * @satisfies REQ-CPP23-6.5-01
+     * @satisfies REQ-CPP23-6.5-02
      */
     void collectUnqualifiedFunctions(
         const std::string& name,
@@ -110,6 +112,7 @@ public:
      * @param activeNamespaces Enclosing namespaces used when resolving leading aliases.
      * @param outDecls Output vector appended with matching FunctionDecl pointers.
      * @satisfies REQ-CPP23-6.5-01
+     * @satisfies REQ-CPP23-6.5-02
      */
     void collectQualifiedFunctions(
         const std::string& scopePath,
@@ -125,6 +128,7 @@ public:
      * @param outNamespaces Output set of associated namespace paths.
      * @param outClasses Output set of associated class qualified names.
      * @satisfies REQ-CPP23-6.5-01
+     * @satisfies REQ-CPP23-6.5-02
      */
     void collectAssociatedNamespacesAndClasses(
         const std::vector<Type>& argTypes,
@@ -141,6 +145,7 @@ public:
      * @param typeSystem Optional canonical TypeSystem pointer.
      * @param outDecls Output vector appended with unique ADL FunctionDecl candidates.
      * @satisfies REQ-CPP23-6.5-01
+     * @satisfies REQ-CPP23-6.5-02
      */
     void collectADLFunctions(
         const std::string& name,
@@ -150,6 +155,14 @@ public:
         std::vector<FunctionDecl*>& outDecls) const;
 
     /**
+     * @brief Register a hidden friend function for an instantiated class.
+     * @param ownerStruct Qualified name of the owning class.
+     * @param friendFn Friend function declaration to index.
+     * @satisfies REQ-CPP23-6.5-02
+     */
+    void registerHiddenFriend(const std::string& ownerStruct, FunctionDecl* friendFn);
+
+    /**
      * @brief Resolve an unqualified or qualified type name through aliases, inline namespaces, and usings.
      * @param rawName Input type name.
      * @param activeNamespaces Enclosing namespaces.
@@ -157,6 +170,7 @@ public:
      * @param outResolved Output canonical qualified type name or alias key.
      * @return True if a matching type alias, struct, or enum key is found.
      * @satisfies REQ-CPP23-6.5-01
+     * @satisfies REQ-CPP23-6.5-02
      */
     bool resolveTypeName(
         const std::string& rawName,
@@ -172,6 +186,7 @@ public:
      * @param outResolved Output qualified key in globals_ or constants_.
      * @return True when resolved through the scope graph.
      * @satisfies REQ-CPP23-6.5-01
+     * @satisfies REQ-CPP23-6.5-02
      */
     bool resolveValueOrConstantName(
         const std::string& rawName,
@@ -212,6 +227,14 @@ private:
      * @satisfies REQ-CPP23-6.5-01
      */
     std::string resolveNamespacePrefix(const std::string& prefix, const ScopeNode* startScope) const;
+
+    /**
+     * @brief Follow chained namespace using declarations to a canonical target name.
+     * @param targetQName Initial qualified target name.
+     * @return Canonical target qualified name after at most 16 hops.
+     * @satisfies REQ-CPP23-6.5-02
+     */
+    std::string resolveUsingChain(const std::string& targetQName) const;
 
     /**
      * @brief Collect functions matching name in a namespace and its transparent inline children.

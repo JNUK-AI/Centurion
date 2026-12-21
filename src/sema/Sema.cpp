@@ -721,7 +721,11 @@ bool Sema::analyze(TranslationUnit* tu)
             const std::string qConst = ed->qualifiedName + "::" + ename;
             constants_[qConst] = eval;
             if (!ed->isScoped) {
+                // [ISO/IEC 14882:2024 §9.7.1] Unscoped enumerators are visible in the enclosing scope.
                 constants_[ename] = eval;
+                if (const size_t sep = ed->qualifiedName.rfind("::"); sep != std::string::npos) {
+                    constants_[ed->qualifiedName.substr(0, sep) + "::" + ename] = eval;
+                }
             }
         }
     }
@@ -1883,22 +1887,6 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
         }
     }
 
-    if (type.base != BaseTypeKind::Struct) {
-        if (type.base == BaseTypeKind::Enum) {
-            if (const auto eit = enums_.find(type.structName); eit != enums_.end() && eit->second != nullptr) {
-                type.enumUnderlyingBase = eit->second->underlyingType.base;
-            }
-        }
-        return type;
-    }
-
-    // Resolve template arguments recursively first.
-    for (Type& arg : type.templateArgs) {
-        if (arg.base != BaseTypeKind::TemplateParam || arg.nonTypeExpr != nullptr) {
-            arg = resolveType(arg, scopeNamespaces);
-        }
-    }
-
     auto tryLookupAlias = [&](const std::string& name, Type& outAliased) -> bool {
         for (auto bit = blockUsings_.rbegin(); bit != blockUsings_.rend(); ++bit) {
             for (auto uit = bit->rbegin(); uit != bit->rend(); ++uit) {
@@ -1916,6 +1904,74 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
         }
         return false;
     };
+
+    auto validateElaboratedClassTag = [&](const StructDecl* sd, uint8_t elabTag) {
+        if (sd == nullptr || (elabTag != 1u && elabTag != 2u)) {
+            return;
+        }
+        if ((elabTag == 2u) != sd->isUnion) {
+            diagnostics_.emitError(DiagnosticId::ExpectedType, SourceLocation { }, "elaborated tag mismatch");
+        }
+    };
+
+    if (type.base != BaseTypeKind::Struct) {
+        if (type.base == BaseTypeKind::Enum) {
+            // [ISO/IEC 14882:2024 §6.5.5 / §9.2.9.4] Resolve and validate elaborated enum specifiers.
+            std::vector<std::string> enumCandidates;
+            std::string sgEnum;
+            if (scopeGraph_.resolveTypeName(type.structName, scopeNamespaces, blockUsings_, sgEnum)) {
+                enumCandidates.push_back(sgEnum);
+            }
+            std::string prefix;
+            for (size_t n = scopeNamespaces.size(); n > 0; --n) {
+                prefix.clear();
+                if (scopeNamespaces[n - 1].find("::") != std::string::npos) {
+                    prefix = scopeNamespaces[n - 1];
+                    prefix.append("::");
+                } else {
+                    for (size_t i = 0; i < n; ++i) {
+                        prefix.append(scopeNamespaces[i]);
+                        prefix.append("::");
+                    }
+                }
+                enumCandidates.push_back(prefix + type.structName);
+            }
+            enumCandidates.push_back(type.structName);
+
+            for (const std::string& cand : enumCandidates) {
+                if (const auto eit = enums_.find(cand); eit != enums_.end() && eit->second != nullptr) {
+                    type.structName = cand;
+                    type.enumUnderlyingBase = eit->second->underlyingType.base;
+                    type.elaboratedTag = 0;
+                    return type;
+                }
+            }
+            if (type.elaboratedTag == 3u) {
+                for (const std::string& cand : enumCandidates) {
+                    if (structs_.contains(cand)) {
+                        diagnostics_.emitError(DiagnosticId::ExpectedType, SourceLocation { }, "elaborated enum cannot name class");
+                        type.elaboratedTag = 0;
+                        return type;
+                    }
+                    Type aliased;
+                    if (tryLookupAlias(cand, aliased)) {
+                        diagnostics_.emitError(DiagnosticId::ExpectedType, SourceLocation { }, "elaborated enum cannot name alias");
+                        type.elaboratedTag = 0;
+                        return type;
+                    }
+                }
+            }
+        }
+        type.elaboratedTag = 0;
+        return type;
+    }
+
+    // Resolve template arguments recursively first.
+    for (Type& arg : type.templateArgs) {
+        if (arg.base != BaseTypeKind::TemplateParam || arg.nonTypeExpr != nullptr) {
+            arg = resolveType(arg, scopeNamespaces);
+        }
+    }
 
     auto applyQualifiers = [this](Type base, const Type& wrapper) -> Type {
         if (wrapper.pointerDepth > 0) {
@@ -2049,12 +2105,32 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
                 return type;
             }
             if (tryLookupAlias(instName, aliased)) {
+                if (type.elaboratedTag == 1u || type.elaboratedTag == 2u) {
+                    if (!structs_.contains(instName)) {
+                        diagnostics_.emitError(DiagnosticId::ExpectedType, SourceLocation { }, "elaborated class cannot name alias");
+                        type.elaboratedTag = 0;
+                        return type;
+                    }
+                    validateElaboratedClassTag(structs_.at(instName), type.elaboratedTag);
+                    type.structName = instName;
+                    type.memberTypeName.clear();
+                    type.templateArgs.clear();
+                    type.hasTemplateArgs = false;
+                    type.elaboratedTag = 0;
+                    return type;
+                }
                 return applyQualifiers(aliased, type);
+            }
+            if (type.elaboratedTag == 1u || type.elaboratedTag == 2u) {
+                if (const auto sit = structs_.find(instName); sit != structs_.end()) {
+                    validateElaboratedClassTag(sit->second, type.elaboratedTag);
+                }
             }
             type.structName = instName;
             type.memberTypeName.clear();
             type.templateArgs.clear();
             type.hasTemplateArgs = false;
+            type.elaboratedTag = 0;
             return type;
         }
     }
@@ -2095,6 +2171,25 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
     // Try qualified lookup across ScopeGraph (aliases, inline namespaces, using-decls/directives) and active namespaces.
     std::string sgResolved;
     if (scopeGraph_.resolveTypeName(type.structName, scopeNamespaces, blockUsings_, sgResolved)) {
+        if (type.elaboratedTag == 1u || type.elaboratedTag == 2u) {
+            if (const auto sit = structs_.find(sgResolved); sit != structs_.end() && sit->second != nullptr) {
+                validateElaboratedClassTag(sit->second, type.elaboratedTag);
+                type.structName = sgResolved;
+                type.elaboratedTag = 0;
+                return type;
+            }
+            if (enums_.contains(sgResolved)) {
+                diagnostics_.emitError(DiagnosticId::ExpectedType, SourceLocation { }, "elaborated class cannot name enum");
+                type.elaboratedTag = 0;
+                return type;
+            }
+            Type aliased;
+            if (tryLookupAlias(sgResolved, aliased)) {
+                diagnostics_.emitError(DiagnosticId::ExpectedType, SourceLocation { }, "elaborated class cannot name alias");
+                type.elaboratedTag = 0;
+                return type;
+            }
+        }
         Type aliased;
         if (tryLookupAlias(sgResolved, aliased)) {
             if (!type.memberTypeName.empty()) {
@@ -2111,10 +2206,12 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
             if (const auto eit = enums_.find(sgResolved); eit != enums_.end() && eit->second != nullptr) {
                 type.enumUnderlyingBase = eit->second->underlyingType.base;
             }
+            type.elaboratedTag = 0;
             return type;
         }
         if (structs_.contains(sgResolved)) {
             type.structName = sgResolved;
+            type.elaboratedTag = 0;
             return type;
         }
     }
@@ -2137,6 +2234,26 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
     candidates.push_back(type.structName);
 
     for (const std::string& cand : candidates) {
+        if (type.elaboratedTag == 1u || type.elaboratedTag == 2u) {
+            if (const auto sit = structs_.find(cand); sit != structs_.end() && sit->second != nullptr) {
+                validateElaboratedClassTag(sit->second, type.elaboratedTag);
+                type.structName = cand;
+                type.elaboratedTag = 0;
+                return type;
+            }
+            if (enums_.contains(cand)) {
+                diagnostics_.emitError(DiagnosticId::ExpectedType, SourceLocation { }, "elaborated class cannot name enum");
+                type.elaboratedTag = 0;
+                return type;
+            }
+            Type aliased;
+            if (tryLookupAlias(cand, aliased)) {
+                diagnostics_.emitError(DiagnosticId::ExpectedType, SourceLocation { }, "elaborated class cannot name alias");
+                type.elaboratedTag = 0;
+                return type;
+            }
+            continue;
+        }
         Type aliased;
         if (tryLookupAlias(cand, aliased)) {
             if (!type.memberTypeName.empty()) {
@@ -2153,10 +2270,12 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
             if (const auto eit = enums_.find(cand); eit != enums_.end() && eit->second != nullptr) {
                 type.enumUnderlyingBase = eit->second->underlyingType.base;
             }
+            type.elaboratedTag = 0;
             return type;
         }
         if (structs_.contains(cand)) {
             type.structName = cand;
+            type.elaboratedTag = 0;
             return type;
         }
     }
@@ -2198,6 +2317,7 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
         }
     }
 
+    type.elaboratedTag = 0;
     return type;
 }
 
@@ -6791,8 +6911,20 @@ bool Sema::analyzeExpr(Expr* expr)
             return false;
         };
 
+        // [ISO/IEC 14882:2024 §6.4.1 / §6.5.5] A non-friend function declaration hides a class name of the same spelling.
+        bool fnHidesStruct = false;
+        if (!call->hasTemplateArgs && call->templateArgs.empty()) {
+            if (const auto ovIt = overloads_.find(lookupName); ovIt != overloads_.end()) {
+                for (const FunctionSignature& sig : ovIt->second) {
+                    if (sig.decl != nullptr && !sig.decl->isFriend && !sig.isMemberMethod) {
+                        fnHidesStruct = true;
+                        break;
+                    }
+                }
+            }
+        }
         // Functional-style temporary struct construction: StructName(args...)
-        {
+        if (!fnHidesStruct) {
             std::string structKey = lookupName;
             // [ISO/IEC 14882:2024 §13.8.1] Injected-class-name refers to current class specialization.
             if (!structs_.contains(structKey) && !activeStruct_.empty() && structs_.contains(activeStruct_)) {

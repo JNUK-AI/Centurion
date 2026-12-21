@@ -3830,6 +3830,82 @@ std::string Sema::instantiateStructTemplate(
         instSd->methods.push_back(cm);
     }
 
+    // [ISO/IEC 14882:2024 §6.5.4 / §11.8.4] Instantiate hidden friend functions for this specialization.
+    for (const FunctionDecl* f : tmplSd->friendFunctions) {
+        if (f == nullptr) {
+            continue;
+        }
+        auto fOwned = std::make_unique<FunctionDecl>();
+        FunctionDecl* cf = fOwned.get();
+        tu_->synthesizedNodes.push_back(std::move(fOwned));
+
+        std::string enclosingPrefix;
+        for (size_t ni = 0; ni < chosen->scopeNamespaces.size(); ++ni) {
+            if (ni > 0) {
+                enclosingPrefix.append("::");
+            }
+            enclosingPrefix.append(chosen->scopeNamespaces[ni]);
+        }
+
+        cf->location = f->location;
+        cf->name = f->name;
+        cf->qualifiedName = enclosingPrefix.empty() ? f->name : (enclosingPrefix + "::" + f->name);
+        cf->returnRichType = resolveType(
+            substituteType(f->returnRichType, typeBindings, &packBindings),
+            instMemberNs);
+        cf->returnType = cf->returnRichType.toTypeKind();
+        cf->linkage = LinkageKind::CPlusPlus;
+        cf->isInline = true;
+        cf->isConstexpr = f->isConstexpr;
+        cf->isConsteval = f->isConsteval;
+        cf->isFriend = true;
+        cf->isMemberMethod = false;
+        cf->isNoexcept = f->isNoexcept;
+        cf->isVariadic = f->isVariadic;
+        cf->ownerStruct = instKey;
+        cf->access = f->access;
+        cf->scopeNamespaces = chosen->scopeNamespaces;
+        cf->isDeclarationOnly = f->isDeclarationOnly;
+        cf->isDeleted = f->isDeleted;
+        cf->isDefaulted = f->isDefaulted;
+
+        PackBindings friendPacks = packBindings;
+        std::vector<Type> pTypes;
+        expandFunctionParams(
+            f->params,
+            typeBindings,
+            friendPacks,
+            cf->params,
+            pTypes,
+            [&](const Type& t) { return resolveType(t, instMemberNs); },
+            &valBindings);
+        for (ParamDecl& cp : cf->params) {
+            if (cp.defaultValue != nullptr) {
+                cp.defaultValue = cloneExpr(cp.defaultValue, typeBindings, valBindings, tu_, &friendPacks);
+            }
+        }
+        cf->body = dynamic_cast<CompoundStmt*>(cloneStmt(f->body, typeBindings, valBindings, tu_, &friendPacks));
+
+        FunctionSignature sig {
+            cf->returnRichType,
+            std::move(pTypes),
+            cf->linkage,
+            !cf->isDeclarationOnly,
+            cf->isConstexpr || cf->isConsteval,
+            false,
+            instKey,
+            cf,
+            false
+        };
+        overloads_[cf->qualifiedName].push_back(sig);
+        if (!functions_.contains(cf->qualifiedName)) {
+            functions_[cf->qualifiedName] = std::move(sig);
+        }
+        instSd->friendDecls.push_back(cf->name);
+        instSd->friendFunctions.push_back(cf);
+        scopeGraph_.registerHiddenFriend(instKey, cf);
+    }
+
     // Recompute polymorphic layout and isAbstract after cloned methods are attached.
     if (instSd->isAbstract || instSd->isPolymorphic) {
         layoutPolymorphicClass(instSd);

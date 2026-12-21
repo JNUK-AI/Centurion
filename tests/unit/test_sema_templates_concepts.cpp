@@ -2,6 +2,7 @@
  * @file test_sema_templates_concepts.cpp
  * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.3 templates and concepts.
  * @verifies REQ-CPP23-13.7.7.3-01
+ * @verifies REQ-CPP23-6.5-02
  */
 
 #include "TestHarness.hpp"

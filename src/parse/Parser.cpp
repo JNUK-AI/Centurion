@@ -480,12 +480,21 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
     }
 
     if (check(TokenKind::KwEnum)) {
-        EnumDecl* ed = parseEnumDecl();
-        if (ed == nullptr) {
-            return false;
+        const bool isEnumDefOrOpaque = peekToken(1).kind == TokenKind::LBrace
+            || peekToken(1).kind == TokenKind::KwClass
+            || peekToken(1).kind == TokenKind::KwStruct
+            || (peekToken(1).kind == TokenKind::Identifier
+                && (peekToken(2).kind == TokenKind::LBrace
+                    || peekToken(2).kind == TokenKind::Colon
+                    || peekToken(2).kind == TokenKind::Semicolon));
+        if (isEnumDefOrOpaque) {
+            EnumDecl* ed = parseEnumDecl();
+            if (ed == nullptr) {
+                return false;
+            }
+            tu->enums.push_back(ed);
+            return true;
         }
-        tu->enums.push_back(ed);
-        return true;
     }
 
     uint64_t leadingAlign = 0;
@@ -3154,16 +3163,68 @@ bool Parser::parseType(Type& outType, Expr** outPlaceholderConstraint)
             outType.structName, { context_.types().internLegacyType(innerType) }, "", true);
     } else if (match(TokenKind::KwStruct) || match(TokenKind::KwClass)
         || match(TokenKind::KwUnion) || match(TokenKind::KwEnum)) {
+        // [ISO/IEC 14882:2024 §6.5.5 / §9.2.9.4] Qualified and template elaborated type specifiers.
         const TokenKind tagKind = tokens_[cursor_ - 1].kind;
-        if (!check(TokenKind::Identifier)) {
+        if (!check(TokenKind::Identifier) && !check(TokenKind::ColonColon)) {
             reportError(DiagnosticId::ExpectedType, current().location, current().lexeme);
             return false;
         }
+        std::vector<std::string> scopes;
+        std::vector<std::vector<Type>> scopeArgs;
+        std::vector<bool> scopeHasArgs;
+        std::string name;
+        std::vector<Type> tArgs;
+        bool hasArgs = false;
+        if (!parseQualifiedName(scopes, scopeArgs, name, tArgs, &hasArgs, &scopeHasArgs)) {
+            return false;
+        }
+        std::string full;
+        for (size_t i = 0; i < scopes.size(); ++i) {
+            if (i > 0) {
+                full.append("::");
+            }
+            full.append(scopes[i]);
+        }
         outType.base = (tagKind == TokenKind::KwEnum) ? BaseTypeKind::Enum : BaseTypeKind::Struct;
-        outType.structName = advance().lexeme;
-        qt = (tagKind == TokenKind::KwEnum)
-            ? context_.types().getEnumType(outType.structName)
-            : context_.types().getRecordType(outType.structName);
+        outType.elaboratedTag = (tagKind == TokenKind::KwEnum)
+            ? 3u
+            : ((tagKind == TokenKind::KwUnion) ? 2u : 1u);
+        if (!hasArgs && tArgs.empty() && !scopeArgs.empty()
+            && (!scopeArgs.back().empty() || (!scopeHasArgs.empty() && scopeHasArgs.back()))) {
+            outType.structName = full;
+            outType.templateArgs = std::move(scopeArgs.back());
+            outType.hasTemplateArgs = true;
+            outType.memberTypeName = name;
+        } else {
+            if (!full.empty()) {
+                full.append("::");
+            }
+            full.append(name);
+            if (scopes.empty()) {
+                for (auto it = localTypeScopes_.rbegin(); it != localTypeScopes_.rend(); ++it) {
+                    if (const auto lit = it->find(name); lit != it->end()) {
+                        full = lit->second;
+                        break;
+                    }
+                }
+            }
+            outType.structName = full;
+            outType.templateArgs = std::move(tArgs);
+            outType.hasTemplateArgs = hasArgs;
+        }
+        if (tagKind == TokenKind::KwEnum) {
+            qt = context_.types().getEnumType(outType.structName);
+        } else if (outType.hasTemplateArgs || !outType.templateArgs.empty() || !outType.memberTypeName.empty()) {
+            std::vector<QualType> qArgs;
+            qArgs.reserve(outType.templateArgs.size());
+            for (const Type& arg : outType.templateArgs) {
+                qArgs.push_back(context_.types().internLegacyType(arg));
+            }
+            qt = context_.types().getTemplateSpecType(
+                outType.structName, std::move(qArgs), outType.memberTypeName, outType.hasTemplateArgs);
+        } else {
+            qt = context_.types().getRecordType(outType.structName);
+        }
     } else {
         while (check(TokenKind::KwSigned) || check(TokenKind::KwUnsigned) || check(TokenKind::KwShort)
             || check(TokenKind::KwLong) || check(TokenKind::KwInt) || check(TokenKind::KwChar)
@@ -4211,13 +4272,22 @@ Stmt* Parser::parseStatement()
     }
 
     if (check(TokenKind::KwEnum)) {
-        EnumDecl* ed = parseEnumDecl();
-        if (ed == nullptr) {
-            return nullptr;
+        const bool isEnumDefOrOpaque = peekToken(1).kind == TokenKind::LBrace
+            || peekToken(1).kind == TokenKind::KwClass
+            || peekToken(1).kind == TokenKind::KwStruct
+            || (peekToken(1).kind == TokenKind::Identifier
+                && (peekToken(2).kind == TokenKind::LBrace
+                    || peekToken(2).kind == TokenKind::Colon
+                    || peekToken(2).kind == TokenKind::Semicolon));
+        if (isEnumDefOrOpaque) {
+            EnumDecl* ed = parseEnumDecl();
+            if (ed == nullptr) {
+                return nullptr;
+            }
+            auto* empty = context_.create<CompoundStmt>();
+            empty->location = ed->location;
+            return empty;
         }
-        auto* empty = context_.create<CompoundStmt>();
-        empty->location = ed->location;
-        return empty;
     }
 
     if (check(TokenKind::KwStruct) || check(TokenKind::KwClass) || check(TokenKind::KwUnion)) {
