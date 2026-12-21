@@ -914,6 +914,12 @@ bool Sema::analyze(TranslationUnit* tu)
     auto registerFunc = [&](FunctionDecl* fn) -> bool {
         fn->returnRichType = resolveType(fn->returnRichType, fn->scopeNamespaces);
         fn->returnType = fn->returnRichType.toTypeKind();
+        if (fn->isMemberMethod && fn->ownerStruct.ends_with("::promise_type")
+            && (fn->name == "operator new" || fn->name == "operator new[]"
+                || fn->name == "operator delete" || fn->name == "operator delete[]")) {
+            // [ISO/IEC 14882:2024 §11.4.11] Coroutine promise allocation hooks are implicitly static.
+            fn->isStatic = true;
+        }
         if (fn->qualifiedName.empty()) {
             fn->qualifiedName = fn->name;
         }
@@ -1035,6 +1041,40 @@ bool Sema::analyze(TranslationUnit* tu)
     };
 
     // 5. Register struct methods, hidden friends, and free functions.
+    // [ISO/IEC 14882:2024 §6.7.5.5/2] Predeclare global allocation and deallocation functions.
+    {
+        auto predeclareGlobalAlloc = [&](const char* name, const Type& retT, std::vector<Type> pTypes, bool isNoexcept) {
+            auto fn = std::make_unique<FunctionDecl>();
+            fn->name = name;
+            fn->qualifiedName = name;
+            fn->returnRichType = retT;
+            fn->returnType = retT.toTypeKind();
+            fn->isDeclarationOnly = true;
+            fn->isNoexcept = isNoexcept;
+            for (const Type& pt : pTypes) {
+                ParamDecl pd;
+                pd.richType = pt;
+                pd.type = pt.toTypeKind();
+                fn->params.push_back(std::move(pd));
+            }
+            FunctionDecl* raw = fn.get();
+            tu->synthesizedNodes.push_back(std::move(fn));
+            registerFunc(raw);
+        };
+        Type voidT { };
+        voidT.base = BaseTypeKind::Void;
+        Type voidPtrT { };
+        voidPtrT.base = BaseTypeKind::Void;
+        voidPtrT.pointerDepth = 1;
+        Type sizeT { };
+        sizeT.base = BaseTypeKind::UInt64;
+        predeclareGlobalAlloc("operator new", voidPtrT, { sizeT }, false);
+        predeclareGlobalAlloc("operator new[]", voidPtrT, { sizeT }, false);
+        predeclareGlobalAlloc("operator delete", voidT, { voidPtrT }, true);
+        predeclareGlobalAlloc("operator delete[]", voidT, { voidPtrT }, true);
+        predeclareGlobalAlloc("operator delete", voidT, { voidPtrT, sizeT }, true);
+        predeclareGlobalAlloc("operator delete[]", voidT, { voidPtrT, sizeT }, true);
+    }
     for (StructDecl* sd : tu->structs) {
         if (sd->isTemplateInstantiation || isDependentTemplateNestedStruct(sd)) {
             continue;
@@ -2524,7 +2564,7 @@ bool Sema::analyzeFunction(FunctionDecl* func)
     }
 
     const bool isExplicitObj = !func->params.empty() && func->params[0].isExplicitObject;
-    if (func->isMemberMethod && !func->ownerStruct.empty() && !isExplicitObj) {
+    if (func->isMemberMethod && !func->isStatic && !func->ownerStruct.empty() && !isExplicitObj) {
         Type thisPtr { };
         thisPtr.base = BaseTypeKind::Struct;
         thisPtr.structName = func->ownerStruct;
@@ -4259,11 +4299,25 @@ bool Sema::analyzeExpr(Expr* expr)
         if (ca->operand != nullptr && !analyzeExpr(ca->operand)) {
             return false;
         }
-        // [ISO/IEC 14882:2024 §7.6.2.4] Resolve awaiter via operator co_await if present, then await_resume().
+        // [ISO/IEC 14882:2024 §7.6.2.4] Apply promise_type::await_transform if present, then operator co_await and await_resume().
+        Type awaitableType = (ca->operand != nullptr) ? ca->operand->richType : Type::fromTypeKind(TypeKind::Void);
+        if (activeFuncDecl_ != nullptr && !activeFuncDecl_->promiseStructName.empty() && ca->operand != nullptr) {
+            const std::string atKey = activeFuncDecl_->promiseStructName + "::await_transform";
+            if (overloads_.contains(atKey)) {
+                bool atAmbig = false;
+                const FunctionSignature* atSig = resolveOverload(atKey, { ca->operand->richType }, false, ca->location, atAmbig);
+                if (atAmbig) {
+                    return false;
+                }
+                if (atSig != nullptr && atSig->decl != nullptr) {
+                    ca->awaitTransformDecl = atSig->decl;
+                    awaitableType = atSig->returnType;
+                }
+            }
+        }
         Type resultType = Type::fromTypeKind(TypeKind::Void);
-        if (ca->operand != nullptr && ca->operand->richType.base == BaseTypeKind::Struct
-            && !ca->operand->richType.isPointer()) {
-            std::string awaiterName = ca->operand->richType.structName;
+        if (awaitableType.base == BaseTypeKind::Struct && !awaitableType.isPointer()) {
+            std::string awaiterName = awaitableType.structName;
             auto ait = structs_.find(awaiterName);
             if (ait != structs_.end() && ait->second != nullptr) {
                 for (const FunctionDecl* m : ait->second->methods) {
@@ -7607,7 +7661,9 @@ bool Sema::analyzeExpr(Expr* expr)
             }
         }
 
-        if (!explicitTemplateCall && !matchedFree && !sawOverloadName && !activeNamespaces_.empty()) {
+        const bool isQualifiedCall = (dynamic_cast<const QualifiedRefExpr*>(call->calleeExpr) != nullptr)
+            || (lookupName.find("::") != std::string::npos);
+        if (!explicitTemplateCall && !isQualifiedCall && !matchedFree && !sawOverloadName && !activeNamespaces_.empty()) {
             for (size_t n = activeNamespaces_.size(); n > 0; --n) {
                 std::string prefix;
                 if (activeNamespaces_[n - 1].find("::") != std::string::npos) {

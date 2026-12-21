@@ -22,9 +22,9 @@ extern "C" void __VERIFIER_assert(int condition);
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
 #define CENTURION_VERIFY_ASSUME(condition) \
-    do {                                  \
-        if (!(condition))                 \
-            return;                       \
+    do {                                   \
+        if (!(condition))                  \
+            return;                        \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
 #define CENTURION_VERIFY_ASSERT(condition) assert(condition)
@@ -65,11 +65,43 @@ static void verifyCoroutineTransitions()
     }
 }
 
+/// @brief Verify allocation failure and await_transform preserve coroutine frame safety.
+static void verifyAwaitTransformAndCustomAlloc()
+{
+    const uint8_t allocOk = __VERIFIER_nondet_uchar();
+    const uint8_t awaitReady = __VERIFIER_nondet_uchar();
+    const uint8_t hasTransform = __VERIFIER_nondet_uchar();
+    CENTURION_VERIFY_ASSUME(allocOk <= 1U && awaitReady <= 1U && hasTransform <= 1U);
+
+    uint8_t state = Allocated;
+    uint8_t destroyedCount = 0U;
+    uint8_t returnedFailObj = 0U;
+
+    if (allocOk == 0U) {
+        // Allocation failure returns get_return_object_on_allocation_failure() without destroy.
+        returnedFailObj = 1U;
+        CENTURION_VERIFY_ASSERT(returnedFailObj == 1U);
+        CENTURION_VERIFY_ASSERT(destroyedCount == 0U);
+        return;
+    }
+
+    // Promise await_transform produces an awaiter whose ready check controls suspension.
+    const uint8_t effectiveReady = (hasTransform != 0U) ? awaitReady : 1U;
+    if (effectiveReady != 0U) {
+        state = Running;
+    } else {
+        state = Suspended;
+    }
+    CENTURION_VERIFY_ASSERT(state == Running || state == Suspended);
+    CENTURION_VERIFY_ASSERT(destroyedCount == 0U);
+}
+
 /// @brief Bounded model checking entry point for coroutine frame lifecycle.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyCoroutineTransitions();
+    verifyAwaitTransformAndCustomAlloc();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

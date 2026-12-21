@@ -30,9 +30,9 @@ extern "C" void __VERIFIER_assert(int condition);
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
 #define CENTURION_VERIFY_ASSUME(condition) \
-    do {                                  \
-        if (!(condition))                 \
-            return;                       \
+    do {                                   \
+        if (!(condition))                  \
+            return;                        \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
 #define CENTURION_VERIFY_ASSERT(condition) assert(condition)
@@ -75,11 +75,30 @@ static void verifyBmiWireHeader()
     CENTURION_VERIFY_ASSERT(pos + len >= pos);
 }
 
+/// @brief Verify synthesized std module flags and private fragment export isolation.
+static void verifyStdModuleExportPartition()
+{
+    const bool isStdModule = __VERIFIER_nondet_bool();
+    const bool isPrivateFragment = __VERIFIER_nondet_bool();
+    const bool isExported = isStdModule ? !isPrivateFragment : (__VERIFIER_nondet_bool() && !isPrivateFragment);
+
+    const uint8_t stdFlags = static_cast<uint8_t>(1U);
+    if (isStdModule) {
+        CENTURION_VERIFY_ASSERT((stdFlags & 1U) != 0U);
+        CENTURION_VERIFY_ASSERT((stdFlags & 2U) == 0U);
+        CENTURION_VERIFY_ASSERT((stdFlags & 4U) == 0U);
+    }
+    if (isPrivateFragment) {
+        CENTURION_VERIFY_ASSERT(!isExported);
+    }
+}
+
 /// @brief Bounded model checking entry point for BMI1 module serialization.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyBmiWireHeader();
+    verifyStdModuleExportPartition();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

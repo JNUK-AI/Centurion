@@ -2,6 +2,8 @@
  * @file test_stage4_coroutines_modules.cpp
  * @brief TDD unit and runtime tests for Stage 4 Milestone 4.3 coroutines and BMI1 modules.
  * @verifies REQ-CPP23-9.5.4-01
+ * @verifies REQ-CPP23-9.5.4-02
+ * @verifies REQ-CPP23-10-02
  */
 
 #include "TestHarness.hpp"
@@ -500,6 +502,120 @@ int main()
         const compiler::CompileResult appRes = compiler::CompilerDriver::compileSource(mainSrc, appOpts);
         COMPILER_EXPECT_TRUE(appRes.success);
         COMPILER_EXPECT_EQ(runElf(appRes.elfBytes, "mod_odr_iso"), 42);
+    }
+
+    // 10. [REQ-CPP23-9.5.4-02] await_transform and promise_type operator new / delete hooks.
+    {
+        const std::string atSrc = R"cpp(
+            #include <coroutine>
+
+            struct TransformTask {
+                struct promise_type {
+                    int val = 0;
+                    TransformTask get_return_object() {
+                        return TransformTask { std::coroutine_handle<promise_type>::from_promise(*this) };
+                    }
+                    std::suspend_never initial_suspend() { return {}; }
+                    std::suspend_always final_suspend() noexcept { return {}; }
+                    void return_value(int v) { val = v; }
+                    void unhandled_exception() {}
+                    struct DoubleAwaiter {
+                        int v;
+                        bool await_ready() noexcept { return true; }
+                        void await_suspend(std::coroutine_handle<void>) noexcept {}
+                        int await_resume() noexcept { return v * 2; }
+                    };
+                    DoubleAwaiter await_transform(int x) { return DoubleAwaiter { x }; }
+                };
+                std::coroutine_handle<promise_type> h;
+                ~TransformTask() { if (h) h.destroy(); }
+            };
+
+            TransformTask compute_at() {
+                int a = co_await 21;
+                co_return a;
+            }
+
+            int main() {
+                TransformTask t = compute_at();
+                return t.h.promise().val;
+            }
+        )cpp";
+        const compiler::CompileResult atRes = compileHosted(atSrc, compiler::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(atRes.success);
+        COMPILER_EXPECT_EQ(runElf(atRes.elfBytes, "coro_await_transform"), 42);
+
+        const std::string allocSrc = R"cpp(
+            #include <coroutine>
+
+            int g_custom_new = 0;
+            int g_custom_del = 0;
+
+            struct AllocTask {
+                struct promise_type {
+                    int val = 0;
+                    void* operator new(unsigned long sz) {
+                        g_custom_new = g_custom_new + 1;
+                        return ::operator new(sz);
+                    }
+                    void operator delete(void* p) noexcept {
+                        g_custom_del = g_custom_del + 1;
+                        ::operator delete(p);
+                    }
+                    AllocTask get_return_object() {
+                        return AllocTask { std::coroutine_handle<promise_type>::from_promise(*this) };
+                    }
+                    std::suspend_never initial_suspend() { return {}; }
+                    std::suspend_always final_suspend() noexcept { return {}; }
+                    void return_value(int v) { val = v; }
+                    void unhandled_exception() {}
+                };
+                std::coroutine_handle<promise_type> h;
+            };
+
+            AllocTask run_alloc() { co_return 17; }
+
+            int main() {
+                AllocTask t = run_alloc();
+                int v = t.h.promise().val;
+                t.h.destroy();
+                if (g_custom_new != 1 || g_custom_del != 1) {
+                    return 1;
+                }
+                return v;
+            }
+        )cpp";
+        const compiler::CompileResult alRes = compileHosted(allocSrc, compiler::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(alRes.success);
+        COMPILER_EXPECT_EQ(runElf(alRes.elfBytes, "coro_promise_alloc"), 17);
+    }
+
+    // 11. [REQ-CPP23-10-02] Sovereign C++23 import std and import std.compat modules.
+    {
+        const std::string stdSrc = R"cpp(
+            import std;
+            static_assert(std::is_same_v<int, int>);
+            int main() {
+                std::array<int, 3> a;
+                a[0] = 10;
+                a[1] = 15;
+                a[2] = 17;
+                return a[0] + a[1] + a[2];
+            }
+        )cpp";
+        const compiler::CompileResult stdRes = compileHosted(stdSrc, compiler::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(stdRes.success);
+        COMPILER_EXPECT_EQ(runElf(stdRes.elfBytes, "mod_import_std"), 42);
+
+        const std::string compatSrc = R"cpp(
+            import std.compat;
+            int main() {
+                return static_cast<int>(::strlen("centurion"));
+            }
+        )cpp";
+        const compiler::CompileResult compatRes = compileHosted(compatSrc, compiler::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(compatRes.success);
+        COMPILER_EXPECT_EQ(runElf(compatRes.elfBytes, "mod_import_std_compat"), 9);
     }
 
     return 0;

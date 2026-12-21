@@ -213,6 +213,7 @@ struct QualifiedRefExpr : Expr {
     std::string name; ///< Final identifier name.
     std::vector<Type> templateArgs; ///< Optional template arguments on final identifier.
     bool hasTemplateArgs { false }; ///< True when terminal name has explicit template angle brackets.
+    bool isGlobalQualified { false }; ///< True when identifier has leading global scope qualifier ::.
     std::string resolvedQualifiedName; ///< Resolved canonical symbol or constant name.
     bool isConceptId { false }; ///< True when expression evaluates a concept specialization.
     bool conceptValue { false }; ///< Evaluated boolean result of a concept-id expression.
@@ -527,6 +528,7 @@ struct CoYieldExpr : Expr {
  */
 struct CoAwaitExpr : Expr {
     Expr* operand { nullptr }; ///< Awaitable operand expression.
+    FunctionDecl* awaitTransformDecl { nullptr }; ///< Optional promise_type::await_transform overload.
 };
 
 /**

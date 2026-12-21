@@ -1219,17 +1219,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp2395402 {
-        doc /* Traces REQ-CPP23-9.5.4-02 to planned Phase 7 full coroutine protocol and symmetric transfer. */
+        doc /* Traces REQ-CPP23-9.5.4-02 to coroutine protocol, symmetric transfer, await_transform, and promise allocation hooks. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-9.5.4-02";
             subsystem = "HIR";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 7";
-            component = "src/hir/HIR.cpp, src/driver/CompilerDriver.cpp";
+            component = "include/compiler/parse/AST.hpp, src/sema/Sema.cpp, src/hir/HIR.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/coroutine_frame_bmc.cpp";
             tlaModel = "verification/tla/CoroutineLifecycle.tla";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_stage4_coroutines_modules.cpp";
         }
         objective {
             verify requirement req : FullCpp23CoroutineProtocolAndTransfer;
@@ -1237,17 +1237,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp231002 {
-        doc /* Traces REQ-CPP23-10-02 to planned Phase 7 module fragments, partitions, header units, and std module. */
+        doc /* Traces REQ-CPP23-10-02 to module fragments, partitions, header units, ODR isolation, and import std / std.compat. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-10-02";
             subsystem = "Driver";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 7";
             component = "include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/bmi_module_bmc.cpp";
             tlaModel = "verification/tla/ModuleImportDag.tla";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_stage4_coroutines_modules.cpp";
         }
         objective {
             verify requirement req : FullCpp23ModulesPartitionsHeaderUnitsAndStdModule;

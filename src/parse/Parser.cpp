@@ -6877,6 +6877,7 @@ Expr* Parser::parsePrimary()
 
     if (check(TokenKind::Identifier) || (check(TokenKind::ColonColon) && peekToken(1).kind == TokenKind::Identifier)) {
         const SourceLocation loc = current().location;
+        const bool isGlobalQualified = check(TokenKind::ColonColon);
         std::vector<std::string> scopes;
         std::vector<std::vector<Type>> scopeArgs;
         std::vector<bool> scopeHasArgs;
@@ -6950,7 +6951,7 @@ Expr* Parser::parsePrimary()
             return init;
         }
 
-        if (scopes.empty() && tArgs.empty() && !hasArgs) {
+        if (!isGlobalQualified && scopes.empty() && tArgs.empty() && !hasArgs) {
             auto* ref = context_.create<DeclRefExpr>();
             ref->location = loc;
             ref->name = (fullName != name) ? std::move(fullName) : std::move(name);
@@ -6965,6 +6966,7 @@ Expr* Parser::parsePrimary()
         qref->name = std::move(name);
         qref->templateArgs = std::move(tArgs);
         qref->hasTemplateArgs = hasArgs;
+        qref->isGlobalQualified = isGlobalQualified;
         return qref;
     }
 

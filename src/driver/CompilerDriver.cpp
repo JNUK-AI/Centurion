@@ -312,6 +312,64 @@ namespace {
                 return ModuleInterface::deserialize(ss.str(), outModule);
             }
         }
+        if (moduleName == "std" || moduleName == "std.compat") {
+            // [ISO/IEC 14882:2024 §16.4.2.3] Synthesize sovereign std / std.compat module interface from stdlib headers.
+            std::ostringstream synth;
+            const char* stdHeaders[] = {
+                "version", "cstddef", "cstdint", "climits", "cfloat", "limits",
+                "type_traits", "concepts", "compare", "utility", "tuple", "array",
+                "span", "string_view", "string", "vector", "memory", "optional",
+                "variant", "expected", "functional", "iterator", "algorithm",
+                "numeric", "bit", "exception", "new", "typeinfo",
+                "source_location", "coroutine", "cstring", "cmath", "cstdlib", "cstdio"
+            };
+            for (const char* hdr : stdHeaders) {
+                synth << "#include <" << hdr << ">\n";
+            }
+            if (moduleName == "std.compat") {
+                const char* cHeaders[] = {
+                    "stddef.h", "stdint.h", "limits.h", "float.h"
+                };
+                for (const char* hdr : cHeaders) {
+                    synth << "#include <" << hdr << ">\n";
+                }
+            }
+            DiagnosticsEngine ppDiag;
+            Preprocessor pp(ppDiag, options.mode == TargetMode::FreestandingKernel);
+            if (options.noExceptions) {
+                pp.undefineMacro("__cpp_exceptions");
+            } else {
+                pp.defineMacro("__cpp_exceptions", "199711L");
+            }
+            if (options.noRtti) {
+                pp.undefineMacro("__cpp_rtti");
+            } else {
+                pp.defineMacro("__cpp_rtti", "199711L");
+            }
+            pp.defineMacro("__CENTURION__", "1");
+            pp.defineMacro("__ATOMIC_RELAXED", "0");
+            pp.defineMacro("__ATOMIC_CONSUME", "1");
+            pp.defineMacro("__ATOMIC_ACQUIRE", "2");
+            pp.defineMacro("__ATOMIC_RELEASE", "3");
+            pp.defineMacro("__ATOMIC_ACQ_REL", "4");
+            pp.defineMacro("__ATOMIC_SEQ_CST", "5");
+            for (const std::string& inc : options.includeDirs) {
+                pp.addIncludeDir(inc);
+            }
+            for (const std::string& sysInc : options.systemIncludeDirs) {
+                pp.addSystemIncludeDir(sysInc);
+            }
+            for (const auto& [k, v] : options.defines) {
+                pp.defineMacro(k, v);
+            }
+            const std::string expanded = pp.preprocess("<" + moduleName + ">", synth.str());
+            if (!ppDiag.hasErrors() && !expanded.empty()) {
+                outModule.moduleName = moduleName;
+                outModule.isInterface = true;
+                outModule.exportedSource = expanded;
+                return true;
+            }
+        }
         return false;
     }
 
@@ -772,7 +830,9 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
                     }
                 }
                 std::vector<std::string> nestedImports;
-                const std::string modBody = stripModuleSyntaxForImport(bmi.exportedSource, nestedImports);
+                const std::string modBody = (modName == "std" || modName == "std.compat")
+                    ? bmi.exportedSource
+                    : stripModuleSyntaxForImport(bmi.exportedSource, nestedImports);
                 for (const std::string& nested : nestedImports) {
                     if (!self(self, nested, false)) {
                         return false;
