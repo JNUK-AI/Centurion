@@ -157,7 +157,7 @@ Centurion/
 ├── README.md                       # Project overview, standards & quick-start guide
 ├── AGENTS.md                       # Operating rules for Neon High & Hydrogen High
 ├── ARCHITECTURE.md                 # Sovereign Option C blueprint & UML seeds
-├── PLAN.md                         # SysML v2 formal verification roadmap (Phases 0–5)
+├── PLAN.md                         # SysML v2 formal verification roadmap (Phases 0–10)
 ├── vanguard.toml                   # Declarative SysML, ABI, DAG, STE100, and sanitizer config
 ├── Doxyfile                        # Strict Doxygen config (WARN_AS_ERROR, UML_LOOK, @satisfies/@verifies)
 ├── .clang-format                   # WebKit style configuration
@@ -200,4 +200,4 @@ Centurion/
 3. **Phase 2 — Full Core C++23 Front-End & Itanium ABI:** Deliver two-phase template lookup, C++20/23 concepts subsumption, `deducing this`, `if consteval`, full `constexpr` evaluation, and Itanium vtables/RTTI/unwinding.
 4. **Phase 3 — SSA Optimizer, Modules, and Hosted Self-Hosting:** Deliver full SSA optimization passes, C++20/23 modules and coroutines, sovereign hosted C++23 standard library, and `victorios` userspace compilation.
 5. **Phase 4–5 — Formal Verification Closure & Full `victorios` Validation:** Close all `49` `SysML` v2 requirements (`45` verified, `4` audited TCB, `0` planned), compile all `43/43` `../victorios` C++23 translation units (`22/22` linked targets), and pass `test_boot.py`, `test_smp_boot.py`, and `test_xcu_utilities.py` (`89` XCU utilities) in live QEMU.
-6. **Phase 6–10 — Full ISO/IEC 14882:2024 Compliance:** Close the `31` remaining planned C++23 core language, standard library (Clauses 4–33 & Annex D), external conformance suite, and self-hosting requirements tracked in [PLAN.md](PLAN.md) (`53` verified, `4` audited TCB, `31` planned across `88` total `SysML` v2 requirements; **Phase 6 complete: `8/8` verified**).
+6. **Phase 6–10 — Full ISO/IEC 14882:2024 Compliance:** Close the `20` remaining planned C++23 standard library (Clauses 16–33 & Annex D), memory model, external conformance suite, and self-hosting requirements tracked in [PLAN.md](PLAN.md) (`64` verified, `4` audited TCB, `20` planned across `88` total `SysML` v2 requirements; **Phases 6–7 complete: `8/8` Phase 6 and `11/11` Phase 7 verified**).

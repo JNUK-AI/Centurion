@@ -2,9 +2,9 @@
 
 **Centurion** (`cc23`) is a sovereign, clean-room **C++23** (`ISO/IEC 14882:2024`) compiler targeting the **x86-64** architecture (`x86_64-unknown-victorios`), developed in a **`linux-amd64`** host environment for the clean-sheet operating system in `../victorios`.
 
-**Current Status:** Phases 0–6 Complete — `SysML` v2 Formal Verification Baseline, **VictoriOS** Boot, & ISO C++23 Phase 6 Verified (`88` total requirements: `53` verified, `4` audited TCB, `31` planned across Phases 7–10 for full ISO C++23 compliance; `20` `.sysml` files, `20` refined enums / `279` enum values + `11` LP64 constants, `121/121` implementation files traced with `0` orphans, `601` Doxygen symbols traced across all `9` compiler core modules, `9` Z3 SMT proofs, `6` TLA+ specs, `36` ESBMC harnesses + vacuity probes, host `ASan`/`UBSan` + bounded `libFuzzer` smoke gates, and `43/43` VictoriOS C++23 TUs compiled & verified in QEMU). See [PLAN.md](PLAN.md).
+**Current Status:** Phases 0–7 Complete — `SysML` v2 Formal Verification Baseline, **VictoriOS** Boot, & ISO C++23 Phases 6–7 Verified (`88` total requirements: `64` verified, `4` audited TCB, `20` planned across Phases 8–10 for full ISO C++23 compliance; `20` `.sysml` files, `20` refined enums / `279` enum values + `11` LP64 constants, `121/121` implementation files traced with `0` orphans, `604` Doxygen symbols traced across all `9` compiler core modules, `9` Z3 SMT proofs, `6` TLA+ specs, `36` ESBMC harnesses + vacuity probes, host `ASan`/`UBSan` + bounded `libFuzzer` smoke gates, and `43/43` VictoriOS C++23 TUs compiled & verified in QEMU). See [PLAN.md](PLAN.md).
 
-*Remaining Roadmap:* Phases 0–6 (VictoriOS bring-up, formal verification baseline, and all `8/8` Phase 6 compliance/lex/parse/lookup/declarator requirements) are complete. Phases 7–10 (`31` planned requirements) track remaining core semantics, stdlib, memory model, and external conformance suites in [PLAN.md](PLAN.md).
+*Remaining Roadmap:* Phases 0–7 (VictoriOS bring-up, formal verification baseline, all `8/8` Phase 6 requirements, and all `11/11` Phase 7 core language, template, coroutine, module, and EH requirements) are complete. Phases 8–10 (`20` planned requirements) track remaining stdlib, memory model, and external conformance suites in [PLAN.md](PLAN.md).
 
 ---
 
@@ -62,11 +62,11 @@ Run all 11 engineering gates (WebKit style, DAG check, Clang + GCC C++23 builds,
 bash tools/check_gates.sh
 ```
 
-Latest verified gate metrics (Phase 5 Baseline + Phase 6 Progress, Sovereign `stdlib/`, & VictoriOS Bring-Up Passing):
+Latest verified gate metrics (Phase 7 Complete, Sovereign `stdlib/`, & VictoriOS Bring-Up Passing):
 * **Sovereign Standard Library:** `49` freestanding/hosted C++23 headers + `11` Annex D C headers (`assert.h`, `errno.h`, `float.h`, `limits.h`, `math.h`, `stdarg.h`, `stddef.h`, `stdint.h`, `stdio.h`, `stdlib.h`, `string.h`) in [stdlib/](stdlib/) (`algorithm`, `any`, `array`, `bit`, `bitset`, `cassert`, `cerrno`, `cfloat`, `climits`, `cmath`, `compare`, `concepts`, `coroutine`, `cstdarg`, `cstddef`, `cstdint`, `cstdio`, `cstdlib`, `cstring`, `exception`, `expected`, `functional`, `initializer_list`, `iterator`, `limits`, `mdspan`, `memory`, `memory_resource`, `new`, `numeric`, `optional`, `ranges`, `scoped_allocator`, `source_location`, `span`, `stacktrace`, `stdexcept`, `stdfloat`, `string`, `string_view`, `system_error`, `tuple`, `typeindex`, `typeinfo`, `type_traits`, `utility`, `variant`, `vector`, `version`)
-* **Doxygen Coverage:** `2,510 / 2,510` entities (`100.00%`, `WARN_AS_ERROR=YES`, `513` UML SVGs across `53` compiler files)
-* **ASD-STE100 Linter:** `0` violations across `3,734` descriptions and `33` diagnostics
-* **Test Coverage (GCC `gcov`):** `77.37%` lines (`33,017/42,672`), `94.58%` functions (`943/997`), `63.40%` logical branches (`25,297/39,902`)
+* **Doxygen Coverage:** `2,534 / 2,534` entities (`100.00%`, `WARN_AS_ERROR=YES`, `515` UML SVGs across `53` compiler files)
+* **ASD-STE100 Linter:** `0` violations across `3,766` descriptions and `33` diagnostics
+* **Test Coverage (GCC `gcov`):** `78.02%` lines (`34,619/44,371`), `95.55%` functions (`967/1,012`), `64.13%` logical branches (`26,531/41,369`)
 * **CTest Suite:** `47 / 47` passed on both Clang and GCC (`unit.*` including `unit.victorios_regressions`, `clauses.iso14882_2024`, `differential.clang_gcc_oracle` across `-O0`/`-O2` and `ET_REL` cross-links, `freestanding.victorios_kernel_smoke`, `conformance.runner_unit`, and `formal.sysml_verify`)
 * **VictoriOS End-to-End Verification:** `43/43` C++23 TUs compiled (`72/72` ELF64 `.o` files + `EfiMain.cpp` compile-check; `0` undefined builtins, `0` invalid instructions, `0` kernel red-zone violations, `0` `R_X86_64_32` kernel relocations), `22/22` linked targets (`kernel.elf`, Ring-3 servers, `libc.a`/`libm.a`/`libc.so`, `ld-victorios.so`, `xcu.elf`, dynamic & `dlfcn` apps, `ramdisk.tar`, `victorios-esp.img`), and `3/3` live QEMU suites (`test_boot.py`, `test_smp_boot.py`, `test_xcu_utilities.py` across all `89` sovereign XCU utilities)
 * **Open-Source C++23 Conformance Baseline:** `564 / 5,685` (`9.92%`, `243/4642` positive, `321/1043` strict negative, `0` crashes, `0` timeouts)
