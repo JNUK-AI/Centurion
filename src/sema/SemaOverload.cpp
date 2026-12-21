@@ -1083,6 +1083,13 @@ bool Sema::applyDefaultArgsAndConversions(CallExpr* call, const OverloadCandidat
             break;
         }
         Expr* clonedDef = cloneDefaultArgExpr(decl->params[pIdx].defaultValue);
+        if (auto* defCall = dynamic_cast<CallExpr*>(clonedDef)) {
+            if (defCall->callee == "__builtin_FILE" || defCall->callee == "__builtin_LINE"
+                || defCall->callee == "__builtin_FUNCTION" || defCall->callee == "__builtin_COLUMN") {
+                // [ISO/IEC 14882:2024 §22.14.1] Default source-location intrinsics capture caller location.
+                defCall->location = call->location;
+            }
+        }
         const auto savedDefNs = activeNamespaces_;
         if (!decl->scopeNamespaces.empty()) {
             activeNamespaces_ = decl->scopeNamespaces;

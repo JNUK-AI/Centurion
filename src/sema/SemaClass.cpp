@@ -247,10 +247,25 @@ bool Sema::isDerivedFrom(const std::string& derivedStruct, const std::string& ba
     return false;
 }
 
-bool Sema::evaluateTypeTrait(TypeTraitKind kind, const Type& lhs, const Type& rhs)
+bool Sema::evaluateTypeTrait(
+    TypeTraitKind kind,
+    const Type& lhs,
+    const Type& rhs,
+    const std::vector<Type>& extraArgs)
 {
     auto isScalarLike = [](const Type& t) -> bool {
         return t.isPointer() || (!t.isReference && (t.isArithmetic() || t.base == BaseTypeKind::Enum || t.base == BaseTypeKind::NullPtr));
+    };
+    auto stripCvRef = [](Type t) -> Type {
+        t.isConst = false;
+        t.isVolatile = false;
+        t.isReference = false;
+        t.isRvalueRef = false;
+        if (!t.isPointer()) {
+            t.isPointeeConst = false;
+            t.isPointeeVolatile = false;
+        }
+        return t;
     };
     auto findRecord = [&](const Type& t) -> StructDecl* {
         if (t.isPointer() || t.isReference || t.base != BaseTypeKind::Struct || t.structName.empty()) {
@@ -271,6 +286,92 @@ bool Sema::evaluateTypeTrait(TypeTraitKind kind, const Type& lhs, const Type& rh
         }
         const auto it = enums_.find(t.structName);
         return (it != enums_.end()) ? it->second : nullptr;
+    };
+    auto isTriviallyDestructible = [&](auto&& self, const Type& t) -> bool {
+        if (t.isReference) {
+            return true;
+        }
+        if (t.base == BaseTypeKind::Void && !t.isPointer()) {
+            return false;
+        }
+        if (t.base == BaseTypeKind::Function && !t.isPointer()) {
+            return false;
+        }
+        if (t.isArray() && !t.isPointer()) {
+            Type elem = t;
+            elem.arrayLength = 0;
+            return self(self, elem);
+        }
+        if (isScalarLike(t)) {
+            return true;
+        }
+        const StructDecl* sd = findRecord(t);
+        if (sd == nullptr || sd->isForwardDecl) {
+            return false;
+        }
+        return !sd->isPolymorphic
+            && (sd->destructor == nullptr || (sd->destructor->isDefaulted && !sd->destructor->isDeleted))
+            && sd->isPodForLayout;
+    };
+    auto hasUniqueRepr = [&](auto&& self, const Type& t) -> bool {
+        if (t.isReference || t.isArray()) {
+            if (t.isReference) {
+                return false;
+            }
+            Type elem = t;
+            elem.arrayLength = 0;
+            return self(self, elem);
+        }
+        if (t.isPointer()) {
+            return true;
+        }
+        if (t.isIntegral() || t.base == BaseTypeKind::Enum) {
+            return true;
+        }
+        if (t.isFloatingPoint() || t.base == BaseTypeKind::Void || t.base == BaseTypeKind::Function) {
+            return false;
+        }
+        const StructDecl* sd = findRecord(t);
+        if (sd == nullptr || sd->isForwardDecl || sd->isPolymorphic || sd->isEmpty
+            || !sd->isPodForLayout || sd->sizeBytes == 0) {
+            return false;
+        }
+        uint64_t fieldSum = 0;
+        for (const StructField& f : sd->fields) {
+            if (!self(self, f.type)) {
+                return false;
+            }
+            fieldSum += typeSizeAndAlign(f.type).first;
+        }
+        return fieldSum == sd->sizeBytes;
+    };
+    auto isLayoutCompat = [&](auto&& self, const Type& a, const Type& b) -> bool {
+        const Type sa = stripCvRef(a);
+        const Type sb = stripCvRef(b);
+        if (sa == sb) {
+            return true;
+        }
+        if (sa.base == BaseTypeKind::Enum && sb.base == BaseTypeKind::Enum
+            && !sa.isPointer() && !sb.isPointer()) {
+            return sa.enumUnderlyingBase == sb.enumUnderlyingBase;
+        }
+        const StructDecl* sdA = findRecord(sa);
+        const StructDecl* sdB = findRecord(sb);
+        if (sdA == nullptr || sdB == nullptr || sdA->isForwardDecl || sdB->isForwardDecl) {
+            return false;
+        }
+        if (sdA->isPolymorphic || sdB->isPolymorphic || !sdA->virtualBases.empty() || !sdB->virtualBases.empty()) {
+            return false;
+        }
+        if (sdA->fields.size() != sdB->fields.size()) {
+            return false;
+        }
+        for (size_t i = 0; i < sdA->fields.size(); ++i) {
+            if (!self(self, sdA->fields[i].type, sdB->fields[i].type)) {
+                return false;
+            }
+        }
+        return true;
     };
 
     switch (kind) {
@@ -346,6 +447,141 @@ bool Sema::evaluateTypeTrait(TypeTraitKind kind, const Type& lhs, const Type& rh
         }
         return baseSd->qualifiedName == derSd->qualifiedName || isDerivedFrom(derSd->qualifiedName, baseSd->qualifiedName);
     }
+    case TypeTraitKind::IsTriviallyDestructible:
+        return isTriviallyDestructible(isTriviallyDestructible, lhs);
+    case TypeTraitKind::IsTriviallyConstructible: {
+        if ((lhs.base == BaseTypeKind::Void || lhs.base == BaseTypeKind::Function) && !lhs.isPointer()) {
+            return false;
+        }
+        if (extraArgs.empty()) {
+            if (lhs.isReference) {
+                return false;
+            }
+            if (lhs.isArray() && !lhs.isPointer()) {
+                Type elem = lhs;
+                elem.arrayLength = 0;
+                return evaluateTypeTrait(TypeTraitKind::IsTriviallyConstructible, elem, { }, { });
+            }
+            if (isScalarLike(lhs)) {
+                return true;
+            }
+            const StructDecl* sd = findRecord(lhs);
+            return sd != nullptr && sd->isPodForLayout && !sd->isPolymorphic
+                && !sd->hasUserDeclaredCtor && !sd->defaultCtorDeleted;
+        }
+        if (extraArgs.size() == 1) {
+            const Type rawArg = extraArgs[0];
+            const Type arg = stripCvRef(rawArg);
+            const Type target = stripCvRef(lhs);
+            if (lhs.isReference) {
+                if (arg == target) {
+                    return true;
+                }
+                if (target.isArithmetic() && arg.isArithmetic() && (lhs.isPointeeConst || lhs.isRvalueRef)) {
+                    return true;
+                }
+                return false;
+            }
+            if (isScalarLike(target)) {
+                if (target.isPointer() && arg.isPointer()) {
+                    return true;
+                }
+                if (target.isArithmetic() && (arg.isArithmetic() || arg.base == BaseTypeKind::Enum)) {
+                    return true;
+                }
+                if (target.base == BaseTypeKind::Enum && arg == target) {
+                    return true;
+                }
+                return false;
+            }
+            const StructDecl* sd = findRecord(target);
+            if (sd != nullptr && arg.base == BaseTypeKind::Struct && arg.structName == sd->qualifiedName && !arg.isPointer()) {
+                const bool isMove = rawArg.isRvalueRef || (!rawArg.isReference);
+                return sd->isPodForLayout && !sd->isPolymorphic
+                    && (isMove ? !sd->moveCtorDeleted : !sd->copyCtorDeleted);
+            }
+        }
+        return false;
+    }
+    case TypeTraitKind::IsTriviallyAssignable: {
+        if (!lhs.isReference || lhs.isRvalueRef || lhs.isPointeeConst) {
+            return false;
+        }
+        const Type target = stripCvRef(lhs);
+        const Type src = stripCvRef(rhs);
+        if (isScalarLike(target)) {
+            if (target.isPointer() && src.isPointer()) {
+                return true;
+            }
+            if (target.isArithmetic() && (src.isArithmetic() || src.base == BaseTypeKind::Enum)) {
+                return true;
+            }
+            return target == src;
+        }
+        const StructDecl* sd = findRecord(target);
+        return sd != nullptr && src.base == BaseTypeKind::Struct && src.structName == sd->qualifiedName
+            && !src.isPointer() && sd->isPodForLayout && !sd->isPolymorphic && !sd->copyAssignDeleted;
+    }
+    case TypeTraitKind::HasUniqueObjectRepresentations:
+        return hasUniqueRepr(hasUniqueRepr, lhs);
+    case TypeTraitKind::IsLayoutCompatible:
+        return isLayoutCompat(isLayoutCompat, lhs, rhs);
+    case TypeTraitKind::IsPointerInterconvertibleBaseOf: {
+        const StructDecl* baseSd = findRecord(lhs);
+        const StructDecl* derSd = findRecord(rhs);
+        if (baseSd == nullptr || derSd == nullptr || baseSd->isUnion || derSd->isUnion) {
+            return false;
+        }
+        if (baseSd->isPolymorphic || derSd->isPolymorphic || !baseSd->virtualBases.empty() || !derSd->virtualBases.empty()) {
+            return false;
+        }
+        uint64_t off = 0;
+        bool ambig = false;
+        AccessSpecifier acc = AccessSpecifier::Public;
+        return findBaseSubobjectOffset(derSd->qualifiedName, baseSd->qualifiedName, off, ambig, acc)
+            && !ambig && off == 0;
+    }
+    case TypeTraitKind::IsImplicitLifetime: {
+        if (lhs.isReference || (lhs.base == BaseTypeKind::Void && !lhs.isPointer())
+            || (lhs.base == BaseTypeKind::Function && !lhs.isPointer())) {
+            return false;
+        }
+        if (lhs.isArray() || isScalarLike(lhs)) {
+            return true;
+        }
+        const StructDecl* sd = findRecord(lhs);
+        if (sd == nullptr || sd->isForwardDecl) {
+            return false;
+        }
+        const bool trivialDtor = (sd->destructor == nullptr || (sd->destructor->isDefaulted && !sd->destructor->isDeleted));
+        return trivialDtor && !sd->isPolymorphic && !sd->hasUserDeclaredCtor
+            && (sd->bases.empty() || sd->isPodForLayout);
+    }
+    case TypeTraitKind::ReferenceConstructsFromTemporary:
+    case TypeTraitKind::ReferenceConvertsFromTemporary: {
+        if (!lhs.isReference || (!lhs.isPointeeConst && !lhs.isRvalueRef)) {
+            return false;
+        }
+        const Type target = stripCvRef(lhs);
+        const Type src = stripCvRef(rhs);
+        if (target == src) {
+            return false;
+        }
+        if (target.base == BaseTypeKind::Struct && src.base == BaseTypeKind::Struct
+            && !target.isPointer() && !src.isPointer()
+            && isDerivedFrom(src.structName, target.structName)) {
+            return false;
+        }
+        if (target.isArithmetic() && (src.isArithmetic() || src.base == BaseTypeKind::Enum)) {
+            return true;
+        }
+        if (target.isPointer() && (src.isPointer() || src.base == BaseTypeKind::NullPtr)) {
+            return true;
+        }
+        return false;
+    }
+    case TypeTraitKind::IsFunction:
+        return lhs.base == BaseTypeKind::Function && !lhs.isPointer() && !lhs.isReference && !lhs.isArray();
     }
     return false;
 }

@@ -1155,7 +1155,16 @@ int64_t Preprocessor::evalBuiltinProbe(std::string_view builtinName)
         || clean == "__is_enum" || clean == "__is_scoped_enum" || clean == "__is_empty"
         || clean == "__is_polymorphic" || clean == "__is_abstract" || clean == "__is_final"
         || clean == "__is_aggregate" || clean == "__has_virtual_destructor" || clean == "__is_base_of"
-        || clean == "__builtin_offsetof") {
+        || clean == "__builtin_offsetof" || clean == "__builtin_is_constant_evaluated"
+        || clean == "__builtin_addressof" || clean == "__underlying_type"
+        || clean == "__builtin_unreachable" || clean == "__builtin_FILE"
+        || clean == "__builtin_LINE" || clean == "__builtin_FUNCTION"
+        || clean == "__builtin_COLUMN" || clean == "__is_trivially_constructible"
+        || clean == "__is_trivially_assignable" || clean == "__is_trivially_destructible"
+        || clean == "__has_unique_object_representations" || clean == "__is_layout_compatible"
+        || clean == "__is_pointer_interconvertible_base_of" || clean == "__builtin_is_implicit_lifetime"
+        || clean == "__reference_constructs_from_temporary" || clean == "__reference_converts_from_temporary"
+        || clean == "__is_function") {
         return 1;
     }
     return 0;

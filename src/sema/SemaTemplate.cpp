@@ -452,6 +452,7 @@ namespace {
         Type out = t;
         out.isPackExpansion = false;
         if ((t.base == BaseTypeKind::Struct || t.base == BaseTypeKind::TemplateParam)
+            && !t.isUnderlyingType
             && (t.hasTemplateArgs || !t.templateArgs.empty())) {
             const auto ttIt = typeBindings.find(t.structName);
             if (ttIt != typeBindings.end() && !ttIt->second.structName.empty()
@@ -702,6 +703,12 @@ namespace {
             std::string pn = findTypePackName(tt->lhsType, packs);
             if (pn.empty() && tt->hasRhsType) {
                 pn = findTypePackName(tt->rhsType, packs);
+            }
+            for (const Type& extra : tt->extraArgs) {
+                if (!pn.empty()) {
+                    break;
+                }
+                pn = findTypePackName(extra, packs);
             }
             if (!pn.empty()) {
                 outPackLen = packs.typePacks.contains(pn)
@@ -1143,6 +1150,9 @@ namespace {
             n->lhsType = substituteType(tt->lhsType, typeBindings, packBindings, &valBindings, owner);
             if (tt->hasRhsType) {
                 n->rhsType = substituteType(tt->rhsType, typeBindings, packBindings, &valBindings, owner);
+            }
+            if (!tt->extraArgs.empty()) {
+                n->extraArgs = expandTypeList(tt->extraArgs, typeBindings, packBindings, &valBindings, owner);
             }
             return keep(std::move(n));
         }
@@ -2491,7 +2501,15 @@ namespace {
                 && (tt->rhsType.base == BaseTypeKind::TemplateParam
                     || tparams.contains(tt->rhsType.structName)
                     || tt->rhsType.hasTemplateArgs);
-            return lhsDep || rhsDep;
+            bool extraDep = false;
+            for (const Type& extra : tt->extraArgs) {
+                if (extra.base == BaseTypeKind::TemplateParam || tparams.contains(extra.structName)
+                    || extra.hasTemplateArgs || extra.isPackExpansion) {
+                    extraDep = true;
+                    break;
+                }
+            }
+            return lhsDep || rhsDep || extraDep;
         }
         if (const auto* off = dynamic_cast<const OffsetofExpr*>(expr)) {
             return off->targetType.base == BaseTypeKind::TemplateParam || tparams.contains(off->targetType.structName);

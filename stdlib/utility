@@ -134,8 +134,7 @@ void as_const(const T&&) = delete;
  * @param value Enumeration value.
  * @return Underlying integer value.
  */
-// [gap G5-004] Centurion defines __GNUC__ but has no __underlying_type builtin.
-#if (defined(__clang__) || defined(__GNUC__)) && !defined(__CENTURION__)
+#if defined(__clang__) || defined(__GNUC__) || (defined(__has_builtin) && __has_builtin(__underlying_type))
 template <typename Enum>
 constexpr __underlying_type(Enum) to_underlying(Enum value) noexcept
 {
@@ -159,8 +158,7 @@ constexpr int to_underlying(Enum value) noexcept
 [[noreturn]] inline void unreachable() noexcept
 #endif
 {
-    // [gap G5-014] Centurion defines __GNUC__ but has no __builtin_unreachable.
-#if (defined(__clang__) || defined(__GNUC__)) && !defined(__CENTURION__)
+#if defined(__clang__) || defined(__GNUC__) || (defined(__has_builtin) && __has_builtin(__builtin_unreachable))
     __builtin_unreachable();
 #else
     for (;;) {

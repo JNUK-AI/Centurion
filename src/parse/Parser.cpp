@@ -102,6 +102,7 @@ Parser::Parser(const std::vector<Token>& tokens, ASTContext& context, Diagnostic
     , diagnostics_(diagnostics)
 {
     knownTypeNames_.emplace_back("__builtin_va_list");
+    knownTypeNames_.emplace_back("__underlying_type");
 }
 
 TranslationUnit* Parser::parseTranslationUnit()
@@ -3137,6 +3138,20 @@ bool Parser::parseType(Type& outType, Expr** outPlaceholderConstraint)
                 qt = context_.types().getDecltypeType("expr", context_.types().getBuiltin(BuiltinTypeKind::Long));
             }
         }
+    } else if (check(TokenKind::Identifier) && current().lexeme == "__underlying_type") {
+        // [ISO/IEC 14882:2024 §21.3.7.7] Parse __underlying_type(Enum) compiler intrinsic type specifier.
+        advance();
+        Type innerType;
+        if (!expect(TokenKind::LParen, "(") || !parseTypeId(innerType) || !expect(TokenKind::RParen, ")")) {
+            return false;
+        }
+        outType.base = BaseTypeKind::Struct;
+        outType.isUnderlyingType = true;
+        outType.structName = "__underlying_type";
+        outType.templateArgs = { innerType };
+        outType.hasTemplateArgs = true;
+        qt = context_.types().getTemplateSpecType(
+            outType.structName, { context_.types().internLegacyType(innerType) }, "", true);
     } else if (match(TokenKind::KwStruct) || match(TokenKind::KwClass)
         || match(TokenKind::KwUnion) || match(TokenKind::KwEnum)) {
         const TokenKind tagKind = tokens_[cursor_ - 1].kind;
@@ -5856,6 +5871,7 @@ Expr* Parser::parseUnary()
         TypeTraitKind traitKind = TypeTraitKind::IsTrivial;
         bool isTrait = true;
         bool isBinary = false;
+        bool isVariadic = false;
         if (tname == "__is_trivial") {
             traitKind = TypeTraitKind::IsTrivial;
         } else if (tname == "__is_trivially_copyable") {
@@ -5887,6 +5903,32 @@ Expr* Parser::parseUnary()
         } else if (tname == "__is_base_of") {
             traitKind = TypeTraitKind::IsBaseOf;
             isBinary = true;
+        } else if (tname == "__is_trivially_constructible") {
+            traitKind = TypeTraitKind::IsTriviallyConstructible;
+            isVariadic = true;
+        } else if (tname == "__is_trivially_assignable") {
+            traitKind = TypeTraitKind::IsTriviallyAssignable;
+            isBinary = true;
+        } else if (tname == "__is_trivially_destructible") {
+            traitKind = TypeTraitKind::IsTriviallyDestructible;
+        } else if (tname == "__has_unique_object_representations") {
+            traitKind = TypeTraitKind::HasUniqueObjectRepresentations;
+        } else if (tname == "__is_layout_compatible") {
+            traitKind = TypeTraitKind::IsLayoutCompatible;
+            isBinary = true;
+        } else if (tname == "__is_pointer_interconvertible_base_of") {
+            traitKind = TypeTraitKind::IsPointerInterconvertibleBaseOf;
+            isBinary = true;
+        } else if (tname == "__builtin_is_implicit_lifetime") {
+            traitKind = TypeTraitKind::IsImplicitLifetime;
+        } else if (tname == "__reference_constructs_from_temporary") {
+            traitKind = TypeTraitKind::ReferenceConstructsFromTemporary;
+            isBinary = true;
+        } else if (tname == "__reference_converts_from_temporary") {
+            traitKind = TypeTraitKind::ReferenceConvertsFromTemporary;
+            isBinary = true;
+        } else if (tname == "__is_function") {
+            traitKind = TypeTraitKind::IsFunction;
         } else {
             isTrait = false;
         }
@@ -5904,6 +5946,18 @@ Expr* Parser::parseUnary()
             }
             if (isBinary && (!expect(TokenKind::Comma, ",") || !parseTypeId(tt->rhsType))) {
                 return nullptr;
+            }
+            if (isVariadic) {
+                while (match(TokenKind::Comma)) {
+                    Type extraArg;
+                    if (!parseTypeId(extraArg)) {
+                        return nullptr;
+                    }
+                    if (match(TokenKind::Ellipsis)) {
+                        extraArg.isPackExpansion = true;
+                    }
+                    tt->extraArgs.push_back(std::move(extraArg));
+                }
             }
             if (!expect(TokenKind::RParen, ")")) {
                 return nullptr;

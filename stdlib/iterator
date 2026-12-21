@@ -52,18 +52,17 @@ struct contiguous_iterator_tag : public random_access_iterator_tag {
 
 namespace __detail {
 
-#if defined(__CENTURION__)
-    // [gap G5-001] Centurion has no __builtin_addressof; plain & is used instead.
+#if defined(CENTURION_STDLIB_HAS_BUILTIN_ADDRESSOF) && CENTURION_STDLIB_HAS_BUILTIN_ADDRESSOF
     template <typename T>
     constexpr T* __addressof(T& r) noexcept
     {
-        return &r;
+        return __builtin_addressof(r);
     }
 #else
     template <typename T>
     constexpr T* __addressof(T& r) noexcept
     {
-        return __builtin_addressof(r);
+        return &r;
     }
 #endif
 

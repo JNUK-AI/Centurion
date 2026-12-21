@@ -354,7 +354,17 @@ enum class TypeTraitKind {
     IsFinal, ///< __is_final(T) query.
     IsAggregate, ///< __is_aggregate(T) query.
     HasVirtualDestructor, ///< __has_virtual_destructor(T) query.
-    IsBaseOf ///< __is_base_of(Base, Derived) query.
+    IsBaseOf, ///< __is_base_of(Base, Derived) query.
+    IsTriviallyConstructible, ///< __is_trivially_constructible(T, Args...) query.
+    IsTriviallyAssignable, ///< __is_trivially_assignable(T, U) query.
+    IsTriviallyDestructible, ///< __is_trivially_destructible(T) query.
+    HasUniqueObjectRepresentations, ///< __has_unique_object_representations(T) query.
+    IsLayoutCompatible, ///< __is_layout_compatible(T, U) query.
+    IsPointerInterconvertibleBaseOf, ///< __is_pointer_interconvertible_base_of(Base, Derived) query.
+    IsImplicitLifetime, ///< __builtin_is_implicit_lifetime(T) query.
+    ReferenceConstructsFromTemporary, ///< __reference_constructs_from_temporary(T, U) query.
+    ReferenceConvertsFromTemporary, ///< __reference_converts_from_temporary(T, U) query.
+    IsFunction ///< __is_function(T) query.
 };
 
 /**
@@ -365,6 +375,7 @@ struct TypeTraitExpr : Expr {
     TypeTraitKind kind { TypeTraitKind::IsTrivial }; ///< Selected builtin trait kind.
     Type lhsType; ///< Primary operand type.
     Type rhsType; ///< Secondary operand type for binary traits.
+    std::vector<Type> extraArgs; ///< Additional type operands for variadic traits.
     bool hasRhsType { false }; ///< True when trait takes two type operands.
     bool computedValue { false }; ///< Boolean result populated by Sema.
 };
@@ -451,6 +462,8 @@ struct CallExpr : Expr {
     std::vector<Type> templateArgs; ///< Explicit template arguments on call.
     bool hasTemplateArgs { false }; ///< True when call specifies explicit template angle brackets.
     std::vector<Expr*> args; ///< Argument expression list.
+    std::string builtinStringValue; ///< Resolved string payload for __builtin_FILE or __builtin_FUNCTION.
+    uint64_t builtinIntValue { 0 }; ///< Resolved integer payload for __builtin_LINE or __builtin_COLUMN.
     std::string resolvedCallee; ///< Canonical function name resolved by Sema.
     bool hasConstevalValue { false }; ///< True if consteval call folded to integer constant.
     int64_t constevalValue { 0 }; ///< Constant integer result when hasConstevalValue is true.
@@ -1211,6 +1224,7 @@ struct TranslationUnit : ASTNode {
     std::vector<UsingDecl*> usingDecls; ///< File-scope and namespace-scope using declarations and directives.
     std::vector<std::string> inlineNamespaces; ///< Qualified names of inline namespaces.
     std::vector<std::unique_ptr<ASTNode>> synthesizedNodes; ///< AST nodes synthesized by template instantiation.
+    std::string sourceFilePath; ///< Logical source file path for callsite introspection builtins.
     TypeSystem* typeSystem { nullptr }; ///< Non-owning pointer to canonical TypeSystem.
 };
 

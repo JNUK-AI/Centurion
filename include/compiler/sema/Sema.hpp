@@ -250,10 +250,15 @@ private:
      * @param kind Selected trait selector.
      * @param lhs Primary resolved operand type.
      * @param rhs Secondary resolved operand type for binary traits.
+     * @param extraArgs Additional resolved operands for variadic traits.
      * @return True when the trait predicate holds.
      * @satisfies REQ-CPP23-11-01
      */
-    bool evaluateTypeTrait(TypeTraitKind kind, const Type& lhs, const Type& rhs);
+    bool evaluateTypeTrait(
+        TypeTraitKind kind,
+        const Type& lhs,
+        const Type& rhs,
+        const std::vector<Type>& extraArgs = { });
 
     /**
      * @brief Compute unique subobject byte offset and effective path access from derived to base.

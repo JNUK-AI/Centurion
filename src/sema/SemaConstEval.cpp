@@ -1782,7 +1782,12 @@ private:
         if (const auto* tt = dynamic_cast<const TypeTraitExpr*>(expr)) {
             const Type lhs = sema_.resolveType(tt->lhsType, sema_.activeNamespaces_);
             const Type rhs = tt->hasRhsType ? sema_.resolveType(tt->rhsType, sema_.activeNamespaces_) : Type { };
-            const bool val = sema_.evaluateTypeTrait(tt->kind, lhs, rhs);
+            std::vector<Type> resolvedExtra;
+            resolvedExtra.reserve(tt->extraArgs.size());
+            for (const Type& extra : tt->extraArgs) {
+                resolvedExtra.push_back(sema_.resolveType(extra, sema_.activeNamespaces_));
+            }
+            const bool val = sema_.evaluateTypeTrait(tt->kind, lhs, rhs, resolvedExtra);
             outValue = APValue::makeBool(val);
             return true;
         }
@@ -2816,6 +2821,32 @@ private:
      */
     bool evalCallExprNode(CallExpr* call, EvalFrame& frame, APValue& outRet, ConstEvalLValue* outRetLVal)
     {
+        if (call->resolvedCallee == "__builtin_is_constant_evaluated"
+            || (call->callee == "__builtin_is_constant_evaluated" && call->args.empty())) {
+            outRet = APValue::makeBool(true);
+            return true;
+        }
+        if ((call->resolvedCallee == "__builtin_addressof" || call->callee == "__builtin_addressof")
+            && call->args.size() == 1) {
+            ConstEvalLValue lv;
+            if (!evalLValue(call->args[0], frame, lv)) {
+                return false;
+            }
+            outRet = APValue::makePointer(lv.objectId, lv.path, call->richType);
+            return true;
+        }
+        if ((call->resolvedCallee == "__builtin_LINE" || call->resolvedCallee == "__builtin_COLUMN")
+            && call->args.empty()) {
+            outRet = APValue::makeInt(static_cast<int64_t>(call->builtinIntValue), true, 32, call->richType);
+            return true;
+        }
+        if ((call->resolvedCallee == "__builtin_FILE" || call->resolvedCallee == "__builtin_FUNCTION")
+            && call->args.empty()) {
+            StringLiteralExpr tmpStr;
+            tmpStr.value = call->builtinStringValue;
+            tmpStr.richType = call->richType;
+            return evalExpr(&tmpStr, frame, outRet);
+        }
         if (call->calleeExpr != nullptr) {
             if (const auto* mem = dynamic_cast<const MemberExpr*>(call->calleeExpr)) {
                 ConstEvalLValue recvLV;

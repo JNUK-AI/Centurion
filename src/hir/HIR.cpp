@@ -4863,6 +4863,38 @@ namespace {
                     u->value = 0;
                     return u;
                 }
+                if (targetName == "__builtin_is_constant_evaluated") {
+                    auto c = std::make_unique<HIRIntConst>();
+                    c->type = TypeKind::Bool;
+                    c->richType = Type::fromTypeKind(TypeKind::Bool);
+                    c->value = 0;
+                    return c;
+                }
+                if (targetName == "__builtin_addressof" && call->args.size() == 1) {
+                    UnaryExpr tmpAddr;
+                    tmpAddr.location = call->location;
+                    tmpAddr.op = UnaryOp::AddressOf;
+                    tmpAddr.operand = call->args[0];
+                    tmpAddr.resolvedDecl = nullptr;
+                    tmpAddr.richType = call->richType;
+                    tmpAddr.inferredType = call->inferredType;
+                    return lowerExpr(&tmpAddr);
+                }
+                if ((targetName == "__builtin_LINE" || targetName == "__builtin_COLUMN") && call->args.empty()) {
+                    auto c = std::make_unique<HIRIntConst>();
+                    c->type = call->richType.toTypeKind();
+                    c->richType = call->richType;
+                    c->value = static_cast<int64_t>(call->builtinIntValue);
+                    return c;
+                }
+                if ((targetName == "__builtin_FILE" || targetName == "__builtin_FUNCTION") && call->args.empty()) {
+                    StringLiteralExpr tmpStr;
+                    tmpStr.location = call->location;
+                    tmpStr.value = call->builtinStringValue;
+                    tmpStr.richType = call->richType;
+                    tmpStr.inferredType = call->inferredType;
+                    return lowerExpr(&tmpStr);
+                }
                 auto makePrimType = [](BaseTypeKind b) {
                     Type t { };
                     t.base = b;

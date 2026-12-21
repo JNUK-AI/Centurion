@@ -811,6 +811,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
         result.diagnostics = diagnostics.diagnostics();
         return result;
     }
+    tu->sourceFilePath = options.inputPath;
 
     // Stage 3: Semantic analysis.
     Sema sema(target, diagnostics);

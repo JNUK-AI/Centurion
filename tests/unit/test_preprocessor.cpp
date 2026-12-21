@@ -227,6 +227,37 @@ int main()
         COMPILER_EXPECT_TRUE(out.find("bad_only_once") == std::string::npos);
     }
 
+    {
+        // Verify __has_builtin advertises all Phase 6 C++23 compiler intrinsics.
+        compiler::DiagnosticsEngine diag;
+        compiler::Preprocessor pp(diag, false);
+        const std::string src = "#if __has_builtin(__builtin_is_constant_evaluated)"
+                                " && __has_builtin(__builtin_addressof)"
+                                " && __has_builtin(__underlying_type)"
+                                " && __has_builtin(__builtin_unreachable)"
+                                " && __has_builtin(__builtin_FILE)"
+                                " && __has_builtin(__builtin_LINE)"
+                                " && __has_builtin(__builtin_FUNCTION)"
+                                " && __has_builtin(__builtin_COLUMN)"
+                                " && __has_builtin(__is_trivially_constructible)"
+                                " && __has_builtin(__is_trivially_assignable)"
+                                " && __has_builtin(__is_trivially_destructible)"
+                                " && __has_builtin(__has_unique_object_representations)"
+                                " && __has_builtin(__is_layout_compatible)"
+                                " && __has_builtin(__is_pointer_interconvertible_base_of)"
+                                " && __has_builtin(__builtin_is_implicit_lifetime)"
+                                " && __has_builtin(__reference_constructs_from_temporary)"
+                                " && __has_builtin(__reference_converts_from_temporary)"
+                                " && __has_builtin(__is_function)\n"
+                                "int phase6_builtins_ok = 1;\n"
+                                "#else\n"
+                                "int phase6_builtins_ok = 0;\n"
+                                "#endif\n";
+        const std::string out = pp.preprocess("builtins_probe.cpp", src);
+        COMPILER_EXPECT_FALSE(diag.hasErrors());
+        COMPILER_EXPECT_TRUE(out.find("int phase6_builtins_ok = 1;") != std::string::npos);
+    }
+
     std::filesystem::remove_all(tmpRoot);
     return 0;
 }

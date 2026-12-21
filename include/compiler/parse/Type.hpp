@@ -229,6 +229,7 @@ struct Type {
     Expr* nonTypeExpr { nullptr }; ///< Optional non-type template argument expression AST node.
     bool hasConstVal { false }; ///< True when carrying a constant integer non-type template argument.
     int64_t constVal { 0 }; ///< Constant integer value for non-type template arguments.
+    bool isUnderlyingType { false }; ///< True when representing __underlying_type(T) before enum resolution.
     QualType canonicalType; ///< Canonical recursive TypeSystem descriptor when interned.
 
     /**
@@ -451,7 +452,7 @@ struct Type {
             && structName == other.structName && memberTypeName == other.memberTypeName
             && templateArgs == other.templateArgs && hasTemplateArgs == other.hasTemplateArgs
             && isPackExpansion == other.isPackExpansion && arrayLength == other.arrayLength
-            && arrayLengthParam == other.arrayLengthParam;
+            && arrayLengthParam == other.arrayLengthParam && isUnderlyingType == other.isUnderlyingType;
     }
 };
 

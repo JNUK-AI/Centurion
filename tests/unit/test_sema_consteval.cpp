@@ -439,5 +439,96 @@ int main() { return 0; }
         COMPILER_EXPECT_TRUE(!compileHosted(constMutSrc).success);
     }
 
+    // Group 6 (REQ-CPP23-15-02): Compiler intrinsics for C++23 stdlib.
+    {
+        const std::string intrinsicsSrc = R"(
+#include <source_location>
+#include <type_traits>
+#include <utility>
+
+static_assert(CENTURION_STDLIB_HAS_BUILTIN_ADDRESSOF == 1);
+static_assert(CENTURION_STDLIB_HAS_TYPE_BUILTINS == 1);
+
+constexpr int pickConst() {
+    if (__builtin_is_constant_evaluated()) {
+        return 10;
+    }
+    return 3;
+}
+static_assert(pickConst() == 10);
+
+struct NoAddr {
+    int v;
+    NoAddr* operator&() = delete;
+};
+
+constexpr int testAddrConst() {
+    NoAddr a { 7 };
+    NoAddr* p = __builtin_addressof(a);
+    return p->v;
+}
+static_assert(testAddrConst() == 7);
+
+enum class SmallEnum : unsigned short { Zero = 0, Nine = 9 };
+enum SignedByte : signed char { Neg = -1 };
+static_assert(std::is_same_v<__underlying_type(SmallEnum), unsigned short>);
+static_assert(std::is_same_v<__underlying_type(SignedByte), signed char>);
+static_assert(sizeof(__underlying_type(SmallEnum)) == 2);
+static_assert(sizeof(std::underlying_type_t<SmallEnum>) == 2);
+
+struct Pod { int x; int y; };
+struct Pad { char c; int i; };
+struct NonTrivial {
+    int x;
+    NonTrivial() : x(1) { }
+    ~NonTrivial() { }
+};
+struct BaseStd { int a; };
+struct DerStd : BaseStd { };
+
+static_assert(__is_trivially_destructible(int));
+static_assert(__is_trivially_destructible(Pod));
+static_assert(!__is_trivially_destructible(NonTrivial));
+static_assert(__is_trivially_constructible(Pod));
+static_assert(__is_trivially_constructible(Pod, const Pod&));
+static_assert(!__is_trivially_constructible(NonTrivial));
+static_assert(__is_trivially_assignable(int&, int));
+static_assert(!__is_trivially_assignable(const int&, int));
+static_assert(__has_unique_object_representations(int));
+static_assert(__has_unique_object_representations(Pod));
+static_assert(!__has_unique_object_representations(double));
+static_assert(!__has_unique_object_representations(Pad));
+static_assert(__is_layout_compatible(int, int));
+static_assert(!__is_layout_compatible(int, double));
+static_assert(__is_pointer_interconvertible_base_of(BaseStd, DerStd));
+static_assert(__builtin_is_implicit_lifetime(Pod));
+static_assert(!__builtin_is_implicit_lifetime(NonTrivial));
+static_assert(__reference_constructs_from_temporary(const double&, int));
+static_assert(__reference_converts_from_temporary(const double&, int));
+static_assert(!__reference_constructs_from_temporary(const int&, int&));
+static_assert(!__is_function(int));
+
+constexpr unsigned int constLine() {
+    auto loc = std::source_location::current();
+    return loc.line();
+}
+static_assert(constLine() > 0u);
+
+int main() {
+    int rt = pickConst(); // 3
+    NoAddr a { 5 };
+    NoAddr* p = __builtin_addressof(a);
+    int under = static_cast<int>(std::to_underlying(SmallEnum::Nine)); // 9
+    auto loc = std::source_location::current();
+    int locOk = (loc.line() > 0u && loc.file_name()[0] != '\0' && loc.function_name()[0] != '\0') ? 10 : 0;
+    // 3 + 5 + 9 + 10 = 27.
+    return rt + p->v + under + locOk;
+}
+)";
+        const auto res = compileHosted(intrinsicsSrc);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "phase6_intrinsics"), 27);
+    }
+
     return 0;
 }

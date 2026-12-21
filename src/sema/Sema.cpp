@@ -1613,6 +1613,30 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
         return type;
     }
 
+    // [ISO/IEC 14882:2024 §21.3.7.7] Resolve __underlying_type(Enum) intrinsic type specifier.
+    if (type.isUnderlyingType && !type.templateArgs.empty()) {
+        const Type inner = resolveType(type.templateArgs[0], scopeNamespaces);
+        if (inner.base == BaseTypeKind::Enum && !inner.isPointer() && !inner.isReference) {
+            Type baseOut { };
+            baseOut.base = inner.enumUnderlyingBase;
+            if (const auto eit = enums_.find(inner.structName); eit != enums_.end() && eit->second != nullptr) {
+                baseOut = eit->second->underlyingType;
+            }
+            baseOut.isConst = type.isConst;
+            baseOut.isVolatile = type.isVolatile;
+            baseOut.isPointeeConst = type.isPointeeConst;
+            baseOut.isPointeeVolatile = type.isPointeeVolatile;
+            baseOut.pointerDepth = type.pointerDepth;
+            baseOut.isReference = type.isReference;
+            baseOut.isRvalueRef = type.isRvalueRef;
+            baseOut.arrayLength = type.arrayLength;
+            baseOut.canonicalType = QualType { };
+            return baseOut;
+        }
+        type.templateArgs[0] = inner;
+        return type;
+    }
+
     if (type.canonicalType.isValid() && tu_ != nullptr && tu_->typeSystem != nullptr) {
         // [ISO/IEC 14882:2024 §9.3.4.6] Resolve aliases inside canonical function return and parameter types.
         auto& ts = *tu_->typeSystem;
@@ -4725,7 +4749,10 @@ bool Sema::analyzeExpr(Expr* expr)
         if (tt->hasRhsType) {
             tt->rhsType = resolveType(tt->rhsType, activeNamespaces_);
         }
-        tt->computedValue = evaluateTypeTrait(tt->kind, tt->lhsType, tt->rhsType);
+        for (Type& extra : tt->extraArgs) {
+            extra = resolveType(extra, activeNamespaces_);
+        }
+        tt->computedValue = evaluateTypeTrait(tt->kind, tt->lhsType, tt->rhsType, tt->extraArgs);
         tt->richType = Type::fromTypeKind(TypeKind::Bool);
         tt->inferredType = TypeKind::Bool;
         return true;
@@ -5705,6 +5732,52 @@ bool Sema::analyzeExpr(Expr* expr)
             call->resolvedCallee = "__builtin_unreachable";
             call->richType = Type::fromTypeKind(TypeKind::Void);
             call->inferredType = TypeKind::Void;
+            return true;
+        }
+        if (call->callee == "__builtin_is_constant_evaluated" && call->args.empty()) {
+            call->resolvedCallee = "__builtin_is_constant_evaluated";
+            call->richType = Type::fromTypeKind(TypeKind::Bool);
+            call->inferredType = TypeKind::Bool;
+            return true;
+        }
+        if (call->callee == "__builtin_addressof" && call->args.size() == 1) {
+            Type ptrT = call->args[0]->richType;
+            ptrT.isReference = false;
+            ptrT.isRvalueRef = false;
+            if (ptrT.pointerDepth == 0) {
+                ptrT.isPointeeConst = ptrT.isConst;
+                ptrT.isPointeeVolatile = ptrT.isVolatile;
+                ptrT.isConst = false;
+                ptrT.isVolatile = false;
+            }
+            ++ptrT.pointerDepth;
+            ptrT.canonicalType = QualType { };
+            call->resolvedCallee = "__builtin_addressof";
+            call->richType = ptrT;
+            call->inferredType = ptrT.toTypeKind();
+            return true;
+        }
+        if ((call->callee == "__builtin_FILE" || call->callee == "__builtin_FUNCTION") && call->args.empty()) {
+            Type cstrT { };
+            cstrT.base = BaseTypeKind::Int8;
+            cstrT.pointerDepth = 1;
+            cstrT.isPointeeConst = true;
+            call->resolvedCallee = call->callee;
+            call->builtinStringValue = (call->callee == "__builtin_FILE")
+                ? ((tu_ != nullptr && !tu_->sourceFilePath.empty()) ? tu_->sourceFilePath : "input.cpp")
+                : (!activeFunction_.empty() ? activeFunction_
+                                            : (activeFuncDecl_ != nullptr ? activeFuncDecl_->name : ""));
+            call->richType = cstrT;
+            call->inferredType = cstrT.toTypeKind();
+            return true;
+        }
+        if ((call->callee == "__builtin_LINE" || call->callee == "__builtin_COLUMN") && call->args.empty()) {
+            Type u32T { };
+            u32T.base = BaseTypeKind::UInt32;
+            call->resolvedCallee = call->callee;
+            call->builtinIntValue = (call->callee == "__builtin_LINE") ? call->location.line : call->location.column;
+            call->richType = u32T;
+            call->inferredType = u32T.toTypeKind();
             return true;
         }
         if ((call->callee == "__builtin_huge_val" || call->callee == "__builtin_inf"
