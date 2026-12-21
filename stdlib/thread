@@ -1,0 +1,250 @@
+/**
+ * @file thread
+ * @brief Sovereign C++23 <thread> library (thread, jthread, this_thread) backed by pthreads.
+ */
+#pragma once
+
+#include <chrono>
+#include <compare>
+#include <functional>
+#include <memory>
+#include <pthread.h>
+#include <sched.h>
+#include <stop_token>
+#include <system_error>
+#include <time.h>
+#include <tuple>
+#include <type_traits>
+#include <unistd.h>
+#include <utility>
+
+// [ISO/IEC 14882:2024 §33.4] Threads.
+
+namespace std {
+
+class thread {
+public:
+    using native_handle_type = pthread_t;
+
+    class id {
+    public:
+        constexpr id() noexcept = default;
+        friend bool operator==(id x, id y) noexcept { return x.__id == y.__id; }
+        friend strong_ordering operator<=>(id x, id y) noexcept
+        {
+            return x.__id < y.__id ? strong_ordering::less : (x.__id > y.__id ? strong_ordering::greater : strong_ordering::equal);
+        }
+
+    private:
+        explicit id(pthread_t tid) noexcept
+            : __id(static_cast<unsigned long>(tid))
+        {
+        }
+        unsigned long __id = 0;
+        friend class thread;
+        friend id get_id_impl() noexcept;
+    };
+
+    thread() noexcept = default;
+    thread(const thread&) = delete;
+    thread& operator=(const thread&) = delete;
+
+    thread(thread&& other) noexcept
+        : __handle(other.__handle)
+        , __joinable(other.__joinable)
+    {
+        other.__handle = 0;
+        other.__joinable = false;
+    }
+
+    thread& operator=(thread&& other) noexcept
+    {
+        if (joinable()) {
+            terminate();
+        }
+        __handle = other.__handle;
+        __joinable = other.__joinable;
+        other.__handle = 0;
+        other.__joinable = false;
+        return *this;
+    }
+
+    template <typename F, typename... Args>
+        requires(!is_same_v<remove_cvref_t<F>, thread>)
+    explicit thread(F&& f, Args&&... args)
+    {
+        using Tuple = tuple<decay_t<F>, decay_t<Args>...>;
+        auto data = make_unique<Tuple>(forward<F>(f), forward<Args>(args)...);
+        const int rc = pthread_create(&__handle, nullptr, &__thread_entry<Tuple>, data.get());
+        if (rc != 0) {
+            throw system_error(error_code(rc, generic_category()), "thread");
+        }
+        data.release();
+        __joinable = true;
+    }
+
+    ~thread()
+    {
+        if (joinable()) {
+            terminate();
+        }
+    }
+
+    bool joinable() const noexcept { return __joinable; }
+
+    void join()
+    {
+        if (!joinable()) {
+            throw system_error(make_error_code(errc::invalid_argument));
+        }
+        const int rc = pthread_join(__handle, nullptr);
+        if (rc != 0) {
+            throw system_error(error_code(rc, generic_category()), "thread::join");
+        }
+        __joinable = false;
+        __handle = 0;
+    }
+
+    void detach()
+    {
+        if (!joinable()) {
+            throw system_error(make_error_code(errc::invalid_argument));
+        }
+        const int rc = pthread_detach(__handle);
+        if (rc != 0) {
+            throw system_error(error_code(rc, generic_category()), "thread::detach");
+        }
+        __joinable = false;
+        __handle = 0;
+    }
+
+    id get_id() const noexcept { return __joinable ? id(__handle) : id(); }
+    native_handle_type native_handle() noexcept { return __handle; }
+
+    void swap(thread& other) noexcept
+    {
+        std::swap(__handle, other.__handle);
+        std::swap(__joinable, other.__joinable);
+    }
+
+    static unsigned int hardware_concurrency() noexcept
+    {
+        const long n = sysconf(_SC_NPROCESSORS_ONLN);
+        return n > 0 ? static_cast<unsigned int>(n) : 1u;
+    }
+
+private:
+    template <typename Tuple>
+    static void* __thread_entry(void* arg)
+    {
+        unique_ptr<Tuple> data(static_cast<Tuple*>(arg));
+        apply([](auto&& fn, auto&&... as) {
+            invoke(forward<decltype(fn)>(fn), forward<decltype(as)>(as)...);
+        }, *data);
+        return nullptr;
+    }
+
+    pthread_t __handle = 0;
+    bool __joinable = false;
+    friend id get_id_impl() noexcept;
+};
+
+inline thread::id get_id_impl() noexcept
+{
+    return thread::id(pthread_self());
+}
+
+namespace this_thread {
+
+    inline thread::id get_id() noexcept { return get_id_impl(); }
+    inline void yield() noexcept { sched_yield(); }
+
+    template <typename Rep, typename Period>
+    void sleep_for(const chrono::duration<Rep, Period>& sleep_duration)
+    {
+        const auto ns = chrono::duration_cast<chrono::nanoseconds>(sleep_duration).count();
+        if (ns <= 0) {
+            return;
+        }
+        struct timespec req {};
+        req.tv_sec = static_cast<time_t>(ns / 1000000000LL);
+        req.tv_nsec = static_cast<long>(ns % 1000000000LL);
+        struct timespec rem {};
+        while (nanosleep(&req, &rem) == -1 && errno == EINTR) {
+            req = rem;
+        }
+    }
+
+    template <typename Clock, typename Duration>
+    void sleep_until(const chrono::time_point<Clock, Duration>& sleep_time)
+    {
+        const auto now = Clock::now();
+        if (sleep_time > now) {
+            sleep_for(sleep_time - now);
+        }
+    }
+
+} // namespace this_thread
+
+class jthread {
+public:
+    using id = thread::id;
+    using native_handle_type = thread::native_handle_type;
+
+    jthread() noexcept
+        : __ss(nostopstate)
+    {
+    }
+
+    template <typename F, typename... Args>
+        requires(!is_same_v<remove_cvref_t<F>, jthread>)
+    explicit jthread(F&& f, Args&&... args)
+    {
+        if constexpr (is_invocable_v<decay_t<F>, stop_token, decay_t<Args>...>) {
+            __t = thread(forward<F>(f), __ss.get_token(), forward<Args>(args)...);
+        } else {
+            __t = thread(forward<F>(f), forward<Args>(args)...);
+        }
+    }
+
+    jthread(const jthread&) = delete;
+    jthread& operator=(const jthread&) = delete;
+    jthread(jthread&&) noexcept = default;
+    jthread& operator=(jthread&& other) noexcept
+    {
+        if (this != &other) {
+            if (joinable()) {
+                request_stop();
+                join();
+            }
+            __ss = move(other.__ss);
+            __t = move(other.__t);
+        }
+        return *this;
+    }
+
+    ~jthread()
+    {
+        if (joinable()) {
+            request_stop();
+            join();
+        }
+    }
+
+    bool joinable() const noexcept { return __t.joinable(); }
+    void join() { __t.join(); }
+    void detach() { __t.detach(); }
+    id get_id() const noexcept { return __t.get_id(); }
+    native_handle_type native_handle() noexcept { return __t.native_handle(); }
+    stop_source get_stop_source() noexcept { return __ss; }
+    stop_token get_stop_token() const noexcept { return __ss.get_token(); }
+    bool request_stop() noexcept { return __ss.request_stop(); }
+
+    static unsigned int hardware_concurrency() noexcept { return thread::hardware_concurrency(); }
+
+private:
+    stop_source __ss;
+    thread __t;
+};
+
+} // namespace std

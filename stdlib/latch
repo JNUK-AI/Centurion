@@ -1,0 +1,75 @@
+/**
+ * @file latch
+ * @brief Sovereign C++23 <latch> single-use thread coordination latch.
+ */
+#pragma once
+
+#include <condition_variable>
+#include <cstddef>
+#include <limits>
+#include <mutex>
+
+// [ISO/IEC 14882:2024 §33.9.2] Latches.
+
+namespace std {
+
+class latch {
+public:
+    static constexpr ptrdiff_t max() noexcept { return numeric_limits<ptrdiff_t>::max(); }
+
+    constexpr explicit latch(ptrdiff_t expected)
+        : __counter(expected)
+    {
+    }
+    ~latch() = default;
+    latch(const latch&) = delete;
+    latch& operator=(const latch&) = delete;
+
+    void count_down(ptrdiff_t n = 1)
+    {
+        bool notify = false;
+        {
+            lock_guard<mutex> lk(__m);
+            __counter -= n;
+            if (__counter <= 0) {
+                __counter = 0;
+                notify = true;
+            }
+        }
+        if (notify) {
+            __cv.notify_all();
+        }
+    }
+
+    bool try_wait() const noexcept
+    {
+        lock_guard<mutex> lk(__m);
+        return __counter == 0;
+    }
+
+    void wait() const
+    {
+        unique_lock<mutex> lk(__m);
+        __cv.wait(lk, [this] { return __counter == 0; });
+    }
+
+    void arrive_and_wait(ptrdiff_t n = 1)
+    {
+        unique_lock<mutex> lk(__m);
+        __counter -= n;
+        if (__counter <= 0) {
+            __counter = 0;
+            lk.unlock();
+            __cv.notify_all();
+            return;
+        }
+        __cv.wait(lk, [this] { return __counter == 0; });
+    }
+
+private:
+    mutable mutex __m;
+    mutable condition_variable __cv;
+    ptrdiff_t __counter = 0;
+};
+
+} // namespace std

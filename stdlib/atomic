@@ -1,0 +1,334 @@
+/**
+ * @file atomic
+ * @brief Sovereign C++23 <atomic> library (memory_order, atomic, atomic_ref, atomic_flag, fences, wait/notify).
+ */
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
+
+// [ISO/IEC 14882:2024 §33.5] Atomics library.
+
+namespace std {
+
+enum class memory_order : int {
+    relaxed = __ATOMIC_RELAXED,
+    consume = __ATOMIC_CONSUME,
+    acquire = __ATOMIC_ACQUIRE,
+    release = __ATOMIC_RELEASE,
+    acq_rel = __ATOMIC_ACQ_REL,
+    seq_cst = __ATOMIC_SEQ_CST
+};
+
+inline constexpr memory_order memory_order_relaxed = memory_order::relaxed;
+inline constexpr memory_order memory_order_consume = memory_order::consume;
+inline constexpr memory_order memory_order_acquire = memory_order::acquire;
+inline constexpr memory_order memory_order_release = memory_order::release;
+inline constexpr memory_order memory_order_acq_rel = memory_order::acq_rel;
+inline constexpr memory_order memory_order_seq_cst = memory_order::seq_cst;
+
+template <typename T>
+T kill_dependency(T y) noexcept
+{
+    return y;
+}
+
+inline void atomic_thread_fence(memory_order order) noexcept
+{
+    __atomic_thread_fence(static_cast<int>(order));
+}
+
+inline void atomic_signal_fence(memory_order order) noexcept
+{
+    __atomic_signal_fence(static_cast<int>(order));
+}
+
+struct atomic_flag {
+private:
+    alignas(1) unsigned char __val = 0;
+
+public:
+    constexpr atomic_flag() noexcept = default;
+    atomic_flag(const atomic_flag&) = delete;
+    atomic_flag& operator=(const atomic_flag&) = delete;
+    atomic_flag& operator=(const atomic_flag&) volatile = delete;
+
+    bool test(memory_order order = memory_order::seq_cst) const noexcept
+    {
+        return __atomic_load_n(&__val, static_cast<int>(order)) != 0;
+    }
+
+    bool test_and_set(memory_order order = memory_order::seq_cst) noexcept
+    {
+        return __atomic_exchange_n(&__val, static_cast<unsigned char>(1), static_cast<int>(order)) != 0;
+    }
+
+    void clear(memory_order order = memory_order::seq_cst) noexcept
+    {
+        __atomic_store_n(&__val, static_cast<unsigned char>(0), static_cast<int>(order));
+    }
+
+    void wait(bool old, memory_order order = memory_order::seq_cst) const noexcept
+    {
+        while (test(order) == old) {
+            __builtin_ia32_pause();
+        }
+    }
+
+    void notify_one() noexcept { }
+    void notify_all() noexcept { }
+};
+
+template <typename T>
+struct atomic {
+    using value_type = T;
+    using difference_type = T;
+
+    static constexpr bool is_always_lock_free = __atomic_always_lock_free(sizeof(T), 0);
+
+    constexpr atomic() noexcept = default;
+    constexpr atomic(T desired) noexcept
+        : __val(desired)
+    {
+    }
+    atomic(const atomic&) = delete;
+    atomic& operator=(const atomic&) = delete;
+
+    bool is_lock_free() const noexcept
+    {
+        return __atomic_is_lock_free(sizeof(T), &__val);
+    }
+
+    void store(T desired, memory_order order = memory_order::seq_cst) noexcept
+    {
+        __atomic_store(&__val, &desired, static_cast<int>(order));
+    }
+
+    T load(memory_order order = memory_order::seq_cst) const noexcept
+    {
+        T res {};
+        __atomic_load(&__val, &res, static_cast<int>(order));
+        return res;
+    }
+
+    operator T() const noexcept { return load(); }
+
+    T operator=(T desired) noexcept
+    {
+        store(desired);
+        return desired;
+    }
+
+    T exchange(T desired, memory_order order = memory_order::seq_cst) noexcept
+    {
+        T res {};
+        __atomic_exchange(&__val, &desired, &res, static_cast<int>(order));
+        return res;
+    }
+
+    bool compare_exchange_weak(T& expected, T desired, memory_order success, memory_order failure) noexcept
+    {
+        return __atomic_compare_exchange(&__val, &expected, &desired, true,
+            static_cast<int>(success), static_cast<int>(failure));
+    }
+
+    bool compare_exchange_weak(T& expected, T desired, memory_order order = memory_order::seq_cst) noexcept
+    {
+        return compare_exchange_weak(expected, desired, order, order);
+    }
+
+    bool compare_exchange_strong(T& expected, T desired, memory_order success, memory_order failure) noexcept
+    {
+        return __atomic_compare_exchange(&__val, &expected, &desired, false,
+            static_cast<int>(success), static_cast<int>(failure));
+    }
+
+    bool compare_exchange_strong(T& expected, T desired, memory_order order = memory_order::seq_cst) noexcept
+    {
+        return compare_exchange_strong(expected, desired, order, order);
+    }
+
+    T fetch_add(T arg, memory_order order = memory_order::seq_cst) noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return __atomic_fetch_add(&__val, arg, static_cast<int>(order));
+    }
+
+    T fetch_sub(T arg, memory_order order = memory_order::seq_cst) noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return __atomic_fetch_sub(&__val, arg, static_cast<int>(order));
+    }
+
+    T fetch_and(T arg, memory_order order = memory_order::seq_cst) noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return __atomic_fetch_and(&__val, arg, static_cast<int>(order));
+    }
+
+    T fetch_or(T arg, memory_order order = memory_order::seq_cst) noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return __atomic_fetch_or(&__val, arg, static_cast<int>(order));
+    }
+
+    T fetch_xor(T arg, memory_order order = memory_order::seq_cst) noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return __atomic_fetch_xor(&__val, arg, static_cast<int>(order));
+    }
+
+    T operator++() noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return fetch_add(static_cast<T>(1)) + static_cast<T>(1);
+    }
+    T operator++(int) noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return fetch_add(static_cast<T>(1));
+    }
+    T operator--() noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return fetch_sub(static_cast<T>(1)) - static_cast<T>(1);
+    }
+    T operator--(int) noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return fetch_sub(static_cast<T>(1));
+    }
+    T operator+=(T arg) noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return fetch_add(arg) + arg;
+    }
+    T operator-=(T arg) noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return fetch_sub(arg) - arg;
+    }
+    T operator&=(T arg) noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return fetch_and(arg) & arg;
+    }
+    T operator|=(T arg) noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return fetch_or(arg) | arg;
+    }
+    T operator^=(T arg) noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return fetch_xor(arg) ^ arg;
+    }
+
+    void wait(T old, memory_order order = memory_order::seq_cst) const noexcept
+    {
+        while (load(order) == old) {
+            __builtin_ia32_pause();
+        }
+    }
+
+    void notify_one() noexcept { }
+    void notify_all() noexcept { }
+
+private:
+    alignas(sizeof(T) <= 16 ? (sizeof(T) == 0 ? 1 : sizeof(T)) : alignof(T)) T __val {};
+};
+
+template <typename T>
+class atomic_ref {
+public:
+    using value_type = T;
+    static constexpr size_t required_alignment = alignof(T);
+    static constexpr bool is_always_lock_free = __atomic_always_lock_free(sizeof(T), 0);
+
+    explicit atomic_ref(T& obj) noexcept
+        : __ptr(&obj)
+    {
+    }
+    atomic_ref(const atomic_ref&) noexcept = default;
+    atomic_ref& operator=(const atomic_ref&) = delete;
+
+    void store(T desired, memory_order order = memory_order::seq_cst) const noexcept
+    {
+        __atomic_store(__ptr, &desired, static_cast<int>(order));
+    }
+
+    T load(memory_order order = memory_order::seq_cst) const noexcept
+    {
+        T res {};
+        __atomic_load(__ptr, &res, static_cast<int>(order));
+        return res;
+    }
+
+    operator T() const noexcept { return load(); }
+
+    T exchange(T desired, memory_order order = memory_order::seq_cst) const noexcept
+    {
+        T res {};
+        __atomic_exchange(__ptr, &desired, &res, static_cast<int>(order));
+        return res;
+    }
+
+    bool compare_exchange_strong(T& expected, T desired, memory_order order = memory_order::seq_cst) const noexcept
+    {
+        return __atomic_compare_exchange(__ptr, &expected, &desired, false,
+            static_cast<int>(order), static_cast<int>(order));
+    }
+
+    T fetch_add(T arg, memory_order order = memory_order::seq_cst) const noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return __atomic_fetch_add(__ptr, arg, static_cast<int>(order));
+    }
+
+    T fetch_sub(T arg, memory_order order = memory_order::seq_cst) const noexcept
+        requires(is_integral_v<T> && !is_same_v<T, bool>)
+    {
+        return __atomic_fetch_sub(__ptr, arg, static_cast<int>(order));
+    }
+
+    void wait(T old, memory_order order = memory_order::seq_cst) const noexcept
+    {
+        while (load(order) == old) {
+            __builtin_ia32_pause();
+        }
+    }
+
+    void notify_one() const noexcept { }
+    void notify_all() const noexcept { }
+
+private:
+    T* __ptr;
+};
+
+using atomic_bool = atomic<bool>;
+using atomic_char = atomic<char>;
+using atomic_schar = atomic<signed char>;
+using atomic_uchar = atomic<unsigned char>;
+using atomic_short = atomic<short>;
+using atomic_ushort = atomic<unsigned short>;
+using atomic_int = atomic<int>;
+using atomic_uint = atomic<unsigned int>;
+using atomic_long = atomic<long>;
+using atomic_ulong = atomic<unsigned long>;
+using atomic_llong = atomic<long long>;
+using atomic_ullong = atomic<unsigned long long>;
+using atomic_size_t = atomic<size_t>;
+using atomic_ptrdiff_t = atomic<ptrdiff_t>;
+using atomic_intptr_t = atomic<intptr_t>;
+using atomic_uintptr_t = atomic<uintptr_t>;
+using atomic_int8_t = atomic<int8_t>;
+using atomic_uint8_t = atomic<uint8_t>;
+using atomic_int16_t = atomic<int16_t>;
+using atomic_uint16_t = atomic<uint16_t>;
+using atomic_int32_t = atomic<int32_t>;
+using atomic_uint32_t = atomic<uint32_t>;
+using atomic_int64_t = atomic<int64_t>;
+using atomic_uint64_t = atomic<uint64_t>;
+
+} // namespace std

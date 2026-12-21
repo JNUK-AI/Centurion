@@ -1,0 +1,21 @@
+/**
+ * @file cinttypes
+ * @brief C++23 wrapper exporting C inttypes declarations into namespace std.
+ */
+#pragma once
+
+#include <cstdint>
+#include <inttypes.h>
+
+// [ISO/IEC 14882:2024 §27.9] C library fixed-width integer utilities.
+
+namespace std {
+
+using ::imaxdiv_t;
+
+using ::imaxabs;
+using ::imaxdiv;
+using ::strtoimax;
+using ::strtoumax;
+
+} // namespace std

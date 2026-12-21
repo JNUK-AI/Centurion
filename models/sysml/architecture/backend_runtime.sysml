@@ -9,7 +9,7 @@ package CenturionBackendRuntimeArchitecture {
     }
 
     part def X64MachineUnit {
-        doc /* x86-64 instruction selection covering kernel, SSE2, and x87 mnemonics, GotPcRel weak undefs, and function sections. */
+        doc /* x86-64 instruction selection covering kernel, SSE2, x87, and atomic memory-model mnemonics (including LockCmpxchg16b), GotPcRel weak undefs, and function sections. */
         part gprs : X64RegisterValues;
         part xmms : X64XmmRegValues;
         part widths : X64WidthValues;

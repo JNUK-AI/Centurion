@@ -1,0 +1,193 @@
+/**
+ * @file streambuf
+ * @brief Sovereign C++23 <streambuf> abstract stream buffer base class.
+ */
+#pragma once
+
+#include <ios>
+
+// [ISO/IEC 14882:2024 §31.6] Stream buffers.
+
+namespace std {
+
+template <typename CharT, typename Traits>
+class basic_streambuf {
+public:
+    using char_type = CharT;
+    using int_type = typename Traits::int_type;
+    using pos_type = typename Traits::pos_type;
+    using off_type = typename Traits::off_type;
+    using traits_type = Traits;
+
+    virtual ~basic_streambuf() = default;
+
+    locale pubimbue(const locale& loc)
+    {
+        const locale prev = __loc;
+        imbue(loc);
+        __loc = loc;
+        return prev;
+    }
+    locale getloc() const { return __loc; }
+
+    basic_streambuf* pubsetbuf(char_type* s, streamsize n) { return setbuf(s, n); }
+    pos_type pubseekoff(off_type off, ios_base::seekdir way, ios_base::openmode which = ios_base::in | ios_base::out)
+    {
+        return seekoff(off, way, which);
+    }
+    pos_type pubseekpos(pos_type sp, ios_base::openmode which = ios_base::in | ios_base::out)
+    {
+        return seekpos(sp, which);
+    }
+    int pubsync() { return sync(); }
+
+    streamsize in_avail()
+    {
+        if (__gptr && __gptr < __egptr) {
+            return __egptr - __gptr;
+        }
+        return showmanyc();
+    }
+
+    int_type snextc()
+    {
+        if (Traits::eq_int_type(sbumpc(), Traits::eof())) {
+            return Traits::eof();
+        }
+        return sgetc();
+    }
+
+    int_type sbumpc()
+    {
+        if (__gptr && __gptr < __egptr) {
+            return Traits::to_int_type(*__gptr++);
+        }
+        return uflow();
+    }
+
+    int_type sgetc()
+    {
+        if (__gptr && __gptr < __egptr) {
+            return Traits::to_int_type(*__gptr);
+        }
+        return underflow();
+    }
+
+    streamsize sgetn(char_type* s, streamsize n) { return xsgetn(s, n); }
+
+    int_type sputbackc(char_type c)
+    {
+        if (__gptr && __gptr > __eback && Traits::eq(c, __gptr[-1])) {
+            return Traits::to_int_type(*--__gptr);
+        }
+        return pbackfail(Traits::to_int_type(c));
+    }
+
+    int_type sungetc()
+    {
+        if (__gptr && __gptr > __eback) {
+            return Traits::to_int_type(*--__gptr);
+        }
+        return pbackfail();
+    }
+
+    int_type sputc(char_type c)
+    {
+        if (__pptr && __pptr < __epptr) {
+            *__pptr++ = c;
+            return Traits::to_int_type(c);
+        }
+        return overflow(Traits::to_int_type(c));
+    }
+
+    streamsize sputn(const char_type* s, streamsize n) { return xsputn(s, n); }
+
+protected:
+    basic_streambuf() = default;
+    basic_streambuf(const basic_streambuf&) = default;
+    basic_streambuf& operator=(const basic_streambuf&) = default;
+
+    char_type* eback() const noexcept { return __eback; }
+    char_type* gptr() const noexcept { return __gptr; }
+    char_type* egptr() const noexcept { return __egptr; }
+    void gbump(int n) noexcept { __gptr += n; }
+    void setg(char_type* gbeg, char_type* gnext, char_type* gend) noexcept
+    {
+        __eback = gbeg;
+        __gptr = gnext;
+        __egptr = gend;
+    }
+
+    char_type* pbase() const noexcept { return __pbase; }
+    char_type* pptr() const noexcept { return __pptr; }
+    char_type* epptr() const noexcept { return __epptr; }
+    void pbump(int n) noexcept { __pptr += n; }
+    void setp(char_type* pbeg, char_type* pend) noexcept
+    {
+        __pbase = pbeg;
+        __pptr = pbeg;
+        __epptr = pend;
+    }
+
+    virtual void imbue(const locale&) { }
+    virtual basic_streambuf* setbuf(char_type*, streamsize) { return this; }
+    virtual pos_type seekoff(off_type, ios_base::seekdir, ios_base::openmode = ios_base::in | ios_base::out)
+    {
+        return pos_type(off_type(-1));
+    }
+    virtual pos_type seekpos(pos_type, ios_base::openmode = ios_base::in | ios_base::out)
+    {
+        return pos_type(off_type(-1));
+    }
+    virtual int sync() { return 0; }
+    virtual streamsize showmanyc() { return 0; }
+
+    virtual streamsize xsgetn(char_type* s, streamsize n)
+    {
+        streamsize count = 0;
+        while (count < n) {
+            const int_type ch = sbumpc();
+            if (Traits::eq_int_type(ch, Traits::eof())) {
+                break;
+            }
+            s[count++] = Traits::to_char_type(ch);
+        }
+        return count;
+    }
+
+    virtual int_type underflow() { return Traits::eof(); }
+    virtual int_type uflow()
+    {
+        const int_type c = underflow();
+        if (!Traits::eq_int_type(c, Traits::eof())) {
+            gbump(1);
+        }
+        return c;
+    }
+    virtual int_type pbackfail(int_type = Traits::eof()) { return Traits::eof(); }
+
+    virtual streamsize xsputn(const char_type* s, streamsize n)
+    {
+        streamsize count = 0;
+        while (count < n) {
+            if (Traits::eq_int_type(sputc(s[count]), Traits::eof())) {
+                break;
+            }
+            ++count;
+        }
+        return count;
+    }
+
+    virtual int_type overflow(int_type = Traits::eof()) { return Traits::eof(); }
+
+private:
+    char_type* __eback = nullptr;
+    char_type* __gptr = nullptr;
+    char_type* __egptr = nullptr;
+    char_type* __pbase = nullptr;
+    char_type* __pptr = nullptr;
+    char_type* __epptr = nullptr;
+    locale __loc {};
+};
+
+} // namespace std

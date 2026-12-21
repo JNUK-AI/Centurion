@@ -348,7 +348,8 @@ enum class X64Mnemonic {
     Fprem1Loop, ///< Loop IEEE partial remainder fprem1 until C2 status bit clears.
     FstpSt1, ///< Copy ST(0) to ST(1) and pop x87 stack.
     Fistpll, ///< Store ST(0) as signed 64-bit integer to memory and pop.
-    Ret ///< Near return from procedure.
+    Ret, ///< Near return from procedure.
+    LockCmpxchg16b ///< Atomic 128-bit compare-and-exchange (LOCK CMPXCHG16B [mem]).
 };
 
 /**
@@ -475,6 +476,7 @@ private:
 /**
  * @brief Lowers SSA modules into x86-64 MIR following SysV AMD64 ABI rules.
  * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-CPP23-4.7-01
  */
 class X64Machine {
 public:

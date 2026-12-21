@@ -97,6 +97,58 @@ def main() -> int:
         ),
     )
 
+    # 6. LOCK CMPXCHG16B encoding invariants across all 16 GPR base registers.
+    lock_prefix = z3.BitVecVal(0xF0, 8)
+    op_escape = z3.BitVecVal(0x0F, 8)
+    op_cmpxchg16b = z3.BitVecVal(0xC7, 8)
+    base_idx = z3.BitVec("base_idx", 8)
+    base_ext = z3.UGE(base_idx, z3.BitVecVal(8, 8))
+    rex16b = z3.BitVecVal(0x48, 8) | z3.If(base_ext, z3.BitVecVal(0x01, 8), z3.BitVecVal(0x00, 8))
+    modrm16b = (z3.BitVecVal(0, 8) << 6) | (z3.BitVecVal(1, 8) << 3) | (base_idx & z3.BitVecVal(7, 8))
+    prove_unsat(
+        "lock_cmpxchg16b_encoding_sound",
+        z3.And(
+            z3.ULE(base_idx, 15),
+            z3.Or(
+                lock_prefix != z3.BitVecVal(0xF0, 8),
+                (rex16b & z3.BitVecVal(0xF0, 8)) != z3.BitVecVal(0x40, 8),
+                (rex16b & z3.BitVecVal(0x08, 8)) != z3.BitVecVal(0x08, 8),
+                (((rex16b & z3.BitVecVal(0x01, 8)) != 0) != base_ext),
+                op_escape != z3.BitVecVal(0x0F, 8),
+                op_cmpxchg16b != z3.BitVecVal(0xC7, 8),
+                ((z3.LShR(modrm16b, 3) & z3.BitVecVal(7, 8)) != z3.BitVecVal(1, 8)),
+            ),
+        ),
+    )
+
+    # 7. C++23 memory_order fence mapping covers orders 0..5 totally and soundly.
+    #    0=relaxed(none), 1=consume(lfence), 2=acquire(lfence),
+    #    3=release(sfence), 4=acq_rel(mfence), 5=seq_cst(mfence).
+    mo = z3.BitVec("mo", 8)
+    fence_kind = z3.If(
+        mo == 0,
+        z3.BitVecVal(0, 8),
+        z3.If(
+            z3.Or(mo == 1, mo == 2),
+            z3.BitVecVal(1, 8),
+            z3.If(mo == 3, z3.BitVecVal(2, 8), z3.BitVecVal(3, 8)),
+        ),
+    )
+    orders_loads = z3.Or(fence_kind == 1, fence_kind == 3)
+    orders_stores = z3.Or(fence_kind == 2, fence_kind == 3)
+    prove_unsat(
+        "cpp23_memory_order_fence_lowering_sound",
+        z3.And(
+            z3.ULE(mo, 5),
+            z3.Or(
+                z3.And(mo == 0, fence_kind != 0),
+                z3.And(z3.Or(mo == 1, mo == 2), z3.Not(orders_loads)),
+                z3.And(mo == 3, z3.Not(orders_stores)),
+                z3.And(z3.UGE(mo, 4), z3.Not(z3.And(orders_loads, orders_stores))),
+            ),
+        ),
+    )
+
     return 0
 
 

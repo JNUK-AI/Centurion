@@ -221,6 +221,7 @@ package CenturionX64ElfAbi {
         attribute FstpSt1 : Integer = 131;
         attribute Fistpll : Integer = 132;
         attribute Ret : Integer = 133;
+        attribute LockCmpxchg16b : Integer = 134;
     }
 
     part x64RegisterValues : X64RegisterValues;

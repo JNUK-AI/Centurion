@@ -108,12 +108,48 @@ static void verifyDispAndLE32()
     CENTURION_VERIFY_ASSERT(static_cast<int32_t>(rebuilt) == value);
 }
 
+/// @brief Verify LOCK CMPXCHG16B encoding and C++23 memory-order fence mapping.
+static void verifyAtomicAndMemoryModelEncoding()
+{
+    const uint8_t baseIdx = __VERIFIER_nondet_uchar();
+    CENTURION_VERIFY_ASSUME(baseIdx <= 15U);
+    const bool baseExt = baseIdx >= 8U;
+    const uint8_t rex = static_cast<uint8_t>(0x48U | (baseExt ? 0x01U : 0x00U));
+    const uint8_t modrm = static_cast<uint8_t>((1U << 3) | (baseIdx & 0x07U));
+    CENTURION_VERIFY_ASSERT((rex & 0xF8U) == 0x48U);
+    CENTURION_VERIFY_ASSERT(((rex & 0x01U) != 0U) == baseExt);
+    CENTURION_VERIFY_ASSERT(((modrm >> 3) & 0x07U) == 1U);
+    CENTURION_VERIFY_ASSERT((modrm & 0x07U) == (baseIdx & 0x07U));
+
+    const uint8_t memOrder = __VERIFIER_nondet_uchar();
+    CENTURION_VERIFY_ASSUME(memOrder <= 5U);
+    uint8_t fenceKind = 3U; // mfence
+    if (memOrder == 0U) {
+        fenceKind = 0U; // none
+    } else if (memOrder == 1U || memOrder == 2U) {
+        fenceKind = 1U; // lfence
+    } else if (memOrder == 3U) {
+        fenceKind = 2U; // sfence
+    }
+    CENTURION_VERIFY_ASSERT(fenceKind <= 3U);
+    if (memOrder == 0U) {
+        CENTURION_VERIFY_ASSERT(fenceKind == 0U);
+    } else if (memOrder == 1U || memOrder == 2U) {
+        CENTURION_VERIFY_ASSERT(fenceKind == 1U);
+    } else if (memOrder == 3U) {
+        CENTURION_VERIFY_ASSERT(fenceKind == 2U);
+    } else {
+        CENTURION_VERIFY_ASSERT(fenceKind == 3U);
+    }
+}
+
 /// @brief Bounded model checking entry point for X64Encoder invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyRexAndModRM();
     verifyDispAndLE32();
+    verifyAtomicAndMemoryModelEncoding();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

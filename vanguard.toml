@@ -342,3 +342,33 @@ name = "asan_ubsan_phase8_ranges_generator_numerics"
 flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-nostdinc++", "-isystem", "stdlib"]
 sources = ["tests/unit/test_phase8_ranges_generator_numerics.cpp"]
 libs = []
+
+[[sanitizers.test_suites]]
+name = "asan_ubsan_phase9_chrono_locale"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-fvisibility=hidden", "-nostdinc++", "-isystem", "stdlib"]
+sources = ["tests/unit/test_phase9_chrono_locale.cpp"]
+libs = []
+
+[[sanitizers.test_suites]]
+name = "asan_ubsan_phase9_iostreams_print_annex_d"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-fvisibility=hidden", "-nostdinc++", "-isystem", "stdlib"]
+sources = ["tests/unit/test_phase9_iostreams_print_annex_d.cpp"]
+libs = []
+
+[[sanitizers.test_suites]]
+name = "asan_ubsan_phase9_filesystem"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-fvisibility=hidden", "-nostdinc++", "-isystem", "stdlib"]
+sources = ["tests/unit/test_phase9_filesystem.cpp"]
+libs = []
+
+[[sanitizers.test_suites]]
+name = "asan_ubsan_phase9_regex"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-fvisibility=hidden", "-nostdinc++", "-isystem", "stdlib"]
+sources = ["tests/unit/test_phase9_regex.cpp"]
+libs = []
+
+[[sanitizers.test_suites]]
+name = "asan_ubsan_phase9_concurrency"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-fvisibility=hidden", "-nostdinc++", "-isystem", "stdlib", "-pthread"]
+sources = ["tests/unit/test_phase9_concurrency.cpp"]
+libs = ["-lpthread"]

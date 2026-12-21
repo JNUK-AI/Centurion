@@ -1,0 +1,134 @@
+/**
+ * @file shared_mutex
+ * @brief Sovereign C++23 <shared_mutex> library backed by POSIX pthread_rwlock_t.
+ */
+#pragma once
+
+#include <mutex>
+#include <pthread.h>
+#include <system_error>
+
+// [ISO/IEC 14882:2024 §33.6.4] Shared mutexes.
+
+namespace std {
+
+class shared_mutex {
+public:
+    using native_handle_type = pthread_rwlock_t*;
+
+    shared_mutex() noexcept = default;
+    ~shared_mutex() { pthread_rwlock_destroy(&__rw); }
+    shared_mutex(const shared_mutex&) = delete;
+    shared_mutex& operator=(const shared_mutex&) = delete;
+
+    void lock() { pthread_rwlock_wrlock(&__rw); }
+    bool try_lock() noexcept { return pthread_rwlock_trywrlock(&__rw) == 0; }
+    void unlock() { pthread_rwlock_unlock(&__rw); }
+
+    void lock_shared() { pthread_rwlock_rdlock(&__rw); }
+    bool try_lock_shared() noexcept { return pthread_rwlock_tryrdlock(&__rw) == 0; }
+    void unlock_shared() { pthread_rwlock_unlock(&__rw); }
+
+    native_handle_type native_handle() noexcept { return &__rw; }
+
+private:
+    pthread_rwlock_t __rw = PTHREAD_RWLOCK_INITIALIZER;
+};
+
+using shared_timed_mutex = shared_mutex;
+
+template <typename Mutex>
+class shared_lock {
+public:
+    using mutex_type = Mutex;
+
+    shared_lock() noexcept = default;
+    explicit shared_lock(mutex_type& m)
+        : __m(&m)
+    {
+        lock();
+    }
+    shared_lock(mutex_type& m, defer_lock_t) noexcept
+        : __m(&m)
+    {
+    }
+    shared_lock(mutex_type& m, try_to_lock_t)
+        : __m(&m)
+        , __owns(__m->try_lock_shared())
+    {
+    }
+    shared_lock(mutex_type& m, adopt_lock_t) noexcept
+        : __m(&m)
+        , __owns(true)
+    {
+    }
+
+    shared_lock(shared_lock&& other) noexcept
+        : __m(other.__m)
+        , __owns(other.__owns)
+    {
+        other.__m = nullptr;
+        other.__owns = false;
+    }
+
+    shared_lock& operator=(shared_lock&& other) noexcept
+    {
+        if (this != &other) {
+            if (__owns && __m) {
+                __m->unlock_shared();
+            }
+            __m = other.__m;
+            __owns = other.__owns;
+            other.__m = nullptr;
+            other.__owns = false;
+        }
+        return *this;
+    }
+
+    ~shared_lock()
+    {
+        if (__owns && __m) {
+            __m->unlock_shared();
+        }
+    }
+
+    shared_lock(const shared_lock&) = delete;
+    shared_lock& operator=(const shared_lock&) = delete;
+
+    void lock()
+    {
+        if (!__m || __owns) {
+            throw system_error(make_error_code(errc::operation_not_permitted));
+        }
+        __m->lock_shared();
+        __owns = true;
+    }
+
+    bool try_lock()
+    {
+        if (!__m || __owns) {
+            throw system_error(make_error_code(errc::operation_not_permitted));
+        }
+        __owns = __m->try_lock_shared();
+        return __owns;
+    }
+
+    void unlock()
+    {
+        if (!__m || !__owns) {
+            throw system_error(make_error_code(errc::operation_not_permitted));
+        }
+        __m->unlock_shared();
+        __owns = false;
+    }
+
+    bool owns_lock() const noexcept { return __owns; }
+    explicit operator bool() const noexcept { return __owns; }
+    mutex_type* mutex() const noexcept { return __m; }
+
+private:
+    mutex_type* __m = nullptr;
+    bool __owns = false;
+};
+
+} // namespace std

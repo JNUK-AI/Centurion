@@ -931,17 +931,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp234701 {
-        doc /* Traces REQ-CPP23-4.7-01 to planned Phase 9 memory model and atomic lowering proofs. */
+        doc /* Traces REQ-CPP23-4.7-01 to verified Phase 9 memory model and atomic lowering proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-4.7-01";
             subsystem = "X64";
-            status = "planned";
-            targetPhase = "Phase 9";
+            status = "verified";
+            targetPhase = "";
             component = "src/x64/X64Machine.cpp, src/x64/X64Encoder.cpp";
             smtProof = "verification/smt/x64_encoder_proof.py";
             bmcProof = "verification/bmc/x64_encoder_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase9_memory_model.cpp";
         }
         objective {
             verify requirement req : MemoryModelAndAtomicLowering;
@@ -1471,17 +1471,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp23D02 {
-        doc /* Traces REQ-CPP23-D-02 to planned Phase 9 full Annex D C compatibility headers. */
+        doc /* Traces REQ-CPP23-D-02 to verified Phase 9 full Annex D C compatibility headers. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-D-02";
             subsystem = "Stdlib";
-            status = "planned";
-            targetPhase = "Phase 9";
-            component = "stdlib/assert.h, stdlib/errno.h, stdlib/float.h, stdlib/limits.h, stdlib/math.h, stdlib/stdarg.h, stdlib/stddef.h, stdlib/stdint.h, stdlib/stdio.h, stdlib/stdlib.h, stdlib/string.h";
+            status = "verified";
+            targetPhase = "";
+            component = "stdlib/assert.h, stdlib/ctype.h, stdlib/errno.h, stdlib/fenv.h, stdlib/float.h, stdlib/inttypes.h, stdlib/limits.h, stdlib/locale.h, stdlib/math.h, stdlib/setjmp.h, stdlib/signal.h, stdlib/stdarg.h, stdlib/stdbool.h, stdlib/stddef.h, stdlib/stdint.h, stdlib/stdio.h, stdlib/stdlib.h, stdlib/string.h, stdlib/strstream, stdlib/tgmath.h, stdlib/time.h, stdlib/uchar.h, stdlib/wchar.h, stdlib/wctype.h";
             smtProof = "";
             bmcProof = "verification/bmc/stdlib_detail_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase9_iostreams_print_annex_d.cpp";
         }
         objective {
             verify requirement req : StdlibFullAnnexDCCompatibilityHeaders;
@@ -1489,17 +1489,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232901 {
-        doc /* Traces REQ-CPP23-29-01 to planned Phase 9 chrono, calendars, time zones, and ctime. */
+        doc /* Traces REQ-CPP23-29-01 to verified Phase 9 chrono, calendars, time zones, and ctime. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-29-01";
             subsystem = "Stdlib";
-            status = "planned";
-            targetPhase = "Phase 9";
-            component = "models/sysml/architecture/backend_runtime.sysml, stdlib/version";
+            status = "verified";
+            targetPhase = "";
+            component = "models/sysml/architecture/backend_runtime.sysml, stdlib/chrono, stdlib/ctime, stdlib/version";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase9_chrono_locale.cpp";
         }
         objective {
             verify requirement req : StdlibTimeChronoAndCalendars;
@@ -1507,17 +1507,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp233001 {
-        doc /* Traces REQ-CPP23-30-01 to planned Phase 9 locale and clocale headers. */
+        doc /* Traces REQ-CPP23-30-01 to verified Phase 9 locale and clocale headers. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-30-01";
             subsystem = "Stdlib";
-            status = "planned";
-            targetPhase = "Phase 9";
-            component = "models/sysml/architecture/backend_runtime.sysml, stdlib/version";
+            status = "verified";
+            targetPhase = "";
+            component = "models/sysml/architecture/backend_runtime.sysml, stdlib/clocale, stdlib/locale, stdlib/version";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase9_chrono_locale.cpp";
         }
         objective {
             verify requirement req : StdlibLocalizationAndFacets;
@@ -1525,17 +1525,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp233101 {
-        doc /* Traces REQ-CPP23-31-01 to planned Phase 9 iostreams, print, spanstream, and syncstream. */
+        doc /* Traces REQ-CPP23-31-01 to verified Phase 9 iostreams, print, spanstream, and syncstream. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-31-01";
             subsystem = "Stdlib";
-            status = "planned";
-            targetPhase = "Phase 9";
-            component = "models/sysml/architecture/backend_runtime.sysml, stdlib/cstdio, stdlib/version";
+            status = "verified";
+            targetPhase = "";
+            component = "models/sysml/architecture/backend_runtime.sysml, stdlib/cinttypes, stdlib/cstdio, stdlib/fstream, stdlib/iomanip, stdlib/ios, stdlib/iosfwd, stdlib/iostream, stdlib/istream, stdlib/ostream, stdlib/print, stdlib/spanstream, stdlib/sstream, stdlib/streambuf, stdlib/syncstream, stdlib/version";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase9_iostreams_print_annex_d.cpp";
         }
         objective {
             verify requirement req : StdlibIostreamsPrintAndSpanstream;
@@ -1543,17 +1543,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp23311201 {
-        doc /* Traces REQ-CPP23-31.12-01 to planned Phase 9 filesystem library. */
+        doc /* Traces REQ-CPP23-31.12-01 to verified Phase 9 filesystem library. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-31.12-01";
             subsystem = "Stdlib";
-            status = "planned";
-            targetPhase = "Phase 9";
-            component = "models/sysml/architecture/backend_runtime.sysml, stdlib/version";
+            status = "verified";
+            targetPhase = "";
+            component = "models/sysml/architecture/backend_runtime.sysml, stdlib/filesystem, stdlib/version";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase9_filesystem.cpp";
         }
         objective {
             verify requirement req : StdlibFilesystemLibrary;
@@ -1561,17 +1561,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp233201 {
-        doc /* Traces REQ-CPP23-32-01 to planned Phase 9 regular expressions library. */
+        doc /* Traces REQ-CPP23-32-01 to verified Phase 9 regular expressions library. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-32-01";
             subsystem = "Stdlib";
-            status = "planned";
-            targetPhase = "Phase 9";
-            component = "models/sysml/architecture/backend_runtime.sysml, stdlib/version";
+            status = "verified";
+            targetPhase = "";
+            component = "models/sysml/architecture/backend_runtime.sysml, stdlib/regex, stdlib/version";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase9_regex.cpp";
         }
         objective {
             verify requirement req : StdlibRegularExpressionsLibrary;
@@ -1579,17 +1579,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp233301 {
-        doc /* Traces REQ-CPP23-33-01 to planned Phase 9 concurrency, atomics, threads, and sync primitives. */
+        doc /* Traces REQ-CPP23-33-01 to verified Phase 9 concurrency, atomics, threads, and sync primitives. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-33-01";
             subsystem = "Stdlib";
-            status = "planned";
-            targetPhase = "Phase 9";
-            component = "models/sysml/architecture/backend_runtime.sysml, runtime/cxxabi_runtime.cpp, stdlib/version";
+            status = "verified";
+            targetPhase = "";
+            component = "models/sysml/architecture/backend_runtime.sysml, runtime/cxxabi_runtime.cpp, stdlib/atomic, stdlib/barrier, stdlib/condition_variable, stdlib/future, stdlib/latch, stdlib/mutex, stdlib/semaphore, stdlib/shared_mutex, stdlib/stop_token, stdlib/thread, stdlib/version";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase9_concurrency.cpp";
         }
         objective {
             verify requirement req : StdlibConcurrencyAtomicsThreadsAndSync;

@@ -1,0 +1,136 @@
+/**
+ * @file spanstream
+ * @brief Sovereign C++23 <spanstream> fixed-buffer span streams.
+ */
+#pragma once
+
+#include <ios>
+#include <istream>
+#include <ostream>
+#include <span>
+#include <streambuf>
+
+// [ISO/IEC 14882:2024 §31.10] Span-based streams.
+
+namespace std {
+
+template <typename CharT, typename Traits>
+class basic_spanbuf : public basic_streambuf<CharT, Traits> {
+public:
+    using char_type = CharT;
+    using int_type = typename Traits::int_type;
+    using pos_type = typename Traits::pos_type;
+    using off_type = typename Traits::off_type;
+    using traits_type = Traits;
+
+    basic_spanbuf()
+        : __mode(ios_base::in | ios_base::out)
+    {
+    }
+    explicit basic_spanbuf(std::span<CharT> s, ios_base::openmode which = ios_base::in | ios_base::out)
+        : __buf(s)
+        , __mode(which)
+    {
+        __init_ptrs();
+    }
+
+    std::span<CharT> span() const noexcept
+    {
+        if (__mode & ios_base::out) {
+            return std::span<CharT>(this->pbase(), static_cast<size_t>(this->pptr() - this->pbase()));
+        }
+        return __buf;
+    }
+
+    void span(std::span<CharT> s) noexcept
+    {
+        __buf = s;
+        __init_ptrs();
+    }
+
+protected:
+    int_type underflow() override
+    {
+        if (this->gptr() && this->gptr() < this->egptr()) {
+            return Traits::to_int_type(*this->gptr());
+        }
+        return Traits::eof();
+    }
+
+    int_type overflow(int_type c = Traits::eof()) override
+    {
+        if (Traits::eq_int_type(c, Traits::eof())) {
+            return Traits::not_eof(c);
+        }
+        if (this->pptr() && this->pptr() < this->epptr()) {
+            *this->pptr() = Traits::to_char_type(c);
+            this->pbump(1);
+            return c;
+        }
+        return Traits::eof();
+    }
+
+private:
+    void __init_ptrs() noexcept
+    {
+        if (__mode & ios_base::in) {
+            this->setg(__buf.data(), __buf.data(), __buf.data() + __buf.size());
+        }
+        if (__mode & ios_base::out) {
+            this->setp(__buf.data(), __buf.data() + __buf.size());
+        }
+    }
+
+    std::span<CharT> __buf {};
+    ios_base::openmode __mode = ios_base::in | ios_base::out;
+};
+
+template <typename CharT, typename Traits>
+class basic_ispanstream : public basic_istream<CharT, Traits> {
+public:
+    explicit basic_ispanstream(std::span<CharT> s, ios_base::openmode which = ios_base::in)
+        : basic_istream<CharT, Traits>(&__sb)
+        , __sb(s, which | ios_base::in)
+    {
+    }
+    basic_spanbuf<CharT, Traits>* rdbuf() const noexcept { return const_cast<basic_spanbuf<CharT, Traits>*>(&__sb); }
+    std::span<CharT> span() const noexcept { return __sb.span(); }
+    void span(std::span<CharT> s) noexcept { __sb.span(s); }
+
+private:
+    basic_spanbuf<CharT, Traits> __sb;
+};
+
+template <typename CharT, typename Traits>
+class basic_ospanstream : public basic_ostream<CharT, Traits> {
+public:
+    explicit basic_ospanstream(std::span<CharT> s, ios_base::openmode which = ios_base::out)
+        : basic_ostream<CharT, Traits>(&__sb)
+        , __sb(s, which | ios_base::out)
+    {
+    }
+    basic_spanbuf<CharT, Traits>* rdbuf() const noexcept { return const_cast<basic_spanbuf<CharT, Traits>*>(&__sb); }
+    std::span<CharT> span() const noexcept { return __sb.span(); }
+    void span(std::span<CharT> s) noexcept { __sb.span(s); }
+
+private:
+    basic_spanbuf<CharT, Traits> __sb;
+};
+
+template <typename CharT, typename Traits>
+class basic_spanstream : public basic_iostream<CharT, Traits> {
+public:
+    explicit basic_spanstream(std::span<CharT> s, ios_base::openmode which = ios_base::in | ios_base::out)
+        : basic_iostream<CharT, Traits>(&__sb)
+        , __sb(s, which)
+    {
+    }
+    basic_spanbuf<CharT, Traits>* rdbuf() const noexcept { return const_cast<basic_spanbuf<CharT, Traits>*>(&__sb); }
+    std::span<CharT> span() const noexcept { return __sb.span(); }
+    void span(std::span<CharT> s) noexcept { __sb.span(s); }
+
+private:
+    basic_spanbuf<CharT, Traits> __sb;
+};
+
+} // namespace std

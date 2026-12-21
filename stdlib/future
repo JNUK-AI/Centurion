@@ -1,0 +1,468 @@
+/**
+ * @file future
+ * @brief Sovereign C++23 <future> library (promise, future, shared_future, packaged_task, async).
+ */
+#pragma once
+
+#include <chrono>
+#include <condition_variable>
+#include <exception>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <system_error>
+#include <thread>
+#include <type_traits>
+#include <utility>
+
+// [ISO/IEC 14882:2024 §33.10] Futures.
+
+namespace std {
+
+enum class future_errc {
+    broken_promise = 1,
+    future_already_retrieved = 2,
+    promise_already_satisfied = 3,
+    no_state = 4
+};
+
+template <>
+struct is_error_code_enum<future_errc> : true_type { };
+
+inline const error_category& future_category() noexcept
+{
+    class __future_category final : public error_category {
+    public:
+        const char* name() const noexcept override { return "future"; }
+        string message(int ev) const override
+        {
+            switch (static_cast<future_errc>(ev)) {
+            case future_errc::broken_promise:
+                return "broken promise";
+            case future_errc::future_already_retrieved:
+                return "future already retrieved";
+            case future_errc::promise_already_satisfied:
+                return "promise already satisfied";
+            case future_errc::no_state:
+                return "no associated state";
+            }
+            return "unknown future error";
+        }
+    };
+    static const __future_category cat {};
+    return cat;
+}
+
+inline error_code make_error_code(future_errc e) noexcept
+{
+    return error_code(static_cast<int>(e), future_category());
+}
+
+class future_error : public logic_error {
+public:
+    explicit future_error(future_errc ec)
+        : logic_error(future_category().message(static_cast<int>(ec)))
+        , __ec(make_error_code(ec))
+    {
+    }
+    const error_code& code() const noexcept { return __ec; }
+
+private:
+    error_code __ec;
+};
+
+enum class launch : unsigned int {
+    async = 1u,
+    deferred = 2u
+};
+
+constexpr launch operator|(launch a, launch b) noexcept { return static_cast<launch>(static_cast<unsigned>(a) | static_cast<unsigned>(b)); }
+constexpr launch operator&(launch a, launch b) noexcept { return static_cast<launch>(static_cast<unsigned>(a) & static_cast<unsigned>(b)); }
+
+enum class future_status {
+    ready,
+    timeout,
+    deferred
+};
+
+namespace __detail {
+
+    template <typename R>
+    struct __shared_state {
+        mutex m;
+        condition_variable cv;
+        bool ready = false;
+        bool retrieved = false;
+        R value {};
+        exception_ptr exc {};
+
+        void set_value(const R& v)
+        {
+            {
+                lock_guard<mutex> lk(m);
+                if (ready) {
+                    throw future_error(future_errc::promise_already_satisfied);
+                }
+                value = v;
+                ready = true;
+            }
+            cv.notify_all();
+        }
+
+        void set_value(R&& v)
+        {
+            {
+                lock_guard<mutex> lk(m);
+                if (ready) {
+                    throw future_error(future_errc::promise_already_satisfied);
+                }
+                value = move(v);
+                ready = true;
+            }
+            cv.notify_all();
+        }
+
+        void set_exception(exception_ptr p)
+        {
+            {
+                lock_guard<mutex> lk(m);
+                if (ready) {
+                    throw future_error(future_errc::promise_already_satisfied);
+                }
+                exc = move(p);
+                ready = true;
+            }
+            cv.notify_all();
+        }
+
+        void wait()
+        {
+            unique_lock<mutex> lk(m);
+            cv.wait(lk, [this] { return ready; });
+        }
+
+        R get()
+        {
+            wait();
+            if (exc) {
+                rethrow_exception(exc);
+            }
+            return move(value);
+        }
+    };
+
+    template <>
+    struct __shared_state<void> {
+        mutex m;
+        condition_variable cv;
+        bool ready = false;
+        bool retrieved = false;
+        exception_ptr exc {};
+
+        void set_value()
+        {
+            {
+                lock_guard<mutex> lk(m);
+                if (ready) {
+                    throw future_error(future_errc::promise_already_satisfied);
+                }
+                ready = true;
+            }
+            cv.notify_all();
+        }
+
+        void set_exception(exception_ptr p)
+        {
+            {
+                lock_guard<mutex> lk(m);
+                if (ready) {
+                    throw future_error(future_errc::promise_already_satisfied);
+                }
+                exc = move(p);
+                ready = true;
+            }
+            cv.notify_all();
+        }
+
+        void wait()
+        {
+            unique_lock<mutex> lk(m);
+            cv.wait(lk, [this] { return ready; });
+        }
+
+        void get()
+        {
+            wait();
+            if (exc) {
+                rethrow_exception(exc);
+            }
+        }
+    };
+
+} // namespace __detail
+
+template <typename R>
+class shared_future;
+
+template <typename R>
+class future {
+public:
+    future() noexcept = default;
+    future(future&&) noexcept = default;
+    future& operator=(future&&) noexcept = default;
+    future(const future&) = delete;
+    future& operator=(const future&) = delete;
+    ~future() = default;
+
+    bool valid() const noexcept { return static_cast<bool>(__state); }
+
+    void wait() const
+    {
+        if (!__state) {
+            throw future_error(future_errc::no_state);
+        }
+        __state->wait();
+    }
+
+    template <typename Rep, typename Period>
+    future_status wait_for(const chrono::duration<Rep, Period>& rel_time) const
+    {
+        if (!__state) {
+            throw future_error(future_errc::no_state);
+        }
+        unique_lock<mutex> lk(__state->m);
+        if (__state->cv.wait_for(lk, rel_time, [this] { return __state->ready; })) {
+            return future_status::ready;
+        }
+        return future_status::timeout;
+    }
+
+    R get()
+    {
+        if (!__state) {
+            throw future_error(future_errc::no_state);
+        }
+        auto st = move(__state);
+        return st->get();
+    }
+
+    shared_future<R> share() noexcept;
+
+private:
+    explicit future(shared_ptr<__detail::__shared_state<R>> s) noexcept
+        : __state(move(s))
+    {
+    }
+    shared_ptr<__detail::__shared_state<R>> __state;
+
+    template <typename T>
+    friend class promise;
+    template <typename T>
+    friend class shared_future;
+};
+
+template <typename R>
+class shared_future {
+public:
+    shared_future() noexcept = default;
+    shared_future(const shared_future&) noexcept = default;
+    shared_future(shared_future&&) noexcept = default;
+    shared_future(future<R>&& f) noexcept
+        : __state(move(f.__state))
+    {
+    }
+    shared_future& operator=(const shared_future&) noexcept = default;
+    shared_future& operator=(shared_future&&) noexcept = default;
+    ~shared_future() = default;
+
+    bool valid() const noexcept { return static_cast<bool>(__state); }
+    void wait() const
+    {
+        if (!__state) {
+            throw future_error(future_errc::no_state);
+        }
+        __state->wait();
+    }
+    const R& get() const
+        requires(!is_void_v<R>)
+    {
+        if (!__state) {
+            throw future_error(future_errc::no_state);
+        }
+        __state->wait();
+        if (__state->exc) {
+            rethrow_exception(__state->exc);
+        }
+        return __state->value;
+    }
+
+private:
+    shared_ptr<__detail::__shared_state<R>> __state;
+};
+
+template <typename R>
+shared_future<R> future<R>::share() noexcept
+{
+    return shared_future<R>(move(*this));
+}
+
+template <typename R>
+class promise {
+public:
+    promise()
+        : __state(make_shared<__detail::__shared_state<R>>())
+    {
+    }
+    promise(promise&&) noexcept = default;
+    promise& operator=(promise&&) noexcept = default;
+    promise(const promise&) = delete;
+    promise& operator=(const promise&) = delete;
+
+    ~promise()
+    {
+        if (__state && !__state->ready) {
+            lock_guard<mutex> lk(__state->m);
+            if (!__state->ready) {
+                __state->exc = make_exception_ptr(future_error(future_errc::broken_promise));
+                __state->ready = true;
+                __state->cv.notify_all();
+            }
+        }
+    }
+
+    future<R> get_future()
+    {
+        if (!__state) {
+            throw future_error(future_errc::no_state);
+        }
+        if (__state->retrieved) {
+            throw future_error(future_errc::future_already_retrieved);
+        }
+        __state->retrieved = true;
+        return future<R>(__state);
+    }
+
+    void set_value(const R& value) { __state->set_value(value); }
+    void set_value(R&& value) { __state->set_value(move(value)); }
+    void set_exception(exception_ptr p) { __state->set_exception(move(p)); }
+
+private:
+    shared_ptr<__detail::__shared_state<R>> __state;
+};
+
+template <>
+class promise<void> {
+public:
+    promise()
+        : __state(make_shared<__detail::__shared_state<void>>())
+    {
+    }
+    promise(promise&&) noexcept = default;
+    promise& operator=(promise&&) noexcept = default;
+    promise(const promise&) = delete;
+    promise& operator=(const promise&) = delete;
+
+    ~promise()
+    {
+        if (__state && !__state->ready) {
+            lock_guard<mutex> lk(__state->m);
+            if (!__state->ready) {
+                __state->exc = make_exception_ptr(future_error(future_errc::broken_promise));
+                __state->ready = true;
+                __state->cv.notify_all();
+            }
+        }
+    }
+
+    future<void> get_future()
+    {
+        if (!__state) {
+            throw future_error(future_errc::no_state);
+        }
+        if (__state->retrieved) {
+            throw future_error(future_errc::future_already_retrieved);
+        }
+        __state->retrieved = true;
+        return future<void>(__state);
+    }
+
+    void set_value() { __state->set_value(); }
+    void set_exception(exception_ptr p) { __state->set_exception(move(p)); }
+
+private:
+    shared_ptr<__detail::__shared_state<void>> __state;
+};
+
+template <typename>
+class packaged_task;
+
+template <typename R, typename... Args>
+class packaged_task<R(Args...)> {
+public:
+    packaged_task() noexcept = default;
+    template <typename F>
+        requires(!is_same_v<remove_cvref_t<F>, packaged_task>)
+    explicit packaged_task(F&& f)
+        : __fn(forward<F>(f))
+    {
+    }
+    packaged_task(const packaged_task&) = delete;
+    packaged_task& operator=(const packaged_task&) = delete;
+    packaged_task(packaged_task&&) noexcept = default;
+    packaged_task& operator=(packaged_task&&) noexcept = default;
+
+    bool valid() const noexcept { return static_cast<bool>(__fn); }
+    future<R> get_future() { return __promise.get_future(); }
+
+    void operator()(Args... args)
+    {
+        if (!__fn) {
+            throw future_error(future_errc::no_state);
+        }
+        try {
+            if constexpr (is_void_v<R>) {
+                __fn(forward<Args>(args)...);
+                __promise.set_value();
+            } else {
+                __promise.set_value(__fn(forward<Args>(args)...));
+            }
+        } catch (...) {
+            __promise.set_exception(current_exception());
+        }
+    }
+
+private:
+    function<R(Args...)> __fn;
+    promise<R> __promise;
+};
+
+template <typename F, typename... Args>
+auto async(launch, F&& f, Args&&... args) -> future<invoke_result_t<decay_t<F>, decay_t<Args>...>>
+{
+    using R = invoke_result_t<decay_t<F>, decay_t<Args>...>;
+    auto pr = make_shared<promise<R>>();
+    auto tup = make_shared<tuple<decay_t<Args>...>>(forward<Args>(args)...);
+    future<R> fut = pr->get_future();
+    thread([pr, fn = forward<F>(f), tup]() mutable {
+        try {
+            if constexpr (is_void_v<R>) {
+                apply(fn, *tup);
+                pr->set_value();
+            } else {
+                pr->set_value(apply(fn, *tup));
+            }
+        } catch (...) {
+            pr->set_exception(current_exception());
+        }
+    }).detach();
+    return fut;
+}
+
+template <typename F, typename... Args>
+auto async(F&& f, Args&&... args) -> future<invoke_result_t<decay_t<F>, decay_t<Args>...>>
+{
+    return async(launch::async | launch::deferred, forward<F>(f), forward<Args>(args)...);
+}
+
+} // namespace std

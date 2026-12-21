@@ -1,0 +1,356 @@
+/**
+ * @file ios
+ * @brief Sovereign C++23 <ios> base classes, stream state flags, and manipulators.
+ */
+#pragma once
+
+#include <cstddef>
+#include <iosfwd>
+#include <locale>
+#include <system_error>
+
+// [ISO/IEC 14882:2024 §31.5] Iostreams base classes.
+
+namespace std {
+
+template <typename State>
+class fpos {
+public:
+    fpos(streamoff off = 0) noexcept
+        : __off(off)
+    {
+    }
+
+    State state() const noexcept { return __state; }
+    void state(State s) noexcept { __state = s; }
+
+    operator streamoff() const noexcept { return __off; }
+
+    fpos& operator+=(streamoff off) noexcept
+    {
+        __off += off;
+        return *this;
+    }
+    fpos& operator-=(streamoff off) noexcept
+    {
+        __off -= off;
+        return *this;
+    }
+    fpos operator+(streamoff off) const noexcept { return fpos(__off + off); }
+    fpos operator-(streamoff off) const noexcept { return fpos(__off - off); }
+    streamoff operator-(const fpos& other) const noexcept { return __off - other.__off; }
+
+    bool operator==(const fpos& other) const noexcept { return __off == other.__off; }
+
+private:
+    streamoff __off = 0;
+    State __state {};
+};
+
+enum class io_errc {
+    stream = 1
+};
+
+template <>
+struct is_error_code_enum<io_errc> : true_type { };
+
+inline const error_category& iostream_category() noexcept
+{
+    class __iostream_category final : public error_category {
+    public:
+        const char* name() const noexcept override { return "iostream"; }
+        string message(int ev) const override
+        {
+            return ev == static_cast<int>(io_errc::stream) ? "unspecified iostream error" : "unknown iostream error";
+        }
+    };
+    static const __iostream_category cat {};
+    return cat;
+}
+
+inline error_code make_error_code(io_errc e) noexcept
+{
+    return error_code(static_cast<int>(e), iostream_category());
+}
+
+inline error_condition make_error_condition(io_errc e) noexcept
+{
+    return error_condition(static_cast<int>(e), iostream_category());
+}
+
+class ios_base {
+public:
+    class failure : public system_error {
+    public:
+        explicit failure(const string& msg, const error_code& ec = make_error_code(io_errc::stream))
+            : system_error(ec, msg)
+        {
+        }
+        explicit failure(const char* msg, const error_code& ec = make_error_code(io_errc::stream))
+            : system_error(ec, msg)
+        {
+        }
+    };
+
+    using fmtflags = unsigned int;
+    static constexpr fmtflags boolalpha = 1u << 0;
+    static constexpr fmtflags dec = 1u << 1;
+    static constexpr fmtflags fixed = 1u << 2;
+    static constexpr fmtflags hex = 1u << 3;
+    static constexpr fmtflags internal = 1u << 4;
+    static constexpr fmtflags left = 1u << 5;
+    static constexpr fmtflags oct = 1u << 6;
+    static constexpr fmtflags right = 1u << 7;
+    static constexpr fmtflags scientific = 1u << 8;
+    static constexpr fmtflags showbase = 1u << 9;
+    static constexpr fmtflags showpoint = 1u << 10;
+    static constexpr fmtflags showpos = 1u << 11;
+    static constexpr fmtflags skipws = 1u << 12;
+    static constexpr fmtflags unitbuf = 1u << 13;
+    static constexpr fmtflags uppercase = 1u << 14;
+    static constexpr fmtflags adjustfield = left | right | internal;
+    static constexpr fmtflags basefield = dec | oct | hex;
+    static constexpr fmtflags floatfield = scientific | fixed;
+
+    using iostate = unsigned int;
+    static constexpr iostate goodbit = 0u;
+    static constexpr iostate badbit = 1u << 0;
+    static constexpr iostate eofbit = 1u << 1;
+    static constexpr iostate failbit = 1u << 2;
+
+    using openmode = unsigned int;
+    static constexpr openmode app = 1u << 0;
+    static constexpr openmode ate = 1u << 1;
+    static constexpr openmode binary = 1u << 2;
+    static constexpr openmode in = 1u << 3;
+    static constexpr openmode out = 1u << 4;
+    static constexpr openmode trunc = 1u << 5;
+    static constexpr openmode noreplace = 1u << 6;
+
+    using seekdir = int;
+    static constexpr seekdir beg = 0;
+    static constexpr seekdir cur = 1;
+    static constexpr seekdir end = 2;
+
+    enum event { erase_event, imbue_event, copyfmt_event };
+    using event_callback = void (*)(event, ios_base&, int index);
+
+    class Init {
+    public:
+        Init() noexcept { }
+        ~Init() noexcept { }
+    };
+
+    ios_base(const ios_base&) = delete;
+    ios_base& operator=(const ios_base&) = delete;
+
+    fmtflags flags() const noexcept { return __flags; }
+    fmtflags flags(fmtflags fmtfl) noexcept
+    {
+        const fmtflags old = __flags;
+        __flags = fmtfl;
+        return old;
+    }
+    fmtflags setf(fmtflags fmtfl) noexcept
+    {
+        const fmtflags old = __flags;
+        __flags |= fmtfl;
+        return old;
+    }
+    fmtflags setf(fmtflags fmtfl, fmtflags mask) noexcept
+    {
+        const fmtflags old = __flags;
+        __flags = (__flags & ~mask) | (fmtfl & mask);
+        return old;
+    }
+    void unsetf(fmtflags mask) noexcept { __flags &= ~mask; }
+
+    streamsize precision() const noexcept { return __precision; }
+    streamsize precision(streamsize prec) noexcept
+    {
+        const streamsize old = __precision;
+        __precision = prec;
+        return old;
+    }
+
+    streamsize width() const noexcept { return __width; }
+    streamsize width(streamsize wide) noexcept
+    {
+        const streamsize old = __width;
+        __width = wide;
+        return old;
+    }
+
+    locale imbue(const locale& loc)
+    {
+        const locale prev = __loc;
+        __loc = loc;
+        return prev;
+    }
+    locale getloc() const { return __loc; }
+
+    static int xalloc() noexcept
+    {
+        static int next = 0;
+        return next++;
+    }
+
+    long& iword(int idx)
+    {
+        if (idx >= 0 && idx < 16) {
+            return __iwords[idx];
+        }
+        return __iwords[0];
+    }
+
+    void*& pword(int idx)
+    {
+        if (idx >= 0 && idx < 16) {
+            return __pwords[idx];
+        }
+        return __pwords[0];
+    }
+
+    void register_callback(event_callback, int) { }
+
+    static bool sync_with_stdio(bool sync = true) noexcept
+    {
+        static bool current = true;
+        const bool prev = current;
+        current = sync;
+        return prev;
+    }
+
+protected:
+    ios_base() noexcept = default;
+    virtual ~ios_base() = default;
+
+private:
+    fmtflags __flags = skipws | dec;
+    streamsize __precision = 6;
+    streamsize __width = 0;
+    locale __loc {};
+    long __iwords[16] {};
+    void* __pwords[16] {};
+};
+
+template <typename CharT, typename Traits>
+class basic_ios : public ios_base {
+public:
+    using char_type = CharT;
+    using int_type = typename Traits::int_type;
+    using pos_type = typename Traits::pos_type;
+    using off_type = typename Traits::off_type;
+    using traits_type = Traits;
+
+    explicit basic_ios(basic_streambuf<CharT, Traits>* sb) { init(sb); }
+    ~basic_ios() override = default;
+
+    basic_ios(const basic_ios&) = delete;
+    basic_ios& operator=(const basic_ios&) = delete;
+
+    bool good() const noexcept { return __state == goodbit; }
+    bool eof() const noexcept { return (__state & eofbit) != 0; }
+    bool fail() const noexcept { return (__state & (failbit | badbit)) != 0; }
+    bool bad() const noexcept { return (__state & badbit) != 0; }
+    bool operator!() const noexcept { return fail(); }
+    explicit operator bool() const noexcept { return !fail(); }
+
+    iostate rdstate() const noexcept { return __state; }
+    void clear(iostate state = goodbit)
+    {
+        __state = __sb ? state : (state | badbit);
+        if ((__state & __except) != 0) {
+            throw failure("ios_base::clear");
+        }
+    }
+    void setstate(iostate state) { clear(__state | state); }
+
+    iostate exceptions() const noexcept { return __except; }
+    void exceptions(iostate except)
+    {
+        __except = except;
+        clear(__state);
+    }
+
+    basic_ostream<CharT, Traits>* tie() const noexcept { return __tie; }
+    basic_ostream<CharT, Traits>* tie(basic_ostream<CharT, Traits>* tiestr) noexcept
+    {
+        auto* old = __tie;
+        __tie = tiestr;
+        return old;
+    }
+
+    basic_streambuf<CharT, Traits>* rdbuf() const noexcept { return __sb; }
+    basic_streambuf<CharT, Traits>* rdbuf(basic_streambuf<CharT, Traits>* sb) noexcept
+    {
+        auto* old = __sb;
+        __sb = sb;
+        clear();
+        return old;
+    }
+
+    char_type fill() const noexcept { return __fill; }
+    char_type fill(char_type ch) noexcept
+    {
+        const char_type old = __fill;
+        __fill = ch;
+        return old;
+    }
+
+    char narrow(char_type c, char dfault) const
+    {
+        return use_facet<ctype<char_type>>(getloc()).narrow(c, dfault);
+    }
+    char_type widen(char c) const
+    {
+        return use_facet<ctype<char_type>>(getloc()).widen(c);
+    }
+
+protected:
+    basic_ios() noexcept = default;
+    void init(basic_streambuf<CharT, Traits>* sb)
+    {
+        __sb = sb;
+        __tie = nullptr;
+        __state = sb ? goodbit : badbit;
+        __except = goodbit;
+        __fill = static_cast<char_type>(' ');
+    }
+    void set_rdbuf(basic_streambuf<CharT, Traits>* sb) noexcept { __sb = sb; }
+
+private:
+    basic_streambuf<CharT, Traits>* __sb = nullptr;
+    basic_ostream<CharT, Traits>* __tie = nullptr;
+    iostate __state = goodbit;
+    iostate __except = goodbit;
+    char_type __fill = static_cast<char_type>(' ');
+};
+
+// Standard ios_base manipulators.
+inline ios_base& boolalpha(ios_base& str) { str.setf(ios_base::boolalpha); return str; }
+inline ios_base& noboolalpha(ios_base& str) { str.unsetf(ios_base::boolalpha); return str; }
+inline ios_base& showbase(ios_base& str) { str.setf(ios_base::showbase); return str; }
+inline ios_base& noshowbase(ios_base& str) { str.unsetf(ios_base::showbase); return str; }
+inline ios_base& showpoint(ios_base& str) { str.setf(ios_base::showpoint); return str; }
+inline ios_base& noshowpoint(ios_base& str) { str.unsetf(ios_base::showpoint); return str; }
+inline ios_base& showpos(ios_base& str) { str.setf(ios_base::showpos); return str; }
+inline ios_base& noshowpos(ios_base& str) { str.unsetf(ios_base::showpos); return str; }
+inline ios_base& skipws(ios_base& str) { str.setf(ios_base::skipws); return str; }
+inline ios_base& noskipws(ios_base& str) { str.unsetf(ios_base::skipws); return str; }
+inline ios_base& uppercase(ios_base& str) { str.setf(ios_base::uppercase); return str; }
+inline ios_base& nouppercase(ios_base& str) { str.unsetf(ios_base::uppercase); return str; }
+inline ios_base& unitbuf(ios_base& str) { str.setf(ios_base::unitbuf); return str; }
+inline ios_base& nounitbuf(ios_base& str) { str.unsetf(ios_base::unitbuf); return str; }
+inline ios_base& internal(ios_base& str) { str.setf(ios_base::internal, ios_base::adjustfield); return str; }
+inline ios_base& left(ios_base& str) { str.setf(ios_base::left, ios_base::adjustfield); return str; }
+inline ios_base& right(ios_base& str) { str.setf(ios_base::right, ios_base::adjustfield); return str; }
+inline ios_base& dec(ios_base& str) { str.setf(ios_base::dec, ios_base::basefield); return str; }
+inline ios_base& hex(ios_base& str) { str.setf(ios_base::hex, ios_base::basefield); return str; }
+inline ios_base& oct(ios_base& str) { str.setf(ios_base::oct, ios_base::basefield); return str; }
+inline ios_base& fixed(ios_base& str) { str.setf(ios_base::fixed, ios_base::floatfield); return str; }
+inline ios_base& scientific(ios_base& str) { str.setf(ios_base::scientific, ios_base::floatfield); return str; }
+inline ios_base& hexfloat(ios_base& str) { str.setf(ios_base::fixed | ios_base::scientific, ios_base::floatfield); return str; }
+inline ios_base& defaultfloat(ios_base& str) { str.unsetf(ios_base::floatfield); return str; }
+
+} // namespace std

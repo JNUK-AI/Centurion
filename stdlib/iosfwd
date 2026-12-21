@@ -1,0 +1,104 @@
+/**
+ * @file iosfwd
+ * @brief Sovereign C++23 forward declarations for iostreams library.
+ */
+#pragma once
+
+#include <cstddef>
+#include <cwchar>
+#include <string>
+
+// [ISO/IEC 14882:2024 §31.3] Forward declarations for input/output library.
+
+namespace std {
+
+using streamoff = long long;
+using streamsize = ptrdiff_t;
+
+template <typename State>
+class fpos;
+
+using streampos = fpos<mbstate_t>;
+using wstreampos = fpos<mbstate_t>;
+
+template <typename CharT, typename Traits = char_traits<CharT>>
+class basic_ios;
+
+template <typename CharT, typename Traits = char_traits<CharT>>
+class basic_streambuf;
+
+template <typename CharT, typename Traits = char_traits<CharT>>
+class basic_istream;
+
+template <typename CharT, typename Traits = char_traits<CharT>>
+class basic_ostream;
+
+template <typename CharT, typename Traits = char_traits<CharT>>
+class basic_iostream;
+
+template <typename CharT, typename Traits = char_traits<CharT>, typename Allocator = allocator<CharT>>
+class basic_stringbuf;
+
+template <typename CharT, typename Traits = char_traits<CharT>, typename Allocator = allocator<CharT>>
+class basic_istringstream;
+
+template <typename CharT, typename Traits = char_traits<CharT>, typename Allocator = allocator<CharT>>
+class basic_ostringstream;
+
+template <typename CharT, typename Traits = char_traits<CharT>, typename Allocator = allocator<CharT>>
+class basic_stringstream;
+
+template <typename CharT, typename Traits = char_traits<CharT>>
+class basic_filebuf;
+
+template <typename CharT, typename Traits = char_traits<CharT>>
+class basic_ifstream;
+
+template <typename CharT, typename Traits = char_traits<CharT>>
+class basic_ofstream;
+
+template <typename CharT, typename Traits = char_traits<CharT>>
+class basic_fstream;
+
+template <typename CharT, typename Traits = char_traits<CharT>>
+class basic_spanbuf;
+
+template <typename CharT, typename Traits = char_traits<CharT>>
+class basic_ispanstream;
+
+template <typename CharT, typename Traits = char_traits<CharT>>
+class basic_ospanstream;
+
+template <typename CharT, typename Traits = char_traits<CharT>>
+class basic_spanstream;
+
+template <typename CharT, typename Traits = char_traits<CharT>, typename Allocator = allocator<CharT>>
+class basic_syncbuf;
+
+template <typename CharT, typename Traits = char_traits<CharT>, typename Allocator = allocator<CharT>>
+class basic_osyncstream;
+
+using ios = basic_ios<char>;
+using wios = basic_ios<wchar_t>;
+using streambuf = basic_streambuf<char>;
+using wstreambuf = basic_streambuf<wchar_t>;
+using istream = basic_istream<char>;
+using wistream = basic_istream<wchar_t>;
+using ostream = basic_ostream<char>;
+using wostream = basic_ostream<wchar_t>;
+using iostream = basic_iostream<char>;
+using wiostream = basic_iostream<wchar_t>;
+using stringbuf = basic_stringbuf<char>;
+using istringstream = basic_istringstream<char>;
+using ostringstream = basic_ostringstream<char>;
+using stringstream = basic_stringstream<char>;
+using filebuf = basic_filebuf<char>;
+using ifstream = basic_ifstream<char>;
+using ofstream = basic_ofstream<char>;
+using fstream = basic_fstream<char>;
+using ispanstream = basic_ispanstream<char>;
+using ospanstream = basic_ospanstream<char>;
+using spanstream = basic_spanstream<char>;
+using osyncstream = basic_osyncstream<char>;
+
+} // namespace std

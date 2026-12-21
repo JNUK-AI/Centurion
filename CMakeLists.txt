@@ -315,6 +315,31 @@ add_executable(test_phase8_ranges_generator_numerics tests/unit/test_phase8_rang
 target_compile_options(test_phase8_ranges_generator_numerics PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
 add_test(NAME unit.phase8_ranges_generator_numerics COMMAND test_phase8_ranges_generator_numerics)
 
+add_executable(test_phase9_memory_model tests/unit/test_phase9_memory_model.cpp)
+target_link_libraries(test_phase9_memory_model PRIVATE compiler_driver)
+add_test(NAME unit.phase9_memory_model COMMAND test_phase9_memory_model)
+
+add_executable(test_phase9_chrono_locale tests/unit/test_phase9_chrono_locale.cpp)
+target_compile_options(test_phase9_chrono_locale PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib -fvisibility=hidden)
+add_test(NAME unit.phase9_chrono_locale COMMAND test_phase9_chrono_locale)
+
+add_executable(test_phase9_iostreams_print_annex_d tests/unit/test_phase9_iostreams_print_annex_d.cpp)
+target_compile_options(test_phase9_iostreams_print_annex_d PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib -fvisibility=hidden)
+add_test(NAME unit.phase9_iostreams_print_annex_d COMMAND test_phase9_iostreams_print_annex_d)
+
+add_executable(test_phase9_filesystem tests/unit/test_phase9_filesystem.cpp)
+target_compile_options(test_phase9_filesystem PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib -fvisibility=hidden)
+add_test(NAME unit.phase9_filesystem COMMAND test_phase9_filesystem)
+
+add_executable(test_phase9_regex tests/unit/test_phase9_regex.cpp)
+target_compile_options(test_phase9_regex PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib -fvisibility=hidden)
+add_test(NAME unit.phase9_regex COMMAND test_phase9_regex)
+
+add_executable(test_phase9_concurrency tests/unit/test_phase9_concurrency.cpp)
+target_compile_options(test_phase9_concurrency PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib -fvisibility=hidden -pthread)
+target_link_options(test_phase9_concurrency PRIVATE -pthread)
+add_test(NAME unit.phase9_concurrency COMMAND test_phase9_concurrency)
+
 add_executable(test_coverage_boost tests/unit/test_coverage_boost.cpp)
 target_link_libraries(test_coverage_boost PRIVATE compiler_driver)
 add_test(NAME unit.coverage_boost COMMAND test_coverage_boost)

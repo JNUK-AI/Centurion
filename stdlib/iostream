@@ -1,0 +1,85 @@
+/**
+ * @file iostream
+ * @brief Sovereign C++23 <iostream> standard stream objects backed by stdio FILE*.
+ */
+#pragma once
+
+#include <cstdio>
+#include <ios>
+#include <istream>
+#include <ostream>
+#include <streambuf>
+
+// [ISO/IEC 14882:2024 §31.4] Standard iostream objects.
+
+namespace std {
+
+namespace __detail {
+
+    class stdio_streambuf final : public streambuf {
+    public:
+        explicit stdio_streambuf(FILE* f) noexcept
+            : __file(f)
+        {
+        }
+
+    protected:
+        int_type overflow(int_type ch) override
+        {
+            if (!__file) {
+                return traits_type::eof();
+            }
+            if (traits_type::eq_int_type(ch, traits_type::eof())) {
+                return sync() == 0 ? traits_type::not_eof(ch) : traits_type::eof();
+            }
+            return fputc(ch, __file);
+        }
+
+        int_type underflow() override
+        {
+            if (!__file) {
+                return traits_type::eof();
+            }
+            const int c = fgetc(__file);
+            if (c == EOF) {
+                return traits_type::eof();
+            }
+            __lastChar = static_cast<char>(c);
+            setg(&__lastChar, &__lastChar, &__lastChar + 1);
+            return traits_type::to_int_type(__lastChar);
+        }
+
+        int sync() override
+        {
+            return __file ? fflush(__file) : -1;
+        }
+
+    private:
+        FILE* __file = nullptr;
+        char __lastChar = 0;
+    };
+
+    inline stdio_streambuf& cin_buf()
+    {
+        static stdio_streambuf b(stdin);
+        return b;
+    }
+    inline stdio_streambuf& cout_buf()
+    {
+        static stdio_streambuf b(stdout);
+        return b;
+    }
+    inline stdio_streambuf& cerr_buf()
+    {
+        static stdio_streambuf b(stderr);
+        return b;
+    }
+
+} // namespace __detail
+
+inline istream cin(&__detail::cin_buf());
+inline ostream cout(&__detail::cout_buf());
+inline ostream cerr(&__detail::cerr_buf());
+inline ostream clog(&__detail::cerr_buf());
+
+} // namespace std

@@ -681,6 +681,14 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                 out.push_back(is8 ? 0xB0u : 0xB1u);
                 emitMemModRM(out, regCode(inst.src.reg), inst.dst.reg, inst.dst.imm);
                 break;
+            case X64Mnemonic::LockCmpxchg16b:
+                // [Intel SDM Vol. 2A] LOCK CMPXCHG16B m128: F0 REX.W 0F C7 /1.
+                out.push_back(0xF0u);
+                emitRex(out, true, false, false, isExt(inst.dst.reg));
+                out.push_back(0x0Fu);
+                out.push_back(0xC7u);
+                emitMemModRM(out, 1u, inst.dst.reg, inst.dst.imm);
+                break;
             case X64Mnemonic::LockXadd:
                 // [Intel SDM Vol. 2A] LOCK XADD [mem], reg: F0 [REX] 0F C0/C1 ModR/M.
                 out.push_back(0xF0u);

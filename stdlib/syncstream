@@ -1,0 +1,105 @@
+/**
+ * @file syncstream
+ * @brief Sovereign C++23 <syncstream> synchronized buffered output streams.
+ */
+#pragma once
+
+#include <ios>
+#include <ostream>
+#include <streambuf>
+#include <string>
+
+// [ISO/IEC 14882:2024 §31.11] Synchronized output streams.
+
+namespace std {
+
+template <typename CharT, typename Traits, typename Allocator>
+class basic_syncbuf : public basic_streambuf<CharT, Traits> {
+public:
+    using char_type = CharT;
+    using int_type = typename Traits::int_type;
+    using pos_type = typename Traits::pos_type;
+    using off_type = typename Traits::off_type;
+    using traits_type = Traits;
+    using allocator_type = Allocator;
+    using streambuf_type = basic_streambuf<CharT, Traits>;
+
+    explicit basic_syncbuf(streambuf_type* obuf = nullptr)
+        : __wrapped(obuf)
+    {
+    }
+    ~basic_syncbuf() override { emit(); }
+
+    basic_syncbuf(const basic_syncbuf&) = delete;
+    basic_syncbuf& operator=(const basic_syncbuf&) = delete;
+
+    streambuf_type* get_wrapped() const noexcept { return __wrapped; }
+
+    bool emit()
+    {
+        if (!__wrapped || __buf.empty()) {
+            return true;
+        }
+        const streamsize n = static_cast<streamsize>(__buf.size());
+        const streamsize written = __wrapped->sputn(__buf.data(), n);
+        __buf.clear();
+        return written == n;
+    }
+
+    void set_emit_on_sync(bool b) noexcept { __emitOnSync = b; }
+
+protected:
+    int_type overflow(int_type c = Traits::eof()) override
+    {
+        if (Traits::eq_int_type(c, Traits::eof())) {
+            return Traits::not_eof(c);
+        }
+        __buf.push_back(Traits::to_char_type(c));
+        return c;
+    }
+
+    int sync() override
+    {
+        if (__emitOnSync) {
+            return emit() ? 0 : -1;
+        }
+        return 0;
+    }
+
+private:
+    streambuf_type* __wrapped = nullptr;
+    basic_string<CharT, Traits, Allocator> __buf;
+    bool __emitOnSync = false;
+};
+
+template <typename CharT, typename Traits, typename Allocator>
+class basic_osyncstream : public basic_ostream<CharT, Traits> {
+public:
+    using syncbuf_type = basic_syncbuf<CharT, Traits, Allocator>;
+    using streambuf_type = basic_streambuf<CharT, Traits>;
+
+    explicit basic_osyncstream(streambuf_type* buf)
+        : basic_ostream<CharT, Traits>(&__sb)
+        , __sb(buf)
+    {
+    }
+    explicit basic_osyncstream(basic_ostream<CharT, Traits>& os)
+        : basic_osyncstream(os.rdbuf())
+    {
+    }
+
+    syncbuf_type* rdbuf() const noexcept { return const_cast<syncbuf_type*>(&__sb); }
+    streambuf_type* get_wrapped() const noexcept { return __sb.get_wrapped(); }
+
+    void emit()
+    {
+        if (!__sb.emit()) {
+            this->setstate(ios_base::badbit);
+        }
+    }
+
+private:
+    syncbuf_type __sb;
+};
+
+} // namespace std

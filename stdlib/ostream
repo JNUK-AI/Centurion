@@ -1,0 +1,373 @@
+/**
+ * @file ostream
+ * @brief Sovereign C++23 <ostream> formatted and unformatted output stream.
+ */
+#pragma once
+
+#include <charconv>
+#include <cstdio>
+#include <cstring>
+#include <ios>
+#include <streambuf>
+#include <string>
+#include <string_view>
+
+// [ISO/IEC 14882:2024 §31.7.5] Output streams.
+
+namespace std {
+
+template <typename CharT, typename Traits>
+class basic_ostream : virtual public basic_ios<CharT, Traits> {
+public:
+    using char_type = CharT;
+    using int_type = typename Traits::int_type;
+    using pos_type = typename Traits::pos_type;
+    using off_type = typename Traits::off_type;
+    using traits_type = Traits;
+
+    explicit basic_ostream(basic_streambuf<CharT, Traits>* sb)
+    {
+        this->init(sb);
+    }
+    ~basic_ostream() override = default;
+
+    basic_ostream(const basic_ostream&) = delete;
+    basic_ostream& operator=(const basic_ostream&) = delete;
+
+    class sentry {
+    public:
+        explicit sentry(basic_ostream& os)
+            : __os(os)
+        {
+            if (os.good() && os.tie()) {
+                os.tie()->flush();
+            }
+            __ok = os.good();
+        }
+        ~sentry()
+        {
+            if ((__os.flags() & ios_base::unitbuf) && !uncaught_exceptions() && __os.good()) {
+                __os.flush();
+            }
+        }
+        explicit operator bool() const noexcept { return __ok; }
+        sentry(const sentry&) = delete;
+        sentry& operator=(const sentry&) = delete;
+
+    private:
+        basic_ostream& __os;
+        bool __ok = false;
+    };
+
+    basic_ostream& operator<<(basic_ostream& (*pf)(basic_ostream&)) { return pf(*this); }
+    basic_ostream& operator<<(basic_ios<CharT, Traits>& (*pf)(basic_ios<CharT, Traits>&))
+    {
+        pf(*this);
+        return *this;
+    }
+    basic_ostream& operator<<(ios_base& (*pf)(ios_base&))
+    {
+        pf(*this);
+        return *this;
+    }
+
+    basic_ostream& operator<<(bool n)
+    {
+        if (this->flags() & ios_base::boolalpha) {
+            return __write_str(n ? "true" : "false", n ? 4 : 5);
+        }
+        return *this << static_cast<long long>(n ? 1 : 0);
+    }
+    basic_ostream& operator<<(short n) { return *this << static_cast<long long>(n); }
+    basic_ostream& operator<<(unsigned short n) { return *this << static_cast<unsigned long long>(n); }
+    basic_ostream& operator<<(int n) { return *this << static_cast<long long>(n); }
+    basic_ostream& operator<<(unsigned int n) { return *this << static_cast<unsigned long long>(n); }
+    basic_ostream& operator<<(long n) { return *this << static_cast<long long>(n); }
+    basic_ostream& operator<<(unsigned long n) { return *this << static_cast<unsigned long long>(n); }
+
+    basic_ostream& operator<<(long long n)
+    {
+        const auto fl = this->flags();
+        int base = 10;
+        if (fl & ios_base::hex) {
+            base = 16;
+        } else if (fl & ios_base::oct) {
+            base = 8;
+        }
+        char buf[64] {};
+        char* p = buf;
+        unsigned long long uval = 0;
+        if (base == 10 && n < 0) {
+            *p++ = '-';
+            uval = static_cast<unsigned long long>(-(n + 1)) + 1ull;
+        } else {
+            if (base == 10 && (fl & ios_base::showpos)) {
+                *p++ = '+';
+            } else if (base == 16 && (fl & ios_base::showbase) && n != 0) {
+                *p++ = '0';
+                *p++ = (fl & ios_base::uppercase) ? 'X' : 'x';
+            } else if (base == 8 && (fl & ios_base::showbase) && n != 0) {
+                *p++ = '0';
+            }
+            uval = static_cast<unsigned long long>(n);
+        }
+        const auto r = to_chars(p, buf + sizeof(buf), uval, base);
+        if (fl & ios_base::uppercase) {
+            for (char* c = p; c < r.ptr; ++c) {
+                if (*c >= 'a' && *c <= 'f') {
+                    *c = static_cast<char>(*c - 'a' + 'A');
+                }
+            }
+        }
+        return __write_padded(buf, static_cast<size_t>(r.ptr - buf));
+    }
+
+    basic_ostream& operator<<(unsigned long long n)
+    {
+        const auto fl = this->flags();
+        int base = 10;
+        if (fl & ios_base::hex) {
+            base = 16;
+        } else if (fl & ios_base::oct) {
+            base = 8;
+        }
+        char buf[64] {};
+        char* p = buf;
+        if (base == 16 && (fl & ios_base::showbase) && n != 0) {
+            *p++ = '0';
+            *p++ = (fl & ios_base::uppercase) ? 'X' : 'x';
+        } else if (base == 8 && (fl & ios_base::showbase) && n != 0) {
+            *p++ = '0';
+        }
+        const auto r = to_chars(p, buf + sizeof(buf), n, base);
+        if (fl & ios_base::uppercase) {
+            for (char* c = p; c < r.ptr; ++c) {
+                if (*c >= 'a' && *c <= 'f') {
+                    *c = static_cast<char>(*c - 'a' + 'A');
+                }
+            }
+        }
+        return __write_padded(buf, static_cast<size_t>(r.ptr - buf));
+    }
+
+    basic_ostream& operator<<(float f) { return *this << static_cast<double>(f); }
+    basic_ostream& operator<<(double d)
+    {
+        char buf[128] {};
+        const int prec = static_cast<int>(this->precision());
+        const auto fl = this->flags();
+        const char* fmt = (fl & ios_base::fixed) ? "%.*f" : ((fl & ios_base::scientific) ? "%.*e" : "%.*g");
+        const int n = snprintf(buf, sizeof(buf), fmt, prec, d);
+        if (n < 0) {
+            this->setstate(ios_base::badbit);
+            return *this;
+        }
+        return __write_padded(buf, static_cast<size_t>(n));
+    }
+    basic_ostream& operator<<(long double d) { return *this << static_cast<double>(d); }
+
+    basic_ostream& operator<<(const void* value)
+    {
+        char buf[32] {};
+        const int n = snprintf(buf, sizeof(buf), "%p", value);
+        if (n < 0) {
+            this->setstate(ios_base::badbit);
+            return *this;
+        }
+        return __write_padded(buf, static_cast<size_t>(n));
+    }
+
+    basic_ostream& operator<<(nullptr_t) { return __write_padded("nullptr", 7); }
+
+    basic_ostream& operator<<(basic_streambuf<CharT, Traits>* sb)
+    {
+        if (!sb) {
+            this->setstate(ios_base::badbit);
+            return *this;
+        }
+        sentry s(*this);
+        if (s) {
+            while (true) {
+                const int_type ch = sb->sbumpc();
+                if (Traits::eq_int_type(ch, Traits::eof())) {
+                    break;
+                }
+                if (Traits::eq_int_type(this->rdbuf()->sputc(Traits::to_char_type(ch)), Traits::eof())) {
+                    this->setstate(ios_base::badbit);
+                    break;
+                }
+            }
+        }
+        return *this;
+    }
+
+    basic_ostream& put(char_type ch)
+    {
+        sentry s(*this);
+        if (s && Traits::eq_int_type(this->rdbuf()->sputc(ch), Traits::eof())) {
+            this->setstate(ios_base::badbit);
+        }
+        return *this;
+    }
+
+    basic_ostream& write(const char_type* s, streamsize count)
+    {
+        sentry ok(*this);
+        if (ok && count > 0) {
+            if (this->rdbuf()->sputn(s, count) != count) {
+                this->setstate(ios_base::badbit);
+            }
+        }
+        return *this;
+    }
+
+    basic_ostream& flush()
+    {
+        if (this->rdbuf() && this->rdbuf()->pubsync() == -1) {
+            this->setstate(ios_base::badbit);
+        }
+        return *this;
+    }
+
+    pos_type tellp()
+    {
+        if (this->fail()) {
+            return pos_type(off_type(-1));
+        }
+        return this->rdbuf()->pubseekoff(0, ios_base::cur, ios_base::out);
+    }
+
+    basic_ostream& seekp(pos_type pos)
+    {
+        sentry s(*this);
+        if (s && this->rdbuf()->pubseekpos(pos, ios_base::out) == pos_type(off_type(-1))) {
+            this->setstate(ios_base::failbit);
+        }
+        return *this;
+    }
+
+    basic_ostream& seekp(off_type off, ios_base::seekdir dir)
+    {
+        sentry s(*this);
+        if (s && this->rdbuf()->pubseekoff(off, dir, ios_base::out) == pos_type(off_type(-1))) {
+            this->setstate(ios_base::failbit);
+        }
+        return *this;
+    }
+
+protected:
+    basic_ostream& __write_str(const char* s, size_t len) { return __write_padded(s, len); }
+
+    basic_ostream& __write_padded(const char* s, size_t len)
+    {
+        sentry ok(*this);
+        if (!ok) {
+            return *this;
+        }
+        const streamsize w = this->width();
+        const size_t pad = (w > 0 && static_cast<size_t>(w) > len) ? static_cast<size_t>(w) - len : 0;
+        const bool isLeft = (this->flags() & ios_base::adjustfield) == ios_base::left;
+        const char_type fillCh = this->fill();
+
+        if (!isLeft) {
+            for (size_t i = 0; i < pad; ++i) {
+                if (Traits::eq_int_type(this->rdbuf()->sputc(fillCh), Traits::eof())) {
+                    this->setstate(ios_base::badbit);
+                    this->width(0);
+                    return *this;
+                }
+            }
+        }
+        for (size_t i = 0; i < len; ++i) {
+            if (Traits::eq_int_type(this->rdbuf()->sputc(static_cast<char_type>(s[i])), Traits::eof())) {
+                this->setstate(ios_base::badbit);
+                this->width(0);
+                return *this;
+            }
+        }
+        if (isLeft) {
+            for (size_t i = 0; i < pad; ++i) {
+                if (Traits::eq_int_type(this->rdbuf()->sputc(fillCh), Traits::eof())) {
+                    this->setstate(ios_base::badbit);
+                    this->width(0);
+                    return *this;
+                }
+            }
+        }
+        this->width(0);
+        return *this;
+    }
+
+    template <typename C, typename T>
+    friend basic_ostream<C, T>& operator<<(basic_ostream<C, T>& os, const char* s);
+    template <typename C, typename T, typename A>
+    friend basic_ostream<C, T>& operator<<(basic_ostream<C, T>& os, const basic_string<C, T, A>& s);
+    template <typename C, typename T>
+    friend basic_ostream<C, T>& operator<<(basic_ostream<C, T>& os, basic_string_view<C, T> s);
+};
+
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& operator<<(basic_ostream<CharT, Traits>& os, CharT c)
+{
+    typename basic_ostream<CharT, Traits>::sentry ok(os);
+    if (ok) {
+        if (Traits::eq_int_type(os.rdbuf()->sputc(c), Traits::eof())) {
+            os.setstate(ios_base::badbit);
+        }
+    }
+    return os;
+}
+
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& operator<<(basic_ostream<CharT, Traits>& os, const char* s)
+{
+    if (!s) {
+        os.setstate(ios_base::badbit);
+        return os;
+    }
+    return os.__write_padded(s, strlen(s));
+}
+
+template <typename CharT, typename Traits, typename Allocator>
+basic_ostream<CharT, Traits>& operator<<(basic_ostream<CharT, Traits>& os, const basic_string<CharT, Traits, Allocator>& s)
+{
+    return os.__write_padded(s.data(), s.size());
+}
+
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& operator<<(basic_ostream<CharT, Traits>& os, basic_string_view<CharT, Traits> s)
+{
+    return os.__write_padded(s.data(), s.size());
+}
+
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& endl(basic_ostream<CharT, Traits>& os)
+{
+    os.put(os.widen('\n'));
+    os.flush();
+    return os;
+}
+
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& ends(basic_ostream<CharT, Traits>& os)
+{
+    os.put(CharT {});
+    return os;
+}
+
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& flush(basic_ostream<CharT, Traits>& os)
+{
+    return os.flush();
+}
+
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& emit_on_flush(basic_ostream<CharT, Traits>& os) { return os; }
+
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& noemit_on_flush(basic_ostream<CharT, Traits>& os) { return os; }
+
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& flush_emit(basic_ostream<CharT, Traits>& os) { return os.flush(); }
+
+} // namespace std

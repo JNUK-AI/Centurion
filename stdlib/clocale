@@ -1,0 +1,17 @@
+/**
+ * @file clocale
+ * @brief C++23 wrapper exporting C localization declarations into namespace std.
+ */
+#pragma once
+
+#include <locale.h>
+
+// [ISO/IEC 14882:2024 §30.5] C library localization utilities.
+
+namespace std {
+
+using ::lconv;
+using ::localeconv;
+using ::setlocale;
+
+} // namespace std

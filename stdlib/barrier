@@ -1,0 +1,89 @@
+/**
+ * @file barrier
+ * @brief Sovereign C++23 <barrier> reusable multi-phase thread barrier.
+ */
+#pragma once
+
+#include <condition_variable>
+#include <cstddef>
+#include <limits>
+#include <mutex>
+#include <utility>
+
+// [ISO/IEC 14882:2024 §33.9.3] Barriers.
+
+namespace std {
+
+namespace __detail {
+    struct __empty_completion {
+        constexpr void operator()() noexcept { }
+    };
+} // namespace __detail
+
+template <typename CompletionFunction = __detail::__empty_completion>
+class barrier {
+public:
+    using arrival_token = ptrdiff_t;
+
+    static constexpr ptrdiff_t max() noexcept { return numeric_limits<ptrdiff_t>::max(); }
+
+    constexpr explicit barrier(ptrdiff_t expected, CompletionFunction f = CompletionFunction())
+        : __expected(expected)
+        , __remaining(expected)
+        , __completion(move(f))
+    {
+    }
+    ~barrier() = default;
+    barrier(const barrier&) = delete;
+    barrier& operator=(const barrier&) = delete;
+
+    arrival_token arrive(ptrdiff_t update = 1)
+    {
+        unique_lock<mutex> lk(__m);
+        const arrival_token tok = __phase;
+        __remaining -= update;
+        if (__remaining <= 0) {
+            __completion();
+            ++__phase;
+            __remaining = __expected;
+            lk.unlock();
+            __cv.notify_all();
+        }
+        return tok;
+    }
+
+    void wait(arrival_token&& arrival) const
+    {
+        unique_lock<mutex> lk(__m);
+        __cv.wait(lk, [this, &arrival] { return __phase != arrival; });
+    }
+
+    void arrive_and_wait()
+    {
+        wait(arrive());
+    }
+
+    void arrive_and_drop()
+    {
+        unique_lock<mutex> lk(__m);
+        --__expected;
+        --__remaining;
+        if (__remaining <= 0) {
+            __completion();
+            ++__phase;
+            __remaining = __expected;
+            lk.unlock();
+            __cv.notify_all();
+        }
+    }
+
+private:
+    mutable mutex __m;
+    mutable condition_variable __cv;
+    ptrdiff_t __expected = 0;
+    ptrdiff_t __remaining = 0;
+    ptrdiff_t __phase = 0;
+    CompletionFunction __completion;
+};
+
+} // namespace std

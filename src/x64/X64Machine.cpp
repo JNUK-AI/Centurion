@@ -2069,6 +2069,10 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                     break;
                 }
                 case SSAOpcode::AtomicFence: {
+                    if (inst.atomicMemOrder == 0) {
+                        // [ISO/IEC 14882:2024 §4.7 / §33.5.4] Relaxed fence emits no hardware barrier on x86-64 TSO.
+                        break;
+                    }
                     X64Mnemonic fence = X64Mnemonic::Mfence;
                     if (inst.atomicMemOrder == 1 || inst.atomicMemOrder == 2) {
                         fence = X64Mnemonic::Lfence;
@@ -2119,9 +2123,30 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                     break;
                 }
                 case SSAOpcode::AtomicCompareExchange: {
-                    const X64Width w = widthFromBytes(inst.sizeBytes);
                     const std::string tag = std::to_string(internalLabelSeq++);
                     const std::string lblCasDone = blockLabel(ssaFn.symbolName, bb.id) + ".cas_done_" + tag;
+                    if (inst.sizeBytes == 16u) {
+                        // [ISO/IEC 14882:2024 §4.7] [Intel SDM Vol. 2A] 128-bit CAS uses RDX:RAX expected and RCX:RBX desired.
+                        emitInst(X64Instruction { X64Mnemonic::Push, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RBX), { }, RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::R10), loadValue(inst.operands[0]), RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::R8), loadValue(inst.operands[1]), RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::R9), loadValue(inst.operands[2]), RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), X64Operand::makeMem(X64Register::R8, 0), RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RDX), X64Operand::makeMem(X64Register::R8, 8), RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RBX), X64Operand::makeMem(X64Register::R9, 0), RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RCX), X64Operand::makeMem(X64Register::R9, 8), RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::LockCmpxchg16b, X64Width::Bits64, { }, X64Operand::makeMem(X64Register::R10, 0), { }, RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::Equal, X64Operand::makeReg(X64Register::R9), { }, RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Jcc, X64Width::Bits64, X64Condition::Equal, X64Operand::makeLabel(lblCasDone), { }, RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeMem(X64Register::R8, 0), X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeMem(X64Register::R8, 8), X64Operand::makeReg(X64Register::RDX), RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Label, X64Width::Bits64, { }, X64Operand::makeLabel(lblCasDone), { }, RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Pop, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RBX), { }, RelocationKind::None });
+                        emitInst(X64Instruction { X64Mnemonic::Movzx8To64, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::R9), X64Operand::makeReg(X64Register::R9), RelocationKind::None });
+                        storeValue(inst.id, X64Register::R9);
+                        break;
+                    }
+                    const X64Width w = widthFromBytes(inst.sizeBytes);
                     emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RCX), loadValue(inst.operands[0]), RelocationKind::None });
                     emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::R8), loadValue(inst.operands[1]), RelocationKind::None });
                     emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RDX), loadValue(inst.operands[2]), RelocationKind::None });
@@ -2450,6 +2475,9 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                                     RelocationKind::None });
                                 emitInst(X64Instruction { X64Mnemonic::Fistpll, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
                                 outWrittenDirectly = true;
+                            } else if (stmtText.rfind("lock cmpxchg16b", 0) == 0) {
+                                emitInst(X64Instruction { X64Mnemonic::LockCmpxchg16b, X64Width::Bits64, { }, X64Operand::makeMem(X64Register::RDX, 0), { }, RelocationKind::None });
+                                outStoreWidth = 8;
                             } else if (stmtText.rfind("lock cmpxchg", 0) == 0) {
                                 emitInst(X64Instruction { X64Mnemonic::LockCmpxchg, X64Width::Bits64, { }, X64Operand::makeMem(X64Register::RDX, 0), X64Operand::makeReg(X64Register::RCX), RelocationKind::None });
                                 outStoreWidth = 8;

@@ -1,0 +1,747 @@
+/**
+ * @file locale
+ * @brief Sovereign C++23 <locale> library with locale object and standard facets.
+ */
+#pragma once
+
+#include <cctype>
+#include <clocale>
+#include <cstddef>
+#include <cstring>
+#include <ctime>
+#include <cwchar>
+#include <cwctype>
+#include <string>
+#include <string_view>
+#include <type_traits>
+
+// [ISO/IEC 14882:2024 §30] Localization library.
+
+namespace std {
+
+class locale {
+public:
+    using category = int;
+
+    static constexpr category none = 0;
+    static constexpr category collate = 0x01;
+    static constexpr category ctype = 0x02;
+    static constexpr category monetary = 0x04;
+    static constexpr category numeric = 0x08;
+    static constexpr category time = 0x10;
+    static constexpr category messages = 0x20;
+    static constexpr category all = collate | ctype | monetary | numeric | time | messages;
+
+    class id {
+    public:
+        id() noexcept = default;
+        id(const id&) = delete;
+        id& operator=(const id&) = delete;
+    };
+
+    class facet {
+    protected:
+        explicit facet(size_t refs = 0) noexcept
+            : __refs(refs)
+        {
+        }
+        virtual ~facet() = default;
+        facet(const facet&) = delete;
+        facet& operator=(const facet&) = delete;
+
+    private:
+        size_t __refs = 0;
+        friend class locale;
+    };
+
+    locale() noexcept
+        : __name(global_name())
+    {
+    }
+    locale(const locale& other) noexcept = default;
+    explicit locale(const char* std_name)
+        : __name(std_name ? std_name : "C")
+    {
+    }
+    explicit locale(const string& std_name)
+        : __name(std_name)
+    {
+    }
+    locale(const locale&, const char* std_name, category)
+        : __name(std_name ? std_name : "C")
+    {
+    }
+    locale(const locale&, const string& std_name, category)
+        : __name(std_name)
+    {
+    }
+    locale(const locale& other, const locale&, category)
+        : __name(other.__name)
+    {
+    }
+    template <typename Facet>
+    locale(const locale& other, Facet*)
+        : __name(other.__name)
+    {
+    }
+
+    ~locale() = default;
+
+    locale& operator=(const locale& other) noexcept = default;
+
+    template <typename Facet>
+    locale combine(const locale&) const
+    {
+        return *this;
+    }
+
+    string name() const { return __name; }
+
+    bool operator==(const locale& other) const noexcept { return __name == other.__name; }
+
+    template <typename CharT, typename Traits, typename Allocator>
+    bool operator()(const basic_string<CharT, Traits, Allocator>& s1,
+        const basic_string<CharT, Traits, Allocator>& s2) const
+    {
+        return Traits::compare(s1.data(), s2.data(), s1.size() < s2.size() ? s1.size() : s2.size()) < 0
+            || (Traits::compare(s1.data(), s2.data(), s1.size() < s2.size() ? s1.size() : s2.size()) == 0
+                && s1.size() < s2.size());
+    }
+
+    static locale global(const locale& loc)
+    {
+        locale prev;
+        global_name() = loc.__name;
+        return prev;
+    }
+
+    static const locale& classic() noexcept
+    {
+        static const locale c("C");
+        return c;
+    }
+
+private:
+    static string& global_name()
+    {
+        static string nm("C");
+        return nm;
+    }
+
+    string __name { "C" };
+};
+
+// ---- ctype facets ----
+
+struct ctype_base {
+    using mask = unsigned short;
+    static constexpr mask space = 1u << 0;
+    static constexpr mask print = 1u << 1;
+    static constexpr mask cntrl = 1u << 2;
+    static constexpr mask upper = 1u << 3;
+    static constexpr mask lower = 1u << 4;
+    static constexpr mask alpha = 1u << 5;
+    static constexpr mask digit = 1u << 6;
+    static constexpr mask punct = 1u << 7;
+    static constexpr mask xdigit = 1u << 8;
+    static constexpr mask blank = 1u << 9;
+    static constexpr mask alnum = alpha | digit;
+    static constexpr mask graph = alnum | punct;
+};
+
+template <typename CharT>
+class ctype : public locale::facet, public ctype_base {
+public:
+    using char_type = CharT;
+    static inline locale::id id {};
+
+    explicit ctype(size_t refs = 0)
+        : locale::facet(refs)
+    {
+    }
+
+    bool is(mask m, char_type c) const
+    {
+        const auto ch = static_cast<unsigned char>(c);
+        if ((m & space) && isspace(ch)) {
+            return true;
+        }
+        if ((m & print) && isprint(ch)) {
+            return true;
+        }
+        if ((m & cntrl) && iscntrl(ch)) {
+            return true;
+        }
+        if ((m & upper) && isupper(ch)) {
+            return true;
+        }
+        if ((m & lower) && islower(ch)) {
+            return true;
+        }
+        if ((m & alpha) && isalpha(ch)) {
+            return true;
+        }
+        if ((m & digit) && isdigit(ch)) {
+            return true;
+        }
+        if ((m & punct) && ispunct(ch)) {
+            return true;
+        }
+        if ((m & xdigit) && isxdigit(ch)) {
+            return true;
+        }
+        if ((m & blank) && isblank(ch)) {
+            return true;
+        }
+        return false;
+    }
+
+    const char_type* is(const char_type* low, const char_type* high, mask* vec) const
+    {
+        while (low != high) {
+            mask res = 0;
+            const auto ch = static_cast<unsigned char>(*low);
+            if (isspace(ch)) {
+                res |= space;
+            }
+            if (isprint(ch)) {
+                res |= print;
+            }
+            if (iscntrl(ch)) {
+                res |= cntrl;
+            }
+            if (isupper(ch)) {
+                res |= upper;
+            }
+            if (islower(ch)) {
+                res |= lower;
+            }
+            if (isalpha(ch)) {
+                res |= alpha;
+            }
+            if (isdigit(ch)) {
+                res |= digit;
+            }
+            if (ispunct(ch)) {
+                res |= punct;
+            }
+            if (isxdigit(ch)) {
+                res |= xdigit;
+            }
+            if (isblank(ch)) {
+                res |= blank;
+            }
+            *vec++ = res;
+            ++low;
+        }
+        return high;
+    }
+
+    const char_type* scan_is(mask m, const char_type* low, const char_type* high) const
+    {
+        while (low != high && !is(m, *low)) {
+            ++low;
+        }
+        return low;
+    }
+
+    const char_type* scan_not(mask m, const char_type* low, const char_type* high) const
+    {
+        while (low != high && is(m, *low)) {
+            ++low;
+        }
+        return low;
+    }
+
+    char_type toupper(char_type c) const { return static_cast<char_type>(std::toupper(static_cast<unsigned char>(c))); }
+    const char_type* toupper(char_type* low, const char_type* high) const
+    {
+        for (; low != high; ++low) {
+            *low = toupper(*low);
+        }
+        return high;
+    }
+
+    char_type tolower(char_type c) const { return static_cast<char_type>(std::tolower(static_cast<unsigned char>(c))); }
+    const char_type* tolower(char_type* low, const char_type* high) const
+    {
+        for (; low != high; ++low) {
+            *low = tolower(*low);
+        }
+        return high;
+    }
+
+    char_type widen(char c) const { return static_cast<char_type>(c); }
+    const char* widen(const char* low, const char* high, char_type* to) const
+    {
+        while (low != high) {
+            *to++ = static_cast<char_type>(*low++);
+        }
+        return high;
+    }
+
+    char narrow(char_type c, char dfault) const
+    {
+        const auto v = static_cast<unsigned long>(c);
+        return v <= 127ul ? static_cast<char>(v) : dfault;
+    }
+    const char_type* narrow(const char_type* low, const char_type* high, char dfault, char* to) const
+    {
+        while (low != high) {
+            *to++ = narrow(*low++, dfault);
+        }
+        return high;
+    }
+};
+
+template <typename CharT>
+class ctype_byname : public ctype<CharT> {
+public:
+    explicit ctype_byname(const char*, size_t refs = 0)
+        : ctype<CharT>(refs)
+    {
+    }
+    explicit ctype_byname(const string&, size_t refs = 0)
+        : ctype<CharT>(refs)
+    {
+    }
+};
+
+// ---- codecvt facets ----
+
+struct codecvt_base {
+    enum result { ok, partial, error, noconv };
+};
+
+template <typename InternT, typename ExternT, typename StateT>
+class codecvt : public locale::facet, public codecvt_base {
+public:
+    using intern_type = InternT;
+    using extern_type = ExternT;
+    using state_type = StateT;
+    static inline locale::id id {};
+
+    explicit codecvt(size_t refs = 0)
+        : locale::facet(refs)
+    {
+    }
+
+    result out(state_type&, const intern_type* from, const intern_type* from_end, const intern_type*& from_next,
+        extern_type* to, extern_type* to_end, extern_type*& to_next) const
+    {
+        from_next = from;
+        to_next = to;
+        if constexpr (is_same_v<intern_type, extern_type>) {
+            return noconv;
+        }
+        while (from_next != from_end && to_next != to_end) {
+            *to_next++ = static_cast<extern_type>(*from_next++);
+        }
+        return from_next == from_end ? ok : partial;
+    }
+
+    result in(state_type&, const extern_type* from, const extern_type* from_end, const extern_type*& from_next,
+        intern_type* to, intern_type* to_end, intern_type*& to_next) const
+    {
+        from_next = from;
+        to_next = to;
+        if constexpr (is_same_v<intern_type, extern_type>) {
+            return noconv;
+        }
+        while (from_next != from_end && to_next != to_end) {
+            *to_next++ = static_cast<intern_type>(*from_next++);
+        }
+        return from_next == from_end ? ok : partial;
+    }
+
+    result unshift(state_type&, extern_type* to, extern_type*, extern_type*& to_next) const
+    {
+        to_next = to;
+        return noconv;
+    }
+
+    int encoding() const noexcept { return is_same_v<intern_type, extern_type> ? 1 : 0; }
+    bool always_noconv() const noexcept { return is_same_v<intern_type, extern_type>; }
+    int length(state_type&, const extern_type* from, const extern_type* end, size_t max) const
+    {
+        const size_t avail = static_cast<size_t>(end - from);
+        return static_cast<int>(avail < max ? avail : max);
+    }
+    int max_length() const noexcept { return 1; }
+};
+
+template <typename InternT, typename ExternT, typename StateT>
+class codecvt_byname : public codecvt<InternT, ExternT, StateT> {
+public:
+    explicit codecvt_byname(const char*, size_t refs = 0)
+        : codecvt<InternT, ExternT, StateT>(refs)
+    {
+    }
+    explicit codecvt_byname(const string&, size_t refs = 0)
+        : codecvt<InternT, ExternT, StateT>(refs)
+    {
+    }
+};
+
+// ---- numpunct facets ----
+
+template <typename CharT>
+class numpunct : public locale::facet {
+public:
+    using char_type = CharT;
+    using string_type = basic_string<CharT>;
+    static inline locale::id id {};
+
+    explicit numpunct(size_t refs = 0)
+        : locale::facet(refs)
+    {
+    }
+
+    char_type decimal_point() const { return static_cast<char_type>('.'); }
+    char_type thousands_sep() const { return static_cast<char_type>(','); }
+    string grouping() const { return ""; }
+    string_type truename() const
+    {
+        if constexpr (is_same_v<CharT, char>) {
+            return "true";
+        } else {
+            return L"true";
+        }
+    }
+    string_type falsename() const
+    {
+        if constexpr (is_same_v<CharT, char>) {
+            return "false";
+        } else {
+            return L"false";
+        }
+    }
+};
+
+template <typename CharT>
+class numpunct_byname : public numpunct<CharT> {
+public:
+    explicit numpunct_byname(const char*, size_t refs = 0)
+        : numpunct<CharT>(refs)
+    {
+    }
+    explicit numpunct_byname(const string&, size_t refs = 0)
+        : numpunct<CharT>(refs)
+    {
+    }
+};
+
+// ---- collate facets ----
+
+template <typename CharT>
+class collate : public locale::facet {
+public:
+    using char_type = CharT;
+    using string_type = basic_string<CharT>;
+    static inline locale::id id {};
+
+    explicit collate(size_t refs = 0)
+        : locale::facet(refs)
+    {
+    }
+
+    int compare(const char_type* low1, const char_type* high1,
+        const char_type* low2, const char_type* high2) const
+    {
+        while (low1 != high1 && low2 != high2) {
+            if (*low1 < *low2) {
+                return -1;
+            }
+            if (*low2 < *low1) {
+                return 1;
+            }
+            ++low1;
+            ++low2;
+        }
+        if (low1 == high1 && low2 == high2) {
+            return 0;
+        }
+        return low1 == high1 ? -1 : 1;
+    }
+
+    string_type transform(const char_type* low, const char_type* high) const
+    {
+        return string_type(low, high);
+    }
+
+    long hash(const char_type* low, const char_type* high) const
+    {
+        unsigned long h = 5381ul;
+        while (low != high) {
+            h = ((h << 5) + h) + static_cast<unsigned long>(*low++);
+        }
+        return static_cast<long>(h);
+    }
+};
+
+template <typename CharT>
+class collate_byname : public collate<CharT> {
+public:
+    explicit collate_byname(const char*, size_t refs = 0)
+        : collate<CharT>(refs)
+    {
+    }
+    explicit collate_byname(const string&, size_t refs = 0)
+        : collate<CharT>(refs)
+    {
+    }
+};
+
+// ---- numeric formatting facets ----
+
+template <typename CharT, typename InputIt = const CharT*>
+class num_get : public locale::facet {
+public:
+    using char_type = CharT;
+    using iter_type = InputIt;
+    static inline locale::id id {};
+
+    explicit num_get(size_t refs = 0)
+        : locale::facet(refs)
+    {
+    }
+};
+
+template <typename CharT, typename OutputIt = CharT*>
+class num_put : public locale::facet {
+public:
+    using char_type = CharT;
+    using iter_type = OutputIt;
+    static inline locale::id id {};
+
+    explicit num_put(size_t refs = 0)
+        : locale::facet(refs)
+    {
+    }
+};
+
+// ---- time facets ----
+
+struct time_base {
+    enum dateorder { no_order, dmy, mdy, ymd, ydm };
+};
+
+template <typename CharT, typename InputIt = const CharT*>
+class time_get : public locale::facet, public time_base {
+public:
+    using char_type = CharT;
+    using iter_type = InputIt;
+    static inline locale::id id {};
+
+    explicit time_get(size_t refs = 0)
+        : locale::facet(refs)
+    {
+    }
+    dateorder date_order() const { return mdy; }
+};
+
+template <typename CharT, typename InputIt = const CharT*>
+class time_get_byname : public time_get<CharT, InputIt> {
+public:
+    explicit time_get_byname(const char*, size_t refs = 0)
+        : time_get<CharT, InputIt>(refs)
+    {
+    }
+    explicit time_get_byname(const string&, size_t refs = 0)
+        : time_get<CharT, InputIt>(refs)
+    {
+    }
+};
+
+template <typename CharT, typename OutputIt = CharT*>
+class time_put : public locale::facet {
+public:
+    using char_type = CharT;
+    using iter_type = OutputIt;
+    static inline locale::id id {};
+
+    explicit time_put(size_t refs = 0)
+        : locale::facet(refs)
+    {
+    }
+
+    iter_type put(iter_type s, char_type, const tm* tmb, char format, char = 0) const
+    {
+        char fmt[3] = { '%', format, '\0' };
+        char buf[128] = {};
+        const size_t n = strftime(buf, sizeof(buf), fmt, tmb);
+        for (size_t i = 0; i < n; ++i) {
+            *s++ = static_cast<char_type>(buf[i]);
+        }
+        return s;
+    }
+};
+
+template <typename CharT, typename OutputIt = CharT*>
+class time_put_byname : public time_put<CharT, OutputIt> {
+public:
+    explicit time_put_byname(const char*, size_t refs = 0)
+        : time_put<CharT, OutputIt>(refs)
+    {
+    }
+    explicit time_put_byname(const string&, size_t refs = 0)
+        : time_put<CharT, OutputIt>(refs)
+    {
+    }
+};
+
+// ---- money facets ----
+
+struct money_base {
+    enum part { none, space, symbol, sign, value };
+    struct pattern {
+        char field[4];
+    };
+};
+
+template <typename CharT, bool Intl = false>
+class moneypunct : public locale::facet, public money_base {
+public:
+    using char_type = CharT;
+    using string_type = basic_string<CharT>;
+    static constexpr bool intl = Intl;
+    static inline locale::id id {};
+
+    explicit moneypunct(size_t refs = 0)
+        : locale::facet(refs)
+    {
+    }
+
+    char_type decimal_point() const { return static_cast<char_type>('.'); }
+    char_type thousands_sep() const { return static_cast<char_type>(','); }
+    string grouping() const { return ""; }
+    string_type curr_symbol() const { return string_type {}; }
+    string_type positive_sign() const { return string_type {}; }
+    string_type negative_sign() const { return string_type(1, static_cast<char_type>('-')); }
+    int frac_digits() const { return 0; }
+    pattern pos_format() const { return { { symbol, sign, none, value } }; }
+    pattern neg_format() const { return { { symbol, sign, none, value } }; }
+};
+
+template <typename CharT, bool Intl = false>
+class moneypunct_byname : public moneypunct<CharT, Intl> {
+public:
+    explicit moneypunct_byname(const char*, size_t refs = 0)
+        : moneypunct<CharT, Intl>(refs)
+    {
+    }
+    explicit moneypunct_byname(const string&, size_t refs = 0)
+        : moneypunct<CharT, Intl>(refs)
+    {
+    }
+};
+
+template <typename CharT, typename InputIt = const CharT*>
+class money_get : public locale::facet {
+public:
+    using char_type = CharT;
+    using iter_type = InputIt;
+    static inline locale::id id {};
+
+    explicit money_get(size_t refs = 0)
+        : locale::facet(refs)
+    {
+    }
+};
+
+template <typename CharT, typename OutputIt = CharT*>
+class money_put : public locale::facet {
+public:
+    using char_type = CharT;
+    using iter_type = OutputIt;
+    static inline locale::id id {};
+
+    explicit money_put(size_t refs = 0)
+        : locale::facet(refs)
+    {
+    }
+};
+
+// ---- messages facets ----
+
+struct messages_base {
+    using catalog = int;
+};
+
+template <typename CharT>
+class messages : public locale::facet, public messages_base {
+public:
+    using char_type = CharT;
+    using string_type = basic_string<CharT>;
+    static inline locale::id id {};
+
+    explicit messages(size_t refs = 0)
+        : locale::facet(refs)
+    {
+    }
+
+    catalog open(const basic_string<char>&, const locale&) const { return -1; }
+    string_type get(catalog, int, int, const string_type& dfault) const { return dfault; }
+    void close(catalog) const { }
+};
+
+template <typename CharT>
+class messages_byname : public messages<CharT> {
+public:
+    explicit messages_byname(const char*, size_t refs = 0)
+        : messages<CharT>(refs)
+    {
+    }
+    explicit messages_byname(const string&, size_t refs = 0)
+        : messages<CharT>(refs)
+    {
+    }
+};
+
+// ---- has_facet / use_facet ----
+
+template <typename Facet>
+bool has_facet(const locale&) noexcept
+{
+    return true;
+}
+
+template <typename Facet>
+const Facet& use_facet(const locale&)
+{
+    static const Facet f {};
+    return f;
+}
+
+// ---- Convenience character classification functions ----
+
+template <typename CharT>
+bool isspace(CharT c, const locale& loc) { return use_facet<ctype<CharT>>(loc).is(ctype_base::space, c); }
+template <typename CharT>
+bool isprint(CharT c, const locale& loc) { return use_facet<ctype<CharT>>(loc).is(ctype_base::print, c); }
+template <typename CharT>
+bool iscntrl(CharT c, const locale& loc) { return use_facet<ctype<CharT>>(loc).is(ctype_base::cntrl, c); }
+template <typename CharT>
+bool isupper(CharT c, const locale& loc) { return use_facet<ctype<CharT>>(loc).is(ctype_base::upper, c); }
+template <typename CharT>
+bool islower(CharT c, const locale& loc) { return use_facet<ctype<CharT>>(loc).is(ctype_base::lower, c); }
+template <typename CharT>
+bool isalpha(CharT c, const locale& loc) { return use_facet<ctype<CharT>>(loc).is(ctype_base::alpha, c); }
+template <typename CharT>
+bool isdigit(CharT c, const locale& loc) { return use_facet<ctype<CharT>>(loc).is(ctype_base::digit, c); }
+template <typename CharT>
+bool ispunct(CharT c, const locale& loc) { return use_facet<ctype<CharT>>(loc).is(ctype_base::punct, c); }
+template <typename CharT>
+bool isxdigit(CharT c, const locale& loc) { return use_facet<ctype<CharT>>(loc).is(ctype_base::xdigit, c); }
+template <typename CharT>
+bool isalnum(CharT c, const locale& loc) { return use_facet<ctype<CharT>>(loc).is(ctype_base::alnum, c); }
+template <typename CharT>
+bool isgraph(CharT c, const locale& loc) { return use_facet<ctype<CharT>>(loc).is(ctype_base::graph, c); }
+template <typename CharT>
+bool isblank(CharT c, const locale& loc) { return use_facet<ctype<CharT>>(loc).is(ctype_base::blank, c); }
+template <typename CharT>
+CharT toupper(CharT c, const locale& loc) { return use_facet<ctype<CharT>>(loc).toupper(c); }
+template <typename CharT>
+CharT tolower(CharT c, const locale& loc) { return use_facet<ctype<CharT>>(loc).tolower(c); }
+
+} // namespace std

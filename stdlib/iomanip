@@ -1,0 +1,154 @@
+/**
+ * @file iomanip
+ * @brief Sovereign C++23 <iomanip> parameterized stream manipulators.
+ */
+#pragma once
+
+#include <ios>
+#include <istream>
+#include <ostream>
+#include <string>
+#include <string_view>
+
+// [ISO/IEC 14882:2024 §31.7.6] Standard manipulators.
+
+namespace std {
+
+namespace __detail {
+    struct __resetiosflags {
+        ios_base::fmtflags mask;
+    };
+    struct __setiosflags {
+        ios_base::fmtflags mask;
+    };
+    struct __setbase {
+        int base;
+    };
+    template <typename CharT>
+    struct __setfill {
+        CharT c;
+    };
+    struct __setprecision {
+        int n;
+    };
+    struct __setw {
+        int n;
+    };
+    template <typename CharT>
+    struct __quoted_view {
+        basic_string_view<CharT> s;
+        CharT delim;
+        CharT escape;
+    };
+} // namespace __detail
+
+inline __detail::__resetiosflags resetiosflags(ios_base::fmtflags mask) { return { mask }; }
+inline __detail::__setiosflags setiosflags(ios_base::fmtflags mask) { return { mask }; }
+inline __detail::__setbase setbase(int base) { return { base }; }
+template <typename CharT>
+__detail::__setfill<CharT> setfill(CharT c) { return { c }; }
+inline __detail::__setprecision setprecision(int n) { return { n }; }
+inline __detail::__setw setw(int n) { return { n }; }
+
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& operator<<(basic_ostream<CharT, Traits>& os, __detail::__resetiosflags m)
+{
+    os.unsetf(m.mask);
+    return os;
+}
+template <typename CharT, typename Traits>
+basic_istream<CharT, Traits>& operator>>(basic_istream<CharT, Traits>& is, __detail::__resetiosflags m)
+{
+    is.unsetf(m.mask);
+    return is;
+}
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& operator<<(basic_ostream<CharT, Traits>& os, __detail::__setiosflags m)
+{
+    os.setf(m.mask);
+    return os;
+}
+template <typename CharT, typename Traits>
+basic_istream<CharT, Traits>& operator>>(basic_istream<CharT, Traits>& is, __detail::__setiosflags m)
+{
+    is.setf(m.mask);
+    return is;
+}
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& operator<<(basic_ostream<CharT, Traits>& os, __detail::__setbase m)
+{
+    const ios_base::fmtflags fl = m.base == 8 ? ios_base::oct : (m.base == 16 ? ios_base::hex : (m.base == 10 ? ios_base::dec : 0));
+    os.setf(fl, ios_base::basefield);
+    return os;
+}
+template <typename CharT, typename Traits>
+basic_istream<CharT, Traits>& operator>>(basic_istream<CharT, Traits>& is, __detail::__setbase m)
+{
+    const ios_base::fmtflags fl = m.base == 8 ? ios_base::oct : (m.base == 16 ? ios_base::hex : (m.base == 10 ? ios_base::dec : 0));
+    is.setf(fl, ios_base::basefield);
+    return is;
+}
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& operator<<(basic_ostream<CharT, Traits>& os, __detail::__setfill<CharT> m)
+{
+    os.fill(m.c);
+    return os;
+}
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& operator<<(basic_ostream<CharT, Traits>& os, __detail::__setprecision m)
+{
+    os.precision(m.n);
+    return os;
+}
+template <typename CharT, typename Traits>
+basic_istream<CharT, Traits>& operator>>(basic_istream<CharT, Traits>& is, __detail::__setprecision m)
+{
+    is.precision(m.n);
+    return is;
+}
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& operator<<(basic_ostream<CharT, Traits>& os, __detail::__setw m)
+{
+    os.width(m.n);
+    return os;
+}
+template <typename CharT, typename Traits>
+basic_istream<CharT, Traits>& operator>>(basic_istream<CharT, Traits>& is, __detail::__setw m)
+{
+    is.width(m.n);
+    return is;
+}
+
+template <typename CharT>
+__detail::__quoted_view<CharT> quoted(const CharT* s, CharT delim = CharT('"'), CharT escape = CharT('\\'))
+{
+    return { basic_string_view<CharT>(s), delim, escape };
+}
+
+template <typename CharT, typename Traits, typename Allocator>
+__detail::__quoted_view<CharT> quoted(const basic_string<CharT, Traits, Allocator>& s, CharT delim = CharT('"'), CharT escape = CharT('\\'))
+{
+    return { basic_string_view<CharT>(s), delim, escape };
+}
+
+template <typename CharT, typename Traits>
+__detail::__quoted_view<CharT> quoted(basic_string_view<CharT, Traits> s, CharT delim = CharT('"'), CharT escape = CharT('\\'))
+{
+    return { s, delim, escape };
+}
+
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& operator<<(basic_ostream<CharT, Traits>& os, __detail::__quoted_view<CharT> q)
+{
+    os.put(q.delim);
+    for (CharT c : q.s) {
+        if (c == q.delim || c == q.escape) {
+            os.put(q.escape);
+        }
+        os.put(c);
+    }
+    os.put(q.delim);
+    return os;
+}
+
+} // namespace std

@@ -1,0 +1,1103 @@
+/**
+ * @file regex
+ * @brief Sovereign C++23 <regex> library with clean-room backtracking matcher.
+ */
+#pragma once
+
+#include <cctype>
+#include <cstddef>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <locale>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+// [ISO/IEC 14882:2024 §32] Regular expressions library.
+
+namespace std {
+
+namespace regex_constants {
+
+    enum syntax_option_type : unsigned int {
+        icase = 1u << 0,
+        nosubs = 1u << 1,
+        optimize = 1u << 2,
+        collate = 1u << 3,
+        ECMAScript = 1u << 4,
+        basic = 1u << 5,
+        extended = 1u << 6,
+        awk = 1u << 7,
+        grep = 1u << 8,
+        egrep = 1u << 9,
+        multiline = 1u << 10
+    };
+
+    constexpr syntax_option_type operator|(syntax_option_type a, syntax_option_type b) noexcept
+    {
+        return static_cast<syntax_option_type>(static_cast<unsigned int>(a) | static_cast<unsigned int>(b));
+    }
+    constexpr syntax_option_type operator&(syntax_option_type a, syntax_option_type b) noexcept
+    {
+        return static_cast<syntax_option_type>(static_cast<unsigned int>(a) & static_cast<unsigned int>(b));
+    }
+    constexpr syntax_option_type operator~(syntax_option_type a) noexcept
+    {
+        return static_cast<syntax_option_type>(~static_cast<unsigned int>(a));
+    }
+
+    enum match_flag_type : unsigned int {
+        match_default = 0,
+        match_not_bol = 1u << 0,
+        match_not_eol = 1u << 1,
+        match_not_bow = 1u << 2,
+        match_not_eow = 1u << 3,
+        match_any = 1u << 4,
+        match_not_null = 1u << 5,
+        match_continuous = 1u << 6,
+        match_prev_avail = 1u << 7,
+        format_default = 0,
+        format_sed = 1u << 8,
+        format_no_copy = 1u << 9,
+        format_first_only = 1u << 10
+    };
+
+    constexpr match_flag_type operator|(match_flag_type a, match_flag_type b) noexcept
+    {
+        return static_cast<match_flag_type>(static_cast<unsigned int>(a) | static_cast<unsigned int>(b));
+    }
+    constexpr match_flag_type operator&(match_flag_type a, match_flag_type b) noexcept
+    {
+        return static_cast<match_flag_type>(static_cast<unsigned int>(a) & static_cast<unsigned int>(b));
+    }
+
+    enum error_type {
+        error_collate,
+        error_ctype,
+        error_escape,
+        error_backref,
+        error_brack,
+        error_paren,
+        error_brace,
+        error_badbrace,
+        error_range,
+        error_space,
+        error_badrepeat,
+        error_complexity,
+        error_stack
+    };
+
+} // namespace regex_constants
+
+class regex_error : public runtime_error {
+public:
+    explicit regex_error(regex_constants::error_type ecode)
+        : runtime_error("regular expression error")
+        , __code(ecode)
+    {
+    }
+    regex_constants::error_type code() const noexcept { return __code; }
+
+private:
+    regex_constants::error_type __code;
+};
+
+template <typename CharT>
+class regex_traits {
+public:
+    using char_type = CharT;
+    using string_type = basic_string<CharT>;
+    using locale_type = locale;
+    using char_class_type = unsigned short;
+
+    regex_traits() = default;
+
+    static size_t length(const char_type* p) { return char_traits<char_type>::length(p); }
+    char_type translate(char_type c) const { return c; }
+    char_type translate_nocase(char_type c) const
+    {
+        return static_cast<char_type>(tolower(static_cast<unsigned char>(c)));
+    }
+    locale_type imbue(locale_type l)
+    {
+        const locale_type old = __loc;
+        __loc = l;
+        return old;
+    }
+    locale_type getloc() const { return __loc; }
+
+private:
+    locale_type __loc {};
+};
+
+template <typename BidirIt>
+class sub_match : public pair<BidirIt, BidirIt> {
+public:
+    using value_type = typename iterator_traits<BidirIt>::value_type;
+    using difference_type = typename iterator_traits<BidirIt>::difference_type;
+    using iterator = BidirIt;
+    using string_type = basic_string<value_type>;
+
+    bool matched = false;
+
+    constexpr sub_match() = default;
+    difference_type length() const { return matched ? static_cast<difference_type>(this->second - this->first) : 0; }
+    operator string_type() const { return str(); }
+    string_type str() const { return matched ? string_type(this->first, this->second) : string_type {}; }
+    int compare(const string_type& s) const { return str().compare(s); }
+    int compare(const value_type* s) const { return str().compare(s); }
+    int compare(const sub_match& s) const { return str().compare(s.str()); }
+};
+
+template <typename BidirIt>
+bool operator==(const sub_match<BidirIt>& lhs, const typename sub_match<BidirIt>::value_type* rhs)
+{
+    return lhs.compare(rhs) == 0;
+}
+
+template <typename BidirIt>
+bool operator==(const sub_match<BidirIt>& lhs, const typename sub_match<BidirIt>::string_type& rhs)
+{
+    return lhs.compare(rhs) == 0;
+}
+
+template <typename BidirIt, typename Allocator = allocator<sub_match<BidirIt>>>
+class match_results {
+public:
+    using value_type = sub_match<BidirIt>;
+    using const_reference = const value_type&;
+    using reference = value_type&;
+    using const_iterator = typename vector<value_type, Allocator>::const_iterator;
+    using iterator = const_iterator;
+    using difference_type = typename iterator_traits<BidirIt>::difference_type;
+    using size_type = size_t;
+    using char_type = typename iterator_traits<BidirIt>::value_type;
+    using string_type = basic_string<char_type>;
+
+    match_results() = default;
+
+    bool ready() const noexcept { return __ready; }
+    bool empty() const noexcept { return __subs.empty(); }
+    size_type size() const noexcept { return __subs.size(); }
+
+    const_reference operator[](size_type n) const noexcept
+    {
+        return n < __subs.size() ? __subs[n] : __unmatched;
+    }
+
+    const_reference prefix() const noexcept { return __prefix; }
+    const_reference suffix() const noexcept { return __suffix; }
+
+    difference_type length(size_type sub = 0) const { return (*this)[sub].length(); }
+    difference_type position(size_type sub = 0) const
+    {
+        return sub < __subs.size() && __subs[sub].matched ? static_cast<difference_type>(__subs[sub].first - __begin) : 0;
+    }
+    string_type str(size_type sub = 0) const { return (*this)[sub].str(); }
+
+    const_iterator begin() const noexcept { return __subs.begin(); }
+    const_iterator end() const noexcept { return __subs.end(); }
+    const_iterator cbegin() const noexcept { return __subs.cbegin(); }
+    const_iterator cend() const noexcept { return __subs.cend(); }
+
+    string_type format(const string_type& fmt, regex_constants::match_flag_type = regex_constants::format_default) const
+    {
+        string_type out;
+        for (size_t i = 0; i < fmt.size(); ++i) {
+            if (fmt[i] == '$' && i + 1 < fmt.size()) {
+                const char_type next = fmt[++i];
+                if (next == '$') {
+                    out.push_back('$');
+                } else if (next == '&') {
+                    out += str(0);
+                } else if (next == '`') {
+                    out += prefix().str();
+                } else if (next == '\'') {
+                    out += suffix().str();
+                } else if (next >= '0' && next <= '9') {
+                    out += str(static_cast<size_t>(next - '0'));
+                } else {
+                    out.push_back('$');
+                    out.push_back(next);
+                }
+            } else {
+                out.push_back(fmt[i]);
+            }
+        }
+        return out;
+    }
+
+    void __assign(BidirIt beginIt, BidirIt endIt, const vector<pair<BidirIt, BidirIt>>& groups, const vector<bool>& matchedFlags)
+    {
+        __begin = beginIt;
+        __ready = true;
+        __subs.resize(groups.size());
+        for (size_t i = 0; i < groups.size(); ++i) {
+            __subs[i].first = groups[i].first;
+            __subs[i].second = groups[i].second;
+            __subs[i].matched = matchedFlags[i];
+        }
+        if (!__subs.empty() && __subs[0].matched) {
+            __prefix.first = beginIt;
+            __prefix.second = __subs[0].first;
+            __prefix.matched = (__prefix.first != __prefix.second);
+            __suffix.first = __subs[0].second;
+            __suffix.second = endIt;
+            __suffix.matched = (__suffix.first != __suffix.second);
+        } else {
+            __prefix = {};
+            __suffix = {};
+        }
+    }
+
+private:
+    vector<value_type, Allocator> __subs;
+    value_type __prefix {};
+    value_type __suffix {};
+    value_type __unmatched {};
+    BidirIt __begin {};
+    bool __ready = false;
+};
+
+using cmatch = match_results<const char*>;
+using smatch = match_results<string::const_iterator>;
+
+namespace __detail {
+
+    inline bool __regex_is_word(char c) noexcept
+    {
+        return isalnum(static_cast<unsigned char>(c)) || c == '_';
+    }
+
+    inline bool __regex_char_eq(char a, char b, bool icase) noexcept
+    {
+        if (icase) {
+            return tolower(static_cast<unsigned char>(a)) == tolower(static_cast<unsigned char>(b));
+        }
+        return a == b;
+    }
+
+    struct __regex_class_range {
+        char lo = 0;
+        char hi = 0;
+        int escKind = 0; // 0=range, 1=\d, 2=\w, 3=\s, 4=\D, 5=\W, 6=\S
+    };
+
+    struct __regex_atom {
+        enum Kind { Literal, Any, Class, AnchorStart, AnchorEnd, WordBound, NonWordBound, Backref, Group };
+        Kind kind = Literal;
+        char lit = 0;
+        bool negated = false;
+        vector<__regex_class_range> ranges;
+        size_t groupIndex = 0;
+        bool capturing = true;
+        vector<vector<struct __regex_seq_item>> alts;
+    };
+
+    struct __regex_seq_item {
+        __regex_atom atom;
+        size_t minRep = 1;
+        size_t maxRep = 1; // npos = unlimited
+        bool lazy = false;
+    };
+
+    struct __regex_ast {
+        vector<vector<__regex_seq_item>> rootAlts;
+        size_t numGroups = 1;
+        bool icase = false;
+        bool nosubs = false;
+        bool multiline = false;
+    };
+
+    inline bool __regex_match_class_item(char c, const __regex_class_range& r, bool icase) noexcept
+    {
+        switch (r.escKind) {
+        case 1:
+            return isdigit(static_cast<unsigned char>(c)) != 0;
+        case 2:
+            return __regex_is_word(c);
+        case 3:
+            return isspace(static_cast<unsigned char>(c)) != 0;
+        case 4:
+            return isdigit(static_cast<unsigned char>(c)) == 0;
+        case 5:
+            return !__regex_is_word(c);
+        case 6:
+            return isspace(static_cast<unsigned char>(c)) == 0;
+        default: {
+            const char cc = icase ? static_cast<char>(tolower(static_cast<unsigned char>(c))) : c;
+            const char lo = icase ? static_cast<char>(tolower(static_cast<unsigned char>(r.lo))) : r.lo;
+            const char hi = icase ? static_cast<char>(tolower(static_cast<unsigned char>(r.hi))) : r.hi;
+            return cc >= lo && cc <= hi;
+        }
+        }
+    }
+
+    inline bool __regex_match_atom_char(char c, const __regex_atom& a, bool icase) noexcept
+    {
+        if (a.kind == __regex_atom::Literal) {
+            return __regex_char_eq(c, a.lit, icase);
+        }
+        if (a.kind == __regex_atom::Any) {
+            return c != '\n' && c != '\r';
+        }
+        if (a.kind == __regex_atom::Class) {
+            bool hit = false;
+            for (const auto& r : a.ranges) {
+                if (__regex_match_class_item(c, r, icase)) {
+                    hit = true;
+                    break;
+                }
+            }
+            return a.negated ? !hit : hit;
+        }
+        return false;
+    }
+
+    class __regex_parser {
+    public:
+        __regex_parser(string_view pat, regex_constants::syntax_option_type flags)
+            : __pat(pat)
+            , __icase((flags & regex_constants::icase) != 0)
+            , __nosubs((flags & regex_constants::nosubs) != 0)
+            , __multiline((flags & regex_constants::multiline) != 0)
+        {
+        }
+
+        __regex_ast parse()
+        {
+            __regex_ast ast;
+            ast.icase = __icase;
+            ast.nosubs = __nosubs;
+            ast.multiline = __multiline;
+            ast.rootAlts = parseAlts(false);
+            if (__pos != __pat.size()) {
+                throw regex_error(regex_constants::error_paren);
+            }
+            ast.numGroups = __groupCount;
+            return ast;
+        }
+
+    private:
+        vector<vector<__regex_seq_item>> parseAlts(bool stopAtParen)
+        {
+            vector<vector<__regex_seq_item>> alts;
+            alts.push_back(parseSeq(stopAtParen));
+            while (__pos < __pat.size() && __pat[__pos] == '|') {
+                ++__pos;
+                alts.push_back(parseSeq(stopAtParen));
+            }
+            return alts;
+        }
+
+        vector<__regex_seq_item> parseSeq(bool stopAtParen)
+        {
+            vector<__regex_seq_item> seq;
+            while (__pos < __pat.size()) {
+                const char c = __pat[__pos];
+                if (c == '|') {
+                    break;
+                }
+                if (c == ')') {
+                    if (!stopAtParen) {
+                        throw regex_error(regex_constants::error_paren);
+                    }
+                    break;
+                }
+                if (c == '*' || c == '+' || c == '?') {
+                    throw regex_error(regex_constants::error_badrepeat);
+                }
+                __regex_seq_item item;
+                item.atom = parseAtom();
+                parseQuantifier(item);
+                seq.push_back(move(item));
+            }
+            return seq;
+        }
+
+        __regex_atom parseAtom()
+        {
+            __regex_atom atom;
+            const char c = __pat[__pos++];
+            if (c == '.') {
+                atom.kind = __regex_atom::Any;
+            } else if (c == '^') {
+                atom.kind = __regex_atom::AnchorStart;
+            } else if (c == '$') {
+                atom.kind = __regex_atom::AnchorEnd;
+            } else if (c == '(') {
+                atom.kind = __regex_atom::Group;
+                if (__pos + 1 < __pat.size() && __pat[__pos] == '?' && __pat[__pos + 1] == ':') {
+                    __pos += 2;
+                    atom.capturing = false;
+                } else {
+                    atom.capturing = !__nosubs;
+                    atom.groupIndex = __nosubs ? 0 : __groupCount++;
+                }
+                atom.alts = parseAlts(true);
+                if (__pos >= __pat.size() || __pat[__pos] != ')') {
+                    throw regex_error(regex_constants::error_paren);
+                }
+                ++__pos;
+            } else if (c == '[') {
+                atom.kind = __regex_atom::Class;
+                if (__pos < __pat.size() && __pat[__pos] == '^') {
+                    atom.negated = true;
+                    ++__pos;
+                }
+                bool first = true;
+                while (__pos < __pat.size() && (__pat[__pos] != ']' || first)) {
+                    first = false;
+                    if (__pat[__pos] == '\\' && __pos + 1 < __pat.size()) {
+                        ++__pos;
+                        const char e = __pat[__pos++];
+                        if (e == 'd') {
+                            atom.ranges.push_back({ 0, 0, 1 });
+                        } else if (e == 'w') {
+                            atom.ranges.push_back({ 0, 0, 2 });
+                        } else if (e == 's') {
+                            atom.ranges.push_back({ 0, 0, 3 });
+                        } else if (e == 'D') {
+                            atom.ranges.push_back({ 0, 0, 4 });
+                        } else if (e == 'W') {
+                            atom.ranges.push_back({ 0, 0, 5 });
+                        } else if (e == 'S') {
+                            atom.ranges.push_back({ 0, 0, 6 });
+                        } else {
+                            atom.ranges.push_back({ e, e, 0 });
+                        }
+                        continue;
+                    }
+                    const char ch = __pat[__pos++];
+                    if (__pos + 1 < __pat.size() && __pat[__pos] == '-' && __pat[__pos + 1] != ']') {
+                        ++__pos;
+                        const char hi = __pat[__pos++];
+                        if (hi < ch) {
+                            throw regex_error(regex_constants::error_range);
+                        }
+                        atom.ranges.push_back({ ch, hi, 0 });
+                    } else {
+                        atom.ranges.push_back({ ch, ch, 0 });
+                    }
+                }
+                if (__pos >= __pat.size() || __pat[__pos] != ']') {
+                    throw regex_error(regex_constants::error_brack);
+                }
+                ++__pos;
+            } else if (c == '\\') {
+                if (__pos >= __pat.size()) {
+                    throw regex_error(regex_constants::error_escape);
+                }
+                const char e = __pat[__pos++];
+                if (e == 'd') {
+                    atom.kind = __regex_atom::Class;
+                    atom.ranges.push_back({ 0, 0, 1 });
+                } else if (e == 'D') {
+                    atom.kind = __regex_atom::Class;
+                    atom.ranges.push_back({ 0, 0, 4 });
+                } else if (e == 'w') {
+                    atom.kind = __regex_atom::Class;
+                    atom.ranges.push_back({ 0, 0, 2 });
+                } else if (e == 'W') {
+                    atom.kind = __regex_atom::Class;
+                    atom.ranges.push_back({ 0, 0, 5 });
+                } else if (e == 's') {
+                    atom.kind = __regex_atom::Class;
+                    atom.ranges.push_back({ 0, 0, 3 });
+                } else if (e == 'S') {
+                    atom.kind = __regex_atom::Class;
+                    atom.ranges.push_back({ 0, 0, 6 });
+                } else if (e == 'b') {
+                    atom.kind = __regex_atom::WordBound;
+                } else if (e == 'B') {
+                    atom.kind = __regex_atom::NonWordBound;
+                } else if (e == 'n') {
+                    atom.kind = __regex_atom::Literal;
+                    atom.lit = '\n';
+                } else if (e == 't') {
+                    atom.kind = __regex_atom::Literal;
+                    atom.lit = '\t';
+                } else if (e == 'r') {
+                    atom.kind = __regex_atom::Literal;
+                    atom.lit = '\r';
+                } else if (e >= '1' && e <= '9') {
+                    atom.kind = __regex_atom::Backref;
+                    atom.groupIndex = static_cast<size_t>(e - '0');
+                } else {
+                    atom.kind = __regex_atom::Literal;
+                    atom.lit = e;
+                }
+            } else {
+                atom.kind = __regex_atom::Literal;
+                atom.lit = c;
+            }
+            return atom;
+        }
+
+        void parseQuantifier(__regex_seq_item& item)
+        {
+            if (__pos >= __pat.size()) {
+                return;
+            }
+            const char q = __pat[__pos];
+            if (q == '*') {
+                ++__pos;
+                item.minRep = 0;
+                item.maxRep = string_view::npos;
+            } else if (q == '+') {
+                ++__pos;
+                item.minRep = 1;
+                item.maxRep = string_view::npos;
+            } else if (q == '?') {
+                ++__pos;
+                item.minRep = 0;
+                item.maxRep = 1;
+            } else if (q == '{') {
+                size_t save = __pos++;
+                size_t lo = 0;
+                size_t hi = 0;
+                bool hasLo = false;
+                while (__pos < __pat.size() && isdigit(static_cast<unsigned char>(__pat[__pos]))) {
+                    lo = lo * 10 + static_cast<size_t>(__pat[__pos++] - '0');
+                    hasLo = true;
+                }
+                if (!hasLo) {
+                    __pos = save;
+                    return;
+                }
+                if (__pos < __pat.size() && __pat[__pos] == '}') {
+                    ++__pos;
+                    item.minRep = lo;
+                    item.maxRep = lo;
+                } else if (__pos < __pat.size() && __pat[__pos] == ',') {
+                    ++__pos;
+                    if (__pos < __pat.size() && __pat[__pos] == '}') {
+                        ++__pos;
+                        item.minRep = lo;
+                        item.maxRep = string_view::npos;
+                    } else {
+                        bool hasHi = false;
+                        while (__pos < __pat.size() && isdigit(static_cast<unsigned char>(__pat[__pos]))) {
+                            hi = hi * 10 + static_cast<size_t>(__pat[__pos++] - '0');
+                            hasHi = true;
+                        }
+                        if (!hasHi || __pos >= __pat.size() || __pat[__pos] != '}') {
+                            throw regex_error(regex_constants::error_brace);
+                        }
+                        ++__pos;
+                        if (hi < lo) {
+                            throw regex_error(regex_constants::error_badbrace);
+                        }
+                        item.minRep = lo;
+                        item.maxRep = hi;
+                    }
+                } else {
+                    throw regex_error(regex_constants::error_brace);
+                }
+            } else {
+                return;
+            }
+            if (__pos < __pat.size() && __pat[__pos] == '?') {
+                ++__pos;
+                item.lazy = true;
+            }
+        }
+
+        string_view __pat;
+        size_t __pos = 0;
+        size_t __groupCount = 1;
+        bool __icase = false;
+        bool __nosubs = false;
+        bool __multiline = false;
+    };
+
+    struct __regex_cap {
+        size_t start = 0;
+        size_t end = 0;
+        bool matched = false;
+    };
+
+    inline bool __regex_match_seq(const __regex_ast& ast, string_view text, size_t pos,
+        const vector<__regex_seq_item>& seq, size_t idx, vector<__regex_cap>& caps,
+        const function<bool(size_t, vector<__regex_cap>&)>& cont);
+
+    inline bool __regex_match_once(const __regex_ast& ast, string_view text, size_t curPos,
+        const __regex_atom& a, vector<__regex_cap>& curCaps,
+        const function<bool(size_t, vector<__regex_cap>&)>& nextCont)
+    {
+        switch (a.kind) {
+        case __regex_atom::Literal:
+        case __regex_atom::Any:
+        case __regex_atom::Class:
+            if (curPos < text.size() && __regex_match_atom_char(text[curPos], a, ast.icase)) {
+                return nextCont(curPos + 1, curCaps);
+            }
+            return false;
+        case __regex_atom::AnchorStart:
+            if (curPos == 0 || (ast.multiline && curPos > 0 && text[curPos - 1] == '\n')) {
+                return nextCont(curPos, curCaps);
+            }
+            return false;
+        case __regex_atom::AnchorEnd:
+            if (curPos == text.size() || (ast.multiline && text[curPos] == '\n')) {
+                return nextCont(curPos, curCaps);
+            }
+            return false;
+        case __regex_atom::WordBound:
+        case __regex_atom::NonWordBound: {
+            const bool prevW = curPos > 0 && __regex_is_word(text[curPos - 1]);
+            const bool nextW = curPos < text.size() && __regex_is_word(text[curPos]);
+            const bool isBound = (prevW != nextW);
+            if (a.kind == __regex_atom::WordBound ? isBound : !isBound) {
+                return nextCont(curPos, curCaps);
+            }
+            return false;
+        }
+        case __regex_atom::Backref: {
+            if (a.groupIndex >= curCaps.size() || !curCaps[a.groupIndex].matched) {
+                return false;
+            }
+            const auto& g = curCaps[a.groupIndex];
+            const size_t len = g.end - g.start;
+            if (curPos + len > text.size()) {
+                return false;
+            }
+            for (size_t k = 0; k < len; ++k) {
+                if (!__regex_char_eq(text[curPos + k], text[g.start + k], ast.icase)) {
+                    return false;
+                }
+            }
+            return nextCont(curPos + len, curCaps);
+        }
+        case __regex_atom::Group: {
+            for (const auto& alt : a.alts) {
+                vector<__regex_cap> saved = curCaps;
+                const function<bool(size_t, vector<__regex_cap>&)> groupCont = [&](size_t endPos, vector<__regex_cap>& afterCaps) {
+                    if (a.capturing && a.groupIndex < afterCaps.size()) {
+                        afterCaps[a.groupIndex] = { curPos, endPos, true };
+                    }
+                    return nextCont(endPos, afterCaps);
+                };
+                if (__regex_match_seq(ast, text, curPos, alt, 0, saved, groupCont)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        }
+        return false;
+    }
+
+    inline bool __regex_repeat(const __regex_ast& ast, string_view text, size_t curPos,
+        const vector<__regex_seq_item>& seq, size_t idx, vector<__regex_cap>& curCaps,
+        size_t count, const function<bool(size_t, vector<__regex_cap>&)>& cont)
+    {
+        const __regex_seq_item& item = seq[idx];
+        if (item.lazy && count >= item.minRep) {
+            if (__regex_match_seq(ast, text, curPos, seq, idx + 1, curCaps, cont)) {
+                return true;
+            }
+        }
+        if (count < item.maxRep) {
+            vector<__regex_cap> copyCaps = curCaps;
+            const size_t beforePos = curPos;
+            const function<bool(size_t, vector<__regex_cap>&)> repCont = [&](size_t nextPos, vector<__regex_cap>& afterCaps) {
+                if (nextPos == beforePos && count >= item.minRep) {
+                    return false;
+                }
+                return __regex_repeat(ast, text, nextPos, seq, idx, afterCaps, count + 1, cont);
+            };
+            if (__regex_match_once(ast, text, curPos, item.atom, copyCaps, repCont)) {
+                return true;
+            }
+        }
+        if (!item.lazy && count >= item.minRep) {
+            return __regex_match_seq(ast, text, curPos, seq, idx + 1, curCaps, cont);
+        }
+        return false;
+    }
+
+    inline bool __regex_match_seq(const __regex_ast& ast, string_view text, size_t pos,
+        const vector<__regex_seq_item>& seq, size_t idx, vector<__regex_cap>& caps,
+        const function<bool(size_t, vector<__regex_cap>&)>& cont)
+    {
+        if (idx == seq.size()) {
+            return cont(pos, caps);
+        }
+        return __regex_repeat(ast, text, pos, seq, idx, caps, 0, cont);
+    }
+
+    inline bool __regex_exec_at(const __regex_ast& ast, string_view text, size_t startPos, bool fullMatch, vector<__regex_cap>& outCaps)
+    {
+        for (const auto& alt : ast.rootAlts) {
+            vector<__regex_cap> caps(ast.numGroups);
+            const function<bool(size_t, vector<__regex_cap>&)> done = [&](size_t endPos, vector<__regex_cap>& finalCaps) {
+                if (fullMatch && endPos != text.size()) {
+                    return false;
+                }
+                finalCaps[0] = { startPos, endPos, true };
+                outCaps = move(finalCaps);
+                return true;
+            };
+            if (__regex_match_seq(ast, text, startPos, alt, 0, caps, done)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+} // namespace __detail
+
+template <typename CharT, typename Traits = regex_traits<CharT>>
+class basic_regex {
+public:
+    using value_type = CharT;
+    using traits_type = Traits;
+    using string_type = basic_string<CharT>;
+    using flag_type = regex_constants::syntax_option_type;
+
+    static constexpr flag_type icase = regex_constants::icase;
+    static constexpr flag_type nosubs = regex_constants::nosubs;
+    static constexpr flag_type optimize = regex_constants::optimize;
+    static constexpr flag_type collate = regex_constants::collate;
+    static constexpr flag_type ECMAScript = regex_constants::ECMAScript;
+    static constexpr flag_type basic = regex_constants::basic;
+    static constexpr flag_type extended = regex_constants::extended;
+    static constexpr flag_type awk = regex_constants::awk;
+    static constexpr flag_type grep = regex_constants::grep;
+    static constexpr flag_type egrep = regex_constants::egrep;
+    static constexpr flag_type multiline = regex_constants::multiline;
+
+    basic_regex() = default;
+    explicit basic_regex(const CharT* p, flag_type f = ECMAScript)
+        : __flags(f)
+    {
+        if (p) {
+            __compile(string_view(p));
+        }
+    }
+    explicit basic_regex(const string_type& s, flag_type f = ECMAScript)
+        : __flags(f)
+    {
+        __compile(string_view(s.data(), s.size()));
+    }
+
+    flag_type flags() const noexcept { return __flags; }
+    unsigned mark_count() const noexcept { return __ast ? static_cast<unsigned>(__ast->numGroups - 1) : 0u; }
+
+    const __detail::__regex_ast* __get_ast() const noexcept { return __ast.get(); }
+
+private:
+    void __compile(string_view pat)
+    {
+        __detail::__regex_parser parser(pat, __flags);
+        __ast = make_shared<__detail::__regex_ast>(parser.parse());
+    }
+
+    shared_ptr<__detail::__regex_ast> __ast;
+    flag_type __flags = ECMAScript;
+};
+
+using regex = basic_regex<char>;
+
+template <typename BidirIt, typename Allocator, typename CharT, typename Traits>
+bool regex_match(BidirIt first, BidirIt last, match_results<BidirIt, Allocator>& m,
+    const basic_regex<CharT, Traits>& e, regex_constants::match_flag_type = regex_constants::match_default)
+{
+    if (!e.__get_ast()) {
+        return false;
+    }
+    const string text(first, last);
+    vector<__detail::__regex_cap> caps;
+    if (!__detail::__regex_exec_at(*e.__get_ast(), text, 0, true, caps)) {
+        return false;
+    }
+    vector<pair<BidirIt, BidirIt>> groups(caps.size());
+    vector<bool> matched(caps.size());
+    for (size_t i = 0; i < caps.size(); ++i) {
+        matched[i] = caps[i].matched;
+        if (caps[i].matched) {
+            groups[i] = { first + static_cast<ptrdiff_t>(caps[i].start), first + static_cast<ptrdiff_t>(caps[i].end) };
+        }
+    }
+    m.__assign(first, last, groups, matched);
+    return true;
+}
+
+template <typename BidirIt, typename CharT, typename Traits>
+bool regex_match(BidirIt first, BidirIt last, const basic_regex<CharT, Traits>& e,
+    regex_constants::match_flag_type flags = regex_constants::match_default)
+{
+    match_results<BidirIt> m;
+    return regex_match(first, last, m, e, flags);
+}
+
+inline bool regex_match(const char* s, cmatch& m, const regex& e,
+    regex_constants::match_flag_type flags = regex_constants::match_default)
+{
+    return regex_match(s, s + strlen(s), m, e, flags);
+}
+
+inline bool regex_match(const char* s, const regex& e,
+    regex_constants::match_flag_type flags = regex_constants::match_default)
+{
+    return regex_match(s, s + strlen(s), e, flags);
+}
+
+inline bool regex_match(const string& s, smatch& m, const regex& e,
+    regex_constants::match_flag_type flags = regex_constants::match_default)
+{
+    return regex_match(s.cbegin(), s.cend(), m, e, flags);
+}
+
+inline bool regex_match(const string& s, const regex& e,
+    regex_constants::match_flag_type flags = regex_constants::match_default)
+{
+    return regex_match(s.cbegin(), s.cend(), e, flags);
+}
+
+template <typename BidirIt, typename Allocator, typename CharT, typename Traits>
+bool regex_search(BidirIt first, BidirIt last, match_results<BidirIt, Allocator>& m,
+    const basic_regex<CharT, Traits>& e, regex_constants::match_flag_type = regex_constants::match_default)
+{
+    if (!e.__get_ast()) {
+        return false;
+    }
+    const string text(first, last);
+    vector<__detail::__regex_cap> caps;
+    for (size_t pos = 0; pos <= text.size(); ++pos) {
+        if (__detail::__regex_exec_at(*e.__get_ast(), text, pos, false, caps)) {
+            vector<pair<BidirIt, BidirIt>> groups(caps.size());
+            vector<bool> matched(caps.size());
+            for (size_t i = 0; i < caps.size(); ++i) {
+                matched[i] = caps[i].matched;
+                if (caps[i].matched) {
+                    groups[i] = { first + static_cast<ptrdiff_t>(caps[i].start), first + static_cast<ptrdiff_t>(caps[i].end) };
+                }
+            }
+            m.__assign(first, last, groups, matched);
+            return true;
+        }
+    }
+    return false;
+}
+
+template <typename BidirIt, typename CharT, typename Traits>
+bool regex_search(BidirIt first, BidirIt last, const basic_regex<CharT, Traits>& e,
+    regex_constants::match_flag_type flags = regex_constants::match_default)
+{
+    match_results<BidirIt> m;
+    return regex_search(first, last, m, e, flags);
+}
+
+inline bool regex_search(const char* s, cmatch& m, const regex& e,
+    regex_constants::match_flag_type flags = regex_constants::match_default)
+{
+    return regex_search(s, s + strlen(s), m, e, flags);
+}
+
+inline bool regex_search(const char* s, const regex& e,
+    regex_constants::match_flag_type flags = regex_constants::match_default)
+{
+    return regex_search(s, s + strlen(s), e, flags);
+}
+
+inline bool regex_search(const string& s, smatch& m, const regex& e,
+    regex_constants::match_flag_type flags = regex_constants::match_default)
+{
+    return regex_search(s.cbegin(), s.cend(), m, e, flags);
+}
+
+inline bool regex_search(const string& s, const regex& e,
+    regex_constants::match_flag_type flags = regex_constants::match_default)
+{
+    return regex_search(s.cbegin(), s.cend(), e, flags);
+}
+
+inline string regex_replace(const string& s, const regex& e, const string& fmt,
+    regex_constants::match_flag_type flags = regex_constants::match_default)
+{
+    string out;
+    auto cur = s.cbegin();
+    smatch m;
+    const bool firstOnly = (flags & regex_constants::format_first_only) != 0;
+    const bool noCopy = (flags & regex_constants::format_no_copy) != 0;
+    while (regex_search(cur, s.cend(), m, e, flags)) {
+        if (!noCopy) {
+            out += m.prefix().str();
+        }
+        out += m.format(fmt, flags);
+        cur = m[0].second;
+        if (firstOnly) {
+            break;
+        }
+        if (m[0].first == m[0].second) {
+            if (cur == s.cend()) {
+                break;
+            }
+            if (!noCopy) {
+                out.push_back(*cur);
+            }
+            ++cur;
+        }
+    }
+    if (!noCopy) {
+        for (; cur != s.cend(); ++cur) {
+            out.push_back(*cur);
+        }
+    }
+    return out;
+}
+
+template <typename BidirIt, typename CharT = typename iterator_traits<BidirIt>::value_type, typename Traits = regex_traits<CharT>>
+class regex_iterator {
+public:
+    using regex_type = basic_regex<CharT, Traits>;
+    using value_type = match_results<BidirIt>;
+    using difference_type = ptrdiff_t;
+    using pointer = const value_type*;
+    using reference = const value_type&;
+
+    regex_iterator() = default;
+    regex_iterator(BidirIt a, BidirIt b, const regex_type& re, regex_constants::match_flag_type m = regex_constants::match_default)
+        : __cur(a)
+        , __end(b)
+        , __re(&re)
+        , __flags(m)
+    {
+        __advance();
+    }
+
+    const value_type& operator*() const noexcept { return __match; }
+    const value_type* operator->() const noexcept { return &__match; }
+
+    regex_iterator& operator++()
+    {
+        __cur = __match[0].second;
+        if (__match[0].first == __match[0].second && __cur != __end) {
+            ++__cur;
+        }
+        __advance();
+        return *this;
+    }
+
+    regex_iterator operator++(int)
+    {
+        regex_iterator tmp(*this);
+        ++(*this);
+        return tmp;
+    }
+
+    bool operator==(const regex_iterator& other) const noexcept
+    {
+        if (!__re && !other.__re) {
+            return true;
+        }
+        return __re == other.__re && __cur == other.__cur;
+    }
+    bool operator!=(const regex_iterator& other) const noexcept { return !(*this == other); }
+
+private:
+    void __advance()
+    {
+        if (!__re || !regex_search(__cur, __end, __match, *__re, __flags)) {
+            __re = nullptr;
+        }
+    }
+
+    BidirIt __cur {};
+    BidirIt __end {};
+    const regex_type* __re = nullptr;
+    regex_constants::match_flag_type __flags = regex_constants::match_default;
+    value_type __match {};
+};
+
+using sregex_iterator = regex_iterator<string::const_iterator>;
+using cregex_iterator = regex_iterator<const char*>;
+
+template <typename BidirIt, typename CharT = typename iterator_traits<BidirIt>::value_type, typename Traits = regex_traits<CharT>>
+class regex_token_iterator {
+public:
+    using regex_type = basic_regex<CharT, Traits>;
+    using value_type = sub_match<BidirIt>;
+
+    regex_token_iterator() = default;
+    regex_token_iterator(BidirIt a, BidirIt b, const regex_type& re, int submatch = 0,
+        regex_constants::match_flag_type m = regex_constants::match_default)
+        : __it(a, b, re, m)
+        , __end(b)
+        , __submatch(submatch)
+        , __active(true)
+    {
+        __update();
+    }
+
+    const value_type& operator*() const noexcept { return __cur; }
+    const value_type* operator->() const noexcept { return &__cur; }
+
+    regex_token_iterator& operator++()
+    {
+        if (__submatch == -1 && __it != regex_iterator<BidirIt, CharT, Traits>()) {
+            __prevEnd = (*__it)[0].second;
+            ++__it;
+            if (__it == regex_iterator<BidirIt, CharT, Traits>()) {
+                if (__prevEnd != __end) {
+                    __cur.first = __prevEnd;
+                    __cur.second = __end;
+                    __cur.matched = true;
+                    __trailing = true;
+                } else {
+                    __active = false;
+                }
+                return *this;
+            }
+            __update();
+            return *this;
+        }
+        if (__trailing) {
+            __active = false;
+            return *this;
+        }
+        ++__it;
+        __update();
+        return *this;
+    }
+
+    bool operator==(const regex_token_iterator& other) const noexcept
+    {
+        return __active == other.__active && (!__active || __it == other.__it);
+    }
+    bool operator!=(const regex_token_iterator& other) const noexcept { return !(*this == other); }
+
+private:
+    void __update()
+    {
+        if (__it == regex_iterator<BidirIt, CharT, Traits>()) {
+            __active = false;
+            return;
+        }
+        if (__submatch == -1) {
+            __cur = (*__it).prefix();
+            __cur.matched = true;
+        } else {
+            __cur = (*__it)[static_cast<size_t>(__submatch)];
+        }
+    }
+
+    regex_iterator<BidirIt, CharT, Traits> __it;
+    BidirIt __end {};
+    BidirIt __prevEnd {};
+    int __submatch = 0;
+    value_type __cur {};
+    bool __active = false;
+    bool __trailing = false;
+};
+
+using sregex_token_iterator = regex_token_iterator<string::const_iterator>;
+using cregex_token_iterator = regex_token_iterator<const char*>;
+
+} // namespace std

@@ -1,12 +1,12 @@
 {
   "project": "Centurion \u2014 Sovereign C++23 x86-64 Compiler (cc23)",
   "target_triple": "x86_64-unknown-victorios",
-  "git_sha": "e098669",
-  "generated_utc": "2026-12-21 17:51:10 UTC",
+  "git_sha": "b0cb35c",
+  "generated_utc": "2026-12-21 18:21:33 UTC",
   "summary": {
     "doxygen": {
-      "total": 2534,
-      "documented": 2534,
+      "total": 2535,
+      "documented": 2535,
       "pct": 100.0,
       "uml_svg_count": 515,
       "by_kind": {
@@ -31,8 +31,8 @@
           "documented": 44
         },
         "enumvalue": {
-          "total": 664,
-          "documented": 664
+          "total": 665,
+          "documented": 665
         },
         "typedef": {
           "total": 2,
@@ -45,149 +45,149 @@
       },
       "ste100": {
         "xml_files": 304,
-        "descriptions": 3766,
+        "descriptions": 3767,
         "diagnostics": 33,
         "violations": 0
       }
     },
     "coverage": {
       "gcno_count": 27,
-      "lines_total": 44371,
-      "lines_covered": 34655,
-      "lines_pct": 78.1,
+      "lines_total": 44402,
+      "lines_covered": 34668,
+      "lines_pct": 78.08,
       "functions_total": 1012,
       "functions_covered": 967,
       "functions_pct": 95.55,
-      "branches_total": 41369,
-      "branches_covered": 26553,
+      "branches_total": 41376,
+      "branches_covered": 26560,
       "branches_pct": 64.19,
       "branches_eh_excluded": 0
     },
     "ctest": {
-      "total": 52,
-      "passed": 52,
+      "total": 58,
+      "passed": 58,
       "failed": 0,
-      "duration_s": 115.492,
+      "duration_s": 110.693,
       "tests": [
         {
           "name": "unit.target_and_diag",
           "status": "PASS",
-          "time_s": 0.0035
+          "time_s": 0.0033
         },
         {
           "name": "unit.lexer_parser",
           "status": "PASS",
-          "time_s": 0.0167
+          "time_s": 0.0128
         },
         {
           "name": "unit.type_system",
           "status": "PASS",
-          "time_s": 0.0125
+          "time_s": 0.012
         },
         {
           "name": "unit.parser_cpp23",
           "status": "PASS",
-          "time_s": 0.3742
+          "time_s": 0.3665
         },
         {
           "name": "unit.preprocessor",
           "status": "PASS",
-          "time_s": 0.0075
+          "time_s": 0.0078
         },
         {
           "name": "unit.sema_hir",
           "status": "PASS",
-          "time_s": 0.0368
+          "time_s": 0.0332
         },
         {
           "name": "unit.sema_lookup_overload",
           "status": "PASS",
-          "time_s": 0.5579
+          "time_s": 0.4928
         },
         {
           "name": "unit.sema_class_model",
           "status": "PASS",
-          "time_s": 0.7153
+          "time_s": 0.6354
         },
         {
           "name": "unit.sema_templates_concepts",
           "status": "PASS",
-          "time_s": 0.5794
+          "time_s": 0.5131
         },
         {
           "name": "unit.sema_consteval",
           "status": "PASS",
-          "time_s": 1.8013
+          "time_s": 1.7498
         },
         {
           "name": "unit.ssa_verifier",
           "status": "PASS",
-          "time_s": 0.0255
+          "time_s": 0.0244
         },
         {
           "name": "unit.x64_mir_elf",
           "status": "PASS",
-          "time_s": 0.0261
+          "time_s": 0.0145
         },
         {
           "name": "unit.driver",
           "status": "PASS",
-          "time_s": 0.0675
+          "time_s": 0.0533
         },
         {
           "name": "unit.phase1_frontend",
           "status": "PASS",
-          "time_s": 0.231
+          "time_s": 0.2057
         },
         {
           "name": "unit.phase1_backend",
           "status": "PASS",
-          "time_s": 0.0296
+          "time_s": 0.0181
         },
         {
           "name": "unit.phase2_cpp23_frontend",
           "status": "PASS",
-          "time_s": 0.3639
+          "time_s": 0.2598
         },
         {
           "name": "unit.phase2_itanium_abi",
           "status": "PASS",
-          "time_s": 0.4887
+          "time_s": 0.3761
         },
         {
           "name": "unit.phase3_ssa_optimizer",
           "status": "PASS",
-          "time_s": 0.134
+          "time_s": 0.1011
         },
         {
           "name": "unit.phase3_modules_coroutines",
           "status": "PASS",
-          "time_s": 0.0908
+          "time_s": 0.0817
         },
         {
           "name": "unit.phase3_selfhost_hosted",
           "status": "PASS",
-          "time_s": 1.7978
+          "time_s": 1.7923
         },
         {
           "name": "unit.phase4_fp_sse2",
           "status": "PASS",
-          "time_s": 0.0798
+          "time_s": 0.058
         },
         {
           "name": "unit.phase4_core_cpp23",
           "status": "PASS",
-          "time_s": 0.6938
+          "time_s": 0.641
         },
         {
           "name": "unit.phase5_stdlib",
           "status": "PASS",
-          "time_s": 5.7666
+          "time_s": 5.8931
         },
         {
           "name": "unit.stage5_foundation",
           "status": "PASS",
-          "time_s": 0.003
+          "time_s": 0.0029
         },
         {
           "name": "unit.stage5_metaprog",
@@ -197,12 +197,12 @@
         {
           "name": "unit.stage5_utility_tuple",
           "status": "PASS",
-          "time_s": 0.0019
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_iterator",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_lang_support",
@@ -212,12 +212,12 @@
         {
           "name": "unit.stage5_functional",
           "status": "PASS",
-          "time_s": 0.0016
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_memory",
           "status": "PASS",
-          "time_s": 0.0015
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_algorithms",
@@ -232,102 +232,132 @@
         {
           "name": "unit.stage5_contiguous",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.0016
         },
         {
           "name": "unit.stage5_strings",
           "status": "PASS",
-          "time_s": 0.0016
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_vocab",
           "status": "PASS",
-          "time_s": 0.0019
+          "time_s": 0.0018
         },
         {
           "name": "unit.phase8_support_concepts_diag",
           "status": "PASS",
-          "time_s": 0.0019
+          "time_s": 0.0018
         },
         {
           "name": "unit.phase8_memory_traits_ratio",
           "status": "PASS",
-          "time_s": 0.0016
+          "time_s": 0.0017
         },
         {
           "name": "unit.phase8_charconv_format_strings",
           "status": "PASS",
-          "time_s": 0.0016
+          "time_s": 0.0018
         },
         {
           "name": "unit.phase8_containers",
           "status": "PASS",
-          "time_s": 0.0018
+          "time_s": 0.0017
         },
         {
           "name": "unit.phase8_ranges_generator_numerics",
           "status": "PASS",
-          "time_s": 0.0018
+          "time_s": 0.0016
+        },
+        {
+          "name": "unit.phase9_memory_model",
+          "status": "PASS",
+          "time_s": 0.0467
+        },
+        {
+          "name": "unit.phase9_chrono_locale",
+          "status": "PASS",
+          "time_s": 0.002
+        },
+        {
+          "name": "unit.phase9_iostreams_print_annex_d",
+          "status": "PASS",
+          "time_s": 0.002
+        },
+        {
+          "name": "unit.phase9_filesystem",
+          "status": "PASS",
+          "time_s": 0.0024
+        },
+        {
+          "name": "unit.phase9_regex",
+          "status": "PASS",
+          "time_s": 0.0019
+        },
+        {
+          "name": "unit.phase9_concurrency",
+          "status": "PASS",
+          "time_s": 0.0022
         },
         {
           "name": "unit.coverage_boost",
           "status": "PASS",
-          "time_s": 0.1567
+          "time_s": 0.1441
         },
         {
           "name": "clauses.iso14882_2024",
           "status": "PASS",
-          "time_s": 0.3938
+          "time_s": 0.3725
         },
         {
           "name": "unit.victorios_libc_link",
           "status": "PASS",
-          "time_s": 0.0311
+          "time_s": 0.0171
         },
         {
           "name": "unit.victorios_regressions",
           "status": "PASS",
-          "time_s": 0.2174
+          "time_s": 0.1887
         },
         {
           "name": "unit.stage4_abi",
           "status": "PASS",
-          "time_s": 0.1875
+          "time_s": 0.1602
         },
         {
           "name": "unit.stage4_exceptions",
           "status": "PASS",
-          "time_s": 0.7695
+          "time_s": 0.6735
         },
         {
           "name": "unit.stage4_coroutines_modules",
           "status": "PASS",
-          "time_s": 5.4402
+          "time_s": 5.1745
         },
         {
           "name": "unit.stage4_x64_backend",
           "status": "PASS",
-          "time_s": 0.2702
+          "time_s": 0.2578
         },
         {
           "name": "differential.clang_gcc_oracle",
           "status": "PASS",
-          "time_s": 39.4005
+          "time_s": 38.2234
         },
         {
           "name": "freestanding.victorios_kernel_smoke",
           "status": "PASS",
-          "time_s": 0.5778
+          "time_s": 0.4695
         },
         {
           "name": "conformance.runner_unit",
           "status": "PASS",
-          "time_s": 0.7576
+          "time_s": 0.6585
         },
         {
           "name": "formal.sysml_verify",
           "status": "PASS",
-          "time_s": 53.3593
+          "time_s": 50.9196
         }
       ]
     }
@@ -448,18 +478,18 @@
     {
       "module": "x64",
       "files": 8,
-      "doxy_total": 376,
-      "doxy_documented": 376,
-      "lines_total": 3460,
-      "lines_covered": 2994,
+      "doxy_total": 377,
+      "doxy_documented": 377,
+      "lines_total": 3491,
+      "lines_covered": 3007,
       "functions_total": 82,
       "functions_covered": 80,
-      "branches_total": 2174,
-      "branches_covered": 1704,
+      "branches_total": 2181,
+      "branches_covered": 1711,
       "doxy_pct": 100.0,
-      "lines_pct": 86.53,
+      "lines_pct": 86.14,
       "functions_pct": 97.56,
-      "branches_pct": 78.38
+      "branches_pct": 78.45
     },
     {
       "module": "driver",
@@ -958,8 +988,8 @@
       "file": "include/compiler/x64/X64Machine.hpp",
       "module": "x64",
       "doxygen_link": "../../build/docs/doxygen/html/X64Machine_8hpp.html",
-      "doxy_total": 289,
-      "doxy_documented": 289,
+      "doxy_total": 290,
+      "doxy_documented": 290,
       "doxy_pct": 100.0,
       "has_gcov": true,
       "lines_total": 0,
@@ -1456,16 +1486,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 966,
-      "lines_covered": 753,
-      "lines_pct": 77.95,
+      "lines_total": 973,
+      "lines_covered": 760,
+      "lines_pct": 78.11,
       "functions_total": 17,
       "functions_covered": 17,
       "functions_pct": 100.0,
-      "branches_total": 424,
-      "branches_covered": 315,
-      "branches_pct": 74.29,
-      "uncovered_ranges": "120, 204, 216, 253, 266, 286, 289-292, 299, 302-305, 316, 421-427, 573-577, 677, 688, 698, 719, 780-783, 789-792, 804, 817-821, 899-906, 908-910, 912-914, 916-918, 920-924, 926-929, 931-935, 937-940, 942-946, 948-952, 954-964, 966-969, 971-973, 980, 982-986, 988-992, 994-998, 1000-1004, 1006-1009, 1011-1014, 1016-1019, 1021-1024, 1026-1029, 1031-1034, 1036-1039, 1041-1044, 1046-1051, 1053-1082, 1084-1086, 1088-1090, 1092-1094, 1125, 1131, 1157-1158, 1191, 1197"
+      "branches_total": 425,
+      "branches_covered": 316,
+      "branches_pct": 74.35,
+      "uncovered_ranges": "120, 204, 216, 253, 266, 286, 289-292, 299, 302-305, 316, 421-427, 573-577, 677, 696, 706, 727, 788-791, 797-800, 812, 825-829, 907-914, 916-918, 920-922, 924-926, 928-932, 934-937, 939-943, 945-948, 950-954, 956-960, 962-972, 974-977, 979-981, 988, 990-994, 996-1000, 1002-1006, 1008-1012, 1014-1017, 1019-1022, 1024-1027, 1029-1032, 1034-1037, 1039-1042, 1044-1047, 1049-1052, 1054-1059, 1061-1090, 1092-1094, 1096-1098, 1100-1102, 1133, 1139, 1165-1166, 1199, 1205"
     },
     {
       "file": "src/x64/X64Machine.cpp",
@@ -1475,16 +1505,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 1504,
-      "lines_covered": 1317,
-      "lines_pct": 87.57,
+      "lines_total": 1528,
+      "lines_covered": 1323,
+      "lines_pct": 86.58,
       "functions_total": 35,
       "functions_covered": 34,
       "functions_pct": 97.14,
-      "branches_total": 1132,
-      "branches_covered": 881,
-      "branches_pct": 77.83,
-      "uncovered_ranges": "96-97, 111, 154-155, 181, 200, 299-303, 487, 531, 706-707, 722, 765, 1344-1345, 1393-1397, 1399-1411, 1426-1428, 1548-1549, 1760, 1765, 1954, 1956-1975, 1987, 2087, 2097, 2143, 2146, 2149, 2152, 2155, 2184-2185, 2190, 2192, 2208, 2214, 2232, 2237, 2239, 2252, 2255, 2268, 2270, 2272, 2274-2275, 2277, 2279, 2281, 2283, 2285, 2287, 2289-2290, 2294-2295, 2297, 2299, 2301, 2303, 2305, 2307, 2309, 2314, 2319, 2321-2329, 2331-2332, 2334, 2339, 2341-2342, 2347, 2349, 2356, 2358, 2363, 2365-2366, 2371, 2373, 2380, 2383-2388, 2390-2391, 2396, 2398-2399, 2402-2408, 2410-2411, 2416, 2418-2419, 2422-2423, 2428, 2430-2432, 2438-2441, 2443-2444, 2449, 2451-2452, 2454-2455, 2457-2458, 2460-2463, 2465-2466, 2468, 2546, 2674, 2691-2692"
+      "branches_total": 1138,
+      "branches_covered": 887,
+      "branches_pct": 77.94,
+      "uncovered_ranges": "96-97, 111, 154-155, 181, 200, 299-303, 487, 531, 706-707, 722, 765, 1344-1345, 1393-1397, 1399-1411, 1426-1428, 1548-1549, 1760, 1765, 1954, 1956-1975, 1987, 2130-2147, 2168, 2171, 2174, 2177, 2180, 2209-2210, 2215, 2217, 2233, 2239, 2257, 2262, 2264, 2277, 2280, 2293, 2295, 2297, 2299-2300, 2302, 2304, 2306, 2308, 2310, 2312, 2314-2315, 2319-2320, 2322, 2324, 2326, 2328, 2330, 2332, 2334, 2339, 2344, 2346-2354, 2356-2357, 2359, 2364, 2366-2367, 2372, 2374, 2381, 2383, 2388, 2390-2391, 2396, 2398, 2405, 2408-2413, 2415-2416, 2421, 2423-2424, 2427-2433, 2435-2436, 2441, 2443-2444, 2447-2448, 2453, 2455-2457, 2463-2466, 2468-2469, 2474, 2476-2477, 2479-2480, 2482-2483, 2485-2486, 2488-2491, 2493-2494, 2496, 2574, 2702, 2719-2720"
     }
   ],
   "conformance": {

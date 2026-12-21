@@ -1,0 +1,90 @@
+/**
+ * @file semaphore
+ * @brief Sovereign C++23 <semaphore> counting and binary semaphores.
+ */
+#pragma once
+
+#include <chrono>
+#include <condition_variable>
+#include <cstddef>
+#include <limits>
+#include <mutex>
+
+// [ISO/IEC 14882:2024 §33.8] Semaphores.
+
+namespace std {
+
+template <ptrdiff_t LeastMaxValue = numeric_limits<ptrdiff_t>::max()>
+class counting_semaphore {
+public:
+    static constexpr ptrdiff_t max() noexcept { return LeastMaxValue; }
+
+    constexpr explicit counting_semaphore(ptrdiff_t desired)
+        : __count(desired)
+    {
+    }
+    ~counting_semaphore() = default;
+    counting_semaphore(const counting_semaphore&) = delete;
+    counting_semaphore& operator=(const counting_semaphore&) = delete;
+
+    void release(ptrdiff_t update = 1)
+    {
+        {
+            lock_guard<mutex> lk(__m);
+            __count += update;
+        }
+        if (update == 1) {
+            __cv.notify_one();
+        } else {
+            __cv.notify_all();
+        }
+    }
+
+    void acquire()
+    {
+        unique_lock<mutex> lk(__m);
+        __cv.wait(lk, [this] { return __count > 0; });
+        --__count;
+    }
+
+    bool try_acquire() noexcept
+    {
+        lock_guard<mutex> lk(__m);
+        if (__count > 0) {
+            --__count;
+            return true;
+        }
+        return false;
+    }
+
+    template <typename Rep, typename Period>
+    bool try_acquire_for(const chrono::duration<Rep, Period>& rel_time)
+    {
+        unique_lock<mutex> lk(__m);
+        if (__cv.wait_for(lk, rel_time, [this] { return __count > 0; })) {
+            --__count;
+            return true;
+        }
+        return false;
+    }
+
+    template <typename Clock, typename Duration>
+    bool try_acquire_until(const chrono::time_point<Clock, Duration>& abs_time)
+    {
+        unique_lock<mutex> lk(__m);
+        if (__cv.wait_until(lk, abs_time, [this] { return __count > 0; })) {
+            --__count;
+            return true;
+        }
+        return false;
+    }
+
+private:
+    mutex __m;
+    condition_variable __cv;
+    ptrdiff_t __count = 0;
+};
+
+using binary_semaphore = counting_semaphore<1>;
+
+} // namespace std

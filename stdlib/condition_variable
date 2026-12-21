@@ -1,0 +1,90 @@
+/**
+ * @file condition_variable
+ * @brief Sovereign C++23 <condition_variable> backed by POSIX pthread_cond_t.
+ */
+#pragma once
+
+#include <chrono>
+#include <errno.h>
+#include <mutex>
+#include <pthread.h>
+
+// [ISO/IEC 14882:2024 §33.7] Condition variables.
+
+namespace std {
+
+enum class cv_status {
+    no_timeout,
+    timeout
+};
+
+class condition_variable {
+public:
+    using native_handle_type = pthread_cond_t*;
+
+    constexpr condition_variable() noexcept = default;
+    ~condition_variable() { pthread_cond_destroy(&__cv); }
+    condition_variable(const condition_variable&) = delete;
+    condition_variable& operator=(const condition_variable&) = delete;
+
+    void notify_one() noexcept { pthread_cond_signal(&__cv); }
+    void notify_all() noexcept { pthread_cond_broadcast(&__cv); }
+
+    void wait(unique_lock<mutex>& lock)
+    {
+        pthread_cond_wait(&__cv, lock.mutex()->native_handle());
+    }
+
+    template <typename Predicate>
+    void wait(unique_lock<mutex>& lock, Predicate pred)
+    {
+        while (!pred()) {
+            wait(lock);
+        }
+    }
+
+    template <typename Clock, typename Duration>
+    cv_status wait_until(unique_lock<mutex>& lock, const chrono::time_point<Clock, Duration>& abs_time)
+    {
+        const auto sysNs = chrono::duration_cast<chrono::nanoseconds>(abs_time.time_since_epoch()).count();
+        struct timespec ts {};
+        ts.tv_sec = static_cast<time_t>(sysNs / 1000000000LL);
+        ts.tv_nsec = static_cast<long>(sysNs % 1000000000LL);
+        if (ts.tv_nsec < 0) {
+            ts.tv_sec -= 1;
+            ts.tv_nsec += 1000000000L;
+        }
+        const int rc = pthread_cond_timedwait(&__cv, lock.mutex()->native_handle(), &ts);
+        return rc == ETIMEDOUT ? cv_status::timeout : cv_status::no_timeout;
+    }
+
+    template <typename Clock, typename Duration, typename Predicate>
+    bool wait_until(unique_lock<mutex>& lock, const chrono::time_point<Clock, Duration>& abs_time, Predicate pred)
+    {
+        while (!pred()) {
+            if (wait_until(lock, abs_time) == cv_status::timeout) {
+                return pred();
+            }
+        }
+        return true;
+    }
+
+    template <typename Rep, typename Period>
+    cv_status wait_for(unique_lock<mutex>& lock, const chrono::duration<Rep, Period>& rel_time)
+    {
+        return wait_until(lock, chrono::system_clock::now() + chrono::duration_cast<chrono::nanoseconds>(rel_time));
+    }
+
+    template <typename Rep, typename Period, typename Predicate>
+    bool wait_for(unique_lock<mutex>& lock, const chrono::duration<Rep, Period>& rel_time, Predicate pred)
+    {
+        return wait_until(lock, chrono::system_clock::now() + chrono::duration_cast<chrono::nanoseconds>(rel_time), move(pred));
+    }
+
+    native_handle_type native_handle() noexcept { return &__cv; }
+
+private:
+    pthread_cond_t __cv = PTHREAD_COND_INITIALIZER;
+};
+
+} // namespace std

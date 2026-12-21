@@ -1,0 +1,128 @@
+/**
+ * @file strstream
+ * @brief Annex D deprecated C++ <strstream> header.
+ */
+#pragma once
+
+#include <cstring>
+#include <ios>
+#include <istream>
+#include <ostream>
+#include <streambuf>
+#include <string>
+
+// [ISO/IEC 14882:2024 Annex D.12] Deprecated strstream classes.
+
+namespace std {
+
+class strstreambuf : public streambuf {
+public:
+    explicit strstreambuf(streamsize = 0) { }
+    strstreambuf(char* gnext_arg, streamsize n, char* pbeg_arg = nullptr)
+    {
+        const size_t len = (n == 0 && gnext_arg) ? strlen(gnext_arg) : static_cast<size_t>(n > 0 ? n : 0);
+        if (gnext_arg) {
+            setg(gnext_arg, gnext_arg, gnext_arg + len);
+        }
+        if (pbeg_arg) {
+            setp(pbeg_arg, pbeg_arg + len);
+        }
+    }
+
+    void freeze(bool freezefl = true) noexcept { __frozen = freezefl; }
+    char* str()
+    {
+        freeze(true);
+        return __owned.empty() ? pbase() : __owned.data();
+    }
+    int pcount() const noexcept
+    {
+        if (!__owned.empty()) {
+            return static_cast<int>(__owned.size());
+        }
+        return pptr() ? static_cast<int>(pptr() - pbase()) : 0;
+    }
+
+protected:
+    int_type overflow(int_type c = traits_type::eof()) override
+    {
+        if (traits_type::eq_int_type(c, traits_type::eof())) {
+            return traits_type::not_eof(c);
+        }
+        if (pptr() && pptr() < epptr()) {
+            *pptr() = traits_type::to_char_type(c);
+            pbump(1);
+            return c;
+        }
+        if (__frozen) {
+            return traits_type::eof();
+        }
+        __owned.push_back(traits_type::to_char_type(c));
+        return c;
+    }
+
+private:
+    string __owned;
+    bool __frozen = false;
+};
+
+class istrstream : public istream {
+public:
+    explicit istrstream(char* s)
+        : istream(&__sb)
+        , __sb(s, 0)
+    {
+    }
+    istrstream(char* s, streamsize n)
+        : istream(&__sb)
+        , __sb(s, n)
+    {
+    }
+    strstreambuf* rdbuf() const noexcept { return const_cast<strstreambuf*>(&__sb); }
+    char* str() { return __sb.str(); }
+
+private:
+    strstreambuf __sb;
+};
+
+class ostrstream : public ostream {
+public:
+    ostrstream()
+        : ostream(&__sb)
+    {
+    }
+    ostrstream(char* s, int n, ios_base::openmode = ios_base::out)
+        : ostream(&__sb)
+        , __sb(s, n, s)
+    {
+    }
+    strstreambuf* rdbuf() const noexcept { return const_cast<strstreambuf*>(&__sb); }
+    void freeze(bool freezefl = true) noexcept { __sb.freeze(freezefl); }
+    char* str() { return __sb.str(); }
+    int pcount() const noexcept { return __sb.pcount(); }
+
+private:
+    strstreambuf __sb;
+};
+
+class strstream : public iostream {
+public:
+    strstream()
+        : iostream(&__sb)
+    {
+    }
+    strstream(char* s, int n, ios_base::openmode = ios_base::in | ios_base::out)
+        : iostream(&__sb)
+        , __sb(s, n, s)
+    {
+    }
+    strstreambuf* rdbuf() const noexcept { return const_cast<strstreambuf*>(&__sb); }
+    void freeze(bool freezefl = true) noexcept { __sb.freeze(freezefl); }
+    char* str() { return __sb.str(); }
+    int pcount() const noexcept { return __sb.pcount(); }
+
+private:
+    strstreambuf __sb;
+};
+
+} // namespace std
