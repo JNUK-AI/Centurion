@@ -6582,34 +6582,44 @@ namespace {
                             module_.globals.push_back(HIRGlobal { varSym, bssSec, objSz, objAlign, { }, { }, varComdat, fnIsWeak, fnIsLocal });
                             return makeEmptyBlock();
                         }
-                        if (const auto* il = dynamic_cast<const InitListExpr*>(varDecl->initializer)) {
+                        const auto emitStaticArrayInit = [&](const std::vector<Expr*>& elems) -> bool {
+                            if (!varDecl->richType.isArray() || varDecl->richType.pointerDepth != 0) {
+                                return false;
+                            }
+                            Type elemT = varDecl->richType;
+                            elemT.arrayLength = 0;
+                            if (!elemT.isIntegral() && elemT.base != BaseTypeKind::Bool) {
+                                return false;
+                            }
+                            const uint64_t elemW = std::max<uint64_t>(1u, varDecl->richType.scalarSizeBytes());
+                            std::vector<uint8_t> initBytes;
+                            initBytes.reserve(objSz);
+                            for (const Expr* el : elems) {
+                                if (!appendStaticScalar(initBytes, el, elemW)) {
+                                    return false;
+                                }
+                            }
+                            while (initBytes.size() < objSz) {
+                                initBytes.push_back(0u);
+                            }
+                            if (initBytes.size() > objSz) {
+                                initBytes.resize(objSz);
+                            }
+                            const SectionKind sec = varDecl->richType.isConst ? rodataSec : dataSec;
+                            module_.globals.push_back(HIRGlobal { varSym, sec, objSz, objAlign, std::move(initBytes), { }, varComdat, fnIsWeak, fnIsLocal });
+                            return true;
+                        };
+                        if (varDecl->initializer == nullptr && !varDecl->initValues.empty()) {
+                            if (emitStaticArrayInit(varDecl->initValues)) {
+                                return makeEmptyBlock();
+                            }
+                        } else if (const auto* il = dynamic_cast<const InitListExpr*>(varDecl->initializer)) {
                             if (il->elements.empty()) {
                                 module_.globals.push_back(HIRGlobal { varSym, bssSec, objSz, objAlign, { }, { }, varComdat, fnIsWeak, fnIsLocal });
                                 return makeEmptyBlock();
                             }
-                            if (varDecl->richType.isArray() && varDecl->richType.pointerDepth == 0
-                                && (varDecl->richType.isIntegral() || varDecl->richType.base == BaseTypeKind::Bool)) {
-                                const uint64_t elemW = std::max<uint64_t>(1u, varDecl->richType.scalarSizeBytes());
-                                std::vector<uint8_t> initBytes;
-                                initBytes.reserve(objSz);
-                                bool allConst = true;
-                                for (const Expr* el : il->elements) {
-                                    if (!appendStaticScalar(initBytes, el, elemW)) {
-                                        allConst = false;
-                                        break;
-                                    }
-                                }
-                                if (allConst) {
-                                    while (initBytes.size() < objSz) {
-                                        initBytes.push_back(0u);
-                                    }
-                                    if (initBytes.size() > objSz) {
-                                        initBytes.resize(objSz);
-                                    }
-                                    const SectionKind sec = varDecl->richType.isConst ? rodataSec : dataSec;
-                                    module_.globals.push_back(HIRGlobal { varSym, sec, objSz, objAlign, std::move(initBytes), { }, varComdat, fnIsWeak, fnIsLocal });
-                                    return makeEmptyBlock();
-                                }
+                            if (emitStaticArrayInit(il->elements)) {
+                                return makeEmptyBlock();
                             }
                         } else if (varDecl->initValues.empty() && !varDecl->richType.isArray() && varDecl->richType.base != BaseTypeKind::Struct) {
                             std::vector<uint8_t> initBytes;
@@ -10708,7 +10718,8 @@ namespace {
                     hirFn.body.clear();
                     hirFn.body.push_back(std::move(ftb));
                 }
-                if (hirFn.isNoexcept && !abi.target().noExceptions) {
+                if (hirFn.isNoexcept && !abi.target().noExceptions && !abi.target().isFreestanding) {
+                    // [ISO/IEC 14882:2024 §14.5] Omit noexcept terminate landing pads under -fno-exceptions and freestanding mode.
                     auto noexcWrap = std::make_unique<HIRTryStmt>();
                     noexcWrap->isNoexceptTerminate = true;
                     noexcWrap->tryBody = std::move(hirFn.body);

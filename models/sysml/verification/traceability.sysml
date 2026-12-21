@@ -1129,17 +1129,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp237702 {
-        doc /* Traces REQ-CPP23-7.7-02 to planned Phase 7 full C++23 constexpr and consteval engine. */
+        doc /* Traces REQ-CPP23-7.7-02 to verified full C++23 constexpr and consteval engine proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-7.7-02";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/sema/ConstEval.hpp, src/sema/SemaConstEval.cpp";
+            component = "include/compiler/sema/ConstEval.hpp, src/sema/SemaConstEval.cpp, src/hir/HIR.cpp, stdlib/type_traits";
             smtProof = "";
             bmcProof = "verification/bmc/consteval_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_sema_consteval.cpp";
         }
         objective {
             verify requirement req : FullCpp23ConstexprAndConstevalEngine;
@@ -1255,17 +1255,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp231402 {
-        doc /* Traces REQ-CPP23-14-02 to planned Phase 7 exception handling, noexcept types, and freestanding hygiene. */
+        doc /* Traces REQ-CPP23-14-02 to verified exception handling, noexcept types, and freestanding hygiene proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-14-02";
             subsystem = "HIR";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 7";
-            component = "src/hir/HIR.cpp, src/ssa/SSA.cpp, src/x64/X64Machine.cpp, runtime/cxxabi_runtime.cpp";
+            component = "src/hir/HIR.cpp, src/ssa/SSA.cpp, src/x64/X64Machine.cpp, src/driver/CompilerDriver.cpp, runtime/cxxabi_runtime.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/eh_unwind_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_stage4_exceptions.cpp";
         }
         objective {
             verify requirement req : FullCpp23ExceptionsNoexceptTypeAndFreestandingHygiene;

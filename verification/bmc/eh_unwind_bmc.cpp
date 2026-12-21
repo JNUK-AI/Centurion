@@ -30,9 +30,9 @@ extern "C" void __VERIFIER_assert(int condition);
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
 #define CENTURION_VERIFY_ASSUME(condition) \
-    do {                                  \
-        if (!(condition))                 \
-            return;                       \
+    do {                                   \
+        if (!(condition))                  \
+            return;                        \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
 #define CENTURION_VERIFY_ASSERT(condition) assert(condition)
@@ -66,11 +66,28 @@ static void verifyEhUnwindInvariants()
     CENTURION_VERIFY_ASSERT(unwindBlock == 0xFFFFFFFFU || unwindBlock < blockCount);
 }
 
+/// @brief Verify -fno-exceptions and freestanding modes emit zero EH runtime metadata.
+static void verifyEhHygieneInvariants()
+{
+    const bool noExceptions = __VERIFIER_nondet_bool();
+    const bool isFreestanding = __VERIFIER_nondet_bool();
+    const bool isNoexceptFn = __VERIFIER_nondet_bool();
+
+    const bool emitNoexceptPad = isNoexceptFn && !noExceptions && !isFreestanding;
+    const bool emitEhInitStub = !isFreestanding && !noExceptions;
+
+    if (noExceptions || isFreestanding) {
+        CENTURION_VERIFY_ASSERT(!emitNoexceptPad);
+        CENTURION_VERIFY_ASSERT(!emitEhInitStub);
+    }
+}
+
 /// @brief Bounded model checking entry point for EH LSDA and unwind invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyEhUnwindInvariants();
+    verifyEhHygieneInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

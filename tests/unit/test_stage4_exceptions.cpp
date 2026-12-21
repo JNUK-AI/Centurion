@@ -2,6 +2,7 @@
  * @file test_stage4_exceptions.cpp
  * @brief TDD unit, ELF64 DWARF, and runtime tests for Stage 4 Milestone 4.2 zero-cost exceptions.
  * @verifies REQ-CPP23-14-01
+ * @verifies REQ-CPP23-14-02
  */
 
 #include "TestHarness.hpp"
@@ -451,6 +452,61 @@ int main()
         const auto res = compileHosted(eptrSrc, compiler::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "exception_ptr"), 33);
+    }
+
+    // 7. [REQ-CPP23-14-02] noexcept(bool-expr) function types and -fno-exceptions / freestanding hygiene.
+    {
+        const std::string noexcFnTypeSrc = R"(
+            int safeAdd(int a, int b) noexcept(true) { return a + b; }
+            int main() {
+                int (*fp)(int, int) noexcept = &safeAdd;
+                return fp(20, 22);
+            }
+        )";
+        const auto resFn = compileHosted(noexcFnTypeSrc, compiler::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(resFn.success);
+        COMPILER_EXPECT_EQ(runElf(resFn.elfBytes, "noexcept_fn_type"), 42);
+
+        const std::string hygieneSrc = R"(
+            struct Box {
+                int x;
+                int get() const noexcept { return x; }
+                ~Box() {}
+            };
+            int compute(int a) noexcept {
+                Box b { a };
+                return b.get() + 1;
+            }
+        )";
+        auto checkNoEhRuntime = [&](const std::vector<uint8_t>& elfBytes) -> bool {
+            const std::string elfStr(reinterpret_cast<const char*>(elfBytes.data()), elfBytes.size());
+            return elfStr.find("__cxa_throw") == std::string::npos
+                && elfStr.find("__cxa_begin_catch") == std::string::npos
+                && elfStr.find("__gxx_personality_v0") == std::string::npos
+                && elfStr.find("_Unwind_Resume") == std::string::npos
+                && elfStr.find("__centurion_register_eh_frame") == std::string::npos
+                && elfStr.find(".L__centurion_eh_reg") == std::string::npos;
+        };
+
+        compiler::CompileOptions noEhOpts;
+        noEhOpts.mode = compiler::TargetMode::HostedUserspace;
+        noEhOpts.targetTriple = "x86_64-unknown-linux-gnu";
+        noEhOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        noEhOpts.noExceptions = true;
+        noEhOpts.noRtti = true;
+        const auto noEhObj = compiler::CompilerDriver::compileSource(hygieneSrc, noEhOpts);
+        COMPILER_EXPECT_TRUE(noEhObj.success);
+        COMPILER_EXPECT_TRUE(checkNoEhRuntime(noEhObj.elfBytes));
+
+        compiler::CompileOptions fsOpts;
+        fsOpts.mode = compiler::TargetMode::FreestandingKernel;
+        fsOpts.targetTriple = "x86_64-unknown-victorios";
+        fsOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        fsOpts.noExceptions = true;
+        fsOpts.noRtti = true;
+        const auto fsObj = compiler::CompilerDriver::compileSource(hygieneSrc, fsOpts);
+        COMPILER_EXPECT_TRUE(fsObj.success);
+        COMPILER_EXPECT_TRUE(checkNoEhRuntime(fsObj.elfBytes));
     }
 
     return 0;

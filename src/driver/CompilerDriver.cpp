@@ -967,7 +967,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
     encoded.sourceFileName = options.inputPath;
 
     // Stage 8: ELF64 emission + hosted linking + mandatory ELFValidator.
-    encoded.emitEhInitStub = !target.isFreestanding;
+    encoded.emitEhInitStub = !target.isFreestanding && !target.noExceptions;
     std::vector<uint8_t> elfBytes;
     if (options.outputKind == ELFOutputKind::RelocatableObject) {
         elfBytes = ELF64Writer::writeObject(encoded);

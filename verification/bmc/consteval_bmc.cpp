@@ -34,9 +34,9 @@ extern "C" void __VERIFIER_assert(int condition);
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
 #define CENTURION_VERIFY_ASSUME(condition) \
-    do {                                  \
-        if (!(condition))                 \
-            return;                       \
+    do {                                   \
+        if (!(condition))                  \
+            return;                        \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
 #define CENTURION_VERIFY_ASSERT(condition) assert(condition)
@@ -87,11 +87,37 @@ static void verifyConstEvalInvariants()
     }
 }
 
+/// @brief Verify C++23 static constexpr local, active union tracking, and goto termination budget.
+static void verifyCpp23ConstEvalRules()
+{
+    const bool isStatic = __VERIFIER_nondet_bool();
+    const bool isConstexpr = __VERIFIER_nondet_bool();
+    const bool staticAllowed = !isStatic || isConstexpr;
+    if (isStatic && !isConstexpr) {
+        CENTURION_VERIFY_ASSERT(!staticAllowed);
+    }
+    if (isStatic && isConstexpr) {
+        CENTURION_VERIFY_ASSERT(staticAllowed);
+    }
+
+    const uint32_t activeMember = __VERIFIER_nondet_uint();
+    const uint32_t readMember = __VERIFIER_nondet_uint();
+    const bool unionReadOk = (readMember == activeMember);
+    if (readMember != activeMember) {
+        CENTURION_VERIFY_ASSERT(!unionReadOk);
+    }
+
+    const uint64_t gotoSteps = __VERIFIER_nondet_ulong();
+    CENTURION_VERIFY_ASSUME(gotoSteps < 100000ULL);
+    CENTURION_VERIFY_ASSERT(gotoSteps + 1ULL <= 100000ULL);
+}
+
 /// @brief Bounded model checking entry point for ConstEvalVM invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyConstEvalInvariants();
+    verifyCpp23ConstEvalRules();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

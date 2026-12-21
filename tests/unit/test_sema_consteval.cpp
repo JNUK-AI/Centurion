@@ -3,6 +3,7 @@
  * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.4 ConstEvalVM.
  * @verifies REQ-CPP23-7.7-01
  * @verifies REQ-CPP23-15-02
+ * @verifies REQ-CPP23-7.7-02
  */
 
 #include "TestHarness.hpp"
@@ -546,6 +547,63 @@ int main() {
         const auto res = compileHosted(intrinsicsSrc);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "phase6_intrinsics"), 27);
+    }
+
+    // Group 7 (REQ-CPP23-7.7-02): std::is_constant_evaluated(), P2647R1 static constexpr local, and constexpr goto.
+    {
+        const std::string src = R"(
+#include <type_traits>
+
+constexpr int pickStdCE(int x) {
+    if (std::is_constant_evaluated()) {
+        return x + 100;
+    }
+    return x + 1;
+}
+
+constexpr int staticConstTable(int idx) {
+    static constexpr int table[3] = { 10, 20, 30 };
+    return table[idx];
+}
+
+constexpr int gotoSum(int n) {
+    int s = 0;
+    int i = 0;
+loop:
+    if (i >= n) {
+        goto done;
+    }
+    s += i;
+    ++i;
+    goto loop;
+done:
+    return s;
+}
+
+static_assert(pickStdCE(5) == 105);
+static_assert(staticConstTable(2) == 30);
+static_assert(gotoSum(5) == 10);
+
+int main() {
+    int rt = pickStdCE(5); // 6
+    int t = staticConstTable(1); // 20
+    int g = gotoSum(4); // 6
+    return rt + t + g; // 32
+}
+)";
+        const auto res = compileHosted(src);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "phase7_consteval"), 32);
+
+        const std::string badMutableStatic = R"(
+constexpr int badStatic() {
+    static int counter = 0;
+    return counter;
+}
+static_assert(badStatic() == 0);
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(badMutableStatic).success);
     }
 
     return 0;

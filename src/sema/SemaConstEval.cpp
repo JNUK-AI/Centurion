@@ -162,7 +162,8 @@ public:
         Normal, ///< Sequential statement execution continues.
         Break, ///< Loop or switch break requested.
         Continue, ///< Loop iteration continue requested.
-        Return ///< Function return statement executed.
+        Return, ///< Function return statement executed.
+        Goto ///< Jump to named label inside current function requested.
     };
 
     /**
@@ -176,6 +177,7 @@ public:
         std::optional<ConstEvalLValue> thisLVal; ///< Bound receiver object when executing a method.
         std::string currentStructName; ///< Declaring class qualified name inside a method.
         uint32_t depth { 0 }; ///< Call nesting depth.
+        std::string gotoTarget; ///< Active label name when flow is Goto.
     };
 
     /**
@@ -3388,23 +3390,54 @@ private:
         }
         if (const auto* blk = dynamic_cast<const CompoundStmt*>(stmt)) {
             frame.scopeStack.emplace_back();
-            for (const Stmt* ch : blk->statements) {
-                if (!evalStmt(ch, frame, outRet, outRetLVal, flow, expectedRet)) {
+            size_t idx = 0;
+            while (idx < blk->statements.size()) {
+                if (!evalStmt(blk->statements[idx], frame, outRet, outRetLVal, flow, expectedRet)) {
                     return false;
+                }
+                if (flow == FlowState::Goto) {
+                    // [ISO/IEC 14882:2024 P2242R3] Resolve goto target labels in the active block.
+                    size_t targetIdx = blk->statements.size();
+                    for (size_t k = 0; k < blk->statements.size(); ++k) {
+                        const Stmt* cur = blk->statements[k];
+                        while (const auto* lbl = dynamic_cast<const LabelStmt*>(cur)) {
+                            if (lbl->labelName == frame.gotoTarget) {
+                                targetIdx = k;
+                                break;
+                            }
+                            cur = lbl->stmt;
+                        }
+                        if (targetIdx < blk->statements.size()) {
+                            break;
+                        }
+                    }
+                    if (targetIdx < blk->statements.size()) {
+                        if (!tick()) {
+                            return false;
+                        }
+                        flow = FlowState::Normal;
+                        frame.gotoTarget.clear();
+                        idx = targetIdx;
+                        continue;
+                    }
+                    const auto scopeIds = std::move(frame.scopeStack.back());
+                    frame.scopeStack.pop_back();
+                    return destroyScope(scopeIds, frame);
                 }
                 if (flow != FlowState::Normal) {
                     const auto scopeIds = std::move(frame.scopeStack.back());
                     frame.scopeStack.pop_back();
                     return destroyScope(scopeIds, frame);
                 }
+                ++idx;
             }
             const auto scopeIds = std::move(frame.scopeStack.back());
             frame.scopeStack.pop_back();
             return destroyScope(scopeIds, frame);
         }
         if (const auto* vd = dynamic_cast<const VarDeclStmt*>(stmt)) {
-            if (vd->isStatic || vd->isThreadLocal) {
-                // [ISO/IEC 14882:2024 P2242R3] Executing control past static/thread_local in constexpr is invalid.
+            if ((vd->isStatic || vd->isThreadLocal) && !vd->isConstexpr) {
+                // [ISO/IEC 14882:2024 P2647R1] Non-constexpr static/thread_local variables are invalid in constexpr evaluation.
                 return false;
             }
             const Type declT = sema_.resolveType(vd->richType, sema_.activeNamespaces_);
@@ -3853,6 +3886,11 @@ private:
                 }
             }
             return false;
+        }
+        if (const auto* gs = dynamic_cast<const GotoStmt*>(stmt)) {
+            flow = FlowState::Goto;
+            frame.gotoTarget = gs->targetLabel;
+            return true;
         }
         if (const auto* lbl = dynamic_cast<const LabelStmt*>(stmt)) {
             // [ISO/IEC 14882:2024 P2242R3] Labels are permitted in constexpr functions; evaluate body statement.
