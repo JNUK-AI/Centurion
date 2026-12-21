@@ -1,0 +1,17 @@
+/**
+ * @file csetjmp
+ * @brief Sovereign C++23 wrapper for non-local jump facilities (<setjmp.h>).
+ */
+#pragma once
+
+#include <setjmp.h>
+#include <version>
+
+// [ISO/IEC 14882:2024 §17.13.3] Non-local jumps.
+
+namespace std {
+
+using ::jmp_buf;
+using ::longjmp;
+
+} // namespace std

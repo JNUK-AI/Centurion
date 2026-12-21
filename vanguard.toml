@@ -324,3 +324,21 @@ name = "asan_ubsan_stdlib_vocab"
 flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-nostdinc++", "-isystem", "stdlib"]
 sources = ["tests/unit/test_stage5_vocab.cpp"]
 libs = []
+
+[[sanitizers.test_suites]]
+name = "asan_ubsan_phase8_containers"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-nostdinc++", "-isystem", "stdlib"]
+sources = ["tests/unit/test_phase8_containers.cpp"]
+libs = []
+
+[[sanitizers.test_suites]]
+name = "asan_ubsan_phase8_charconv_format_strings"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-nostdinc++", "-isystem", "stdlib"]
+sources = ["tests/unit/test_phase8_charconv_format_strings.cpp"]
+libs = []
+
+[[sanitizers.test_suites]]
+name = "asan_ubsan_phase8_ranges_generator_numerics"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-nostdinc++", "-isystem", "stdlib"]
+sources = ["tests/unit/test_phase8_ranges_generator_numerics.cpp"]
+libs = []

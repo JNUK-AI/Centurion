@@ -1,0 +1,427 @@
+/**
+ * @file charconv
+ * @brief Sovereign C++23 elementary string conversions (<charconv>).
+ */
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <system_error>
+#include <type_traits>
+#include <version>
+
+extern "C" int snprintf(char* str, size_t size, const char* format, ...) noexcept;
+
+// [ISO/IEC 14882:2024 §22.13] Elementary string conversions.
+
+namespace std {
+
+/**
+ * @brief Floating-point formatting mode bitmask [ISO/IEC 14882:2024 §22.13.1].
+ */
+enum class chars_format : unsigned {
+    scientific = 1u << 0, ///< Scientific notation.
+    fixed = 1u << 1, ///< Fixed-point notation.
+    hex = 1u << 2, ///< Hexadecimal floating-point notation.
+    general = fixed | scientific ///< General notation (fixed or scientific).
+};
+
+constexpr chars_format operator|(chars_format lhs, chars_format rhs) noexcept
+{
+    return static_cast<chars_format>(static_cast<unsigned>(lhs) | static_cast<unsigned>(rhs));
+}
+
+constexpr chars_format operator&(chars_format lhs, chars_format rhs) noexcept
+{
+    return static_cast<chars_format>(static_cast<unsigned>(lhs) & static_cast<unsigned>(rhs));
+}
+
+constexpr chars_format operator^(chars_format lhs, chars_format rhs) noexcept
+{
+    return static_cast<chars_format>(static_cast<unsigned>(lhs) ^ static_cast<unsigned>(rhs));
+}
+
+constexpr chars_format operator~(chars_format v) noexcept
+{
+    return static_cast<chars_format>(~static_cast<unsigned>(v));
+}
+
+constexpr chars_format& operator|=(chars_format& lhs, chars_format rhs) noexcept
+{
+    lhs = lhs | rhs;
+    return lhs;
+}
+
+constexpr chars_format& operator&=(chars_format& lhs, chars_format rhs) noexcept
+{
+    lhs = lhs & rhs;
+    return lhs;
+}
+
+constexpr chars_format& operator^=(chars_format& lhs, chars_format rhs) noexcept
+{
+    lhs = lhs ^ rhs;
+    return lhs;
+}
+
+/**
+ * @brief Return type of std::to_chars [ISO/IEC 14882:2024 §22.13.2].
+ */
+struct to_chars_result {
+    char* ptr = nullptr; ///< One-past-the-end pointer on success, or last on error.
+    errc ec {}; ///< Error code (value-initialized on success).
+
+    /**
+     * @brief Compare two to_chars_result objects for equality.
+     * @param rhs Right-hand result.
+     * @return True when ptr and ec match.
+     */
+    friend bool operator==(const to_chars_result& lhs, const to_chars_result& rhs) = default;
+
+    /**
+     * @brief Return true when the conversion succeeded.
+     */
+    explicit constexpr operator bool() const noexcept { return ec == errc {}; }
+};
+
+/**
+ * @brief Return type of std::from_chars [ISO/IEC 14882:2024 §22.13.3].
+ */
+struct from_chars_result {
+    const char* ptr = nullptr; ///< First unconverted character pointer.
+    errc ec {}; ///< Error code (value-initialized on success).
+
+    /**
+     * @brief Compare two from_chars_result objects for equality.
+     * @param rhs Right-hand result.
+     * @return True when ptr and ec match.
+     */
+    friend bool operator==(const from_chars_result& lhs, const from_chars_result& rhs) = default;
+
+    /**
+     * @brief Return true when the conversion succeeded.
+     */
+    explicit constexpr operator bool() const noexcept { return ec == errc {}; }
+};
+
+namespace __detail {
+
+    constexpr int __digit_value(char ch) noexcept
+    {
+        if (ch >= '0' && ch <= '9') {
+            return ch - '0';
+        }
+        if (ch >= 'a' && ch <= 'z') {
+            return 10 + (ch - 'a');
+        }
+        if (ch >= 'A' && ch <= 'Z') {
+            return 10 + (ch - 'A');
+        }
+        return -1;
+    }
+
+    template <typename Unsigned>
+    constexpr to_chars_result __to_chars_unsigned(char* first, char* last, Unsigned val, int base) noexcept
+    {
+        static constexpr char kDigits[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+        if (base < 2 || base > 36) {
+            return to_chars_result { last, errc::invalid_argument };
+        }
+        if (first >= last) {
+            return to_chars_result { last, errc::value_too_large };
+        }
+        if (val == 0) {
+            *first = '0';
+            return to_chars_result { first + 1, errc {} };
+        }
+        char buf[128];
+        size_t len = 0;
+        const Unsigned ubase = static_cast<Unsigned>(base);
+        while (val != 0) {
+            buf[len++] = kDigits[static_cast<size_t>(val % ubase)];
+            val = static_cast<Unsigned>(val / ubase);
+        }
+        if (static_cast<size_t>(last - first) < len) {
+            return to_chars_result { last, errc::value_too_large };
+        }
+        for (size_t i = 0; i < len; ++i) {
+            first[i] = buf[len - 1 - i];
+        }
+        return to_chars_result { first + len, errc {} };
+    }
+
+    template <typename Signed>
+    constexpr to_chars_result __to_chars_signed(char* first, char* last, Signed val, int base) noexcept
+    {
+        using unsigned_t = make_unsigned_t<Signed>;
+        if (val < 0) {
+            if (first >= last) {
+                return to_chars_result { last, errc::value_too_large };
+            }
+            *first = '-';
+            const unsigned_t mag = static_cast<unsigned_t>(0) - static_cast<unsigned_t>(val);
+            to_chars_result r = __to_chars_unsigned(first + 1, last, mag, base);
+            if (r.ec != errc {}) {
+                return to_chars_result { last, r.ec };
+            }
+            return r;
+        }
+        return __to_chars_unsigned(first, last, static_cast<unsigned_t>(val), base);
+    }
+
+    template <typename Unsigned>
+    constexpr from_chars_result __from_chars_unsigned(const char* first, const char* last, Unsigned& value, int base) noexcept
+    {
+        if (base < 2 || base > 36) {
+            return from_chars_result { first, errc::invalid_argument };
+        }
+        const char* p = first;
+        if (p == last) {
+            return from_chars_result { first, errc::invalid_argument };
+        }
+        const Unsigned ubase = static_cast<Unsigned>(base);
+        const Unsigned maxVal = numeric_limits<Unsigned>::max();
+        const Unsigned limit = static_cast<Unsigned>(maxVal / ubase);
+        Unsigned acc = 0;
+        bool overflow = false;
+        size_t digits = 0;
+        while (p < last) {
+            const int d = __digit_value(*p);
+            if (d < 0 || d >= base) {
+                break;
+            }
+            ++digits;
+            const Unsigned ud = static_cast<Unsigned>(d);
+            if (!overflow) {
+                if (acc > limit || (acc == limit && ud > static_cast<Unsigned>(maxVal % ubase))) {
+                    overflow = true;
+                } else {
+                    acc = static_cast<Unsigned>(acc * ubase + ud);
+                }
+            }
+            ++p;
+        }
+        if (digits == 0) {
+            return from_chars_result { first, errc::invalid_argument };
+        }
+        if (overflow) {
+            return from_chars_result { p, errc::result_out_of_range };
+        }
+        value = acc;
+        return from_chars_result { p, errc {} };
+    }
+
+    template <typename Signed>
+    constexpr from_chars_result __from_chars_signed(const char* first, const char* last, Signed& value, int base) noexcept
+    {
+        using unsigned_t = make_unsigned_t<Signed>;
+        if (base < 2 || base > 36 || first == last) {
+            return from_chars_result { first, errc::invalid_argument };
+        }
+        const char* p = first;
+        bool neg = false;
+        if (*p == '-') {
+            neg = true;
+            ++p;
+        }
+        if (p == last) {
+            return from_chars_result { first, errc::invalid_argument };
+        }
+        const unsigned_t ubase = static_cast<unsigned_t>(base);
+        const unsigned_t maxPos = static_cast<unsigned_t>(numeric_limits<Signed>::max());
+        const unsigned_t maxMag = neg ? static_cast<unsigned_t>(maxPos + 1) : maxPos;
+        const unsigned_t limit = static_cast<unsigned_t>(maxMag / ubase);
+        unsigned_t acc = 0;
+        bool overflow = false;
+        size_t digits = 0;
+        while (p < last) {
+            const int d = __digit_value(*p);
+            if (d < 0 || d >= base) {
+                break;
+            }
+            ++digits;
+            const unsigned_t ud = static_cast<unsigned_t>(d);
+            if (!overflow) {
+                if (acc > limit || (acc == limit && ud > static_cast<unsigned_t>(maxMag % ubase))) {
+                    overflow = true;
+                } else {
+                    acc = static_cast<unsigned_t>(acc * ubase + ud);
+                }
+            }
+            ++p;
+        }
+        if (digits == 0) {
+            return from_chars_result { first, errc::invalid_argument };
+        }
+        if (overflow) {
+            return from_chars_result { p, errc::result_out_of_range };
+        }
+        if (neg) {
+            value = static_cast<Signed>(static_cast<unsigned_t>(0) - acc);
+        } else {
+            value = static_cast<Signed>(acc);
+        }
+        return from_chars_result { p, errc {} };
+    }
+
+} // namespace __detail
+
+template <typename Int>
+    requires(is_integral_v<Int> && !is_same_v<remove_cv_t<Int>, bool>)
+constexpr to_chars_result to_chars(char* first, char* last, Int value, int base = 10) noexcept
+{
+    if constexpr (is_signed_v<Int>) {
+        return __detail::__to_chars_signed(first, last, value, base);
+    } else {
+        return __detail::__to_chars_unsigned(first, last, value, base);
+    }
+}
+
+template <typename Int>
+    requires(is_integral_v<Int> && !is_same_v<remove_cv_t<Int>, bool>)
+constexpr from_chars_result from_chars(const char* first, const char* last, Int& value, int base = 10) noexcept
+{
+    if constexpr (is_signed_v<Int>) {
+        return __detail::__from_chars_signed(first, last, value, base);
+    } else {
+        return __detail::__from_chars_unsigned(first, last, value, base);
+    }
+}
+
+inline to_chars_result to_chars(char* first, char* last, bool, int = 10) = delete;
+
+inline to_chars_result to_chars(char* first, char* last, double value, chars_format fmt = chars_format::general, int precision = -1) noexcept
+{
+    char buf[128];
+    const char* spec = "%g";
+    if (fmt == chars_format::fixed) {
+        spec = (precision >= 0) ? "%.*f" : "%.6f";
+    } else if (fmt == chars_format::scientific) {
+        spec = (precision >= 0) ? "%.*e" : "%.6e";
+    } else if (fmt == chars_format::hex) {
+        spec = (precision >= 0) ? "%.*a" : "%a";
+    } else {
+        spec = (precision >= 0) ? "%.*g" : "%.15g";
+    }
+    int n = 0;
+    if (precision >= 0) {
+        n = ::snprintf(buf, sizeof(buf), spec, precision, value);
+    } else {
+        n = ::snprintf(buf, sizeof(buf), spec, value);
+    }
+    if (n < 0 || static_cast<size_t>(n) > static_cast<size_t>(last - first)) {
+        return to_chars_result { last, errc::value_too_large };
+    }
+    std::memcpy(first, buf, static_cast<size_t>(n));
+    return to_chars_result { first + n, errc {} };
+}
+
+inline to_chars_result to_chars(char* first, char* last, float value, chars_format fmt = chars_format::general, int precision = -1) noexcept
+{
+    return to_chars(first, last, static_cast<double>(value), fmt, precision);
+}
+
+inline to_chars_result to_chars(char* first, char* last, long double value, chars_format fmt = chars_format::general, int precision = -1) noexcept
+{
+    char buf[192];
+    const char* spec = "%Lg";
+    if (fmt == chars_format::fixed) {
+        spec = (precision >= 0) ? "%.*Lf" : "%.6Lf";
+    } else if (fmt == chars_format::scientific) {
+        spec = (precision >= 0) ? "%.*Le" : "%.6Le";
+    } else if (fmt == chars_format::hex) {
+        spec = (precision >= 0) ? "%.*La" : "%La";
+    } else {
+        spec = (precision >= 0) ? "%.*Lg" : "%.18Lg";
+    }
+    int n = 0;
+    if (precision >= 0) {
+        n = ::snprintf(buf, sizeof(buf), spec, precision, value);
+    } else {
+        n = ::snprintf(buf, sizeof(buf), spec, value);
+    }
+    if (n < 0 || static_cast<size_t>(n) > static_cast<size_t>(last - first)) {
+        return to_chars_result { last, errc::value_too_large };
+    }
+    std::memcpy(first, buf, static_cast<size_t>(n));
+    return to_chars_result { first + n, errc {} };
+}
+
+inline from_chars_result from_chars(const char* first, const char* last, double& value, chars_format fmt = chars_format::general) noexcept
+{
+    (void)fmt;
+    if (first == last || *first == ' ' || *first == '\t' || *first == '\n' || *first == '+') {
+        return from_chars_result { first, errc::invalid_argument };
+    }
+    const size_t len = static_cast<size_t>(last - first);
+    char stackBuf[128];
+    char* tmp = stackBuf;
+    bool allocated = false;
+    if (len + 1 > sizeof(stackBuf)) {
+        tmp = static_cast<char*>(std::malloc(len + 1));
+        if (tmp == nullptr) {
+            return from_chars_result { first, errc::not_enough_memory };
+        }
+        allocated = true;
+    }
+    std::memcpy(tmp, first, len);
+    tmp[len] = '\0';
+    char* end = nullptr;
+    const double parsed = std::strtod(tmp, &end);
+    const size_t consumed = static_cast<size_t>(end - tmp);
+    if (allocated) {
+        std::free(tmp);
+    }
+    if (consumed == 0) {
+        return from_chars_result { first, errc::invalid_argument };
+    }
+    value = parsed;
+    return from_chars_result { first + consumed, errc {} };
+}
+
+inline from_chars_result from_chars(const char* first, const char* last, float& value, chars_format fmt = chars_format::general) noexcept
+{
+    double tmp = 0.0;
+    const from_chars_result r = from_chars(first, last, tmp, fmt);
+    if (r.ec == errc {}) {
+        value = static_cast<float>(tmp);
+    }
+    return r;
+}
+
+inline from_chars_result from_chars(const char* first, const char* last, long double& value, chars_format fmt = chars_format::general) noexcept
+{
+    (void)fmt;
+    if (first == last || *first == ' ' || *first == '\t' || *first == '\n' || *first == '+') {
+        return from_chars_result { first, errc::invalid_argument };
+    }
+    const size_t len = static_cast<size_t>(last - first);
+    char stackBuf[192];
+    char* tmp = stackBuf;
+    bool allocated = false;
+    if (len + 1 > sizeof(stackBuf)) {
+        tmp = static_cast<char*>(std::malloc(len + 1));
+        if (tmp == nullptr) {
+            return from_chars_result { first, errc::not_enough_memory };
+        }
+        allocated = true;
+    }
+    std::memcpy(tmp, first, len);
+    tmp[len] = '\0';
+    char* end = nullptr;
+    const long double parsed = ::strtold(tmp, &end);
+    const size_t consumed = static_cast<size_t>(end - tmp);
+    if (allocated) {
+        std::free(tmp);
+    }
+    if (consumed == 0) {
+        return from_chars_result { first, errc::invalid_argument };
+    }
+    value = parsed;
+    return from_chars_result { first + consumed, errc {} };
+}
+
+} // namespace std

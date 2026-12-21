@@ -197,4 +197,22 @@ inline double cbrt(double x) noexcept
     return x < 0.0 ? -mag : mag;
 }
 
+/**
+ * @brief Linear interpolation a + t * (b - a) [ISO/IEC 14882:2024 §28.7.2].
+ */
+constexpr double lerp(double a, double b, double t) noexcept
+{
+    return a + t * (b - a);
+}
+
+constexpr float lerp(float a, float b, float t) noexcept
+{
+    return a + t * (b - a);
+}
+
+constexpr long double lerp(long double a, long double b, long double t) noexcept
+{
+    return a + t * (b - a);
+}
+
 } // namespace std

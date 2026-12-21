@@ -1,0 +1,36 @@
+/**
+ * @file cwctype
+ * @brief Sovereign C++23 wrapper for wide character classification (<wctype.h>).
+ */
+#pragma once
+
+#include <wctype.h>
+#include <version>
+
+// [ISO/IEC 14882:2024 §23.5.2] Wide character classification.
+
+namespace std {
+
+using ::iswalnum;
+using ::iswalpha;
+using ::iswblank;
+using ::iswcntrl;
+using ::iswctype;
+using ::iswdigit;
+using ::iswgraph;
+using ::iswlower;
+using ::iswprint;
+using ::iswpunct;
+using ::iswspace;
+using ::iswupper;
+using ::iswxdigit;
+using ::towctrans;
+using ::towlower;
+using ::towupper;
+using ::wctrans;
+using ::wctrans_t;
+using ::wctype;
+using ::wctype_t;
+using ::wint_t;
+
+} // namespace std

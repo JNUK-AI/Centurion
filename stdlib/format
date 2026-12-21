@@ -1,0 +1,804 @@
+/**
+ * @file format
+ * @brief Sovereign C++23 formatting library (<format>).
+ */
+#pragma once
+
+#include <charconv>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <vector>
+#include <version>
+
+// [ISO/IEC 14882:2024 §22.14] Formatting library.
+
+namespace std {
+
+/**
+ * @brief Exception thrown on invalid format strings or arguments.
+ */
+class format_error : public runtime_error {
+public:
+    explicit format_error(const string& what_arg)
+        : runtime_error(what_arg)
+    {
+    }
+    explicit format_error(const char* what_arg)
+        : runtime_error(what_arg)
+    {
+    }
+};
+
+/**
+ * @brief Return type of std::format_to_n.
+ * @tparam OutputIt Output iterator type.
+ */
+template <typename OutputIt>
+struct format_to_n_result {
+    OutputIt out; ///< Iterator past last written element.
+    ptrdiff_t size; ///< Total untruncated output length.
+};
+
+namespace __detail {
+
+    struct __fmt_spec {
+        char fill = ' ';
+        char align = '\0'; // '<', '>', '^', or '\0'
+        char sign = '-'; // '+', '-', ' '
+        bool alt = false;
+        bool zero = false;
+        int width = -1;
+        int precision = -1;
+        char type = '\0';
+    };
+
+    inline __fmt_spec __parse_fmt_spec(string_view spec)
+    {
+        __fmt_spec out;
+        size_t i = 0;
+        if (spec.size() >= 2 && (spec[1] == '<' || spec[1] == '>' || spec[1] == '^')) {
+            out.fill = spec[0];
+            out.align = spec[1];
+            i = 2;
+        } else if (i < spec.size() && (spec[i] == '<' || spec[i] == '>' || spec[i] == '^')) {
+            out.align = spec[i];
+            ++i;
+        }
+        if (i < spec.size() && (spec[i] == '+' || spec[i] == '-' || spec[i] == ' ')) {
+            out.sign = spec[i++];
+        }
+        if (i < spec.size() && spec[i] == '#') {
+            out.alt = true;
+            ++i;
+        }
+        if (i < spec.size() && spec[i] == '0') {
+            out.zero = true;
+            ++i;
+        }
+        if (i < spec.size() && spec[i] >= '0' && spec[i] <= '9') {
+            int w = 0;
+            while (i < spec.size() && spec[i] >= '0' && spec[i] <= '9') {
+                w = w * 10 + (spec[i++] - '0');
+            }
+            out.width = w;
+        }
+        if (i < spec.size() && spec[i] == '.') {
+            ++i;
+            int p = 0;
+            while (i < spec.size() && spec[i] >= '0' && spec[i] <= '9') {
+                p = p * 10 + (spec[i++] - '0');
+            }
+            out.precision = p;
+        }
+        if (i < spec.size()) {
+            out.type = spec[i++];
+        }
+        if (i != spec.size()) {
+            throw format_error("invalid format specifier");
+        }
+        return out;
+    }
+
+    inline string __apply_align(const string& body, const __fmt_spec& spec, char defaultAlign)
+    {
+        if (spec.width <= 0 || body.size() >= static_cast<size_t>(spec.width)) {
+            return body;
+        }
+        const size_t pad = static_cast<size_t>(spec.width) - body.size();
+        const char align = (spec.align != '\0') ? spec.align : defaultAlign;
+        const char fill = (spec.zero && spec.align == '\0') ? '0' : spec.fill;
+        string res;
+        if (align == '<') {
+            res += body;
+            for (size_t i = 0; i < pad; ++i) {
+                res.push_back(fill);
+            }
+        } else if (align == '^') {
+            const size_t left = pad / 2;
+            const size_t right = pad - left;
+            for (size_t i = 0; i < left; ++i) {
+                res.push_back(fill);
+            }
+            res += body;
+            for (size_t i = 0; i < right; ++i) {
+                res.push_back(fill);
+            }
+        } else {
+            for (size_t i = 0; i < pad; ++i) {
+                res.push_back(fill);
+            }
+            res += body;
+        }
+        return res;
+    }
+
+    inline string __format_signed(long long v, const __fmt_spec& spec)
+    {
+        int base = 10;
+        bool upper = false;
+        const char t = spec.type;
+        if (t == 'x') {
+            base = 16;
+        } else if (t == 'X') {
+            base = 16;
+            upper = true;
+        } else if (t == 'b') {
+            base = 2;
+        } else if (t == 'B') {
+            base = 2;
+            upper = true;
+        } else if (t == 'o') {
+            base = 8;
+        } else if (t == 'c') {
+            string c;
+            c.push_back(static_cast<char>(v));
+            return __apply_align(c, spec, '<');
+        }
+        string prefix;
+        unsigned long long mag = 0;
+        if (v < 0) {
+            prefix = "-";
+            mag = static_cast<unsigned long long>(0) - static_cast<unsigned long long>(v);
+        } else {
+            if (spec.sign == '+') {
+                prefix = "+";
+            } else if (spec.sign == ' ') {
+                prefix = " ";
+            }
+            mag = static_cast<unsigned long long>(v);
+        }
+        if (spec.alt) {
+            if (base == 16) {
+                prefix += upper ? "0X" : "0x";
+            } else if (base == 2) {
+                prefix += upper ? "0B" : "0b";
+            } else if (base == 8 && mag != 0) {
+                prefix += "0";
+            }
+        }
+        char buf[128];
+        to_chars_result r = to_chars(buf, buf + sizeof(buf), mag, base);
+        string digits(buf, static_cast<size_t>(r.ptr - buf));
+        if (upper) {
+            for (size_t i = 0; i < digits.size(); ++i) {
+                if (digits[i] >= 'a' && digits[i] <= 'f') {
+                    digits[i] = static_cast<char>(digits[i] - 'a' + 'A');
+                }
+            }
+        }
+        if (spec.zero && spec.align == '\0' && spec.width > 0) {
+            const size_t total = prefix.size() + digits.size();
+            if (total < static_cast<size_t>(spec.width)) {
+                string out = prefix;
+                const size_t zeros = static_cast<size_t>(spec.width) - total;
+                for (size_t i = 0; i < zeros; ++i) {
+                    out.push_back('0');
+                }
+                out += digits;
+                return out;
+            }
+        }
+        return __apply_align(prefix + digits, spec, '>');
+    }
+
+    inline string __format_unsigned(unsigned long long v, const __fmt_spec& spec)
+    {
+        int base = 10;
+        bool upper = false;
+        const char t = spec.type;
+        if (t == 'x') {
+            base = 16;
+        } else if (t == 'X') {
+            base = 16;
+            upper = true;
+        } else if (t == 'b') {
+            base = 2;
+        } else if (t == 'B') {
+            base = 2;
+            upper = true;
+        } else if (t == 'o') {
+            base = 8;
+        }
+        string prefix;
+        if (spec.sign == '+') {
+            prefix = "+";
+        } else if (spec.sign == ' ') {
+            prefix = " ";
+        }
+        if (spec.alt) {
+            if (base == 16) {
+                prefix += upper ? "0X" : "0x";
+            } else if (base == 2) {
+                prefix += upper ? "0B" : "0b";
+            } else if (base == 8 && v != 0) {
+                prefix += "0";
+            }
+        }
+        char buf[128];
+        to_chars_result r = to_chars(buf, buf + sizeof(buf), v, base);
+        string digits(buf, static_cast<size_t>(r.ptr - buf));
+        if (upper) {
+            for (size_t i = 0; i < digits.size(); ++i) {
+                if (digits[i] >= 'a' && digits[i] <= 'f') {
+                    digits[i] = static_cast<char>(digits[i] - 'a' + 'A');
+                }
+            }
+        }
+        if (spec.zero && spec.align == '\0' && spec.width > 0) {
+            const size_t total = prefix.size() + digits.size();
+            if (total < static_cast<size_t>(spec.width)) {
+                string out = prefix;
+                const size_t zeros = static_cast<size_t>(spec.width) - total;
+                for (size_t i = 0; i < zeros; ++i) {
+                    out.push_back('0');
+                }
+                out += digits;
+                return out;
+            }
+        }
+        return __apply_align(prefix + digits, spec, '>');
+    }
+
+    inline string __format_double(double v, const __fmt_spec& spec)
+    {
+        chars_format fmt = chars_format::general;
+        if (spec.type == 'f' || spec.type == 'F') {
+            fmt = chars_format::fixed;
+        } else if (spec.type == 'e' || spec.type == 'E') {
+            fmt = chars_format::scientific;
+        } else if (spec.type == 'a' || spec.type == 'A') {
+            fmt = chars_format::hex;
+        }
+        char buf[128];
+        const to_chars_result r = to_chars(buf, buf + sizeof(buf), v, fmt, spec.precision);
+        string body(buf, static_cast<size_t>(r.ptr - buf));
+        if (v >= 0.0 && (spec.sign == '+' || spec.sign == ' ')) {
+            string p;
+            p.push_back(spec.sign);
+            body = p + body;
+        }
+        return __apply_align(body, spec, '>');
+    }
+
+    struct __format_arg_erased {
+        enum class kind { none, boolean, character, signed_int, unsigned_int, floating, cstring, str_view, pointer };
+        kind tag = kind::none;
+        bool b = false;
+        char c = '\0';
+        long long s = 0;
+        unsigned long long u = 0;
+        double d = 0.0;
+        string_view sv {};
+        const void* ptr = nullptr;
+
+        string format(string_view rawSpec) const
+        {
+            const __fmt_spec spec = __parse_fmt_spec(rawSpec);
+            switch (tag) {
+            case kind::boolean:
+                if (spec.type == 'd' || spec.type == 'x' || spec.type == 'X' || spec.type == 'b' || spec.type == 'B' || spec.type == 'o') {
+                    return __format_unsigned(b ? 1ULL : 0ULL, spec);
+                }
+                return __apply_align(b ? string("true") : string("false"), spec, '<');
+            case kind::character: {
+                if (spec.type == 'd' || spec.type == 'x' || spec.type == 'X' || spec.type == 'b' || spec.type == 'B' || spec.type == 'o') {
+                    return __format_signed(static_cast<long long>(static_cast<unsigned char>(c)), spec);
+                }
+                string out;
+                out.push_back(c);
+                return __apply_align(out, spec, '<');
+            }
+            case kind::signed_int:
+                return __format_signed(s, spec);
+            case kind::unsigned_int:
+                return __format_unsigned(u, spec);
+            case kind::floating:
+                return __format_double(d, spec);
+            case kind::cstring:
+            case kind::str_view: {
+                string_view v = sv;
+                if (spec.precision >= 0 && static_cast<size_t>(spec.precision) < v.size()) {
+                    v = v.substr(0, static_cast<size_t>(spec.precision));
+                }
+                return __apply_align(string(v.data(), v.size()), spec, '<');
+            }
+            case kind::pointer: {
+                __fmt_spec pspec = spec;
+                pspec.type = 'x';
+                pspec.alt = true;
+                return __format_unsigned(reinterpret_cast<uintptr_t>(ptr), pspec);
+            }
+            case kind::none:
+                break;
+            }
+            return string {};
+        }
+    };
+
+    inline __format_arg_erased __make_arg(bool v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::boolean;
+        a.b = v;
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(char v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::character;
+        a.c = v;
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(signed char v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::signed_int;
+        a.s = v;
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(short v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::signed_int;
+        a.s = v;
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(int v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::signed_int;
+        a.s = v;
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(long v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::signed_int;
+        a.s = v;
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(long long v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::signed_int;
+        a.s = v;
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(unsigned char v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::unsigned_int;
+        a.u = v;
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(unsigned short v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::unsigned_int;
+        a.u = v;
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(unsigned int v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::unsigned_int;
+        a.u = v;
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(unsigned long v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::unsigned_int;
+        a.u = v;
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(unsigned long long v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::unsigned_int;
+        a.u = v;
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(float v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::floating;
+        a.d = static_cast<double>(v);
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(double v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::floating;
+        a.d = v;
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(long double v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::floating;
+        a.d = static_cast<double>(v);
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(const char* v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::cstring;
+        a.sv = v != nullptr ? string_view(v) : string_view("");
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(string_view v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::str_view;
+        a.sv = v;
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(const string& v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::str_view;
+        a.sv = string_view(v.data(), v.size());
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(const void* v) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::pointer;
+        a.ptr = v;
+        return a;
+    }
+
+    inline __format_arg_erased __make_arg(nullptr_t) noexcept
+    {
+        __format_arg_erased a;
+        a.tag = __format_arg_erased::kind::pointer;
+        a.ptr = nullptr;
+        return a;
+    }
+
+    consteval void __validate_format_string(string_view fmt, size_t argCount)
+    {
+        size_t i = 0;
+        size_t nextArg = 0;
+        bool manual = false;
+        bool automatic = false;
+        while (i < fmt.size()) {
+            const char ch = fmt[i];
+            if (ch == '{') {
+                if (i + 1 < fmt.size() && fmt[i + 1] == '{') {
+                    i += 2;
+                    continue;
+                }
+                ++i;
+                if (i >= fmt.size()) {
+                    throw "unterminated replacement field";
+                }
+                size_t idx = 0;
+                if (fmt[i] >= '0' && fmt[i] <= '9') {
+                    manual = true;
+                    if (automatic) {
+                        throw "cannot mix manual and automatic indexing";
+                    }
+                    while (i < fmt.size() && fmt[i] >= '0' && fmt[i] <= '9') {
+                        idx = idx * 10 + static_cast<size_t>(fmt[i++] - '0');
+                    }
+                } else {
+                    automatic = true;
+                    if (manual) {
+                        throw "cannot mix manual and automatic indexing";
+                    }
+                    idx = nextArg++;
+                }
+                if (idx >= argCount) {
+                    throw "format argument index out of range";
+                }
+                if (i < fmt.size() && fmt[i] == ':') {
+                    ++i;
+                    while (i < fmt.size() && fmt[i] != '}') {
+                        ++i;
+                    }
+                }
+                if (i >= fmt.size() || fmt[i] != '}') {
+                    throw "missing closing brace in format string";
+                }
+                ++i;
+            } else if (ch == '}') {
+                if (i + 1 < fmt.size() && fmt[i + 1] == '}') {
+                    i += 2;
+                    continue;
+                }
+                throw "unmatched closing brace in format string";
+            } else {
+                ++i;
+            }
+        }
+    }
+
+} // namespace __detail
+
+/**
+ * @brief Format-string parse context [ISO/IEC 14882:2024 §22.14.6.5].
+ * @tparam CharT Character type.
+ */
+template <typename CharT>
+class basic_format_parse_context {
+public:
+    using char_type = CharT;
+    using const_iterator = typename basic_string_view<CharT>::const_iterator;
+    using iterator = const_iterator;
+
+private:
+    basic_string_view<CharT> __fmt;
+    size_t __nextArg = 0;
+    size_t __numArgs = 0;
+
+public:
+    constexpr explicit basic_format_parse_context(basic_string_view<CharT> fmt, size_t num_args = 0) noexcept
+        : __fmt(fmt)
+        , __numArgs(num_args)
+    {
+    }
+    constexpr const_iterator begin() const noexcept { return __fmt.begin(); }
+    constexpr const_iterator end() const noexcept { return __fmt.end(); }
+    constexpr void advance_to(const_iterator it) { __fmt.remove_prefix(static_cast<size_t>(it - __fmt.begin())); }
+    constexpr size_t next_arg_id() { return __nextArg++; }
+    constexpr void check_arg_id(size_t id)
+    {
+        if (id >= __numArgs) {
+            throw format_error("arg id out of range");
+        }
+    }
+};
+
+using format_parse_context = basic_format_parse_context<char>;
+using wformat_parse_context = basic_format_parse_context<wchar_t>;
+
+/**
+ * @brief Type-erased format argument list view.
+ */
+class format_args {
+    const __detail::__format_arg_erased* __data = nullptr;
+    size_t __size = 0;
+
+public:
+    constexpr format_args() noexcept = default;
+    constexpr format_args(const __detail::__format_arg_erased* data, size_t size) noexcept
+        : __data(data)
+        , __size(size)
+    {
+    }
+    constexpr size_t size() const noexcept { return __size; }
+    constexpr const __detail::__format_arg_erased* get(size_t idx) const noexcept
+    {
+        return idx < __size ? (__data + idx) : nullptr;
+    }
+};
+
+/**
+ * @brief Compile-time checked format string wrapper [ISO/IEC 14882:2024 §22.14.2].
+ * @tparam CharT Character type.
+ * @tparam Args Argument types.
+ */
+template <typename CharT, typename... Args>
+class basic_format_string {
+    basic_string_view<CharT> __str;
+
+public:
+    template <typename T>
+        requires is_convertible_v<const T&, basic_string_view<CharT>>
+    consteval basic_format_string(const T& s)
+        : __str(s)
+    {
+        if constexpr (is_same_v<CharT, char>) {
+            __detail::__validate_format_string(__str, sizeof...(Args));
+        }
+    }
+
+    constexpr basic_string_view<CharT> get() const noexcept { return __str; }
+};
+
+template <typename... Args>
+using format_string = basic_format_string<char, type_identity_t<Args>...>;
+
+/**
+ * @brief Runtime-checked format string wrapper.
+ * @tparam CharT Character type.
+ */
+struct runtime_format_string {
+    string_view str;
+};
+
+inline runtime_format_string runtime_format(string_view fmt) noexcept
+{
+    return runtime_format_string { fmt };
+}
+
+/**
+ * @brief Format a string using type-erased format arguments.
+ * @param fmt Format string.
+ * @param args Type-erased argument pack.
+ * @return Formatted string.
+ */
+inline string vformat(string_view fmt, format_args args)
+{
+    string out;
+    size_t i = 0;
+    size_t nextArg = 0;
+    bool manual = false;
+    bool automatic = false;
+    while (i < fmt.size()) {
+        const char ch = fmt[i];
+        if (ch == '{') {
+            if (i + 1 < fmt.size() && fmt[i + 1] == '{') {
+                out.push_back('{');
+                i += 2;
+                continue;
+            }
+            ++i;
+            if (i >= fmt.size()) {
+                throw format_error("unterminated replacement field");
+            }
+            size_t idx = 0;
+            if (fmt[i] >= '0' && fmt[i] <= '9') {
+                manual = true;
+                if (automatic) {
+                    throw format_error("cannot mix manual and automatic indexing");
+                }
+                while (i < fmt.size() && fmt[i] >= '0' && fmt[i] <= '9') {
+                    idx = idx * 10 + static_cast<size_t>(fmt[i++] - '0');
+                }
+            } else {
+                automatic = true;
+                if (manual) {
+                    throw format_error("cannot mix manual and automatic indexing");
+                }
+                idx = nextArg++;
+            }
+            string_view spec;
+            if (i < fmt.size() && fmt[i] == ':') {
+                ++i;
+                const size_t specStart = i;
+                while (i < fmt.size() && fmt[i] != '}') {
+                    ++i;
+                }
+                spec = fmt.substr(specStart, i - specStart);
+            }
+            if (i >= fmt.size() || fmt[i] != '}') {
+                throw format_error("missing closing brace");
+            }
+            ++i;
+            const __detail::__format_arg_erased* arg = args.get(idx);
+            if (arg == nullptr) {
+                throw format_error("format argument index out of range");
+            }
+            out += arg->format(spec);
+        } else if (ch == '}') {
+            if (i + 1 < fmt.size() && fmt[i + 1] == '}') {
+                out.push_back('}');
+                i += 2;
+                continue;
+            }
+            throw format_error("unmatched closing brace");
+        } else {
+            out.push_back(ch);
+            ++i;
+        }
+    }
+    return out;
+}
+
+template <typename OutputIt>
+OutputIt vformat_to(OutputIt out, string_view fmt, format_args args)
+{
+    const string s = vformat(fmt, args);
+    for (size_t i = 0; i < s.size(); ++i) {
+        *out = s[i];
+        ++out;
+    }
+    return out;
+}
+
+/**
+ * @brief Format arguments according to a compile-time checked format string.
+ * @tparam Args Argument types.
+ * @param fmt Format string.
+ * @param args Arguments to format.
+ * @return Formatted std::string.
+ */
+template <typename... Args>
+string format(format_string<Args...> fmt, Args&&... args)
+{
+    if constexpr (sizeof...(Args) == 0) {
+        return vformat(fmt.get(), format_args {});
+    } else {
+        const __detail::__format_arg_erased store[sizeof...(Args)] = { __detail::__make_arg(args)... };
+        return vformat(fmt.get(), format_args(store, sizeof...(Args)));
+    }
+}
+
+template <typename... Args>
+string format(runtime_format_string fmt, Args&&... args)
+{
+    if constexpr (sizeof...(Args) == 0) {
+        return vformat(fmt.str, format_args {});
+    } else {
+        const __detail::__format_arg_erased store[sizeof...(Args)] = { __detail::__make_arg(args)... };
+        return vformat(fmt.str, format_args(store, sizeof...(Args)));
+    }
+}
+
+template <typename OutputIt, typename... Args>
+OutputIt format_to(OutputIt out, format_string<Args...> fmt, Args&&... args)
+{
+    const string s = format(fmt, static_cast<Args&&>(args)...);
+    for (size_t i = 0; i < s.size(); ++i) {
+        *out = s[i];
+        ++out;
+    }
+    return out;
+}
+
+template <typename OutputIt, typename... Args>
+format_to_n_result<OutputIt> format_to_n(OutputIt out, ptrdiff_t n, format_string<Args...> fmt, Args&&... args)
+{
+    const string s = format(fmt, static_cast<Args&&>(args)...);
+    const ptrdiff_t total = static_cast<ptrdiff_t>(s.size());
+    const ptrdiff_t count = (n > 0 && n < total) ? n : (n <= 0 ? 0 : total);
+    for (ptrdiff_t i = 0; i < count; ++i) {
+        *out = s[static_cast<size_t>(i)];
+        ++out;
+    }
+    return format_to_n_result<OutputIt> { out, total };
+}
+
+template <typename... Args>
+size_t formatted_size(format_string<Args...> fmt, Args&&... args)
+{
+    return format(fmt, static_cast<Args&&>(args)...).size();
+}
+
+} // namespace std

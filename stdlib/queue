@@ -1,0 +1,171 @@
+/**
+ * @file queue
+ * @brief Sovereign C++23 queue and priority_queue adaptors (<queue>).
+ */
+#pragma once
+
+#include "__detail/__from_range.hpp"
+#include <algorithm>
+#include <cstddef>
+#include <deque>
+#include <functional>
+#include <utility>
+#include <vector>
+#include <version>
+
+// [ISO/IEC 14882:2024 §24.6.4] Class templates queue and priority_queue.
+
+namespace std {
+
+template <typename T, typename Container = deque<T>>
+class queue {
+protected:
+    Container c {};
+
+public:
+    using container_type = Container;
+    using value_type = typename Container::value_type;
+    using size_type = typename Container::size_type;
+    using reference = typename Container::reference;
+    using const_reference = typename Container::const_reference;
+
+    queue() = default;
+    explicit queue(const Container& cont)
+        : c(cont)
+    {
+    }
+    explicit queue(Container&& cont)
+        : c(static_cast<Container&&>(cont))
+    {
+    }
+    template <typename R>
+    queue(from_range_t, R&& rg)
+    {
+        push_range(static_cast<R&&>(rg));
+    }
+
+    bool empty() const { return c.empty(); }
+    size_type size() const { return c.size(); }
+    reference front() { return c.front(); }
+    const_reference front() const { return c.front(); }
+    reference back() { return c.back(); }
+    const_reference back() const { return c.back(); }
+    void push(const value_type& v) { c.push_back(v); }
+    void push(value_type&& v) { c.push_back(static_cast<value_type&&>(v)); }
+    template <typename... Args>
+    decltype(auto) emplace(Args&&... args)
+    {
+        return c.emplace_back(static_cast<Args&&>(args)...);
+    }
+    template <typename R>
+    void push_range(R&& rg)
+    {
+        for (auto&& e : rg) {
+            c.push_back(static_cast<decltype(e)&&>(e));
+        }
+    }
+    void pop() { c.pop_front(); }
+    void swap(queue& other) noexcept { c.swap(other.c); }
+};
+
+template <typename T, typename Container = vector<T>, typename Compare = less<typename Container::value_type>>
+class priority_queue {
+protected:
+    Container c {};
+    Compare comp {};
+
+    void __sift_up(size_t idx)
+    {
+        while (idx > 0) {
+            const size_t parent = (idx - 1) / 2;
+            if (!comp(c[parent], c[idx])) {
+                break;
+            }
+            T tmp = static_cast<T&&>(c[parent]);
+            c[parent] = static_cast<T&&>(c[idx]);
+            c[idx] = static_cast<T&&>(tmp);
+            idx = parent;
+        }
+    }
+
+    void __sift_down(size_t idx)
+    {
+        const size_t n = c.size();
+        while (true) {
+            const size_t left = 2 * idx + 1;
+            const size_t right = 2 * idx + 2;
+            size_t best = idx;
+            if (left < n && comp(c[best], c[left])) {
+                best = left;
+            }
+            if (right < n && comp(c[best], c[right])) {
+                best = right;
+            }
+            if (best == idx) {
+                break;
+            }
+            T tmp = static_cast<T&&>(c[idx]);
+            c[idx] = static_cast<T&&>(c[best]);
+            c[best] = static_cast<T&&>(tmp);
+            idx = best;
+        }
+    }
+
+public:
+    using container_type = Container;
+    using value_compare = Compare;
+    using value_type = typename Container::value_type;
+    using size_type = typename Container::size_type;
+    using const_reference = typename Container::const_reference;
+
+    priority_queue() = default;
+    template <typename R>
+    priority_queue(from_range_t, R&& rg, const Compare& cmp = Compare())
+        : comp(cmp)
+    {
+        push_range(static_cast<R&&>(rg));
+    }
+
+    bool empty() const { return c.empty(); }
+    size_type size() const { return c.size(); }
+    const_reference top() const { return c.front(); }
+    void push(const value_type& v)
+    {
+        c.push_back(v);
+        __sift_up(c.size() - 1);
+    }
+    void push(value_type&& v)
+    {
+        c.push_back(static_cast<value_type&&>(v));
+        __sift_up(c.size() - 1);
+    }
+    template <typename... Args>
+    void emplace(Args&&... args)
+    {
+        c.emplace_back(static_cast<Args&&>(args)...);
+        __sift_up(c.size() - 1);
+    }
+    template <typename R>
+    void push_range(R&& rg)
+    {
+        for (auto&& e : rg) {
+            push(static_cast<decltype(e)&&>(e));
+        }
+    }
+    void pop()
+    {
+        if (c.empty()) {
+            return;
+        }
+        if (c.size() > 1) {
+            c[0] = static_cast<T&&>(c.back());
+        }
+        c.pop_back();
+        if (!c.empty()) {
+            __sift_down(0);
+        }
+    }
+    void swap(priority_queue& other) noexcept { c.swap(other.c); }
+};
+
+} // namespace std

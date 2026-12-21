@@ -1907,7 +1907,8 @@ constexpr wstring to_wstring(double v)
 
 // [gap G5-042] Centurion does not parse user-defined literal operator declarations.
 #if !defined(__CENTURION__)
-namespace literals {
+inline namespace literals {
+inline namespace string_literals {
 
     /**
      * @brief Create a narrow string from a literal.
@@ -1949,6 +1950,7 @@ namespace literals {
      */
     constexpr u32string operator""s(const char32_t* str, size_t len) { return u32string(str, len); }
 
+} // namespace string_literals
 } // namespace literals
 #endif
 

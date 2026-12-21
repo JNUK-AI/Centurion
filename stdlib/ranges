@@ -2185,7 +2185,91 @@ namespace ranges {
          */
         template <size_t N>
         inline constexpr __detail::__elements_closure<N> elements { };
+
+        /**
+         * @brief Bounded or unbounded sequence repeating a single value (C++23).
+         */
+        template <typename T>
+        class __repeat_range {
+            T __val {};
+            size_t __count = 0;
+
+        public:
+            class iterator {
+                const T* __ptr = nullptr;
+                size_t __idx = 0;
+
+            public:
+                iterator() = default;
+                iterator(const T* p, size_t i)
+                    : __ptr(p)
+                    , __idx(i)
+                {
+                }
+                const T& operator*() const noexcept { return *__ptr; }
+                iterator& operator++() noexcept
+                {
+                    ++__idx;
+                    return *this;
+                }
+                bool operator==(const iterator& rhs) const noexcept { return __idx == rhs.__idx; }
+                bool operator!=(const iterator& rhs) const noexcept { return __idx != rhs.__idx; }
+            };
+            __repeat_range(T v, size_t n)
+                : __val(static_cast<T&&>(v))
+                , __count(n)
+            {
+            }
+            iterator begin() const noexcept { return iterator(&__val, 0); }
+            iterator end() const noexcept { return iterator(&__val, __count); }
+            size_t size() const noexcept { return __count; }
+        };
+
+        struct __repeat_fn {
+            template <typename T>
+            auto operator()(T value, size_t bound) const
+            {
+                return __repeat_range<T>(static_cast<T&&>(value), bound);
+            }
+        };
+
+        inline constexpr __repeat_fn repeat { };
     } // namespace views
+
+    /**
+     * @brief Materialize a range into container type C (C++23 ranges::to).
+     * @tparam C Target container type.
+     * @tparam R Source range type.
+     * @param r Input range.
+     * @return Constructed container C populated with elements of r.
+     */
+    template <typename C, typename R>
+    constexpr C to(R&& r)
+    {
+        C out {};
+        for (auto&& e : r) {
+            out.push_back(static_cast<decltype(e)&&>(e));
+        }
+        return out;
+    }
+
+    /**
+     * @brief Pipeable adaptor returned by ranges::to<C>().
+     */
+    template <typename C>
+    struct __to_closure {
+        template <typename R>
+        friend constexpr C operator|(R&& r, const __to_closure&)
+        {
+            return ranges::to<C>(static_cast<R&&>(r));
+        }
+    };
+
+    template <typename C>
+    constexpr __to_closure<C> to() noexcept
+    {
+        return __to_closure<C> {};
+    }
 
     // views::elements<N> as a variable template-style CPO is not possible; the
     // index is supplied via views::elements<N>(...) — a function template call.

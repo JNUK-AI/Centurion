@@ -1,0 +1,431 @@
+/**
+ * @file unordered_map
+ * @brief Sovereign C++23 hash-table map and multimap containers (<unordered_map>).
+ */
+#pragma once
+
+#include "__detail/__from_range.hpp"
+#include <cstddef>
+#include <functional>
+#include <initializer_list>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+#include <version>
+
+// [ISO/IEC 14882:2024 §24.5.4] Class templates unordered_map and unordered_multimap.
+
+namespace std {
+
+template <typename Key, typename T, typename Hash = hash<Key>, typename KeyEqual = equal_to<Key>, typename Allocator = allocator<pair<const Key, T>>>
+class unordered_map {
+    struct __node {
+        pair<const Key, T> value;
+        __node* next = nullptr;
+        template <typename... Args>
+        explicit __node(Args&&... args)
+            : value(static_cast<Args&&>(args)...)
+        {
+        }
+    };
+
+    vector<__node*> __buckets;
+    size_t __size = 0;
+    float __max_load = 1.0f;
+    Hash __hash {};
+    KeyEqual __eq {};
+
+    size_t __bucket_for(const Key& k, size_t n) const { return __hash(k) % n; }
+
+    void __rehash_impl(size_t newCount)
+    {
+        if (newCount < 8) {
+            newCount = 8;
+        }
+        vector<__node*> fresh(newCount, nullptr);
+        for (size_t i = 0; i < __buckets.size(); ++i) {
+            __node* cur = __buckets[i];
+            while (cur) {
+                __node* next = cur->next;
+                const size_t b = __bucket_for(cur->value.first, newCount);
+                cur->next = fresh[b];
+                fresh[b] = cur;
+                cur = next;
+            }
+        }
+        __buckets.swap(fresh);
+    }
+
+    void __maybe_grow()
+    {
+        if (__buckets.empty()) {
+            __rehash_impl(16);
+        } else if (static_cast<float>(__size + 1) > static_cast<float>(__buckets.size()) * __max_load) {
+            __rehash_impl(__buckets.size() * 2);
+        }
+    }
+
+public:
+    using key_type = Key;
+    using mapped_type = T;
+    using value_type = pair<const Key, T>;
+    using size_type = size_t;
+    using hasher = Hash;
+    using key_equal = KeyEqual;
+    using allocator_type = Allocator;
+
+    class iterator {
+        unordered_map* __map = nullptr;
+        size_t __bucket = 0;
+        __node* __cur = nullptr;
+        friend class unordered_map;
+        unordered_map* __get_map() const noexcept { return __map; }
+        size_t __get_bucket() const noexcept { return __bucket; }
+        __node* __get_node() const noexcept { return __cur; }
+
+        void __advance_bucket()
+        {
+            while (!__cur && __map && ++__bucket < __map->__buckets.size()) {
+                __cur = __map->__buckets[__bucket];
+            }
+        }
+
+    public:
+        using value_type = pair<const Key, T>;
+        using pointer = value_type*;
+        using reference = value_type&;
+        iterator() noexcept = default;
+        iterator(unordered_map* m, size_t b, __node* n) noexcept
+            : __map(m)
+            , __bucket(b)
+            , __cur(n)
+        {
+        }
+        reference operator*() const noexcept { return __cur->value; }
+        pointer operator->() const noexcept { return &__cur->value; }
+        iterator& operator++() noexcept
+        {
+            __cur = __cur->next;
+            if (!__cur) {
+                __advance_bucket();
+            }
+            return *this;
+        }
+        bool operator==(const iterator& rhs) const noexcept { return __cur == rhs.__cur; }
+        bool operator!=(const iterator& rhs) const noexcept { return __cur != rhs.__cur; }
+    };
+
+    class const_iterator {
+        const unordered_map* __map = nullptr;
+        size_t __bucket = 0;
+        const __node* __cur = nullptr;
+        friend class unordered_map;
+
+        void __advance_bucket()
+        {
+            while (!__cur && __map && ++__bucket < __map->__buckets.size()) {
+                __cur = __map->__buckets[__bucket];
+            }
+        }
+
+    public:
+        using value_type = pair<const Key, T>;
+        using pointer = const value_type*;
+        using reference = const value_type&;
+        const_iterator() noexcept = default;
+        const_iterator(const unordered_map* m, size_t b, const __node* n) noexcept
+            : __map(m)
+            , __bucket(b)
+            , __cur(n)
+        {
+        }
+        const_iterator(const iterator& it) noexcept
+            : __map(it.__get_map())
+            , __bucket(it.__get_bucket())
+            , __cur(it.__get_node())
+        {
+        }
+        reference operator*() const noexcept { return __cur->value; }
+        pointer operator->() const noexcept { return &__cur->value; }
+        const_iterator& operator++() noexcept
+        {
+            __cur = __cur->next;
+            if (!__cur) {
+                __advance_bucket();
+            }
+            return *this;
+        }
+        bool operator==(const const_iterator& rhs) const noexcept { return __cur == rhs.__cur; }
+        bool operator!=(const const_iterator& rhs) const noexcept { return __cur != rhs.__cur; }
+    };
+
+    unordered_map() = default;
+    unordered_map(initializer_list<value_type> il)
+    {
+        for (const auto& v : il) {
+            insert(v);
+        }
+    }
+    template <typename R>
+    unordered_map(from_range_t, R&& rg)
+    {
+        insert_range(static_cast<R&&>(rg));
+    }
+    unordered_map(const unordered_map& other)
+    {
+        for (const auto& v : other) {
+            insert(v);
+        }
+    }
+    unordered_map(unordered_map&& other) noexcept
+        : __buckets(static_cast<vector<__node*>&&>(other.__buckets))
+        , __size(other.__size)
+        , __max_load(other.__max_load)
+    {
+        other.__size = 0;
+    }
+    ~unordered_map() noexcept { clear(); }
+
+    unordered_map& operator=(const unordered_map& other)
+    {
+        if (this != &other) {
+            unordered_map tmp(other);
+            swap(tmp);
+        }
+        return *this;
+    }
+    unordered_map& operator=(unordered_map&& other) noexcept
+    {
+        if (this != &other) {
+            clear();
+            __buckets = static_cast<vector<__node*>&&>(other.__buckets);
+            __size = other.__size;
+            __max_load = other.__max_load;
+            other.__size = 0;
+        }
+        return *this;
+    }
+
+    void swap(unordered_map& other) noexcept
+    {
+        __buckets.swap(other.__buckets);
+        const size_t ts = __size;
+        __size = other.__size;
+        other.__size = ts;
+    }
+
+    void clear() noexcept
+    {
+        for (size_t i = 0; i < __buckets.size(); ++i) {
+            __node* cur = __buckets[i];
+            while (cur) {
+                __node* next = cur->next;
+                delete cur;
+                cur = next;
+            }
+            __buckets[i] = nullptr;
+        }
+        __size = 0;
+    }
+
+    bool empty() const noexcept { return __size == 0; }
+    size_type size() const noexcept { return __size; }
+    size_type bucket_count() const noexcept { return __buckets.size(); }
+    float load_factor() const noexcept { return __buckets.empty() ? 0.0f : static_cast<float>(__size) / static_cast<float>(__buckets.size()); }
+    void rehash(size_type n) { __rehash_impl(n); }
+    void reserve(size_type n)
+    {
+        if (n > __buckets.size()) {
+            __rehash_impl(n);
+        }
+    }
+
+    iterator begin() noexcept
+    {
+        for (size_t i = 0; i < __buckets.size(); ++i) {
+            if (__buckets[i]) {
+                return iterator(this, i, __buckets[i]);
+            }
+        }
+        return end();
+    }
+    const_iterator begin() const noexcept
+    {
+        for (size_t i = 0; i < __buckets.size(); ++i) {
+            if (__buckets[i]) {
+                return const_iterator(this, i, __buckets[i]);
+            }
+        }
+        return end();
+    }
+    iterator end() noexcept { return iterator(this, __buckets.size(), nullptr); }
+    const_iterator end() const noexcept { return const_iterator(this, __buckets.size(), nullptr); }
+
+    iterator find(const Key& k)
+    {
+        if (__buckets.empty()) {
+            return end();
+        }
+        const size_t b = __bucket_for(k, __buckets.size());
+        for (__node* cur = __buckets[b]; cur; cur = cur->next) {
+            if (__eq(cur->value.first, k)) {
+                return iterator(this, b, cur);
+            }
+        }
+        return end();
+    }
+    const_iterator find(const Key& k) const
+    {
+        if (__buckets.empty()) {
+            return end();
+        }
+        const size_t b = __bucket_for(k, __buckets.size());
+        for (const __node* cur = __buckets[b]; cur; cur = cur->next) {
+            if (__eq(cur->value.first, k)) {
+                return const_iterator(this, b, cur);
+            }
+        }
+        return end();
+    }
+    bool contains(const Key& k) const { return find(k) != end(); }
+    size_type count(const Key& k) const { return contains(k) ? 1 : 0; }
+
+    T& at(const Key& k)
+    {
+        iterator it = find(k);
+        if (it == end()) {
+            throw out_of_range("unordered_map::at");
+        }
+        return it->second;
+    }
+    const T& at(const Key& k) const
+    {
+        const_iterator it = find(k);
+        if (it == end()) {
+            throw out_of_range("unordered_map::at");
+        }
+        return it->second;
+    }
+
+    template <typename... Args>
+    pair<iterator, bool> emplace(Args&&... args)
+    {
+        __node* n = new __node(static_cast<Args&&>(args)...);
+        iterator existing = find(n->value.first);
+        if (existing != end()) {
+            delete n;
+            return { existing, false };
+        }
+        __maybe_grow();
+        const size_t b = __bucket_for(n->value.first, __buckets.size());
+        n->next = __buckets[b];
+        __buckets[b] = n;
+        ++__size;
+        return { iterator(this, b, n), true };
+    }
+
+    pair<iterator, bool> insert(const value_type& v) { return emplace(v); }
+    pair<iterator, bool> insert(value_type&& v) { return emplace(static_cast<value_type&&>(v)); }
+    template <typename M>
+    pair<iterator, bool> insert_or_assign(const Key& k, M&& obj)
+    {
+        iterator it = find(k);
+        if (it != end()) {
+            it->second = static_cast<M&&>(obj);
+            return { it, false };
+        }
+        return emplace(k, static_cast<M&&>(obj));
+    }
+    template <typename... Args>
+    pair<iterator, bool> try_emplace(const Key& k, Args&&... args)
+    {
+        iterator it = find(k);
+        if (it != end()) {
+            return { it, false };
+        }
+        return emplace(k, T(static_cast<Args&&>(args)...));
+    }
+    template <typename R>
+    void insert_range(R&& rg)
+    {
+        for (auto&& e : rg) {
+            insert(static_cast<decltype(e)&&>(e));
+        }
+    }
+
+    T& operator[](const Key& k)
+    {
+        iterator it = find(k);
+        if (it != end()) {
+            return it->second;
+        }
+        return emplace(k, T {}).first->second;
+    }
+
+    size_type erase(const Key& k)
+    {
+        if (__buckets.empty()) {
+            return 0;
+        }
+        const size_t b = __bucket_for(k, __buckets.size());
+        __node* prev = nullptr;
+        for (__node* cur = __buckets[b]; cur; prev = cur, cur = cur->next) {
+            if (__eq(cur->value.first, k)) {
+                if (prev) {
+                    prev->next = cur->next;
+                } else {
+                    __buckets[b] = cur->next;
+                }
+                delete cur;
+                --__size;
+                return 1;
+            }
+        }
+        return 0;
+    }
+};
+
+template <typename Key, typename T, typename Hash = hash<Key>, typename KeyEqual = equal_to<Key>>
+class unordered_multimap {
+    vector<pair<Key, T>> __items;
+    KeyEqual __eq {};
+
+public:
+    using key_type = Key;
+    using mapped_type = T;
+    using value_type = pair<Key, T>;
+    using size_type = size_t;
+
+    bool empty() const noexcept { return __items.empty(); }
+    size_type size() const noexcept { return __items.size(); }
+    void clear() noexcept { __items.clear(); }
+    void insert(const value_type& v) { __items.push_back(v); }
+    size_type count(const Key& k) const
+    {
+        size_type n = 0;
+        for (const auto& p : __items) {
+            if (__eq(p.first, k)) {
+                ++n;
+            }
+        }
+        return n;
+    }
+    bool contains(const Key& k) const { return count(k) > 0; }
+};
+
+template <typename Key, typename T, typename Hash, typename KeyEqual, typename Alloc, typename Pred>
+size_t erase_if(unordered_map<Key, T, Hash, KeyEqual, Alloc>& c, Pred pred)
+{
+    vector<Key> toRemove;
+    for (const auto& kv : c) {
+        if (pred(kv)) {
+            toRemove.push_back(kv.first);
+        }
+    }
+    for (const auto& k : toRemove) {
+        c.erase(k);
+    }
+    return toRemove.size();
+}
+
+} // namespace std

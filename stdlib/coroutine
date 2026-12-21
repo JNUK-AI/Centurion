@@ -62,10 +62,14 @@ public:
      * @brief Implicitly convert this typed handle to a type-erased coroutine_handle<void>.
      * @return Type-erased coroutine handle referencing the same frame.
      */
+#if defined(__CENTURION__)
     constexpr operator coroutine_handle<void>() const noexcept
     {
         return coroutine_handle<void>::from_address(addr_);
     }
+#else
+    constexpr operator coroutine_handle<void>() const noexcept;
+#endif
 
     /**
      * @brief Create a handle from a raw coroutine frame address.
@@ -308,6 +312,14 @@ public:
 protected:
     void* addr_; ///< Raw coroutine frame base pointer.
 };
+
+#if !defined(__CENTURION__)
+template <typename Promise>
+constexpr coroutine_handle<Promise>::operator coroutine_handle<void>() const noexcept
+{
+    return coroutine_handle<void>::from_address(addr_);
+}
+#endif
 
 /**
  * @brief Compare two type-erased handles for equality.

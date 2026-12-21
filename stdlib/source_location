@@ -17,6 +17,17 @@ namespace std {
 class source_location {
 public:
     /**
+     * @brief Construct an unspecified default source_location.
+     */
+    constexpr source_location() noexcept
+        : file_("")
+        , line_(0)
+        , func_("")
+        , col_(0)
+    {
+    }
+
+    /**
      * @brief Capture the current callsite location.
      * @param file Source file name (compiler-provided default).
      * @param line Source line number (compiler-provided default).

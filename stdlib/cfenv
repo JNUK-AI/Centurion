@@ -1,0 +1,28 @@
+/**
+ * @file cfenv
+ * @brief Sovereign C++23 wrapper for floating-point environment (<fenv.h>).
+ */
+#pragma once
+
+#include <fenv.h>
+#include <version>
+
+// [ISO/IEC 14882:2024 §28.3] Floating-point environment.
+
+namespace std {
+
+using ::feclearexcept;
+using ::fegetenv;
+using ::fegetexceptflag;
+using ::fegetround;
+using ::feholdexcept;
+using ::fenv_t;
+using ::feraiseexcept;
+using ::fesetenv;
+using ::fesetexceptflag;
+using ::fesetround;
+using ::fetestexcept;
+using ::feupdateenv;
+using ::fexcept_t;
+
+} // namespace std

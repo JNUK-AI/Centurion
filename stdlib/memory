@@ -799,6 +799,17 @@ inline unique_ptr<T> make_unique_for_overwrite()
  * @brief Sovereign heap allocator delegating typed storage blocks to std::malloc and std::free.
  * @tparam T Allocated element type.
  */
+/**
+ * @brief Result returned by allocate_at_least [ISO/IEC 14882:2024 §20.2.10.2].
+ * @tparam Pointer Allocated pointer type.
+ * @tparam SizeType Element count type.
+ */
+template <class Pointer, class SizeType = size_t>
+struct allocation_result {
+    Pointer ptr; ///< Pointer to allocated storage.
+    SizeType count; ///< Number of elements allocated.
+};
+
 template <typename T>
 struct allocator {
     using value_type = T; ///< Element type managed by this allocator.
@@ -849,16 +860,23 @@ struct allocator {
         }
     }
 
-    /**
-     * @brief Allocate storage for at least count elements.
-     * @param count Minimum number of elements.
-     * @return Allocated storage and the count actually reserved.
-     */
+/**
+ * @brief Allocate storage for at least count elements.
+ * @param count Minimum number of elements.
+ * @return Allocated storage and the count actually reserved.
+ */
+#if !defined(__CENTURION__)
+    constexpr allocation_result<T*, size_t> allocate_at_least(size_t count)
+    {
+        return allocation_result<T*, size_t> { this->allocate(count), count };
+    }
+#else
     // [gap G5-038] Centurion rejects a trailing `decltype(allocate(count))` self-reference on instantiation.
     constexpr inline T* allocate_at_least(size_t count)
     {
         return this->allocate(count);
     }
+#endif
 
     /**
      * @brief Release storage previously returned by allocate.
@@ -2266,7 +2284,7 @@ namespace __detail {
      */
     template <typename T>
     class __out_ptr_proxy {
-        T* slot_; ///< Address of the caller's pointer variable.
+        T*& slot_; ///< Reference to the caller's pointer variable.
 
     public:
         /**
@@ -2303,7 +2321,7 @@ namespace __detail {
      */
     template <typename T>
     class __inout_ptr_proxy {
-        T* slot_; ///< Caller's pointer variable.
+        T*& slot_; ///< Reference to the caller's pointer variable.
 
     public:
         /**
@@ -2385,5 +2403,137 @@ constexpr T* start_lifetime_as_array(void* p, size_t n) noexcept
     (void)n;
     return reinterpret_cast<T*>(p);
 }
+
+#if !defined(__CENTURION__)
+/**
+ * @brief Cast a shared_ptr using reinterpret_cast semantics.
+ * @tparam T Target element type.
+ * @tparam U Source element type.
+ * @param r Source shared_ptr.
+ * @return Aliasing shared_ptr<T>.
+ */
+template <typename T, typename U>
+shared_ptr<T> reinterpret_pointer_cast(const shared_ptr<U>& r) noexcept
+{
+    using elem_t = typename shared_ptr<T>::element_type;
+    return shared_ptr<T>(r, reinterpret_cast<elem_t*>(r.get()));
+}
+
+/**
+ * @brief Allocate a shared_ptr managing a dynamic array of n value-initialized elements.
+ * @tparam T Array element type (e.g. int[]).
+ * @param n Number of elements.
+ * @return shared_ptr<T> owning the allocated array.
+ */
+template <typename T>
+    requires is_unbounded_array_v<T>
+shared_ptr<T> make_shared(size_t n)
+{
+    using elem_t = remove_extent_t<T>;
+    elem_t* p = new elem_t[n]();
+    shared_ptr<T> out;
+    out.reset(p, [](elem_t* ptr) noexcept { delete[] ptr; });
+    return out;
+}
+
+/**
+ * @brief Allocate a shared_ptr managing a default-initialized dynamic array of n elements.
+ * @tparam T Array element type (e.g. int[]).
+ * @param n Number of elements.
+ * @return shared_ptr<T> owning the allocated array.
+ */
+template <typename T>
+    requires is_unbounded_array_v<T>
+shared_ptr<T> make_shared_for_overwrite(size_t n)
+{
+    using elem_t = remove_extent_t<T>;
+    elem_t* p = new elem_t[n];
+    shared_ptr<T> out;
+    out.reset(p, [](elem_t* ptr) noexcept { delete[] ptr; });
+    return out;
+}
+
+/**
+ * @brief Partial specialization target for std::atomic (defined in <atomic>).
+ * @tparam T Value type.
+ */
+template <typename T>
+struct atomic;
+
+/**
+ * @brief Atomic specialization for std::shared_ptr<T> [ISO/IEC 14882:2024 §20.11.6].
+ * @tparam T Managed element type.
+ */
+template <typename T>
+struct atomic<shared_ptr<T>> {
+private:
+    mutable shared_ptr<T> __ptr {};
+    mutable unsigned char __lock = 0;
+
+    void __acquire() const noexcept
+    {
+        while (__atomic_test_and_set(&__lock, __ATOMIC_ACQUIRE)) { }
+    }
+
+    void __release() const noexcept
+    {
+        __atomic_clear(&__lock, __ATOMIC_RELEASE);
+    }
+
+public:
+    using value_type = shared_ptr<T>;
+
+    constexpr atomic() noexcept = default;
+    atomic(shared_ptr<T> desired) noexcept
+        : __ptr(static_cast<shared_ptr<T>&&>(desired))
+    {
+    }
+    atomic(const atomic&) = delete;
+    atomic& operator=(const atomic&) = delete;
+
+    bool is_lock_free() const noexcept { return false; }
+
+    void store(shared_ptr<T> desired) noexcept
+    {
+        __acquire();
+        __ptr = static_cast<shared_ptr<T>&&>(desired);
+        __release();
+    }
+
+    shared_ptr<T> load() const noexcept
+    {
+        __acquire();
+        shared_ptr<T> copy = __ptr;
+        __release();
+        return copy;
+    }
+
+    operator shared_ptr<T>() const noexcept { return load(); }
+
+    void operator=(shared_ptr<T> desired) noexcept { store(static_cast<shared_ptr<T>&&>(desired)); }
+
+    shared_ptr<T> exchange(shared_ptr<T> desired) noexcept
+    {
+        __acquire();
+        shared_ptr<T> old = static_cast<shared_ptr<T>&&>(__ptr);
+        __ptr = static_cast<shared_ptr<T>&&>(desired);
+        __release();
+        return old;
+    }
+
+    bool compare_exchange_strong(shared_ptr<T>& expected, shared_ptr<T> desired) noexcept
+    {
+        __acquire();
+        if (__ptr.get() == expected.get() && !__ptr.owner_before(expected) && !expected.owner_before(__ptr)) {
+            __ptr = static_cast<shared_ptr<T>&&>(desired);
+            __release();
+            return true;
+        }
+        expected = __ptr;
+        __release();
+        return false;
+    }
+};
+#endif
 
 } // namespace std

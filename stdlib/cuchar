@@ -1,0 +1,21 @@
+/**
+ * @file cuchar
+ * @brief Sovereign C++23 wrapper for Unicode conversion utilities (<uchar.h>).
+ */
+#pragma once
+
+#include <uchar.h>
+#include <version>
+
+// [ISO/IEC 14882:2024 §23.5.5] Unicode character conversion utilities.
+
+namespace std {
+
+using ::c16rtomb;
+using ::c32rtomb;
+using ::mbrtoc16;
+using ::mbrtoc32;
+using ::mbstate_t;
+using ::size_t;
+
+} // namespace std

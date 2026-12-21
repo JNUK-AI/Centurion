@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include "__detail/__from_range.hpp"
 #include <cstddef>
 #include <initializer_list>
 #include <memory>
@@ -94,6 +95,42 @@ public:
                 ++this->size_;
             }
         }
+    }
+
+    template <typename R>
+    constexpr vector(from_range_t, R&& rg)
+        : data_(nullptr)
+        , size_(0UL)
+        , capacity_(0UL)
+    {
+        append_range(static_cast<R&&>(rg));
+    }
+
+    template <typename R>
+    constexpr void assign_range(R&& rg)
+    {
+        clear();
+        append_range(static_cast<R&&>(rg));
+    }
+
+    template <typename R>
+    constexpr void append_range(R&& rg)
+    {
+        for (auto&& e : rg) {
+            push_back(static_cast<decltype(e)&&>(e));
+        }
+    }
+
+    template <typename R>
+    constexpr iterator insert_range(const_iterator pos, R&& rg)
+    {
+        const size_t idx = static_cast<size_t>(pos - this->data_);
+        size_t cur = idx;
+        for (auto&& e : rg) {
+            insert(this->data_ + cur, static_cast<decltype(e)&&>(e));
+            ++cur;
+        }
+        return this->data_ + idx;
     }
 
     /**

@@ -1273,17 +1273,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp231601 {
-        doc /* Traces REQ-CPP23-16-01 to planned Phase 8 library compliance and truthful feature-test macros. */
+        doc /* Traces REQ-CPP23-16-01 to verified Phase 8 library compliance and truthful feature-test macros. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-16-01";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 8";
             component = "stdlib/version, stdlib/__detail/__config.hpp";
             smtProof = "";
             bmcProof = "verification/bmc/stdlib_lang_support_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase8_support_concepts_diag.cpp";
         }
         objective {
             verify requirement req : StdlibComplianceAndFeatureTestMacros;
@@ -1291,17 +1291,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp231702 {
-        doc /* Traces REQ-CPP23-17-02 to planned Phase 8 full language-support stdlib conformance. */
+        doc /* Traces REQ-CPP23-17-02 to verified Phase 8 full language-support stdlib conformance. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-17-02";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 8";
-            component = "stdlib/compare, stdlib/source_location, stdlib/stdfloat, stdlib/limits, stdlib/exception, stdlib/typeinfo";
+            component = "stdlib/csetjmp, stdlib/csignal, stdlib/compare, stdlib/source_location, stdlib/stdfloat, stdlib/limits, stdlib/exception, stdlib/typeinfo";
             smtProof = "";
             bmcProof = "verification/bmc/stdlib_lang_support_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase8_support_concepts_diag.cpp";
         }
         objective {
             verify requirement req : StdlibLanguageSupportFullConformance;
@@ -1309,17 +1309,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp231802 {
-        doc /* Traces REQ-CPP23-18-02 to planned Phase 8 full concepts library conformance. */
+        doc /* Traces REQ-CPP23-18-02 to verified Phase 8 full concepts library conformance. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-18-02";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 8";
-            component = "stdlib/concepts";
+            component = "stdlib/concepts, stdlib/compare";
             smtProof = "";
             bmcProof = "verification/bmc/stdlib_concepts_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase8_support_concepts_diag.cpp";
         }
         objective {
             verify requirement req : StdlibConceptsFullConformance;
@@ -1327,17 +1327,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp231902 {
-        doc /* Traces REQ-CPP23-19-02 to planned Phase 8 diagnostics and stacktrace capture conformance. */
+        doc /* Traces REQ-CPP23-19-02 to verified Phase 8 diagnostics and stacktrace capture conformance. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-19-02";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 8";
             component = "stdlib/stacktrace, stdlib/system_error, stdlib/stdexcept";
             smtProof = "";
             bmcProof = "verification/bmc/stdlib_diagnostics_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase8_support_concepts_diag.cpp";
         }
         objective {
             verify requirement req : StdlibDiagnosticsAndStacktraceCapture;
@@ -1345,17 +1345,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232002 {
-        doc /* Traces REQ-CPP23-20-02 to planned Phase 8 full memory management C++23 conformance. */
+        doc /* Traces REQ-CPP23-20-02 to verified Phase 8 full memory management C++23 conformance. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-20-02";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 8";
             component = "stdlib/memory, stdlib/memory_resource, stdlib/scoped_allocator";
             smtProof = "";
             bmcProof = "verification/bmc/stdlib_memory_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase8_memory_traits_ratio.cpp";
         }
         objective {
             verify requirement req : StdlibMemoryFullCpp23Conformance;
@@ -1363,17 +1363,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232102 {
-        doc /* Traces REQ-CPP23-21-02 to planned Phase 8 intrinsic-backed type_traits and ratio. */
+        doc /* Traces REQ-CPP23-21-02 to verified Phase 8 intrinsic-backed type_traits and ratio. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-21-02";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 8";
-            component = "stdlib/type_traits";
+            component = "stdlib/type_traits, stdlib/ratio";
             smtProof = "";
             bmcProof = "verification/bmc/stdlib_type_traits_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase8_memory_traits_ratio.cpp";
         }
         objective {
             verify requirement req : StdlibMetaprogrammingIntrinsicsAndRatio;
@@ -1381,17 +1381,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232202 {
-        doc /* Traces REQ-CPP23-22-02 to planned Phase 8 charconv, format, and vocabulary header conformance. */
+        doc /* Traces REQ-CPP23-22-02 to verified Phase 8 charconv, format, and vocabulary header conformance. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-22-02";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 8";
-            component = "stdlib/expected, stdlib/optional, stdlib/variant, stdlib/any, stdlib/tuple, stdlib/utility, stdlib/functional";
+            component = "stdlib/charconv, stdlib/format, stdlib/expected, stdlib/optional, stdlib/variant, stdlib/any, stdlib/tuple, stdlib/utility, stdlib/functional";
             smtProof = "";
             bmcProof = "verification/bmc/stdlib_vocab_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase8_charconv_format_strings.cpp";
         }
         objective {
             verify requirement req : StdlibCharconvFormatAndVocabConformance;
@@ -1399,17 +1399,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232302 {
-        doc /* Traces REQ-CPP23-23-02 to planned Phase 8 strings, char classification, and UDLs. */
+        doc /* Traces REQ-CPP23-23-02 to verified Phase 8 strings, char classification, and UDLs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-23-02";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 8";
-            component = "stdlib/string, stdlib/string_view, stdlib/cstring";
+            component = "stdlib/cctype, stdlib/cwctype, stdlib/cwchar, stdlib/cuchar, stdlib/string, stdlib/string_view, stdlib/cstring";
             smtProof = "";
             bmcProof = "verification/bmc/stdlib_strings_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase8_charconv_format_strings.cpp";
         }
         objective {
             verify requirement req : StdlibStringsCharClassificationAndUdls;
@@ -1417,17 +1417,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232402 {
-        doc /* Traces REQ-CPP23-24-02 to planned Phase 8 sequence, associative, unordered, and flat containers. */
+        doc /* Traces REQ-CPP23-24-02 to verified Phase 8 sequence, associative, unordered, and flat containers. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-24-02";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 8";
-            component = "stdlib/array, stdlib/vector, stdlib/span, stdlib/mdspan";
+            component = "stdlib/__detail/__from_range.hpp, stdlib/__detail/__rb_tree.hpp, stdlib/array, stdlib/vector, stdlib/deque, stdlib/forward_list, stdlib/list, stdlib/map, stdlib/set, stdlib/unordered_map, stdlib/unordered_set, stdlib/queue, stdlib/stack, stdlib/flat_map, stdlib/flat_set, stdlib/span, stdlib/mdspan";
             smtProof = "";
             bmcProof = "verification/bmc/stdlib_contiguous_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase8_containers.cpp";
         }
         objective {
             verify requirement req : StdlibSequenceAssociativeUnorderedAndFlatContainers;
@@ -1435,17 +1435,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232602 {
-        doc /* Traces REQ-CPP23-26-02 to planned Phase 8 full ranges views and coroutine generator. */
+        doc /* Traces REQ-CPP23-26-02 to verified Phase 8 full ranges views and coroutine generator. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-26-02";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 8";
-            component = "stdlib/iterator, stdlib/ranges, stdlib/coroutine";
+            component = "stdlib/iterator, stdlib/ranges, stdlib/coroutine, stdlib/generator";
             smtProof = "";
             bmcProof = "verification/bmc/stdlib_ranges_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase8_ranges_generator_numerics.cpp";
         }
         objective {
             verify requirement req : StdlibFullRangesViewsAndGenerator;
@@ -1453,17 +1453,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp232702 {
-        doc /* Traces REQ-CPP23-27-02 to planned Phase 8 execution policies and full numerics. */
+        doc /* Traces REQ-CPP23-27-02 to verified Phase 8 execution policies and full numerics. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-27-02";
             subsystem = "Stdlib";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 8";
-            component = "stdlib/algorithm, stdlib/numeric, stdlib/cmath";
+            component = "stdlib/execution, stdlib/algorithm, stdlib/numeric, stdlib/cmath, stdlib/cfenv, stdlib/complex, stdlib/numbers, stdlib/random, stdlib/valarray";
             smtProof = "";
             bmcProof = "verification/bmc/stdlib_algorithms_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_phase8_ranges_generator_numerics.cpp";
         }
         objective {
             verify requirement req : StdlibExecutionPoliciesAndFullNumerics;

@@ -1,0 +1,85 @@
+/**
+ * @file unordered_set
+ * @brief Sovereign C++23 hash-table set and multiset containers (<unordered_set>).
+ */
+#pragma once
+
+#include "__detail/__from_range.hpp"
+#include <cstddef>
+#include <functional>
+#include <initializer_list>
+#include <unordered_map>
+#include <utility>
+#include <version>
+
+// [ISO/IEC 14882:2024 §24.5.6] Class templates unordered_set and unordered_multiset.
+
+namespace std {
+
+template <typename Key, typename Hash = hash<Key>, typename KeyEqual = equal_to<Key>, typename Allocator = allocator<Key>>
+class unordered_set {
+    struct __empty { };
+    unordered_map<Key, __empty, Hash, KeyEqual> __map {};
+
+public:
+    using key_type = Key;
+    using value_type = Key;
+    using size_type = size_t;
+    using hasher = Hash;
+    using key_equal = KeyEqual;
+    using allocator_type = Allocator;
+
+    unordered_set() = default;
+    unordered_set(initializer_list<Key> il)
+    {
+        for (const auto& v : il) {
+            insert(v);
+        }
+    }
+    template <typename R>
+    unordered_set(from_range_t, R&& rg)
+    {
+        insert_range(static_cast<R&&>(rg));
+    }
+
+    bool empty() const noexcept { return __map.empty(); }
+    size_type size() const noexcept { return __map.size(); }
+    size_type bucket_count() const noexcept { return __map.bucket_count(); }
+    float load_factor() const noexcept { return __map.load_factor(); }
+    void rehash(size_type n) { __map.rehash(n); }
+    void reserve(size_type n) { __map.reserve(n); }
+    void clear() noexcept { __map.clear(); }
+    void swap(unordered_set& other) noexcept { __map.swap(other.__map); }
+
+    bool insert(const Key& k) { return __map.emplace(k, __empty {}).second; }
+    bool insert(Key&& k) { return __map.emplace(static_cast<Key&&>(k), __empty {}).second; }
+    template <typename R>
+    void insert_range(R&& rg)
+    {
+        for (auto&& e : rg) {
+            insert(static_cast<decltype(e)&&>(e));
+        }
+    }
+    size_type erase(const Key& k) { return __map.erase(k); }
+    bool contains(const Key& k) const { return __map.contains(k); }
+    size_type count(const Key& k) const { return __map.count(k); }
+};
+
+template <typename Key, typename Hash = hash<Key>, typename KeyEqual = equal_to<Key>>
+class unordered_multiset {
+    unordered_multimap<Key, char, Hash, KeyEqual> __map {};
+
+public:
+    using key_type = Key;
+    using value_type = Key;
+    using size_type = size_t;
+
+    bool empty() const noexcept { return __map.empty(); }
+    size_type size() const noexcept { return __map.size(); }
+    void clear() noexcept { __map.clear(); }
+    void insert(const Key& k) { __map.insert({ k, 0 }); }
+    size_type count(const Key& k) const { return __map.count(k); }
+    bool contains(const Key& k) const { return __map.contains(k); }
+};
+
+} // namespace std

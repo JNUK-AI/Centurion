@@ -660,7 +660,8 @@ using u32string_view = basic_string_view<char32_t, char_traits<char32_t>>;
 
 // [gap G5-042] Centurion does not parse user-defined literal operator declarations.
 #if !defined(__CENTURION__)
-namespace literals {
+inline namespace literals {
+inline namespace string_view_literals {
 
     /**
      * @brief Create a narrow string view from a literal.
@@ -717,6 +718,7 @@ namespace literals {
         return u32string_view(str, len);
     }
 
+} // namespace string_view_literals
 } // namespace literals
 #endif
 

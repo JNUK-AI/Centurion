@@ -1,0 +1,18 @@
+/**
+ * @file csignal
+ * @brief Sovereign C++23 wrapper for signal handling facilities (<signal.h>).
+ */
+#pragma once
+
+#include <signal.h>
+#include <version>
+
+// [ISO/IEC 14882:2024 §17.13.4] Signal handling.
+
+namespace std {
+
+using ::raise;
+using ::sig_atomic_t;
+using ::signal;
+
+} // namespace std

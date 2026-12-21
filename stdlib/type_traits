@@ -3396,4 +3396,32 @@ inline constexpr bool is_constant_evaluated() noexcept
     return __builtin_is_constant_evaluated();
 }
 
+/**
+ * @brief Query whether m1 and m2 are corresponding members of S1 and S2.
+ * @tparam S1 First standard-layout class type.
+ * @tparam S2 Second standard-layout class type.
+ * @tparam M1 First member type.
+ * @tparam M2 Second member type.
+ * @param m1 Pointer to member of S1.
+ * @param m2 Pointer to member of S2.
+ * @return True when m1 and m2 correspond in the common initial sequence.
+ */
+template <typename S1, typename S2, typename M1, typename M2>
+constexpr bool is_corresponding_member(M1 S1::* m1, M2 S2::* m2) noexcept
+{
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_is_corresponding_member)
+    return __builtin_is_corresponding_member(m1, m2);
+#else
+    (void)m1;
+    (void)m2;
+    return false;
+#endif
+#else
+    (void)m1;
+    (void)m2;
+    return false;
+#endif
+}
+
 } // namespace std

@@ -1,0 +1,199 @@
+/**
+ * @file flat_map
+ * @brief Sovereign C++23 flat associative map containers (<flat_map>).
+ */
+#pragma once
+
+#include "__detail/__from_range.hpp"
+#include <cstddef>
+#include <functional>
+#include <initializer_list>
+#include <stdexcept>
+#include <utility>
+#include <vector>
+#include <version>
+
+// [ISO/IEC 14882:2024 §24.6.8] Class templates flat_map and flat_multimap.
+
+namespace std {
+
+struct sorted_unique_t {
+    explicit sorted_unique_t() = default;
+};
+inline constexpr sorted_unique_t sorted_unique {};
+
+struct sorted_equivalent_t {
+    explicit sorted_equivalent_t() = default;
+};
+inline constexpr sorted_equivalent_t sorted_equivalent {};
+
+template <typename Key, typename T, typename Compare = less<Key>, typename KeyContainer = vector<Key>, typename MappedContainer = vector<T>>
+class flat_map {
+public:
+    using key_type = Key;
+    using mapped_type = T;
+    using value_type = pair<Key, T>;
+    using key_compare = Compare;
+    using key_container_type = KeyContainer;
+    using mapped_container_type = MappedContainer;
+    using size_type = size_t;
+
+    struct containers {
+        key_container_type keys;
+        mapped_container_type values;
+    };
+
+private:
+    containers __c {};
+    Compare __comp {};
+
+    size_t __lower_bound_idx(const Key& k) const
+    {
+        size_t lo = 0;
+        size_t hi = __c.keys.size();
+        while (lo < hi) {
+            const size_t mid = lo + (hi - lo) / 2;
+            if (__comp(__c.keys[mid], k)) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
+
+public:
+    flat_map() = default;
+    flat_map(initializer_list<value_type> il)
+    {
+        for (const auto& kv : il) {
+            insert_or_assign(kv.first, kv.second);
+        }
+    }
+    template <typename R>
+    flat_map(from_range_t, R&& rg)
+    {
+        insert_range(static_cast<R&&>(rg));
+    }
+
+    const key_container_type& keys() const noexcept { return __c.keys; }
+    const mapped_container_type& values() const noexcept { return __c.values; }
+    containers extract() noexcept
+    {
+        containers out = static_cast<containers&&>(__c);
+        __c.keys.clear();
+        __c.values.clear();
+        return out;
+    }
+    void replace(key_container_type k, mapped_container_type v)
+    {
+        __c.keys = static_cast<key_container_type&&>(k);
+        __c.values = static_cast<mapped_container_type&&>(v);
+    }
+
+    bool empty() const noexcept { return __c.keys.empty(); }
+    size_type size() const noexcept { return __c.keys.size(); }
+    void clear() noexcept
+    {
+        __c.keys.clear();
+        __c.values.clear();
+    }
+
+    bool contains(const Key& k) const
+    {
+        const size_t idx = __lower_bound_idx(k);
+        return idx < __c.keys.size() && !__comp(k, __c.keys[idx]) && !__comp(__c.keys[idx], k);
+    }
+
+    T& at(const Key& k)
+    {
+        const size_t idx = __lower_bound_idx(k);
+        if (idx >= __c.keys.size() || __comp(k, __c.keys[idx]) || __comp(__c.keys[idx], k)) {
+            throw out_of_range("flat_map::at");
+        }
+        return __c.values[idx];
+    }
+    const T& at(const Key& k) const
+    {
+        const size_t idx = __lower_bound_idx(k);
+        if (idx >= __c.keys.size() || __comp(k, __c.keys[idx]) || __comp(__c.keys[idx], k)) {
+            throw out_of_range("flat_map::at");
+        }
+        return __c.values[idx];
+    }
+
+    bool insert_or_assign(const Key& k, T v)
+    {
+        const size_t idx = __lower_bound_idx(k);
+        if (idx < __c.keys.size() && !__comp(k, __c.keys[idx]) && !__comp(__c.keys[idx], k)) {
+            __c.values[idx] = static_cast<T&&>(v);
+            return false;
+        }
+        __c.keys.insert(__c.keys.begin() + idx, k);
+        __c.values.insert(__c.values.begin() + idx, static_cast<T&&>(v));
+        return true;
+    }
+
+    T& operator[](const Key& k)
+    {
+        const size_t idx = __lower_bound_idx(k);
+        if (idx < __c.keys.size() && !__comp(k, __c.keys[idx]) && !__comp(__c.keys[idx], k)) {
+            return __c.values[idx];
+        }
+        __c.keys.insert(__c.keys.begin() + idx, k);
+        __c.values.insert(__c.values.begin() + idx, T {});
+        return __c.values[idx];
+    }
+
+    template <typename R>
+    void insert_range(R&& rg)
+    {
+        for (auto&& e : rg) {
+            insert_or_assign(e.first, e.second);
+        }
+    }
+
+    size_type erase(const Key& k)
+    {
+        const size_t idx = __lower_bound_idx(k);
+        if (idx < __c.keys.size() && !__comp(k, __c.keys[idx]) && !__comp(__c.keys[idx], k)) {
+            __c.keys.erase(__c.keys.begin() + idx);
+            __c.values.erase(__c.values.begin() + idx);
+            return 1;
+        }
+        return 0;
+    }
+};
+
+template <typename Key, typename T, typename Compare = less<Key>, typename KeyContainer = vector<Key>, typename MappedContainer = vector<T>>
+class flat_multimap {
+    KeyContainer __keys {};
+    MappedContainer __values {};
+    Compare __comp {};
+
+public:
+    using key_type = Key;
+    using mapped_type = T;
+    using size_type = size_t;
+
+    bool empty() const noexcept { return __keys.empty(); }
+    size_type size() const noexcept { return __keys.size(); }
+    void clear() noexcept
+    {
+        __keys.clear();
+        __values.clear();
+    }
+    const KeyContainer& keys() const noexcept { return __keys; }
+    const MappedContainer& values() const noexcept { return __values; }
+    void insert(const Key& k, T v)
+    {
+        size_t idx = 0;
+        while (idx < __keys.size() && !__comp(k, __keys[idx])) {
+            ++idx;
+        }
+        __keys.insert(__keys.begin() + idx, k);
+        __values.insert(__values.begin() + idx, static_cast<T&&>(v));
+    }
+};
+
+} // namespace std

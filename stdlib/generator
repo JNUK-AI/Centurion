@@ -1,0 +1,134 @@
+/**
+ * @file generator
+ * @brief Sovereign C++23 synchronous coroutine generator (<generator>).
+ */
+#pragma once
+
+#include <coroutine>
+#include <cstddef>
+#include <iterator>
+#include <memory>
+#include <type_traits>
+#include <utility>
+#include <version>
+
+// [ISO/IEC 14882:2024 §26.8] Class template generator.
+
+namespace std {
+
+template <typename Ref, typename V = void, typename Allocator = void>
+class generator {
+public:
+    using value_type = conditional_t<is_void_v<V>, remove_cvref_t<Ref>, V>;
+    using reference = conditional_t<is_void_v<V>, Ref&&, Ref>;
+    using yielded = conditional_t<is_reference_v<reference>, reference, const reference&>;
+
+    class promise_type {
+        const remove_reference_t<reference>* __current = nullptr;
+        friend class generator;
+
+    public:
+        generator get_return_object() noexcept
+        {
+            return generator(coroutine_handle<promise_type>::from_promise(*this));
+        }
+        suspend_always initial_suspend() noexcept { return {}; }
+        suspend_always final_suspend() noexcept { return {}; }
+        void unhandled_exception() noexcept { }
+        void return_void() noexcept { }
+
+        suspend_always yield_value(const remove_reference_t<reference>& val) noexcept
+        {
+            __current = addressof(val);
+            return {};
+        }
+        suspend_always yield_value(remove_reference_t<reference>&& val) noexcept
+        {
+            __current = addressof(val);
+            return {};
+        }
+
+        const remove_reference_t<reference>& value() const noexcept { return *__current; }
+    };
+
+    using handle_type = coroutine_handle<promise_type>;
+
+    class iterator {
+        handle_type __coro {};
+
+    public:
+        using iterator_category = input_iterator_tag;
+        using difference_type = ptrdiff_t;
+        using value_type = remove_cvref_t<Ref>;
+        using reference = const remove_reference_t<conditional_t<is_void_v<V>, Ref&&, Ref>>&;
+
+        iterator() noexcept = default;
+        explicit iterator(handle_type h) noexcept
+            : __coro(h)
+        {
+        }
+
+        iterator& operator++()
+        {
+            __coro.resume();
+            return *this;
+        }
+        void operator++(int) { ++(*this); }
+
+        reference operator*() const noexcept { return __coro.promise().value(); }
+
+        friend bool operator==(const iterator& it, default_sentinel_t) noexcept
+        {
+            return !it.__coro || it.__coro.done();
+        }
+        friend bool operator!=(const iterator& it, default_sentinel_t s) noexcept
+        {
+            return !(it == s);
+        }
+    };
+
+private:
+    handle_type __coro {};
+
+public:
+    generator() noexcept = default;
+    explicit generator(handle_type h) noexcept
+        : __coro(h)
+    {
+    }
+    generator(const generator&) = delete;
+    generator& operator=(const generator&) = delete;
+    generator(generator&& other) noexcept
+        : __coro(other.__coro)
+    {
+        other.__coro = {};
+    }
+    generator& operator=(generator&& other) noexcept
+    {
+        if (this != &other) {
+            if (__coro) {
+                __coro.destroy();
+            }
+            __coro = other.__coro;
+            other.__coro = {};
+        }
+        return *this;
+    }
+    ~generator() noexcept
+    {
+        if (__coro) {
+            __coro.destroy();
+        }
+    }
+
+    iterator begin()
+    {
+        if (__coro) {
+            __coro.resume();
+        }
+        return iterator(__coro);
+    }
+    default_sentinel_t end() const noexcept { return default_sentinel; }
+};
+
+} // namespace std

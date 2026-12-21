@@ -1,15 +1,22 @@
 /**
  * @file stacktrace
- * @brief Sovereign C++23 std::stacktrace_entry and std::basic_stacktrace (Phase 5.1d, reduced capture).
+ * @brief Sovereign C++23 std::stacktrace_entry and std::basic_stacktrace.
  */
 #pragma once
 
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <iterator>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <version>
+
+#if !defined(__CENTURION__) && defined(__linux__)
+extern "C" int backtrace(void** buffer, int size);
+#endif
 
 // [ISO/IEC 14882:2024 §19.6] Stacktrace library.
 
@@ -25,6 +32,8 @@ class stacktrace_entry {
     uint32_t __line = 0; ///< Source line (0 when unknown).
 
 public:
+    using native_handle_type = uintptr_t; ///< Native handle type.
+
     /**
      * @brief Construct an empty (null) entry.
      */
@@ -43,7 +52,13 @@ public:
      * @brief Return the raw frame address.
      * @return Frame address.
      */
-    constexpr uintptr_t native_handle() const noexcept { return __addr; }
+    constexpr native_handle_type native_handle() const noexcept { return __addr; }
+
+    /**
+     * @brief Return whether this entry represents a non-empty frame.
+     * @return True when the frame address is non-zero.
+     */
+    constexpr explicit operator bool() const noexcept { return __addr != 0; }
 
     /**
      * @brief Return the symbolized description.
@@ -74,11 +89,54 @@ public:
     }
 
     /**
+     * @brief Three-way comparison by address and line.
+     * @param rhs Right-hand entry.
+     * @return Strong ordering between entries.
+     */
+    strong_ordering operator<=>(const stacktrace_entry& rhs) const noexcept
+    {
+        if (__addr < rhs.__addr) {
+            return strong_ordering::less;
+        }
+        if (__addr > rhs.__addr) {
+            return strong_ordering::greater;
+        }
+        if (__line < rhs.__line) {
+            return strong_ordering::less;
+        }
+        if (__line > rhs.__line) {
+            return strong_ordering::greater;
+        }
+        return strong_ordering::equal;
+    }
+
+    /**
      * @brief Hash code of the frame address.
      * @return Hash of native_handle().
      */
     size_t hash_code() const noexcept { return __detail::__fnv1a(&__addr, sizeof(__addr)); }
 };
+
+/**
+ * @brief Render a single stacktrace_entry as a hexadecimal string.
+ * @param e Entry to render.
+ * @return String representation.
+ */
+inline string to_string(const stacktrace_entry& e)
+{
+    static const char hex[] = "0123456789abcdef";
+    const char* hexp = hex;
+    string r = "0x";
+    uintptr_t a = e.native_handle();
+    for (int shift = 60; shift >= 0; shift -= 4) {
+        r += hexp[static_cast<size_t>((a >> shift) & 0xF)];
+    }
+    if (!e.description().empty()) {
+        r += " ";
+        r += e.description();
+    }
+    return r;
+}
 
 /**
  * @brief Hash specialization for stacktrace_entry.
@@ -94,19 +152,72 @@ struct hash<stacktrace_entry> {
 };
 
 /**
- * @brief Fixed-size captured stack trace [ISO/IEC 14882:2024 §19.6.3].
+ * @brief Captured stack trace [ISO/IEC 14882:2024 §19.6.3].
  * @tparam Alloc Allocator for the entry array.
  */
 template <typename Alloc>
 class basic_stacktrace {
 public:
-    using allocator_type = Alloc; ///< Allocator type.
     using value_type = stacktrace_entry; ///< Entry type.
-    using const_iterator = const stacktrace_entry*; ///< Iterator type.
+    using const_reference = const value_type&; ///< Const reference type.
+    using reference = value_type&; ///< Reference type.
+    using const_iterator = const value_type*; ///< Iterator type.
+    using iterator = const_iterator; ///< Iterator type.
+    using reverse_iterator = std::reverse_iterator<iterator>; ///< Reverse iterator.
+    using const_reverse_iterator = std::reverse_iterator<const_iterator>; ///< Const reverse iterator.
+    using difference_type = ptrdiff_t; ///< Difference type.
+    using size_type = size_t; ///< Size type.
+    using allocator_type = Alloc; ///< Allocator type.
 
 private:
+    Alloc __alloc {}; ///< Stored allocator.
     stacktrace_entry* __data = nullptr; ///< Captured entries.
-    size_t __size = 0; ///< Entry count.
+    size_type __size = 0; ///< Entry count.
+    size_type __cap = 0; ///< Allocated capacity.
+
+    void __destroy_buffer() noexcept
+    {
+        if (__data != nullptr) {
+            for (size_type i = 0; i < __size; ++i) {
+                __data[i].~stacktrace_entry();
+            }
+            __alloc.deallocate(__data, __cap);
+            __data = nullptr;
+            __size = 0;
+            __cap = 0;
+        }
+    }
+
+    static size_type __capture_frames(stacktrace_entry* dst, size_type maxDepth, size_type skip) noexcept
+    {
+#if !defined(__CENTURION__) && defined(__linux__)
+        constexpr size_type kBufCap = 128;
+        void* raw[kBufCap];
+        const int want = static_cast<int>((maxDepth + skip < kBufCap) ? (maxDepth + skip) : kBufCap);
+        const int got = ::backtrace(raw, want);
+        if (got <= 0 || static_cast<size_type>(got) <= skip) {
+            return 0;
+        }
+        size_type written = 0;
+        for (size_type i = skip; i < static_cast<size_type>(got) && written < maxDepth; ++i) {
+            ::new (static_cast<void*>(dst + written)) stacktrace_entry(reinterpret_cast<uintptr_t>(raw[i]));
+            ++written;
+        }
+        return written;
+#elif !defined(__CENTURION__)
+        if (maxDepth > 0 && skip == 0) {
+            ::new (static_cast<void*>(dst)) stacktrace_entry(reinterpret_cast<uintptr_t>(__builtin_return_address(0)));
+            return 1;
+        }
+        (void)dst;
+        return 0;
+#else
+        (void)dst;
+        (void)maxDepth;
+        (void)skip;
+        return 0;
+#endif
+    }
 
 public:
     /**
@@ -115,43 +226,133 @@ public:
     basic_stacktrace() noexcept = default;
 
     /**
-     * @brief Capture the current stack trace.
+     * @brief Construct an empty stacktrace with an allocator.
      * @param alloc Allocator instance.
-     * @param skip Frames to skip (always 1 here: the capture itself).
      */
-    explicit basic_stacktrace(const Alloc& alloc)
+    explicit basic_stacktrace(const Alloc& alloc) noexcept
+        : __alloc(alloc)
     {
-        constexpr size_t max_depth = 64;
-        Alloc a = alloc;
-        __data = a.allocate(max_depth);
-        // [G5-024] Centurion: capture inlined in the member body; qualified
-        // helper calls from member bodies are unreliable in the current parser.
-        __size = 0;
-        if (max_depth != 0) {
-#if !defined(__CENTURION__)
-            // [gap G5-004] Centurion lacks the frame builtins; reduced path captures none.
-            __data[0] = stacktrace_entry(reinterpret_cast<uintptr_t>(__builtin_return_address(0)));
-            __size = 1;
-#else
-            (void)__data;
-#endif
+    }
+
+    /**
+     * @brief Copy-construct a stacktrace.
+     * @param other Source stacktrace.
+     */
+    basic_stacktrace(const basic_stacktrace& other)
+        : __alloc(other.__alloc)
+    {
+        if (other.__size > 0) {
+            __data = __alloc.allocate(other.__size);
+            __cap = other.__size;
+            for (size_type i = 0; i < other.__size; ++i) {
+                ::new (static_cast<void*>(__data + i)) stacktrace_entry(other.__data[i]);
+            }
+            __size = other.__size;
         }
     }
 
-    basic_stacktrace(const basic_stacktrace&) = delete;
-    basic_stacktrace& operator=(const basic_stacktrace&) = delete;
+    /**
+     * @brief Move-construct a stacktrace.
+     * @param other Source stacktrace.
+     */
+    basic_stacktrace(basic_stacktrace&& other) noexcept
+        : __alloc(static_cast<Alloc&&>(other.__alloc))
+        , __data(other.__data)
+        , __size(other.__size)
+        , __cap(other.__cap)
+    {
+        other.__data = nullptr;
+        other.__size = 0;
+        other.__cap = 0;
+    }
+
+    /**
+     * @brief Destroy a stacktrace and release its entry buffer.
+     */
+    ~basic_stacktrace() noexcept
+    {
+        __destroy_buffer();
+    }
+
+    /**
+     * @brief Copy-assign a stacktrace.
+     * @param other Source stacktrace.
+     * @return Reference to this stacktrace.
+     */
+    basic_stacktrace& operator=(const basic_stacktrace& other)
+    {
+        if (this != &other) {
+            basic_stacktrace tmp(other);
+            swap(tmp);
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Move-assign a stacktrace.
+     * @param other Source stacktrace.
+     * @return Reference to this stacktrace.
+     */
+    basic_stacktrace& operator=(basic_stacktrace&& other) noexcept
+    {
+        if (this != &other) {
+            __destroy_buffer();
+            __alloc = static_cast<Alloc&&>(other.__alloc);
+            __data = other.__data;
+            __size = other.__size;
+            __cap = other.__cap;
+            other.__data = nullptr;
+            other.__size = 0;
+            other.__cap = 0;
+        }
+        return *this;
+    }
 
     /**
      * @brief Capture the current stack trace at call site.
+     * @param alloc Allocator instance.
      * @return New basic_stacktrace with captured frames.
      */
-    static basic_stacktrace current() { return basic_stacktrace(Alloc()); }
-    static basic_stacktrace current(size_t skip)
+    static basic_stacktrace current(const allocator_type& alloc = allocator_type()) noexcept
     {
-        // [G5-024] Centurion: no sibling member call (no complete-class context).
-        (void)skip;
-        return basic_stacktrace(Alloc());
+        return current(1, 64, alloc);
     }
+
+    /**
+     * @brief Capture the current stack trace skipping @p skip frames.
+     * @param skip Number of leading frames to skip.
+     * @param alloc Allocator instance.
+     * @return New basic_stacktrace with captured frames.
+     */
+    static basic_stacktrace current(size_type skip, const allocator_type& alloc = allocator_type()) noexcept
+    {
+        return current(skip + 1, 64, alloc);
+    }
+
+    /**
+     * @brief Capture at most @p max_depth frames after skipping @p skip frames.
+     * @param skip Number of leading frames to skip.
+     * @param max_depth Maximum number of frames to store.
+     * @param alloc Allocator instance.
+     * @return New basic_stacktrace with captured frames.
+     */
+    static basic_stacktrace current(size_type skip, size_type max_depth, const allocator_type& alloc = allocator_type()) noexcept
+    {
+        basic_stacktrace result(alloc);
+        if (max_depth == 0) {
+            return result;
+        }
+        result.__data = result.__alloc.allocate(max_depth);
+        result.__cap = max_depth;
+        result.__size = __capture_frames(result.__data, max_depth, skip);
+        return result;
+    }
+
+    /**
+     * @brief Return the stored allocator copy.
+     * @return Allocator instance.
+     */
+    allocator_type get_allocator() const noexcept { return __alloc; }
 
     /**
      * @brief Return the first entry iterator.
@@ -166,10 +367,28 @@ public:
     const_iterator end() const noexcept { return __data + __size; }
 
     /**
-     * @brief Return the entry count.
-     * @return Number of captured entries.
+     * @brief Return the const first entry iterator.
+     * @return Const iterator to the first entry.
      */
-    size_t size() const noexcept { return __size; }
+    const_iterator cbegin() const noexcept { return __data; }
+
+    /**
+     * @brief Return the const past-the-end iterator.
+     * @return Const iterator past the last entry.
+     */
+    const_iterator cend() const noexcept { return __data + __size; }
+
+    /**
+     * @brief Return a reverse iterator to the last entry.
+     * @return Reverse iterator.
+     */
+    const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator(end()); }
+
+    /**
+     * @brief Return a reverse past-the-end iterator.
+     * @return Reverse past-the-end iterator.
+     */
+    const_reverse_iterator rend() const noexcept { return const_reverse_iterator(begin()); }
 
     /**
      * @brief Test whether the trace is empty.
@@ -178,11 +397,94 @@ public:
     bool empty() const noexcept { return __size == 0; }
 
     /**
-     * @brief Subscript access to an entry.
-     * @param i Index.
-     * @return Entry at index i.
+     * @brief Return the entry count.
+     * @return Number of captured entries.
      */
-    stacktrace_entry operator[](size_t i) const { return __data[i]; }
+    size_type size() const noexcept { return __size; }
+
+    /**
+     * @brief Return the maximum possible number of entries.
+     * @return Maximum entry count.
+     */
+    size_type max_size() const noexcept { return static_cast<size_type>(-1) / sizeof(stacktrace_entry); }
+
+    /**
+     * @brief Unchecked subscript access to an entry.
+     * @param i Index.
+     * @return Const reference to entry at index i.
+     */
+    const_reference operator[](size_type i) const { return __data[i]; }
+
+    /**
+     * @brief Bounds-checked access to an entry.
+     * @param i Index.
+     * @return Const reference to entry at index i.
+     */
+    const_reference at(size_type i) const
+    {
+        if (i >= __size) {
+            throw out_of_range("basic_stacktrace::at");
+        }
+        return __data[i];
+    }
+
+    /**
+     * @brief Swap contents with @p other.
+     * @param other Partner stacktrace.
+     */
+    void swap(basic_stacktrace& other) noexcept
+    {
+        stacktrace_entry* tmpData = __data;
+        __data = other.__data;
+        other.__data = tmpData;
+        size_type tmpSize = __size;
+        __size = other.__size;
+        other.__size = tmpSize;
+        size_type tmpCap = __cap;
+        __cap = other.__cap;
+        other.__cap = tmpCap;
+    }
+
+    /**
+     * @brief Equality comparison.
+     * @param rhs Right-hand stacktrace.
+     * @return True when both traces contain identical entries.
+     */
+    bool operator==(const basic_stacktrace& rhs) const noexcept
+    {
+        if (__size != rhs.__size) {
+            return false;
+        }
+        for (size_type i = 0; i < __size; ++i) {
+            if (!(__data[i] == rhs.__data[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * @brief Lexicographical three-way comparison.
+     * @param rhs Right-hand stacktrace.
+     * @return Strong ordering.
+     */
+    strong_ordering operator<=>(const basic_stacktrace& rhs) const noexcept
+    {
+        const size_type n = __size < rhs.__size ? __size : rhs.__size;
+        for (size_type i = 0; i < n; ++i) {
+            const strong_ordering ord = __data[i] <=> rhs.__data[i];
+            if (ord != 0) {
+                return ord;
+            }
+        }
+        if (__size < rhs.__size) {
+            return strong_ordering::less;
+        }
+        if (__size > rhs.__size) {
+            return strong_ordering::greater;
+        }
+        return strong_ordering::equal;
+    }
 };
 
 /// Default stacktrace type using std::allocator.
@@ -195,21 +497,25 @@ using stacktrace = basic_stacktrace<allocator<stacktrace_entry>>;
  */
 inline string to_string(const stacktrace& st)
 {
-    static const char hex[] = "0123456789abcdef";
-    // [G5-024] Centurion: subscript via pointer, not array decay.
-    const char* hexp = hex;
     string r;
-    // [G5-024] Centurion: index loop over begin() pointer instead of range-for.
     const stacktrace_entry* p = st.begin();
     for (size_t i = 0; i < st.size(); ++i) {
-        uintptr_t a = p[i].native_handle();
-        r += "0x";
-        for (int shift = 60; shift >= 0; shift -= 4) {
-            r += hexp[static_cast<size_t>((a >> shift) & 0xF)];
-        }
+        r += to_string(p[i]);
         r += "\n";
     }
     return r;
+}
+
+/**
+ * @brief Swap two basic_stacktrace objects.
+ * @tparam Alloc Allocator type.
+ * @param lhs First stacktrace.
+ * @param rhs Second stacktrace.
+ */
+template <typename Alloc>
+void swap(basic_stacktrace<Alloc>& lhs, basic_stacktrace<Alloc>& rhs) noexcept
+{
+    lhs.swap(rhs);
 }
 
 /**
@@ -226,7 +532,6 @@ struct hash<basic_stacktrace<Alloc>> {
     size_t operator()(const basic_stacktrace<Alloc>& st) const noexcept
     {
         size_t h = 14695981039346656037ull;
-        // [G5-024] Centurion: index loop over begin() pointer instead of range-for.
         const stacktrace_entry* p = st.begin();
         for (size_t i = 0; i < st.size(); ++i) {
             size_t eh = p[i].hash_code();

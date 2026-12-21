@@ -3185,7 +3185,7 @@ namespace ranges {
         /**
          * @brief CPO for ranges::transform (unary).
          */
-        struct __transform_fn {
+        struct __alg_transform_fn {
             template <typename R, typename OutIt, typename UnaryOp>
             constexpr auto operator()(R&& r, OutIt d_first, UnaryOp op) const
             {
@@ -3203,7 +3203,7 @@ namespace ranges {
         /**
          * @brief CPO for ranges::reverse.
          */
-        struct __reverse_fn {
+        struct __alg_reverse_fn {
             template <typename R>
             constexpr void operator()(R&& r) const
             {
@@ -3332,13 +3332,35 @@ namespace ranges {
     inline constexpr __detail::__ends_with_fn ends_with { };
     inline constexpr __detail::__copy_fn copy { };
     inline constexpr __detail::__fill_fn fill { };
-    inline constexpr __detail::__transform_fn transform { };
-    inline constexpr __detail::__reverse_fn reverse { };
+    inline constexpr __detail::__alg_transform_fn transform { };
+    inline constexpr __detail::__alg_reverse_fn reverse { };
     inline constexpr __detail::__reverse_copy_fn reverse_copy { };
     inline constexpr __detail::__replace_fn replace { };
     inline constexpr __detail::__sort_fn sort { };
     inline constexpr __detail::__fold_left_fn fold_left { };
     inline constexpr __detail::__fold_left_first_fn fold_left_first { };
+
+    namespace __detail {
+        struct __fold_right_fn {
+            template <typename R, typename T, typename F>
+            constexpr T operator()(R&& r, T init, F f) const
+            {
+                auto first = std::begin(r);
+                auto last = std::end(r);
+                if (first == last) {
+                    return init;
+                }
+                auto cur = last;
+                while (cur != first) {
+                    --cur;
+                    init = f(*cur, static_cast<T&&>(init));
+                }
+                return init;
+            }
+        };
+    } // namespace __detail
+
+    inline constexpr __detail::__fold_right_fn fold_right { };
 
 } // namespace ranges
 

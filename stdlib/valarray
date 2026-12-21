@@ -1,0 +1,168 @@
+/**
+ * @file valarray
+ * @brief Sovereign C++23 numeric value array (<valarray>).
+ */
+#pragma once
+
+#include <cstddef>
+#include <initializer_list>
+#include <utility>
+#include <vector>
+#include <version>
+
+// [ISO/IEC 14882:2024 §28.6] Numeric arrays.
+
+namespace std {
+
+class slice {
+    size_t __start = 0;
+    size_t __size = 0;
+    size_t __stride = 0;
+
+public:
+    slice() = default;
+    slice(size_t start, size_t size, size_t stride)
+        : __start(start)
+        , __size(size)
+        , __stride(stride)
+    {
+    }
+    size_t start() const noexcept { return __start; }
+    size_t size() const noexcept { return __size; }
+    size_t stride() const noexcept { return __stride; }
+};
+
+template <typename T>
+class valarray {
+    vector<T> __data {};
+
+public:
+    using value_type = T;
+
+    valarray() = default;
+    explicit valarray(size_t n)
+        : __data(n)
+    {
+    }
+    valarray(const T& val, size_t n)
+        : __data(n, val)
+    {
+    }
+    valarray(const T* p, size_t n)
+        : __data(p, p + n)
+    {
+    }
+    valarray(initializer_list<T> il)
+        : __data(il)
+    {
+    }
+
+    size_t size() const noexcept { return __data.size(); }
+    void resize(size_t n, T c = T())
+    {
+        __data.clear();
+        for (size_t i = 0; i < n; ++i) {
+            __data.push_back(c);
+        }
+    }
+    void swap(valarray& other) noexcept { __data.swap(other.__data); }
+
+    T& operator[](size_t i) { return __data[i]; }
+    const T& operator[](size_t i) const { return __data[i]; }
+    valarray operator[](slice s) const
+    {
+        valarray out(s.size());
+        for (size_t i = 0; i < s.size(); ++i) {
+            out[i] = __data[s.start() + i * s.stride()];
+        }
+        return out;
+    }
+
+    T sum() const
+    {
+        T acc {};
+        for (size_t i = 0; i < __data.size(); ++i) {
+            acc += __data[i];
+        }
+        return acc;
+    }
+    T min() const
+    {
+        T m = __data[0];
+        for (size_t i = 1; i < __data.size(); ++i) {
+            if (__data[i] < m) {
+                m = __data[i];
+            }
+        }
+        return m;
+    }
+    T max() const
+    {
+        T m = __data[0];
+        for (size_t i = 1; i < __data.size(); ++i) {
+            if (m < __data[i]) {
+                m = __data[i];
+            }
+        }
+        return m;
+    }
+    valarray apply(T func(T)) const
+    {
+        valarray out(size());
+        for (size_t i = 0; i < size(); ++i) {
+            out[i] = func(__data[i]);
+        }
+        return out;
+    }
+    valarray operator+(const valarray& rhs) const
+    {
+        valarray out(size());
+        for (size_t i = 0; i < size(); ++i) {
+            out[i] = __data[i] + rhs.__data[i];
+        }
+        return out;
+    }
+    valarray operator*(const valarray& rhs) const
+    {
+        valarray out(size());
+        for (size_t i = 0; i < size(); ++i) {
+            out[i] = __data[i] * rhs.__data[i];
+        }
+        return out;
+    }
+    valarray& operator+=(const T& v)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] += v;
+        }
+        return *this;
+    }
+
+    T* begin() noexcept { return __data.begin(); }
+    const T* begin() const noexcept { return __data.begin(); }
+    T* end() noexcept { return __data.end(); }
+    const T* end() const noexcept { return __data.end(); }
+};
+
+template <typename T>
+T* begin(valarray<T>& v) noexcept
+{
+    return v.begin();
+}
+template <typename T>
+const T* begin(const valarray<T>& v) noexcept
+{
+    return v.begin();
+}
+template <typename T>
+T* end(valarray<T>& v) noexcept
+{
+    return v.end();
+}
+template <typename T>
+const T* end(const valarray<T>& v) noexcept
+{
+    return v.end();
+}
+
+} // namespace std

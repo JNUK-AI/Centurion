@@ -295,6 +295,26 @@ add_executable(test_stage5_vocab tests/unit/test_stage5_vocab.cpp)
 target_compile_options(test_stage5_vocab PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
 add_test(NAME unit.stage5_vocab COMMAND test_stage5_vocab)
 
+add_executable(test_phase8_support_concepts_diag tests/unit/test_phase8_support_concepts_diag.cpp)
+target_compile_options(test_phase8_support_concepts_diag PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
+add_test(NAME unit.phase8_support_concepts_diag COMMAND test_phase8_support_concepts_diag)
+
+add_executable(test_phase8_memory_traits_ratio tests/unit/test_phase8_memory_traits_ratio.cpp)
+target_compile_options(test_phase8_memory_traits_ratio PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
+add_test(NAME unit.phase8_memory_traits_ratio COMMAND test_phase8_memory_traits_ratio)
+
+add_executable(test_phase8_charconv_format_strings tests/unit/test_phase8_charconv_format_strings.cpp)
+target_compile_options(test_phase8_charconv_format_strings PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
+add_test(NAME unit.phase8_charconv_format_strings COMMAND test_phase8_charconv_format_strings)
+
+add_executable(test_phase8_containers tests/unit/test_phase8_containers.cpp)
+target_compile_options(test_phase8_containers PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
+add_test(NAME unit.phase8_containers COMMAND test_phase8_containers)
+
+add_executable(test_phase8_ranges_generator_numerics tests/unit/test_phase8_ranges_generator_numerics.cpp)
+target_compile_options(test_phase8_ranges_generator_numerics PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib)
+add_test(NAME unit.phase8_ranges_generator_numerics COMMAND test_phase8_ranges_generator_numerics)
+
 add_executable(test_coverage_boost tests/unit/test_coverage_boost.cpp)
 target_link_libraries(test_coverage_boost PRIVATE compiler_driver)
 add_test(NAME unit.coverage_boost COMMAND test_coverage_boost)

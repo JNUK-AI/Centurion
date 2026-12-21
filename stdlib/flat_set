@@ -1,0 +1,135 @@
+/**
+ * @file flat_set
+ * @brief Sovereign C++23 flat associative set containers (<flat_set>).
+ */
+#pragma once
+
+#include "__detail/__from_range.hpp"
+#include <cstddef>
+#include <functional>
+#include <initializer_list>
+#include <utility>
+#include <vector>
+#include <version>
+
+// [ISO/IEC 14882:2024 §24.6.10] Class templates flat_set and flat_multiset.
+
+namespace std {
+
+template <typename Key, typename Compare = less<Key>, typename KeyContainer = vector<Key>>
+class flat_set {
+    KeyContainer __keys {};
+    Compare __comp {};
+
+    size_t __lower_bound_idx(const Key& k) const
+    {
+        size_t lo = 0;
+        size_t hi = __keys.size();
+        while (lo < hi) {
+            const size_t mid = lo + (hi - lo) / 2;
+            if (__comp(__keys[mid], k)) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        return lo;
+    }
+
+public:
+    using key_type = Key;
+    using value_type = Key;
+    using key_compare = Compare;
+    using container_type = KeyContainer;
+    using size_type = size_t;
+    using const_iterator = typename KeyContainer::const_iterator;
+    using iterator = const_iterator;
+
+    flat_set() = default;
+    flat_set(initializer_list<Key> il)
+    {
+        for (const auto& k : il) {
+            insert(k);
+        }
+    }
+    template <typename R>
+    flat_set(from_range_t, R&& rg)
+    {
+        insert_range(static_cast<R&&>(rg));
+    }
+
+    const_iterator begin() const noexcept { return __keys.begin(); }
+    const_iterator end() const noexcept { return __keys.end(); }
+    bool empty() const noexcept { return __keys.empty(); }
+    size_type size() const noexcept { return __keys.size(); }
+    void clear() noexcept { __keys.clear(); }
+
+    KeyContainer extract() noexcept
+    {
+        KeyContainer out = static_cast<KeyContainer&&>(__keys);
+        __keys.clear();
+        return out;
+    }
+    void replace(KeyContainer c) { __keys = static_cast<KeyContainer&&>(c); }
+
+    bool contains(const Key& k) const
+    {
+        const size_t idx = __lower_bound_idx(k);
+        return idx < __keys.size() && !__comp(k, __keys[idx]) && !__comp(__keys[idx], k);
+    }
+
+    bool insert(const Key& k)
+    {
+        const size_t idx = __lower_bound_idx(k);
+        if (idx < __keys.size() && !__comp(k, __keys[idx]) && !__comp(__keys[idx], k)) {
+            return false;
+        }
+        __keys.insert(__keys.begin() + idx, k);
+        return true;
+    }
+
+    template <typename R>
+    void insert_range(R&& rg)
+    {
+        for (auto&& e : rg) {
+            insert(static_cast<decltype(e)&&>(e));
+        }
+    }
+
+    size_type erase(const Key& k)
+    {
+        const size_t idx = __lower_bound_idx(k);
+        if (idx < __keys.size() && !__comp(k, __keys[idx]) && !__comp(__keys[idx], k)) {
+            __keys.erase(__keys.begin() + idx);
+            return 1;
+        }
+        return 0;
+    }
+};
+
+template <typename Key, typename Compare = less<Key>, typename KeyContainer = vector<Key>>
+class flat_multiset {
+    KeyContainer __keys {};
+    Compare __comp {};
+
+public:
+    using key_type = Key;
+    using value_type = Key;
+    using size_type = size_t;
+
+    bool empty() const noexcept { return __keys.empty(); }
+    size_type size() const noexcept { return __keys.size(); }
+    void clear() noexcept { __keys.clear(); }
+    void insert(const Key& k)
+    {
+        size_t idx = 0;
+        while (idx < __keys.size() && !__comp(k, __keys[idx])) {
+            ++idx;
+        }
+        __keys.insert(__keys.begin() + idx, k);
+    }
+    auto begin() const noexcept { return __keys.begin(); }
+    auto end() const noexcept { return __keys.end(); }
+};
+
+} // namespace std

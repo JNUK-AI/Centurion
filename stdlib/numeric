@@ -643,7 +643,7 @@ namespace ranges {
         /**
          * @brief CPO for ranges::iota (fills a range with sequentially increasing values).
          */
-        struct __iota_fn {
+        struct __num_iota_fn {
             template <typename R, typename T>
             constexpr void operator()(R&& r, T value) const
             {
@@ -658,7 +658,7 @@ namespace ranges {
     inline constexpr __detail::__partial_sum_fn partial_sum { };
     inline constexpr __detail::__reduce_fn reduce { };
     inline constexpr __detail::__transform_reduce_fn transform_reduce { };
-    inline constexpr __detail::__iota_fn iota { };
+    inline constexpr __detail::__num_iota_fn iota { };
 
 } // namespace ranges
 

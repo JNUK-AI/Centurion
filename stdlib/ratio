@@ -1,0 +1,145 @@
+/**
+ * @file ratio
+ * @brief Sovereign C++23 compile-time rational arithmetic library.
+ */
+#pragma once
+
+#include <cstdint>
+#include <type_traits>
+#include <version>
+
+// [ISO/IEC 14882:2024 §21.4] Compile-time rational arithmetic.
+
+namespace std {
+
+namespace __detail {
+
+    constexpr intmax_t __ratio_abs(intmax_t v) noexcept
+    {
+        return v < 0 ? -v : v;
+    }
+
+    constexpr intmax_t __ratio_sign(intmax_t v) noexcept
+    {
+        return v < 0 ? -1 : 1;
+    }
+
+    constexpr intmax_t __ratio_gcd(intmax_t a, intmax_t b) noexcept
+    {
+        a = __ratio_abs(a);
+        b = __ratio_abs(b);
+        while (b != 0) {
+            intmax_t t = a % b;
+            a = b;
+            b = t;
+        }
+        return a == 0 ? 1 : a;
+    }
+
+} // namespace __detail
+
+/**
+ * @brief Compile-time rational number Num / Denom in lowest terms.
+ * @tparam Num Numerator.
+ * @tparam Denom Denominator (must be non-zero).
+ */
+template <intmax_t Num, intmax_t Denom = 1>
+class ratio {
+    static_assert(Denom != 0, "std::ratio denominator cannot be zero");
+
+    static constexpr intmax_t __g = __detail::__ratio_gcd(Num, Denom);
+    static constexpr intmax_t __s = __detail::__ratio_sign(Denom);
+
+public:
+    static constexpr intmax_t num = (__s * Num) / __g; ///< Reduced signed numerator.
+    static constexpr intmax_t den = __detail::__ratio_abs(Denom) / __g; ///< Reduced positive denominator.
+    using type = ratio<num, den>; ///< Normalized ratio type.
+};
+
+template <class R1, class R2>
+struct __ratio_add_impl {
+private:
+    static constexpr intmax_t __g = __detail::__ratio_gcd(R1::den, R2::den);
+    static constexpr intmax_t __n = R1::num * (R2::den / __g) + R2::num * (R1::den / __g);
+    static constexpr intmax_t __d = (R1::den / __g) * R2::den;
+
+public:
+    using type = ratio<__n, __d>;
+};
+
+template <class R1, class R2>
+using ratio_add = typename __ratio_add_impl<R1, R2>::type;
+
+template <class R1, class R2>
+using ratio_subtract = ratio_add<R1, ratio<-R2::num, R2::den>>;
+
+template <class R1, class R2>
+struct __ratio_multiply_impl {
+private:
+    static constexpr intmax_t __g1 = __detail::__ratio_gcd(R1::num, R2::den);
+    static constexpr intmax_t __g2 = __detail::__ratio_gcd(R2::num, R1::den);
+
+public:
+    using type = ratio<(R1::num / __g1) * (R2::num / __g2), (R1::den / __g2) * (R2::den / __g1)>;
+};
+
+template <class R1, class R2>
+using ratio_multiply = typename __ratio_multiply_impl<R1, R2>::type;
+
+template <class R1, class R2>
+using ratio_divide = ratio_multiply<R1, ratio<R2::den, R2::num>>;
+
+template <class R1, class R2>
+struct ratio_equal : bool_constant<(R1::num == R2::num && R1::den == R2::den)> { };
+
+template <class R1, class R2>
+inline constexpr bool ratio_equal_v = ratio_equal<R1, R2>::value;
+
+template <class R1, class R2>
+struct ratio_not_equal : bool_constant<!ratio_equal_v<R1, R2>> { };
+
+template <class R1, class R2>
+inline constexpr bool ratio_not_equal_v = ratio_not_equal<R1, R2>::value;
+
+template <class R1, class R2>
+struct ratio_less : bool_constant<(static_cast<__int128>(R1::num) * static_cast<__int128>(R2::den) < static_cast<__int128>(R2::num) * static_cast<__int128>(R1::den))> { };
+
+template <class R1, class R2>
+inline constexpr bool ratio_less_v = ratio_less<R1, R2>::value;
+
+template <class R1, class R2>
+struct ratio_less_equal : bool_constant<!ratio_less_v<R2, R1>> { };
+
+template <class R1, class R2>
+inline constexpr bool ratio_less_equal_v = ratio_less_equal<R1, R2>::value;
+
+template <class R1, class R2>
+struct ratio_greater : bool_constant<ratio_less_v<R2, R1>> { };
+
+template <class R1, class R2>
+inline constexpr bool ratio_greater_v = ratio_greater<R1, R2>::value;
+
+template <class R1, class R2>
+struct ratio_greater_equal : bool_constant<!ratio_less_v<R1, R2>> { };
+
+template <class R1, class R2>
+inline constexpr bool ratio_greater_equal_v = ratio_greater_equal<R1, R2>::value;
+
+using atto = ratio<1, 1000000000000000000LL>;
+using femto = ratio<1, 1000000000000000LL>;
+using pico = ratio<1, 1000000000000LL>;
+using nano = ratio<1, 1000000000LL>;
+using micro = ratio<1, 1000000LL>;
+using milli = ratio<1, 1000LL>;
+using centi = ratio<1, 100LL>;
+using deci = ratio<1, 10LL>;
+using deca = ratio<10LL, 1>;
+using hecto = ratio<100LL, 1>;
+using kilo = ratio<1000LL, 1>;
+using mega = ratio<1000000LL, 1>;
+using giga = ratio<1000000000LL, 1>;
+using tera = ratio<1000000000000LL, 1>;
+using peta = ratio<1000000000000000LL, 1>;
+using exa = ratio<1000000000000000000LL, 1>;
+
+} // namespace std

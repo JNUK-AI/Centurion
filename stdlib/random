@@ -1,0 +1,188 @@
+/**
+ * @file random
+ * @brief Sovereign C++23 pseudo-random number engines and distributions (<random>).
+ */
+#pragma once
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <version>
+
+// [ISO/IEC 14882:2024 §28.5] Random number generation.
+
+namespace std {
+
+template <typename UIntType, UIntType a, UIntType c, UIntType m>
+class linear_congruential_engine {
+    UIntType __state;
+
+public:
+    using result_type = UIntType;
+    static constexpr result_type multiplier = a;
+    static constexpr result_type increment = c;
+    static constexpr result_type modulus = m;
+    static constexpr result_type default_seed = 1u;
+
+    static constexpr result_type min() noexcept { return c == 0u ? 1u : 0u; }
+    static constexpr result_type max() noexcept { return m - 1u; }
+
+    explicit linear_congruential_engine(result_type s = default_seed) noexcept
+        : __state(s % m == 0u && c == 0u ? 1u : s % m)
+    {
+    }
+    void seed(result_type s = default_seed) noexcept { __state = (s % m == 0u && c == 0u) ? 1u : (s % m); }
+    result_type operator()() noexcept
+    {
+        __state = static_cast<result_type>((static_cast<unsigned __int128>(a) * __state + c) % m);
+        return __state;
+    }
+    void discard(unsigned long long z) noexcept
+    {
+        for (unsigned long long i = 0; i < z; ++i) {
+            (void)(*this)();
+        }
+    }
+};
+
+using minstd_rand0 = linear_congruential_engine<uint32_t, 16807, 0, 2147483647>;
+using minstd_rand = linear_congruential_engine<uint32_t, 48271, 0, 2147483647>;
+
+template <typename UIntType, size_t w, size_t n, size_t m, size_t r, UIntType a, size_t u, UIntType d, size_t s, UIntType b, size_t t, UIntType c, size_t l, UIntType f>
+class mersenne_twister_engine {
+    UIntType __mt[n] {};
+    size_t __idx = n;
+
+    void __twist() noexcept
+    {
+        constexpr UIntType lower_mask = (UIntType(1) << r) - 1;
+        constexpr UIntType upper_mask = ~lower_mask;
+        for (size_t i = 0; i < n; ++i) {
+            UIntType x = (__mt[i] & upper_mask) + (__mt[(i + 1) % n] & lower_mask);
+            UIntType xA = x >> 1;
+            if ((x & 1u) != 0u) {
+                xA ^= a;
+            }
+            __mt[i] = __mt[(i + m) % n] ^ xA;
+        }
+        __idx = 0;
+    }
+
+public:
+    using result_type = UIntType;
+    static constexpr result_type default_seed = 5489u;
+
+    static constexpr result_type min() noexcept { return 0; }
+    static constexpr result_type max() noexcept { return (w >= 64) ? ~UIntType(0) : ((UIntType(1) << w) - 1); }
+
+    explicit mersenne_twister_engine(result_type sd = default_seed) noexcept { seed(sd); }
+    void seed(result_type sd = default_seed) noexcept
+    {
+        __mt[0] = sd;
+        for (size_t i = 1; i < n; ++i) {
+            __mt[i] = static_cast<UIntType>(f * (__mt[i - 1] ^ (__mt[i - 1] >> (w - 2))) + i);
+        }
+        __idx = n;
+    }
+    result_type operator()() noexcept
+    {
+        if (__idx >= n) {
+            __twist();
+        }
+        UIntType y = __mt[__idx++];
+        y ^= ((y >> u) & d);
+        y ^= ((y << s) & b);
+        y ^= ((y << t) & c);
+        y ^= (y >> l);
+        return y;
+    }
+};
+
+using mt19937 = mersenne_twister_engine<uint32_t, 32, 624, 397, 31, 0x9908b0dfUL, 11, 0xffffffffUL, 7, 0x9d2c5680UL, 15, 0xefc60000UL, 18, 1812433253UL>;
+using mt19937_64 = mersenne_twister_engine<uint64_t, 64, 312, 156, 31, 0xb5026f5aa96619e9ULL, 29, 0x5555555555555555ULL, 17, 0x71d67fffeda60000ULL, 37, 0xfff7eee000000000ULL, 43, 6364136223846793005ULL>;
+
+class random_device {
+    uint64_t __state = 0x9e3779b97f4a7c15ULL;
+
+public:
+    using result_type = unsigned int;
+    static constexpr result_type min() noexcept { return 0u; }
+    static constexpr result_type max() noexcept { return numeric_limits<result_type>::max(); }
+    random_device() noexcept = default;
+    result_type operator()() noexcept
+    {
+        __state ^= __state << 13;
+        __state ^= __state >> 7;
+        __state ^= __state << 17;
+        return static_cast<result_type>(__state);
+    }
+    double entropy() const noexcept { return 0.0; }
+};
+
+template <typename IntType = int>
+class uniform_int_distribution {
+    IntType __a;
+    IntType __b;
+
+public:
+    using result_type = IntType;
+    explicit uniform_int_distribution(IntType a = 0, IntType b = numeric_limits<IntType>::max()) noexcept
+        : __a(a)
+        , __b(b)
+    {
+    }
+    IntType a() const noexcept { return __a; }
+    IntType b() const noexcept { return __b; }
+    template <typename URBG>
+    IntType operator()(URBG& g) const noexcept
+    {
+        const uint64_t span = static_cast<uint64_t>(__b) - static_cast<uint64_t>(__a) + 1ULL;
+        if (span == 0ULL) {
+            return static_cast<IntType>(g());
+        }
+        return static_cast<IntType>(__a + static_cast<IntType>(static_cast<uint64_t>(g()) % span));
+    }
+};
+
+template <typename RealType = double>
+class uniform_real_distribution {
+    RealType __a;
+    RealType __b;
+
+public:
+    using result_type = RealType;
+    explicit uniform_real_distribution(RealType a = 0.0, RealType b = 1.0) noexcept
+        : __a(a)
+        , __b(b)
+    {
+    }
+    RealType a() const noexcept { return __a; }
+    RealType b() const noexcept { return __b; }
+    template <typename URBG>
+    RealType operator()(URBG& g) const noexcept
+    {
+        const double u = static_cast<double>(g() - URBG::min()) / (static_cast<double>(URBG::max() - URBG::min()) + 1.0);
+        return __a + static_cast<RealType>(u) * (__b - __a);
+    }
+};
+
+class bernoulli_distribution {
+    double __p;
+
+public:
+    using result_type = bool;
+    explicit bernoulli_distribution(double p = 0.5) noexcept
+        : __p(p)
+    {
+    }
+    double p() const noexcept { return __p; }
+    template <typename URBG>
+    bool operator()(URBG& g) const noexcept
+    {
+        uniform_real_distribution<double> u(0.0, 1.0);
+        return u(g) < __p;
+    }
+};
+
+} // namespace std

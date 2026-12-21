@@ -55,7 +55,11 @@ concept common_reference_with
  * @tparam U Second type.
  */
 template <typename T, typename U>
-concept common_with = same_as<common_type_t<T, U>, common_type_t<U, T>>;
+concept common_with
+    = same_as<common_type_t<T, U>, common_type_t<U, T>> && requires {
+          static_cast<common_type_t<T, U>>(declval<T>());
+          static_cast<common_type_t<T, U>>(declval<U>());
+      } && common_reference_with<add_lvalue_reference_t<const T>, add_lvalue_reference_t<const U>> && common_reference_with<add_lvalue_reference_t<common_type_t<T, U>>, common_reference_t<add_lvalue_reference_t<const T>, add_lvalue_reference_t<const U>>>;
 
 /**
  * @brief Require T to be a fundamental integral type.
@@ -92,8 +96,8 @@ concept floating_point = is_floating_point_v<T>;
  */
 template <typename T, typename U>
 concept assignable_from
-    = is_lvalue_reference_v<T> && requires(T t, U&& u) {
-          { t = static_cast<U&&>(u) } -> same_as<T&>;
+    = is_lvalue_reference_v<T> && common_reference_with<const remove_reference_t<T>&, const remove_reference_t<U>&> && requires(T t, U&& u) {
+          { t = static_cast<U&&>(u) } -> same_as<T>;
       };
 
 /**
@@ -103,9 +107,11 @@ concept assignable_from
  */
 template <typename T, typename U>
 concept swappable_with
-    = requires(T& t, U& u) {
-          swap(t, u);
-          swap(u, t);
+    = common_reference_with<T, U> && requires(T&& t, U&& u) {
+          swap(static_cast<T&&>(t), static_cast<T&&>(t));
+          swap(static_cast<U&&>(u), static_cast<U&&>(u));
+          swap(static_cast<T&&>(t), static_cast<U&&>(u));
+          swap(static_cast<U&&>(u), static_cast<T&&>(t));
       };
 
 /**
@@ -113,7 +119,9 @@ concept swappable_with
  * @tparam T Candidate type.
  */
 template <typename T>
-concept swappable = swappable_with<T, T>;
+concept swappable = requires(T& a, T& b) {
+    swap(a, b);
+};
 
 /**
  * @brief Require type T to be nothrow-destructible.
@@ -134,8 +142,13 @@ concept constructible_from = destructible<T> && is_constructible_v<T, Args...>;
  * @brief Require type T to be default-constructible.
  * @tparam T Candidate type.
  */
+#if !defined(__CENTURION__)
+template <typename T>
+concept default_initializable = constructible_from<T> && requires { T { }; } && requires { ::new T; };
+#else
 template <typename T>
 concept default_initializable = constructible_from<T> && requires { T { }; };
+#endif
 
 /**
  * @brief Require type T to be move-constructible.
@@ -184,7 +197,7 @@ concept equality_comparable
  */
 template <typename T, typename U>
 concept equality_comparable_with
-    = requires(const remove_reference_t<T>& t, const remove_reference_t<U>& u) {
+    = equality_comparable<T> && equality_comparable<U> && common_reference_with<const remove_reference_t<T>&, const remove_reference_t<U>&> && equality_comparable<common_reference_t<const remove_reference_t<T>&, const remove_reference_t<U>&>> && requires(const remove_reference_t<T>& t, const remove_reference_t<U>& u) {
           { t == u } -> boolean_testable;
           { t != u } -> boolean_testable;
           { u == t } -> boolean_testable;
@@ -211,7 +224,7 @@ concept totally_ordered
  */
 template <typename T, typename U>
 concept totally_ordered_with
-    = equality_comparable_with<T, U> && requires(const remove_reference_t<T>& t, const remove_reference_t<U>& u) {
+    = totally_ordered<T> && totally_ordered<U> && equality_comparable_with<T, U> && totally_ordered<common_reference_t<const remove_reference_t<T>&, const remove_reference_t<U>&>> && requires(const remove_reference_t<T>& t, const remove_reference_t<U>& u) {
           { t < u } -> boolean_testable;
           { t > u } -> boolean_testable;
           { t <= u } -> boolean_testable;
@@ -222,6 +235,7 @@ concept totally_ordered_with
           { u >= t } -> boolean_testable;
       };
 
+#if defined(__CENTURION__)
 /**
  * @brief Require T to be three-way comparable with itself.
  * @tparam T Candidate type.
@@ -236,6 +250,7 @@ concept three_way_comparable = totally_ordered<T> && requires(const remove_refer
  */
 template <typename T, typename U>
 concept three_way_comparable_with = totally_ordered_with<T, U>;
+#endif
 
 /**
  * @brief Require T to be movable.
