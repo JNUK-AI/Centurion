@@ -663,6 +663,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
         target.noRtti = true;
     }
     target.isPic = options.isPic || (options.outputKind == ELFOutputKind::SharedLibrary);
+    target.functionSections = options.functionSections;
 
     const std::filesystem::path victoriosRoot = resolveVictoriosRoot(options);
 
@@ -684,14 +685,14 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
     for (const std::string& dir : options.systemIncludeDirs) {
         preprocessor.addSystemIncludeDir(dir);
     }
-    if (!target.isFreestanding && !options.noStdLibInc) {
+    if (!options.noStdLibInc) {
         if (!options.stdlibDir.empty() || target.triple == "x86_64-unknown-victorios") {
             const std::filesystem::path stdlibPath = resolveStdlibDir(options);
             if (!stdlibPath.empty() && !hasIncludeDir(options, stdlibPath)) {
                 preprocessor.addSystemIncludeDir(stdlibPath.string());
             }
         }
-        if (!victoriosRoot.empty()) {
+        if (!target.isFreestanding && !victoriosRoot.empty()) {
             const std::filesystem::path libcInc = victoriosRoot / "libc" / "include";
             std::error_code ec;
             if (std::filesystem::is_directory(libcInc, ec)) {

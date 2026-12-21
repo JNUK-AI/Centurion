@@ -520,7 +520,7 @@ void ScopeGraph::collectUnqualifiedFunctions(
     for (auto bit = blockUsings.rbegin(); bit != blockUsings.rend(); ++bit) {
         const size_t blockStart = outDecls.size();
         for (const UsingDecl* ud : *bit) {
-            if (ud == nullptr) {
+            if (ud == nullptr || ud->isTypeAlias) {
                 continue;
             }
             if (!ud->isDirective && !ud->isEnum && !ud->isNamespaceAlias && ud->name == name) {
@@ -823,7 +823,7 @@ bool ScopeGraph::resolveTypeName(
     // Unqualified lookup: check block using declarations/directives first.
     for (auto bit = blockUsings.rbegin(); bit != blockUsings.rend(); ++bit) {
         for (const UsingDecl* ud : *bit) {
-            if (ud == nullptr) {
+            if (ud == nullptr || ud->isTypeAlias) {
                 continue;
             }
             if (!ud->isDirective && !ud->isEnum && !ud->isNamespaceAlias && ud->name == leaf) {
@@ -923,7 +923,7 @@ bool ScopeGraph::resolveValueOrConstantName(
     // Check block-level using declarations, using-enums, and using-directives.
     for (auto bit = blockUsings.rbegin(); bit != blockUsings.rend(); ++bit) {
         for (const UsingDecl* ud : *bit) {
-            if (ud == nullptr) {
+            if (ud == nullptr || ud->isTypeAlias) {
                 continue;
             }
             if (ud->isEnum) {

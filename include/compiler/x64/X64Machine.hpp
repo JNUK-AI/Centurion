@@ -92,6 +92,7 @@ struct X64Global {
     std::vector<X64DataReloc> relocations; ///< 64-bit relocations for vtables and RTTI.
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
+    bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
 };
 
 /**
@@ -211,6 +212,7 @@ struct X64Operand {
 /**
  * @brief Supported x86-64 machine instruction mnemonics.
  * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-SDM-2.2-02
  */
 enum class X64Mnemonic {
     Label, ///< Local basic block label marker.
@@ -310,6 +312,42 @@ enum class X64Mnemonic {
     Cvttsd2si, ///< Convert scalar double-precision float to integer with truncation.
     Cvtss2sd, ///< Convert scalar single-precision float to double-precision.
     Cvtsd2ss, ///< Convert scalar double-precision float to single-precision.
+    Pushfq, ///< Push 64-bit RFLAGS register onto the stack.
+    Int3, ///< Trigger software breakpoint exception (vector 3).
+    Invlpg, ///< Invalidate TLB entry for operand memory address.
+    Xgetbv, ///< Read extended control register ECX into EDX:EAX.
+    Xsetbv, ///< Write EDX:EAX into extended control register ECX.
+    Cld, ///< Clear direction flag for forward string operations.
+    RepMovsq, ///< Copy RCX quadwords from RSI to RDI.
+    RepMovsb, ///< Copy RCX bytes from RSI to RDI.
+    RepStosq, ///< Store RAX to RCX quadwords at RDI.
+    RepStosb, ///< Store AL to RCX bytes at RDI.
+    MovFromFs0, ///< Load 64-bit value from FS base offset zero into RAX.
+    Fninit, ///< Initialize x87 FPU state without checking pending exceptions.
+    Fnclex, ///< Clear x87 floating-point exception status flags.
+    Ldmxcsr, ///< Load 32-bit MXCSR control and status register from memory.
+    Stmxcsr, ///< Store 32-bit MXCSR control and status register to memory.
+    Fxsave, ///< Save x87, MMX, and SSE state to 512-byte memory area.
+    Fxrstor, ///< Restore x87, MMX, and SSE state from 512-byte memory area.
+    FnstswMem, ///< Store x87 status word to 16-bit memory operand.
+    Fnstcw, ///< Store x87 control word to 16-bit memory operand.
+    Fldcw, ///< Load x87 control word from 16-bit memory operand.
+    Fnstenv, ///< Store x87 operating environment to 28-byte memory operand.
+    Fldenv, ///< Load x87 operating environment from 28-byte memory operand.
+    Sqrtsd, ///< Compute square root of scalar double-precision float in XMM0.
+    Sqrtss, ///< Compute square root of scalar single-precision float in XMM0.
+    Fld64, ///< Push 64-bit IEEE double from memory onto x87 stack.
+    Fstp64, ///< Store ST(0) as 64-bit IEEE double to memory and pop.
+    Fsqrt, ///< Replace ST(0) with its square root on x87 stack.
+    Fpatan, ///< Compute atan2(ST(1), ST(0)) and pop x87 stack.
+    F2xm1, ///< Compute 2^ST(0) minus 1 on x87 stack.
+    Fyl2x, ///< Compute ST(1) times log2(ST(0)) and pop x87 stack.
+    Fyl2xp1, ///< Compute ST(1) times log2(ST(0) + 1) and pop x87 stack.
+    Frndint, ///< Round ST(0) to integer according to x87 control word.
+    FpremLoop, ///< Loop partial remainder fprem until C2 status bit clears.
+    Fprem1Loop, ///< Loop IEEE partial remainder fprem1 until C2 status bit clears.
+    FstpSt1, ///< Copy ST(0) to ST(1) and pop x87 stack.
+    Fistpll, ///< Store ST(0) as signed 64-bit integer to memory and pop.
     Ret ///< Near return from procedure.
 };
 
@@ -377,6 +415,7 @@ struct X64Function {
     bool usesRedZone { false }; ///< True if any instruction accesses negative RSP offsets.
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
+    bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
     std::vector<X64Instruction> instructions; ///< Ordered machine instructions.
     std::vector<X64CallSite> callSites; ///< Exception call-site descriptors for LSDA emission.
 };
@@ -384,11 +423,14 @@ struct X64Function {
 /**
  * @brief Complete x86-64 Machine IR module.
  * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-ELF-4.3-01
  */
 struct X64Module {
     std::vector<X64Function> functions; ///< Lowered functions in module order.
     CodeModel relocationModel { CodeModel::Small }; ///< Target code model.
     std::vector<X64Global> globals; ///< Global variables and read-only literals.
+    std::vector<std::string> weakUndefSymbols; ///< Undefined external symbols declared with weak linkage.
+    bool functionSections { false }; ///< Emit each defined function in its own .text section.
 };
 
 /**

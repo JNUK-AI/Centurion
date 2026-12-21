@@ -369,9 +369,21 @@ ImplicitConversionSequence Sema::buildICS(
     }
 
     // [ISO/IEC 14882:2024 §7.3.2] Array-to-pointer decay.
-    if (argType.isArray() && paramType.isPointer() && !paramType.isArray()) {
+    const bool argIsArray = argType.isArray()
+        || (!argType.isPointer() && tu_ != nullptr && tu_->typeSystem != nullptr && argType.canonicalType.isValid()
+            && tu_->typeSystem->kindOf(argType.canonicalType) == TypeNodeKind::Array);
+    const bool paramIsArray = paramType.isArray()
+        || (!paramType.isPointer() && tu_ != nullptr && tu_->typeSystem != nullptr && paramType.canonicalType.isValid()
+            && tu_->typeSystem->kindOf(paramType.canonicalType) == TypeNodeKind::Array);
+    if (argIsArray && paramType.isPointer() && !paramIsArray) {
         Type decayed = argType;
         decayed.arrayLength = 0;
+        if (decayed.pointerDepth == 0) {
+            decayed.isPointeeConst = decayed.isPointeeConst || decayed.isConst;
+            decayed.isPointeeVolatile = decayed.isPointeeVolatile || decayed.isVolatile;
+            decayed.isConst = false;
+            decayed.isVolatile = false;
+        }
         ++decayed.pointerDepth;
         if ((decayed.base == paramType.base && decayed.structName == paramType.structName
                 && decayed.pointerDepth == paramType.pointerDepth)
@@ -416,8 +428,30 @@ ImplicitConversionSequence Sema::buildICS(
             }
             return ics;
         }
+        // [ISO/IEC 14882:2024 §7.3.12] Allow decayed function pointer (void*) to convert to typed function pointer.
+        if (paramType.base == BaseTypeKind::Function && paramType.pointerDepth >= 1
+            && argType.base == BaseTypeKind::Void && argType.pointerDepth == 1) {
+            ics.rank = ConversionRank::StandardConversion;
+            ics.primaryKind = ConversionKind::PointerConversion;
+            return ics;
+        }
+        // [ISO/IEC 14882:2024 §7.3.12] Any object pointer (including T**) converts to void*.
+        if (paramType.base == BaseTypeKind::Void && paramType.pointerDepth == 1
+            && (argType.base != BaseTypeKind::Void || argType.pointerDepth > 1)) {
+            if (argType.pointerDepth == 1 && argType.isPointeeConst && !paramType.isPointeeConst) {
+                return ics;
+            }
+            ics.rank = ConversionRank::StandardConversion;
+            ics.primaryKind = ConversionKind::PointerConversion;
+            ics.addsConst = (argType.pointerDepth == 1 && !argType.isPointeeConst && paramType.isPointeeConst);
+            return ics;
+        }
         if (argType.pointerDepth == paramType.pointerDepth) {
             if (argType.base == paramType.base && argType.structName == paramType.structName) {
+                if (paramIsRValueRef && !argIsRValue) {
+                    // [ISO/IEC 14882:2024 §9.4.4] Rvalue reference cannot bind an lvalue pointer.
+                    return ics;
+                }
                 if (argType.pointerDepth >= 2 && tu_ != nullptr && tu_->typeSystem != nullptr
                     && argType.canonicalType.isValid() && paramType.canonicalType.isValid()
                     && tu_->typeSystem->isPointer(argType.canonicalType)
@@ -431,6 +465,10 @@ ImplicitConversionSequence Sema::buildICS(
                     ics.rank = ConversionRank::ExactMatch;
                     ics.addsConst = (srcQt != dstQt) || (!argType.isPointeeConst && paramType.isPointeeConst);
                     ics.primaryKind = ics.addsConst ? ConversionKind::Qualification : ConversionKind::Identity;
+                    if (paramType.isReference) {
+                        ics.bindsLvalueToLvalueRef = paramIsLValueRef && !paramType.isPointeeConst && !paramType.isConst;
+                        ics.bindsRvalueToRvalueRef = paramIsRValueRef && argIsRValue;
+                    }
                     return ics;
                 }
                 if (argType.isPointeeConst && !paramType.isPointeeConst) {
@@ -443,6 +481,10 @@ ImplicitConversionSequence Sema::buildICS(
                 ics.addsConst = (!argType.isPointeeConst && paramType.isPointeeConst);
                 ics.addsVolatile = (!argType.isPointeeVolatile && paramType.isPointeeVolatile);
                 ics.primaryKind = (ics.addsConst || ics.addsVolatile) ? ConversionKind::Qualification : ConversionKind::Identity;
+                if (paramType.isReference) {
+                    ics.bindsLvalueToLvalueRef = paramIsLValueRef && !paramType.isPointeeConst && !paramType.isConst;
+                    ics.bindsRvalueToRvalueRef = paramIsRValueRef && argIsRValue;
+                }
                 return ics;
             }
             if (paramType.base == BaseTypeKind::Void && paramType.pointerDepth == 1) {
@@ -653,6 +695,25 @@ try_udc:
                 ics.primaryKind = ConversionKind::UserDefinedCtor;
                 ics.secondKind = bestInner.primaryKind;
                 ics.userConvDecl = bestCtor;
+                ics.isUserConvCtor = true;
+                return ics;
+            }
+        }
+        // Probe templated converting constructors (e.g. Span<T>(T (&arr)[N])).
+        if (argExpr != nullptr) {
+            const size_t savedDiags = diagnostics_.snapshot();
+            std::string tmplKey = ctorKey;
+            std::vector<FunctionDecl*> tmplDecls;
+            bool tmplAmbig = false;
+            const bool foundTmpl = resolveFunctionTemplateCall(
+                tmplKey, { }, { const_cast<Expr*>(argExpr) }, tmplDecls, tmplAmbig, argExpr->location, true);
+            diagnostics_.restore(savedDiags);
+            if (foundTmpl && !tmplAmbig && tmplDecls.size() == 1 && tmplDecls[0] != nullptr
+                && (allowExplicit || !isExplicitConstructorOrOp(tmplDecls[0]))) {
+                ics.rank = ConversionRank::UserDefined;
+                ics.primaryKind = ConversionKind::UserDefinedCtor;
+                ics.secondKind = ConversionKind::Identity;
+                ics.userConvDecl = tmplDecls[0];
                 ics.isUserConvCtor = true;
                 return ics;
             }
@@ -977,7 +1038,13 @@ bool Sema::applyDefaultArgsAndConversions(CallExpr* call, const OverloadCandidat
             ctorCall->args.push_back(call->args[i]);
             for (size_t k = 1; k < ics.userConvDecl->params.size(); ++k) {
                 Expr* defCopy = cloneDefaultArgExpr(ics.userConvDecl->params[k].defaultValue);
-                if (defCopy == nullptr || !analyzeExpr(defCopy)) {
+                const auto savedDefNs = activeNamespaces_;
+                if (!ics.userConvDecl->scopeNamespaces.empty()) {
+                    activeNamespaces_ = ics.userConvDecl->scopeNamespaces;
+                }
+                const bool defOk = defCopy != nullptr && analyzeExpr(defCopy);
+                activeNamespaces_ = savedDefNs;
+                if (!defOk) {
                     return false;
                 }
                 ctorCall->args.push_back(defCopy);
@@ -1016,7 +1083,13 @@ bool Sema::applyDefaultArgsAndConversions(CallExpr* call, const OverloadCandidat
             break;
         }
         Expr* clonedDef = cloneDefaultArgExpr(decl->params[pIdx].defaultValue);
-        if (clonedDef == nullptr || !analyzeExpr(clonedDef)) {
+        const auto savedDefNs = activeNamespaces_;
+        if (!decl->scopeNamespaces.empty()) {
+            activeNamespaces_ = decl->scopeNamespaces;
+        }
+        const bool defOk = clonedDef != nullptr && analyzeExpr(clonedDef);
+        activeNamespaces_ = savedDefNs;
+        if (!defOk) {
             return false;
         }
         call->args.push_back(clonedDef);
@@ -1152,7 +1225,13 @@ int Sema::resolveBinaryComparison(BinaryExpr* binary)
             ctorCall->args.push_back(operand);
             for (size_t k = 1; k < ics.userConvDecl->params.size(); ++k) {
                 Expr* defCopy = cloneDefaultArgExpr(ics.userConvDecl->params[k].defaultValue);
-                if (defCopy == nullptr || !analyzeExpr(defCopy)) {
+                const auto savedDefNs = activeNamespaces_;
+                if (!ics.userConvDecl->scopeNamespaces.empty()) {
+                    activeNamespaces_ = ics.userConvDecl->scopeNamespaces;
+                }
+                const bool defOk = defCopy != nullptr && analyzeExpr(defCopy);
+                activeNamespaces_ = savedDefNs;
+                if (!defOk) {
                     return false;
                 }
                 ctorCall->args.push_back(defCopy);

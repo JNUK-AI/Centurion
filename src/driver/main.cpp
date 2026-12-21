@@ -50,8 +50,15 @@ int main(int argc, char** argv)
             options.optLevel = compiler::OptLevel::O0;
         } else if (arg == "-O1") {
             options.optLevel = compiler::OptLevel::O1;
-        } else if (arg == "-O2") {
+        } else if (arg == "-O2" || arg == "-O3" || arg == "-Os" || arg == "-Oz") {
             options.optLevel = compiler::OptLevel::O2;
+        } else if (arg == "-ffunction-sections") {
+            options.functionSections = true;
+        } else if (arg == "-mno-mmx" || arg == "-mno-sse" || arg == "-mno-sse2"
+            || arg == "-mno-stack-arg-probe" || arg == "-fshort-wchar"
+            || arg == "-fdata-sections"
+            || arg.starts_with("-W")) {
+            // Accepted Clang/GCC compatibility flags for VictoriOS builds.
         } else if (arg == "--emit-bmi" || arg == "--precompile") {
             options.emitBmi = true;
         } else if (arg.starts_with("--target=")) {

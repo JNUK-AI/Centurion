@@ -77,6 +77,7 @@ struct TargetInfo {
     bool noExceptions; ///< True when C++ exceptions are disabled.
     bool noRtti; ///< True when RTTI generation is disabled.
     bool isPic { false }; ///< True when position-independent code generation is active.
+    bool functionSections { false }; ///< True when -ffunction-sections emits per-function .text sections.
     DataLayout layout; ///< LP64 type and stack layout constraints.
 
     /**

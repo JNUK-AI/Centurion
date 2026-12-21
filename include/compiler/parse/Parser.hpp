@@ -217,18 +217,25 @@ private:
     /**
      * @brief Parse a C++23 alignas(expr_or_type) alignment specifier.
      * @param outAlign Output alignment value in bytes.
+     * @param outAlignExpr Optional output pointer for a deferred constant expression.
      * @return True when alignas was absent or parsed cleanly.
      * @satisfies REQ-CPP23-7-01
      */
-    bool parseAlignas(uint64_t& outAlign);
+    bool parseAlignas(uint64_t& outAlign, Expr** outAlignExpr = nullptr);
 
     /**
-     * @brief Parse optional [[...]] or GNU attribute sequences.
-     * @param outPacked Set to true if packed attribute is present.
-     * @param outNoUniqueAddress Optional flag set when no_unique_address appears.
+     * @brief Consume optional C++23 and GNU attribute sequences.
+     * @param outPacked Set true when a packed attribute appears.
+     * @param outNoUniqueAddress Optional flag set true for no_unique_address.
+     * @param outWeak Optional flag set true for weak symbol linkage.
+     * @param outNoReturn Optional flag set true for noreturn attribute.
      * @satisfies REQ-CPP23-7-01
      */
-    void parseAttributes(bool& outPacked, bool* outNoUniqueAddress = nullptr);
+    void parseAttributes(
+        bool& outPacked,
+        bool* outNoUniqueAddress = nullptr,
+        bool* outWeak = nullptr,
+        bool* outNoReturn = nullptr);
 
     /**
      * @brief Parse a base decl-specifier-seq and trailing/reference qualifiers into outType.
@@ -614,14 +621,17 @@ private:
     Token pendingGreaterToken_ { }; ///< Synthetic Greater token for split ShiftRight.
     std::vector<std::string> namespaceStack_; ///< Active enclosing namespaces.
     std::vector<std::string> knownTypeNames_; ///< Declared struct, enum, alias, and template names.
+    std::vector<std::string> knownFuncTemplateNames_; ///< Declared function template names for expression template-ids.
     std::vector<std::string> knownConceptNames_; ///< Declared concept names for shorthand constraints.
     std::vector<TemplateDecl*> pendingTemplates_; ///< Member templates queued inside struct definitions.
     std::vector<StructDecl*> pendingStructs_; ///< Nested structs queued inside struct definitions.
+    std::vector<FunctionDecl*> pendingFunctions_; ///< Block-local extern function prototypes queued for TU.
     bool insideTemplateHeader_ { false }; ///< True while parsing template parameter or pattern.
     bool parsingTemplateArgExpr_ { false }; ///< True while parsing unparenthesized non-type template argument expressions.
     bool silentProbe_ { false }; ///< True during speculative lookahead parsing.
     bool parsingExport_ { false }; ///< True when parsing inside a C++23 module export declaration.
     bool insideAnonNamespace_ { false }; ///< True while inside an anonymous namespace block.
+    LinkageKind currentFunctionLinkage_ { LinkageKind::CPlusPlus }; ///< Active function language linkage for ISO §9.11/4 block-scope externs.
     uint32_t anonRecordCounter_ { 0 }; ///< Monotonic counter for unnamed struct and union names.
     uint64_t localClassCounter_ { 0 }; ///< Monotonic counter for unique local class scopes.
     std::vector<std::unordered_map<std::string, std::string>> localTypeScopes_; ///< Block-scoped local type aliases.

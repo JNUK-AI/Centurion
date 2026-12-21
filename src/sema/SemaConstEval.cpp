@@ -106,6 +106,9 @@ namespace {
         if (ty.arrayLength > 0) {
             Type elemTy = ty;
             elemTy.arrayLength = 0;
+            elemTy.arrayLengthParam.clear();
+            elemTy.arrayLengthExpr = nullptr;
+            elemTy.canonicalType = QualType { };
             std::vector<APValue> elems;
             elems.reserve(ty.arrayLength);
             for (uint64_t i = 0; i < ty.arrayLength; ++i) {
@@ -274,6 +277,17 @@ public:
                 if (!evalExpr(initializer, frame, arr)) {
                     return false;
                 }
+            } else {
+                Type elemTy = varType;
+                elemTy.arrayLength = 0;
+                elemTy.arrayLengthParam.clear();
+                elemTy.arrayLengthExpr = nullptr;
+                elemTy.canonicalType = QualType { };
+                for (size_t i = initValues.size(); i < arr.elements.size(); ++i) {
+                    if (!applyDefaultMemberInits(elemTy, arr.elements[i], frame)) {
+                        return false;
+                    }
+                }
             }
             outValue = std::move(arr);
             return destroyScope(frame.scopeStack.back(), frame) && verifyNoLeaks(outValue);
@@ -319,6 +333,9 @@ public:
                 } else if (sd != nullptr && (sd->defaultCtorDeleted || sd->hasUserDeclaredCtor)) {
                     return false;
                 } else {
+                    if (!applyDefaultMemberInits(varType, objVal, frame)) {
+                        return false;
+                    }
                     outValue = std::move(objVal);
                 }
             }
@@ -490,6 +507,9 @@ private:
         if (ty.arrayLength > 0) {
             Type elemTy = ty;
             elemTy.arrayLength = 0;
+            elemTy.arrayLengthParam.clear();
+            elemTy.arrayLengthExpr = nullptr;
+            elemTy.canonicalType = QualType { };
             std::vector<APValue> elems;
             elems.reserve(ty.arrayLength);
             for (uint64_t i = 0; i < ty.arrayLength; ++i) {
@@ -887,6 +907,68 @@ private:
     }
 
     /**
+     * @brief Evaluate default member initializers for aggregate structs and struct arrays.
+     * @param rawTy Declared struct or array type.
+     * @param val APValue receiving evaluated default member values.
+     * @param frame Active evaluation frame.
+     * @param startFieldIdx First field index to apply when earlier fields were explicitly initialized.
+     * @return True when default member initialization succeeds.
+     * @satisfies REQ-CPP23-7.7-01
+     */
+    bool applyDefaultMemberInits(const Type& rawTy, APValue& val, EvalFrame& frame, size_t startFieldIdx = 0)
+    {
+        // [ISO/IEC 14882:2024 §9.4.2] Evaluate default member initializers for aggregate structs and struct arrays.
+        if (val.kind == APValueKind::Array) {
+            Type elemTy = sema_.resolveType(rawTy, sema_.activeNamespaces_);
+            elemTy.arrayLength = 0;
+            elemTy.arrayLengthParam.clear();
+            elemTy.arrayLengthExpr = nullptr;
+            elemTy.canonicalType = QualType { };
+            for (APValue& elem : val.elements) {
+                if (!applyDefaultMemberInits(elemTy, elem, frame)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (val.kind == APValueKind::Struct) {
+            const Type ty = sema_.resolveType(rawTy, sema_.activeNamespaces_);
+            const StructDecl* sd = findStruct(ty.structName);
+            if (sd == nullptr || sd->isUnion) {
+                return true;
+            }
+            for (size_t fi = startFieldIdx; fi < sd->fields.size(); ++fi) {
+                const StructField& f = sd->fields[fi];
+                if (f.defaultInit != nullptr) {
+                    if (const auto* il = dynamic_cast<const InitListExpr*>(f.defaultInit);
+                        il != nullptr && il->elements.empty()) {
+                        APValue fv = initDefaultValue(f.type, true);
+                        if (!applyDefaultMemberInits(f.type, fv, frame)) {
+                            return false;
+                        }
+                        val.fields[f.name] = std::move(fv);
+                    } else {
+                        APValue fv;
+                        if (!evalExpr(f.defaultInit, frame, fv) || !convertAPValue(fv, f.type, fv)) {
+                            return false;
+                        }
+                        val.fields[f.name] = std::move(fv);
+                    }
+                } else if (f.type.arrayLength > 0
+                    || (f.type.base == BaseTypeKind::Struct && !f.type.isPointer() && !f.type.isReference)) {
+                    if (auto it = val.fields.find(f.name); it != val.fields.end()) {
+                        if (!applyDefaultMemberInits(f.type, it->second, frame)) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+        return true;
+    }
+
+    /**
      * @brief Check if an aggregate or scalar value can initialize a struct using aggregate rules.
      * @param sd Target struct declaration.
      * @param structType Resolved struct type.
@@ -925,6 +1007,22 @@ private:
             return false;
         }
         for (size_t i = 0; i < elems.size(); ++i) {
+            if (sd->fields[i].type.isArray()) {
+                if (const auto* subIl = dynamic_cast<const InitListExpr*>(elems[i])) {
+                    APValue arr = initDefaultValue(sd->fields[i].type, true);
+                    Type elemT = sd->fields[i].type;
+                    elemT.arrayLength = 0;
+                    for (size_t ai = 0; ai < subIl->elements.size() && ai < arr.elements.size(); ++ai) {
+                        APValue ev;
+                        if (!evalExpr(subIl->elements[ai], frame, ev) || !convertAPValue(ev, elemT, ev)) {
+                            return false;
+                        }
+                        arr.elements[ai] = std::move(ev);
+                    }
+                    outStruct.fields[sd->fields[i].name] = std::move(arr);
+                    continue;
+                }
+            }
             APValue fv;
             if (!evalExpr(elems[i], frame, fv)) {
                 return false;
@@ -940,7 +1038,7 @@ private:
             }
             outStruct.fields[sd->fields[i].name] = std::move(fv);
         }
-        return true;
+        return applyDefaultMemberInits(structType, outStruct, frame, elems.size());
     }
 
     /**
@@ -1742,6 +1840,52 @@ private:
             Type targetT = sema_.resolveType(cast->targetType, sema_.activeNamespaces_);
             targetT.isReference = false;
             targetT.isRvalueRef = false;
+            if (cast->kind == CastKind::BitCast) {
+                // [ISO/IEC 14882:2024 §22.15.3] Reinterpret scalar object representation bits.
+                uint64_t rawBits = 0;
+                if (inner.kind == APValueKind::Float) {
+                    if (cast->expr->richType.base == BaseTypeKind::Float32) {
+                        const float f = static_cast<float>(inner.floatVal);
+                        uint32_t u = 0;
+                        std::memcpy(&u, &f, sizeof(u));
+                        rawBits = u;
+                    } else {
+                        const double d = inner.floatVal;
+                        std::memcpy(&rawBits, &d, sizeof(rawBits));
+                    }
+                } else if (inner.kind == APValueKind::Int) {
+                    rawBits = static_cast<uint64_t>(inner.intVal);
+                } else {
+                    return false;
+                }
+                if (targetT.base == BaseTypeKind::Float32 && !targetT.isPointer()) {
+                    const uint32_t u = static_cast<uint32_t>(rawBits);
+                    float f = 0.0f;
+                    std::memcpy(&f, &u, sizeof(f));
+                    outValue = APValue::makeFloat(static_cast<double>(f), true, targetT);
+                    return true;
+                }
+                if (targetT.base == BaseTypeKind::Float64 && !targetT.isPointer()) {
+                    double d = 0.0;
+                    std::memcpy(&d, &rawBits, sizeof(d));
+                    outValue = APValue::makeFloat(d, false, targetT);
+                    return true;
+                }
+                const uint8_t bits = static_cast<uint8_t>(targetT.scalarSizeBytes() * 8u);
+                if (targetT.isUnsigned()) {
+                    const uint64_t mask = (targetT.scalarSizeBytes() == 4) ? 0xFFFFFFFFULL
+                        : (targetT.scalarSizeBytes() == 2)                 ? 0xFFFFULL
+                        : (targetT.scalarSizeBytes() == 1)                 ? 0xFFULL
+                                                                           : ~0ULL;
+                    outValue = APValue::makeInt(static_cast<int64_t>(rawBits & mask), true, bits, targetT);
+                    return true;
+                }
+                if (targetT.isIntegral()) {
+                    outValue = APValue::makeInt(static_cast<int64_t>(rawBits), false, bits, targetT);
+                    return true;
+                }
+                return false;
+            }
             return convertAPValue(inner, targetT, outValue);
         }
         if (const auto* un = dynamic_cast<const UnaryExpr*>(expr)) {
@@ -2873,10 +3017,20 @@ private:
         } depthGuard { callDepth_ };
 
         for (size_t i = 0; i < ctor->params.size(); ++i) {
-            Expr* argExpr = (i < argExprs.size()) ? argExprs[i] : ctor->params[i].defaultValue;
+            const bool isDefaultArg = (i >= argExprs.size());
+            Expr* argExpr = isDefaultArg ? ctor->params[i].defaultValue : argExprs[i];
             if (argExpr == nullptr) {
                 return false;
             }
+            const auto savedNs = sema_.activeNamespaces_;
+            if (isDefaultArg && !ctor->scopeNamespaces.empty()) {
+                sema_.activeNamespaces_ = ctor->scopeNamespaces;
+            }
+            struct RestoreNs {
+                std::vector<std::string>& active;
+                const std::vector<std::string>& saved;
+                ~RestoreNs() { active = saved; }
+            } nsGuard { sema_.activeNamespaces_, savedNs };
             if (ctor->params[i].richType.isReference || ctor->params[i].richType.isRvalueRef) {
                 ConstEvalLValue argLV;
                 if (!evalLValue(argExpr, callerFrame, argLV) && !materializeTemp(argExpr, callerFrame, argLV)) {
@@ -2993,6 +3147,13 @@ private:
                             continue;
                         }
                     }
+                }
+                if (fldType.isArray() && mi.args.empty()) {
+                    APValue zeroV = initDefaultValue(fldType, true);
+                    if (!writeLValue(memLV, zeroV)) {
+                        return false;
+                    }
+                    continue;
                 }
                 if (mi.value != nullptr) {
                     APValue val;

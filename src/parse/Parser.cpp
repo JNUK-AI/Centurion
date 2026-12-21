@@ -108,6 +108,7 @@ TranslationUnit* Parser::parseTranslationUnit()
 {
     pendingTemplates_.clear();
     pendingStructs_.clear();
+    pendingFunctions_.clear();
     parsingExport_ = false;
     insideAnonNamespace_ = false;
     anonRecordCounter_ = 0;
@@ -125,6 +126,10 @@ TranslationUnit* Parser::parseTranslationUnit()
             tu->structs.push_back(nestedSd);
         }
         pendingStructs_.clear();
+        for (FunctionDecl* extFn : pendingFunctions_) {
+            tu->functions.push_back(extFn);
+        }
+        pendingFunctions_.clear();
     }
     for (TemplateDecl* td : pendingTemplates_) {
         tu->templates.push_back(td);
@@ -138,7 +143,9 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
         return true;
     }
     bool ignoredPacked = false;
-    parseAttributes(ignoredPacked);
+    bool isWeak = false;
+    bool isNoReturn = false;
+    parseAttributes(ignoredPacked, nullptr, &isWeak, &isNoReturn);
     if (match(TokenKind::Semicolon)) {
         return true;
     }
@@ -368,6 +375,10 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
         return parseNamespaceDecl(tu, true);
     }
 
+    while (check(TokenKind::Identifier) && current().lexeme == "__extension__") {
+        advance();
+    }
+
     if (check(TokenKind::KwNamespace)) {
         return parseNamespaceDecl(tu, false);
     }
@@ -432,7 +443,7 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
     }
 
     if (check(TokenKind::KwTypedef)) {
-        TypeAliasDecl* alias = parseTypedefDecl(nullptr);
+        TypeAliasDecl* alias = parseTypedefDecl(tu);
         if (alias == nullptr) {
             return false;
         }
@@ -460,6 +471,8 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
                 }
                 return expect(TokenKind::RBrace, "}");
             }
+            // [ISO/IEC 14882:2024 §9.11/7] Single-declaration linkage-specification implies extern.
+            isExtern = true;
         } else {
             isExtern = true;
         }
@@ -475,8 +488,9 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
     }
 
     uint64_t leadingAlign = 0;
+    Expr* leadingAlignExpr = nullptr;
     if (check(TokenKind::KwAlignas)) {
-        if (!parseAlignas(leadingAlign)) {
+        if (!parseAlignas(leadingAlign, &leadingAlignExpr)) {
             return false;
         }
     }
@@ -506,6 +520,9 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
             if (leadingAlign > sd->alignAsBytes) {
                 sd->alignAsBytes = leadingAlign;
             }
+            if (leadingAlignExpr != nullptr && sd->alignAsExpr == nullptr) {
+                sd->alignAsExpr = leadingAlignExpr;
+            }
             sd->isExported = parsingExport_;
             tu->structs.push_back(sd);
             return true;
@@ -519,13 +536,16 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
     bool isConsteval = false;
     bool isConstinit = false;
     bool isThreadLocal = false;
-    while (check(TokenKind::KwStatic) || check(TokenKind::KwInline) || check(TokenKind::KwConstexpr)
-        || check(TokenKind::KwConsteval) || check(TokenKind::KwConstinit) || check(TokenKind::KwThreadLocal)
-        || check(TokenKind::KwAlignas)) {
+    while (check(TokenKind::KwStatic) || check(TokenKind::KwInline) || check(TokenKind::KwExtern)
+        || check(TokenKind::KwConstexpr) || check(TokenKind::KwConsteval) || check(TokenKind::KwConstinit)
+        || check(TokenKind::KwThreadLocal) || check(TokenKind::KwAlignas) || check(TokenKind::KwAttribute)
+        || (check(TokenKind::LBracket) && peekToken(1).kind == TokenKind::LBracket)) {
         if (match(TokenKind::KwStatic)) {
             isStatic = true;
         } else if (match(TokenKind::KwInline)) {
             isInline = true;
+        } else if (match(TokenKind::KwExtern)) {
+            isExtern = true;
         } else if (match(TokenKind::KwConstexpr)) {
             isConstexpr = true;
         } else if (match(TokenKind::KwConsteval)) {
@@ -534,9 +554,144 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
             isConstinit = true;
         } else if (match(TokenKind::KwThreadLocal)) {
             isThreadLocal = true;
+        } else if (check(TokenKind::KwAttribute)
+            || (check(TokenKind::LBracket) && peekToken(1).kind == TokenKind::LBracket)) {
+            bool ignoredPacked = false;
+            parseAttributes(ignoredPacked, nullptr, &isWeak, &isNoReturn);
         } else if (!parseAlignas(leadingAlign)) {
             return false;
         }
+    }
+
+    // Out-of-line constructor or destructor definition: [Ns::]*ClassName::[~]ClassName(...)
+    if (check(TokenKind::Identifier) && peekToken(1).kind == TokenKind::ColonColon) {
+        const size_t savedCtor = cursor_;
+        std::vector<std::string> parts;
+        bool isDtor = false;
+        while (check(TokenKind::Identifier)) {
+            parts.push_back(advance().lexeme);
+            if (!match(TokenKind::ColonColon)) {
+                break;
+            }
+            if (match(TokenKind::Tilde)) {
+                isDtor = true;
+                if (check(TokenKind::Identifier)) {
+                    parts.push_back(advance().lexeme);
+                }
+                break;
+            }
+        }
+        if (parts.size() >= 2 && parts.back() == parts[parts.size() - 2] && match(TokenKind::LParen)) {
+            std::string clsPart;
+            for (size_t i = 0; i + 1 < parts.size(); ++i) {
+                if (i > 0) {
+                    clsPart.append("::");
+                }
+                clsPart.append(parts[i]);
+            }
+            const std::string qCls = qualifyName(clsPart);
+            StructDecl* owner = nullptr;
+            for (StructDecl* cand : tu->structs) {
+                if (cand == nullptr) {
+                    continue;
+                }
+                if (cand->qualifiedName == qCls || cand->qualifiedName == clsPart || cand->name == clsPart
+                    || (cand->qualifiedName.size() > clsPart.size() + 2
+                        && cand->qualifiedName.compare(cand->qualifiedName.size() - clsPart.size() - 2, clsPart.size() + 2, "::" + clsPart) == 0)) {
+                    owner = cand;
+                    break;
+                }
+            }
+            auto* fn = context_.create<FunctionDecl>();
+            fn->location = tokens_[savedCtor].location;
+            fn->isConstructor = !isDtor;
+            fn->isDestructor = isDtor;
+            fn->isMemberMethod = true;
+            fn->isInline = isInline;
+            fn->isConstexpr = isConstexpr;
+            fn->name = isDtor ? "__dtor" : "__ctor";
+            fn->ownerStruct = owner != nullptr ? owner->qualifiedName : qCls;
+            fn->qualifiedName = fn->ownerStruct + "::" + fn->name;
+            fn->returnRichType = Type::fromTypeKind(TypeKind::Void);
+            fn->returnType = TypeKind::Void;
+            fn->scopeNamespaces = namespaceStack_;
+            if (!parseParamList(fn->params, false, true, &fn->isVariadic)) {
+                return false;
+            }
+            if (check(TokenKind::KwNoexcept) && !parseNoexceptSpecifier(fn->isNoexcept)) {
+                return false;
+            }
+            if (!isDtor && match(TokenKind::Colon)) {
+                while (true) {
+                    if (!check(TokenKind::Identifier)) {
+                        break;
+                    }
+                    MemberInit init;
+                    init.memberName = advance().lexeme;
+                    if (match(TokenKind::LParen)) {
+                        if (!check(TokenKind::RParen)) {
+                            while (true) {
+                                Expr* arg = parseExpression();
+                                if (arg == nullptr) {
+                                    return false;
+                                }
+                                init.args.push_back(arg);
+                                if (!match(TokenKind::Comma)) {
+                                    break;
+                                }
+                            }
+                        }
+                        if (!expect(TokenKind::RParen, ")")) {
+                            return false;
+                        }
+                    } else if (match(TokenKind::LBrace)) {
+                        if (!check(TokenKind::RBrace)) {
+                            while (true) {
+                                Expr* arg = parseExpression();
+                                if (arg == nullptr) {
+                                    return false;
+                                }
+                                init.args.push_back(arg);
+                                if (!match(TokenKind::Comma)) {
+                                    break;
+                                }
+                            }
+                        }
+                        if (!expect(TokenKind::RBrace, "}")) {
+                            return false;
+                        }
+                    }
+                    fn->memberInits.push_back(std::move(init));
+                    if (!match(TokenKind::Comma)) {
+                        break;
+                    }
+                }
+            }
+            if (!parseFunctionBodyOrEnding(fn, false, false)) {
+                return false;
+            }
+            if (owner != nullptr) {
+                for (FunctionDecl* existing : owner->methods) {
+                    if (existing != nullptr && existing->isConstructor == fn->isConstructor
+                        && existing->isDestructor == fn->isDestructor
+                        && existing->params.size() == fn->params.size()) {
+                        existing->body = fn->body;
+                        existing->memberInits = std::move(fn->memberInits);
+                        existing->params = std::move(fn->params);
+                        existing->isDeclarationOnly = false;
+                        existing->isNoexcept = existing->isNoexcept || fn->isNoexcept;
+                        existing->isInline = existing->isInline || fn->isInline;
+                        existing->location = fn->location;
+                        return true;
+                    }
+                }
+                owner->methods.push_back(fn);
+                return true;
+            }
+            tu->functions.push_back(fn);
+            return true;
+        }
+        cursor_ = savedCtor;
     }
 
     const size_t prevGlobals = tu->globals.size();
@@ -549,11 +704,14 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
         gv->isConstinit = isConstinit;
         gv->isThreadLocal = isThreadLocal;
         gv->alignAsBytes = leadingAlign;
+        gv->isWeak = gv->isWeak || isWeak;
         if (insideAnonNamespace_ && !gv->isExtern) {
             gv->isStatic = true;
         }
     } else if (tu->functions.size() > prevFuncs) {
         FunctionDecl* parsedFn = tu->functions.back();
+        parsedFn->isWeak = parsedFn->isWeak || isWeak;
+        parsedFn->isNoReturn = parsedFn->isNoReturn || isNoReturn;
         if (insideAnonNamespace_) {
             parsedFn->isStatic = true;
         }
@@ -946,6 +1104,13 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
     }
     tmpl->requiresClause = implicitConstraint;
 
+    // [ISO/IEC 14882:2024 §9.12] Allow attributes between template-head and templated declaration.
+    {
+        bool ignoredPacked = false;
+        bool ignoredWeak = false;
+        parseAttributes(ignoredPacked, nullptr, &ignoredWeak);
+    }
+
     // Parse C++20/23 concept definition: template <...> concept Name = constraint_expr;
     if (match(TokenKind::KwConcept)) {
         if (!check(TokenKind::Identifier)) {
@@ -1165,6 +1330,7 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
         fn->isExported = parsingExport_;
         tmpl->templatedFunction = fn;
         tu->templates.push_back(tmpl);
+        knownFuncTemplateNames_.push_back(fn->name);
         return true;
     }
     if (!scratch.globals.empty()) {
@@ -1195,12 +1361,14 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
     bool isPacked = false;
     parseAttributes(isPacked);
     uint64_t alignBytes = 0;
-    if (check(TokenKind::KwAlignas) && !parseAlignas(alignBytes)) {
+    Expr* alignExpr = nullptr;
+    if (check(TokenKind::KwAlignas) && !parseAlignas(alignBytes, &alignExpr)) {
         return nullptr;
     }
     parseAttributes(isPacked);
     sd->isPacked = isPacked;
     sd->alignAsBytes = alignBytes;
+    sd->alignAsExpr = alignExpr;
 
     if (check(TokenKind::Identifier)) {
         sd->name = advance().lexeme;
@@ -1240,7 +1408,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
     parseAttributes(isPacked);
     sd->isPacked = sd->isPacked || isPacked;
     if (check(TokenKind::KwAlignas)) {
-        if (!parseAlignas(sd->alignAsBytes)) {
+        if (!parseAlignas(sd->alignAsBytes, &sd->alignAsExpr)) {
             return nullptr;
         }
     }
@@ -1295,6 +1463,101 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
 
     if (!expect(TokenKind::LBrace, "{")) {
         return nullptr;
+    }
+
+    // [ISO/IEC 14882:2024 §11.4.1] Pre-register nested type names for complete-class visibility.
+    std::vector<std::string> forwardNestedTypes;
+    struct ScopedNestedTypes {
+        std::vector<std::string>& target;
+        const std::vector<std::string>& added;
+        ~ScopedNestedTypes()
+        {
+            for (size_t i = 0; i < added.size(); ++i) {
+                if (!target.empty()) {
+                    target.pop_back();
+                }
+            }
+        }
+    } nestedTypeGuard { knownTypeNames_, forwardNestedTypes };
+    {
+        int braceDepth = 0;
+        size_t scan = cursor_;
+        while (scan < tokens_.size()) {
+            const TokenKind tk = tokens_[scan].kind;
+            if (tk == TokenKind::LBrace) {
+                ++braceDepth;
+                ++scan;
+                continue;
+            }
+            if (tk == TokenKind::RBrace) {
+                if (braceDepth == 0) {
+                    break;
+                }
+                --braceDepth;
+                ++scan;
+                continue;
+            }
+            if (braceDepth == 0
+                && (tk == TokenKind::KwStruct || tk == TokenKind::KwClass || tk == TokenKind::KwUnion
+                    || tk == TokenKind::KwEnum)) {
+                size_t nameIdx = scan + 1;
+                while (nameIdx < tokens_.size()) {
+                    const TokenKind nk = tokens_[nameIdx].kind;
+                    if (nk == TokenKind::KwAlignas) {
+                        ++nameIdx;
+                        if (nameIdx < tokens_.size() && tokens_[nameIdx].kind == TokenKind::LParen) {
+                            int pd = 1;
+                            ++nameIdx;
+                            while (nameIdx < tokens_.size() && pd > 0) {
+                                if (tokens_[nameIdx].kind == TokenKind::LParen) {
+                                    ++pd;
+                                } else if (tokens_[nameIdx].kind == TokenKind::RParen) {
+                                    --pd;
+                                }
+                                ++nameIdx;
+                            }
+                            continue;
+                        }
+                    } else if (nk == TokenKind::KwAttribute) {
+                        ++nameIdx;
+                        if (nameIdx < tokens_.size() && tokens_[nameIdx].kind == TokenKind::LParen) {
+                            int pd = 1;
+                            ++nameIdx;
+                            while (nameIdx < tokens_.size() && pd > 0) {
+                                if (tokens_[nameIdx].kind == TokenKind::LParen) {
+                                    ++pd;
+                                } else if (tokens_[nameIdx].kind == TokenKind::RParen) {
+                                    --pd;
+                                }
+                                ++nameIdx;
+                            }
+                            continue;
+                        }
+                    } else if (tk == TokenKind::KwEnum && (nk == TokenKind::KwClass || nk == TokenKind::KwStruct)) {
+                        ++nameIdx;
+                        continue;
+                    }
+                    break;
+                }
+                if (nameIdx < tokens_.size() && tokens_[nameIdx].kind == TokenKind::Identifier) {
+                    const std::string& tname = tokens_[nameIdx].lexeme;
+                    if (std::find(forwardNestedTypes.begin(), forwardNestedTypes.end(), tname) == forwardNestedTypes.end()) {
+                        forwardNestedTypes.push_back(tname);
+                        knownTypeNames_.push_back(tname);
+                    }
+                }
+            } else if (braceDepth == 0 && tk == TokenKind::KwUsing
+                && scan + 2 < tokens_.size()
+                && tokens_[scan + 1].kind == TokenKind::Identifier
+                && tokens_[scan + 2].kind == TokenKind::Equal) {
+                const std::string& tname = tokens_[scan + 1].lexeme;
+                if (std::find(forwardNestedTypes.begin(), forwardNestedTypes.end(), tname) == forwardNestedTypes.end()) {
+                    forwardNestedTypes.push_back(tname);
+                    knownTypeNames_.push_back(tname);
+                }
+            }
+            ++scan;
+        }
     }
 
     AccessSpecifier currentAccess = isClass ? AccessSpecifier::Private : AccessSpecifier::Public;
@@ -1357,6 +1620,15 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                 }
                 nested->isExported = parsingExport_;
                 pendingStructs_.push_back(nested);
+                // [ISO/IEC 14882:2024 §11.5.2] Anonymous union/struct contributes an unnamed field.
+                if (nested->name.starts_with("__anon_record_")) {
+                    StructField anonField;
+                    anonField.type.base = BaseTypeKind::Struct;
+                    anonField.type.structName = nested->qualifiedName;
+                    anonField.type.canonicalType = context_.types().getRecordType(nested->qualifiedName);
+                    anonField.access = currentAccess;
+                    sd->fields.push_back(std::move(anonField));
+                }
                 continue;
             }
             cursor_ = saved;
@@ -1392,6 +1664,14 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                     td->templatedFunction->isMemberMethod = !td->templatedFunction->isStatic;
                     if (!td->templatedFunction->params.empty() && td->templatedFunction->params[0].isExplicitObject) {
                         td->templatedFunction->isMemberMethod = true;
+                    }
+                } else {
+                    td->qualifiedName = sd->qualifiedName + "::" + td->name;
+                    if (td->templatedStruct != nullptr) {
+                        td->templatedStruct->qualifiedName = td->qualifiedName;
+                    }
+                    if (td->templatedAlias != nullptr) {
+                        td->templatedAlias->qualifiedName = td->qualifiedName;
                     }
                 }
                 pendingTemplates_.push_back(td);
@@ -1449,7 +1729,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                 isVirtual = true;
             } else if (match(TokenKind::KwMutable)) {
                 isMutable = true;
-            } else if (match(TokenKind::KwAlignas)) {
+            } else if (check(TokenKind::KwAlignas)) {
                 if (!parseAlignas(memberAlign)) {
                     return nullptr;
                 }
@@ -1548,6 +1828,10 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                 if (!parseFunctionBodyOrEnding(conv, true, true)) {
                     return nullptr;
                 }
+                if (!conv->isDeclarationOnly && conv->body != nullptr) {
+                    // [ISO/IEC 14882:2024 §11.4.2/2] Functions defined in a class definition are implicitly inline.
+                    conv->isInline = true;
+                }
                 sd->methods.push_back(conv);
                 continue;
             }
@@ -1594,6 +1878,9 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                 return nullptr;
             }
             sd->destructor = dtor;
+            if (!dtor->isDeclarationOnly && dtor->body != nullptr) {
+                dtor->isInline = true;
+            }
             sd->methods.push_back(dtor);
             continue;
         }
@@ -1677,6 +1964,9 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                 if (!parseCatchClauses(ctor->functionTryCatches)) {
                     return nullptr;
                 }
+            }
+            if (!ctor->isDeclarationOnly && ctor->body != nullptr) {
+                ctor->isInline = true;
             }
             sd->methods.push_back(ctor);
             continue;
@@ -1801,6 +2091,10 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                     return nullptr;
                 }
             }
+            {
+                bool ignoredPacked = false;
+                parseAttributes(ignoredPacked, nullptr, &method->isWeak);
+            }
             if (!parseFunctionBodyOrEnding(method, true, !isFriend)) {
                 return nullptr;
             }
@@ -1833,6 +2127,9 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                 pendingTemplates_.push_back(abbrev);
                 continue;
             }
+            if (!method->isDeclarationOnly && method->body != nullptr) {
+                method->isInline = true;
+            }
             sd->methods.push_back(method);
             continue;
         }
@@ -1850,6 +2147,12 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
         Expr* init = nullptr;
         if (match(TokenKind::Equal)) {
             init = parseExpression();
+            if (init == nullptr) {
+                return nullptr;
+            }
+        } else if (check(TokenKind::LBrace)) {
+            // [ISO/IEC 14882:2024 §11.4.2] Parse brace-enclosed default member initializer.
+            init = parsePrimary();
             if (init == nullptr) {
                 return nullptr;
             }
@@ -2121,6 +2424,8 @@ TypeAliasDecl* Parser::parseTypedefDecl(TranslationUnit* tu)
         if (tu != nullptr) {
             sd->isExported = parsingExport_;
             tu->structs.push_back(sd);
+        } else {
+            pendingStructs_.push_back(sd);
         }
         alias->targetType.base = BaseTypeKind::Struct;
         alias->targetType.structName = sd->qualifiedName;
@@ -2168,6 +2473,7 @@ StaticAssertDecl* Parser::parseStaticAssert()
     }
     auto* sa = context_.create<StaticAssertDecl>();
     sa->location = startLoc;
+    sa->scopeNamespaces = namespaceStack_;
     sa->condition = parseExpression();
     if (sa->condition == nullptr) {
         return nullptr;
@@ -2234,6 +2540,11 @@ bool Parser::parseFunctionOrGlobal(
         fn->scopeNamespaces = namespaceStack_;
         fn->params = std::move(fnChunk.params);
 
+        {
+            bool ignoredPacked = false;
+            parseAttributes(ignoredPacked, nullptr, &fn->isWeak, &fn->isNoReturn);
+        }
+
         if (match(TokenKind::KwRequires)) {
             fn->requiresClause = parseLogicalOr();
             if (fn->requiresClause == nullptr) {
@@ -2241,8 +2552,54 @@ bool Parser::parseFunctionOrGlobal(
             }
         }
 
+        {
+            bool ignoredPacked = false;
+            parseAttributes(ignoredPacked, nullptr, &fn->isWeak, &fn->isNoReturn);
+        }
+
         if (!parseFunctionBodyOrEnding(fn, false, false)) {
             return false;
+        }
+        const size_t sep = fn->name.rfind("::");
+        if (sep != std::string::npos) {
+            const std::string clsPart = fn->name.substr(0, sep);
+            const std::string memName = fn->name.substr(sep + 2);
+            const std::string qCls = qualifyName(clsPart);
+            StructDecl* owner = nullptr;
+            for (StructDecl* cand : tu->structs) {
+                if (cand == nullptr) {
+                    continue;
+                }
+                if (cand->qualifiedName == qCls || cand->qualifiedName == clsPart || cand->name == clsPart
+                    || (cand->qualifiedName.size() > clsPart.size() + 2
+                        && cand->qualifiedName.compare(cand->qualifiedName.size() - clsPart.size() - 2, clsPart.size() + 2, "::" + clsPart) == 0)) {
+                    owner = cand;
+                    break;
+                }
+            }
+            if (owner != nullptr) {
+                fn->name = memName;
+                fn->ownerStruct = owner->qualifiedName;
+                fn->qualifiedName = owner->qualifiedName + "::" + memName;
+                fn->isMemberMethod = true;
+                fn->isConstMethod = fnChunk.quals.isConst;
+                for (FunctionDecl* existing : owner->methods) {
+                    if (existing != nullptr && existing->name == memName
+                        && existing->params.size() == fn->params.size()
+                        && existing->isConstMethod == fn->isConstMethod) {
+                        existing->body = fn->body;
+                        existing->params = fn->params;
+                        existing->isDeclarationOnly = false;
+                        existing->isNoexcept = existing->isNoexcept || fn->isNoexcept;
+                        existing->isInline = existing->isInline || fn->isInline;
+                        existing->isStatic = existing->isStatic || fn->isStatic;
+                        existing->location = fn->location;
+                        return true;
+                    }
+                }
+                owner->methods.push_back(fn);
+                return true;
+            }
         }
         tu->functions.push_back(fn);
         return true;
@@ -2257,6 +2614,7 @@ bool Parser::parseFunctionOrGlobal(
     gv->qualifiedName = (linkage == LinkageKind::ExternC) ? gv->name : qualifyName(gv->name);
     gv->type = declType;
     gv->isStatic = isStatic;
+    gv->isInline = isInline;
     gv->isConstexpr = isConstexpr;
     gv->isExtern = isExtern;
     gv->isExported = parsingExport_;
@@ -2264,11 +2622,24 @@ bool Parser::parseFunctionOrGlobal(
     if (match(TokenKind::Equal)) {
         if (match(TokenKind::LBrace)) {
             while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+                std::string desig;
+                if (match(TokenKind::Dot)) {
+                    if (!check(TokenKind::Identifier)) {
+                        reportError(DiagnosticId::ExpectedToken, current().location, "field designator");
+                        return false;
+                    }
+                    desig = advance().lexeme;
+                    if (!match(TokenKind::Equal) && !check(TokenKind::LBrace)) {
+                        reportError(DiagnosticId::ExpectedToken, current().location, "=");
+                        return false;
+                    }
+                }
                 Expr* elem = parseExpression();
                 if (elem == nullptr) {
                     return false;
                 }
                 gv->initValues.push_back(elem);
+                gv->initDesignators.push_back(std::move(desig));
                 if (!match(TokenKind::Comma)) {
                     break;
                 }
@@ -2276,7 +2647,9 @@ bool Parser::parseFunctionOrGlobal(
             if (!expect(TokenKind::RBrace, "}")) {
                 return false;
             }
-            if (gv->type.arrayLength == 0 && !gv->initValues.empty()) {
+            if (gv->type.arrayLength == 0 && !gv->initValues.empty()
+                && gv->type.canonicalType.isValid()
+                && context_.types().kindOf(gv->type.canonicalType) == TypeNodeKind::Array) {
                 gv->type.arrayLength = gv->initValues.size();
                 if (gv->type.canonicalType.isValid()
                     && context_.types().kindOf(gv->type.canonicalType) == TypeNodeKind::Array) {
@@ -2292,7 +2665,18 @@ bool Parser::parseFunctionOrGlobal(
             if (gv->initializer == nullptr) {
                 return false;
             }
+            if (auto* strLit = dynamic_cast<StringLiteralExpr*>(gv->initializer);
+                strLit != nullptr && gv->type.arrayLength == 0 && gv->type.arrayLengthParam.empty()
+                && gv->type.arrayLengthExpr == nullptr && gv->type.canonicalType.isValid()
+                && context_.types().kindOf(gv->type.canonicalType) == TypeNodeKind::Array) {
+                // [ISO/IEC 14882:2024 §9.4.3] Deduce char array bound from string literal initializer.
+                gv->type.arrayLength = strLit->value.size() + 1u;
+                const QualType elemQt = context_.types().nodeOf(gv->type.canonicalType.id).elementType;
+                gv->type.canonicalType = context_.types().getArrayOf(elemQt, gv->type.arrayLength);
+            }
         }
+        // [ISO/IEC 14882:2024 §6.2/2] An extern variable declaration with an initializer is a definition.
+        gv->isExtern = false;
     } else if (match(TokenKind::LParen)) {
         if (!check(TokenKind::RParen)) {
             while (true) {
@@ -2315,11 +2699,24 @@ bool Parser::parseFunctionOrGlobal(
         }
     } else if (match(TokenKind::LBrace)) {
         while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+            std::string desig;
+            if (match(TokenKind::Dot)) {
+                if (!check(TokenKind::Identifier)) {
+                    reportError(DiagnosticId::ExpectedToken, current().location, "field designator");
+                    return false;
+                }
+                desig = advance().lexeme;
+                if (!match(TokenKind::Equal) && !check(TokenKind::LBrace)) {
+                    reportError(DiagnosticId::ExpectedToken, current().location, "=");
+                    return false;
+                }
+            }
             Expr* elem = parseExpression();
             if (elem == nullptr) {
                 return false;
             }
             gv->initValues.push_back(elem);
+            gv->initDesignators.push_back(std::move(desig));
             if (!match(TokenKind::Comma)) {
                 break;
             }
@@ -2351,6 +2748,10 @@ bool Parser::parseParamList(std::vector<ParamDecl>& outParams, bool allowExplici
             }
             ParamDecl param;
             param.location = current().location;
+            {
+                bool ignoredPacked = false;
+                parseAttributes(ignoredPacked);
+            }
             if (allowExplicitObject && outParams.empty() && match(TokenKind::KwThis)) {
                 param.isExplicitObject = true;
             }
@@ -2375,6 +2776,22 @@ bool Parser::parseParamList(std::vector<ParamDecl>& outParams, bool allowExplici
                 param.isPackExpansion = true;
             }
             applyDeclaratorChunks(param.richType, paramChunks);
+            // [ISO/IEC 14882:2024 §9.3.4.6] Adjust array-of-T parameter to pointer-to-T.
+            if (param.richType.canonicalType.isValid()
+                && context_.types().kindOf(param.richType.canonicalType) == TypeNodeKind::Array) {
+                const QualType elemQt = context_.types().nodeOf(param.richType.canonicalType.id).elementType;
+                param.richType.canonicalType = context_.types().getPointerTo(elemQt);
+                if (param.richType.pointerDepth == 0) {
+                    param.richType.isPointeeConst = param.richType.isPointeeConst || param.richType.isConst;
+                    param.richType.isPointeeVolatile = param.richType.isPointeeVolatile || param.richType.isVolatile;
+                }
+                param.richType.isConst = false;
+                param.richType.isVolatile = false;
+                ++param.richType.pointerDepth;
+                param.richType.arrayLength = 0;
+                param.richType.arrayLengthParam.clear();
+                param.richType.arrayLengthExpr = nullptr;
+            }
             param.type = param.richType.toTypeKind();
             if (param.name.empty() && allowUnnamed
                 && (check(TokenKind::Comma) || check(TokenKind::RParen) || check(TokenKind::Equal))) {
@@ -2438,12 +2855,15 @@ bool Parser::parseFunctionBodyOrEnding(FunctionDecl* fn, bool allowDefault, bool
         fn->isDeclarationOnly = true;
         return true;
     }
+    const LinkageKind savedFnLinkage = currentFunctionLinkage_;
+    currentFunctionLinkage_ = fn->linkage;
     if (check(TokenKind::KwTry)) {
         auto* ts = context_.create<TryStmt>();
         ts->location = current().location;
         advance();
         ts->tryBody = parseCompoundStmt();
         if (ts->tryBody == nullptr || !parseCatchClauses(ts->catches)) {
+            currentFunctionLinkage_ = savedFnLinkage;
             return false;
         }
         auto* wrapper = context_.create<CompoundStmt>();
@@ -2452,9 +2872,11 @@ bool Parser::parseFunctionBodyOrEnding(FunctionDecl* fn, bool allowDefault, bool
         fn->body = wrapper;
         fn->isFunctionTryBlock = true;
         fn->isDeclarationOnly = false;
+        currentFunctionLinkage_ = savedFnLinkage;
         return true;
     }
     fn->body = parseCompoundStmt();
+    currentFunctionLinkage_ = savedFnLinkage;
     if (fn->body == nullptr) {
         return false;
     }
@@ -2462,7 +2884,7 @@ bool Parser::parseFunctionBodyOrEnding(FunctionDecl* fn, bool allowDefault, bool
     return true;
 }
 
-bool Parser::parseAlignas(uint64_t& outAlign)
+bool Parser::parseAlignas(uint64_t& outAlign, Expr** outAlignExpr)
 {
     if (!expect(TokenKind::KwAlignas, "alignas") || !expect(TokenKind::LParen, "(")) {
         return false;
@@ -2493,6 +2915,8 @@ bool Parser::parseAlignas(uint64_t& outAlign)
         if (il->value > 0 && static_cast<uint64_t>(il->value) > outAlign) {
             outAlign = static_cast<uint64_t>(il->value);
         }
+    } else if (outAlignExpr != nullptr) {
+        *outAlignExpr = expr;
     } else if (outAlign == 0) {
         outAlign = 8;
     }
@@ -2552,7 +2976,7 @@ bool Parser::parseNoexceptSpecifier(bool& outIsNoexcept)
     return true;
 }
 
-void Parser::parseAttributes(bool& outPacked, bool* outNoUniqueAddress)
+void Parser::parseAttributes(bool& outPacked, bool* outNoUniqueAddress, bool* outWeak, bool* outNoReturn)
 {
     // [ISO/IEC 14882:2024 §9.12] Consume balanced [[...]] and GNU __attribute__((...)) sequences.
     while (true) {
@@ -2566,6 +2990,14 @@ void Parser::parseAttributes(bool& outPacked, bool* outNoUniqueAddress)
                         --parenDepth;
                     } else if (check(TokenKind::Identifier) && current().lexeme == "packed") {
                         outPacked = true;
+                    } else if (check(TokenKind::Identifier)
+                        && (current().lexeme == "weak" || current().lexeme == "__weak__")
+                        && outWeak != nullptr) {
+                        *outWeak = true;
+                    } else if (check(TokenKind::Identifier)
+                        && (current().lexeme == "noreturn" || current().lexeme == "__noreturn__")
+                        && outNoReturn != nullptr) {
+                        *outNoReturn = true;
                     }
                     advance();
                 }
@@ -2616,6 +3048,9 @@ void Parser::parseAttributes(bool& outPacked, bool* outNoUniqueAddress)
                             outPacked = true;
                         } else if (current().lexeme == "no_unique_address" && outNoUniqueAddress != nullptr) {
                             *outNoUniqueAddress = true;
+                        } else if ((current().lexeme == "noreturn" || current().lexeme == "_Noreturn")
+                            && outNoReturn != nullptr) {
+                            *outNoReturn = true;
                         }
                     } else if (check(TokenKind::Comma)) {
                         sawAssume = false;
@@ -2658,15 +3093,21 @@ bool Parser::parseType(Type& outType, Expr** outPlaceholderConstraint)
     bool sawFloat = false;
     bool sawDouble = false;
     bool sawVoid = false;
+    bool sawInt128 = false;
 
     bool sawTypename = false;
-    while (check(TokenKind::KwConst) || check(TokenKind::KwVolatile) || check(TokenKind::KwTypename)) {
+    while (check(TokenKind::KwConst) || check(TokenKind::KwVolatile) || check(TokenKind::KwTypename)
+        || (check(TokenKind::Identifier)
+            && (current().lexeme == "__extension__" || current().lexeme == "__complex__"
+                || current().lexeme == "_Complex"))) {
         if (match(TokenKind::KwConst)) {
             sawConst = true;
         } else if (match(TokenKind::KwVolatile)) {
             sawVolatile = true;
-        } else {
+        } else if (check(TokenKind::KwTypename)) {
             sawTypename = true;
+            advance();
+        } else {
             advance();
         }
     }
@@ -2712,7 +3153,11 @@ bool Parser::parseType(Type& outType, Expr** outPlaceholderConstraint)
             || check(TokenKind::KwLong) || check(TokenKind::KwInt) || check(TokenKind::KwChar)
             || check(TokenKind::KwChar8) || check(TokenKind::KwChar16) || check(TokenKind::KwChar32)
             || check(TokenKind::KwWchar) || check(TokenKind::KwBool) || check(TokenKind::KwFloat)
-            || check(TokenKind::KwDouble) || check(TokenKind::KwVoid)) {
+            || check(TokenKind::KwDouble) || check(TokenKind::KwVoid)
+            || (check(TokenKind::Identifier)
+                && (current().lexeme == "__complex__" || current().lexeme == "_Complex"
+                    || current().lexeme == "__int128" || current().lexeme == "__int128_t"
+                    || current().lexeme == "__uint128_t"))) {
             if (match(TokenKind::KwSigned)) {
                 sawSigned = true;
             } else if (match(TokenKind::KwUnsigned)) {
@@ -2741,6 +3186,17 @@ bool Parser::parseType(Type& outType, Expr** outPlaceholderConstraint)
                 sawDouble = true;
             } else if (match(TokenKind::KwVoid)) {
                 sawVoid = true;
+            } else if (check(TokenKind::Identifier)
+                && (current().lexeme == "__int128" || current().lexeme == "__int128_t"
+                    || current().lexeme == "__uint128_t")) {
+                sawInt128 = true;
+                if (current().lexeme == "__uint128_t") {
+                    sawUnsigned = true;
+                }
+                advance();
+            } else if (check(TokenKind::Identifier)
+                && (current().lexeme == "__complex__" || current().lexeme == "_Complex")) {
+                advance();
             }
         }
 
@@ -2830,6 +3286,10 @@ bool Parser::parseType(Type& outType, Expr** outPlaceholderConstraint)
         } else if (sawShort) {
             outType.base = sawUnsigned ? BaseTypeKind::UInt16 : BaseTypeKind::Int16;
             qt = context_.types().getBuiltin(sawUnsigned ? BuiltinTypeKind::UShort : BuiltinTypeKind::Short);
+        } else if (sawInt128) {
+            outType.base = sawUnsigned ? BaseTypeKind::UInt64 : BaseTypeKind::Int64;
+            outType.isLongLong = true;
+            qt = context_.types().getBuiltin(sawUnsigned ? BuiltinTypeKind::ULongLong : BuiltinTypeKind::LongLong);
         } else if (longCount > 0) {
             outType.base = sawUnsigned ? BaseTypeKind::UInt64 : BaseTypeKind::Int64;
             outType.isLongLong = (longCount >= 2);
@@ -2922,13 +3382,18 @@ bool Parser::parseType(Type& outType, Expr** outPlaceholderConstraint)
         ++outType.pointerDepth;
         bool ptrConst = false;
         bool ptrVolatile = false;
-        while (check(TokenKind::KwConst) || check(TokenKind::KwVolatile)) {
+        while (check(TokenKind::KwConst) || check(TokenKind::KwVolatile)
+            || (check(TokenKind::Identifier)
+                && (current().lexeme == "__restrict" || current().lexeme == "__restrict__"
+                    || current().lexeme == "restrict"))) {
             if (match(TokenKind::KwConst)) {
                 sawConst = true;
                 ptrConst = true;
             } else if (match(TokenKind::KwVolatile)) {
                 sawVolatile = true;
                 ptrVolatile = true;
+            } else {
+                advance();
             }
         }
         qt.quals = CVQualifiers { ptrConst, ptrVolatile };
@@ -3019,6 +3484,12 @@ bool Parser::parseDeclarator(
     };
 
     while (true) {
+        if (check(TokenKind::KwAttribute)
+            || (check(TokenKind::LBracket) && peekToken(1).kind == TokenKind::LBracket)) {
+            bool dummyPacked = false;
+            parseAttributes(dummyPacked);
+            continue;
+        }
         if (match(TokenKind::Star)) {
             DeclaratorChunk ptr;
             ptr.kind = DeclaratorChunkKind::Pointer;
@@ -3056,7 +3527,7 @@ bool Parser::parseDeclarator(
         }
         const TokenKind next1 = peekToken(1).kind;
         if (next1 == TokenKind::Star || next1 == TokenKind::Amp || next1 == TokenKind::AmpAmp
-            || next1 == TokenKind::LParen) {
+            || next1 == TokenKind::LParen || next1 == TokenKind::KwAttribute) {
             return true;
         }
         const size_t saved = cursor_;
@@ -3094,7 +3565,44 @@ bool Parser::parseDeclarator(
                 return false;
             }
         } else if (check(TokenKind::Identifier)) {
-            outName = advance().lexeme;
+            const size_t savedQual = cursor_;
+            std::string qualName = advance().lexeme;
+            if (check(TokenKind::ColonColon) && (peekToken(1).kind == TokenKind::Identifier || peekToken(1).kind == TokenKind::Tilde)) {
+                bool sawTilde = false;
+                while (match(TokenKind::ColonColon)) {
+                    if (match(TokenKind::Tilde)) {
+                        sawTilde = true;
+                    }
+                    if (check(TokenKind::Identifier) && current().lexeme == "operator") {
+                        std::string opName;
+                        if (!parseOperatorName(opName)) {
+                            cursor_ = savedQual;
+                            outName = advance().lexeme;
+                            break;
+                        }
+                        qualName.append("::");
+                        qualName.append(opName);
+                        break;
+                    }
+                    if (!check(TokenKind::Identifier)) {
+                        break;
+                    }
+                    qualName.append("::");
+                    if (sawTilde) {
+                        qualName.push_back('~');
+                        sawTilde = false;
+                    }
+                    qualName.append(advance().lexeme);
+                }
+                if (check(TokenKind::LParen)) {
+                    outName = std::move(qualName);
+                } else {
+                    cursor_ = savedQual;
+                    outName = advance().lexeme;
+                }
+            } else {
+                outName = std::move(qualName);
+            }
         } else if (!allowAbstract) {
             reportError(DiagnosticId::ExpectedToken, current().location, "declarator identifier");
             return false;
@@ -3108,7 +3616,7 @@ bool Parser::parseDeclarator(
             DeclaratorChunk arr;
             arr.kind = DeclaratorChunkKind::Array;
             if (!check(TokenKind::RBracket)) {
-                if (check(TokenKind::IntLiteral)) {
+                if (check(TokenKind::IntLiteral) && peekToken(1).kind == TokenKind::RBracket) {
                     arr.arrayLength = static_cast<uint64_t>(advance().intValue);
                 } else if (check(TokenKind::Identifier) && peekToken(1).kind == TokenKind::RBracket) {
                     arr.arrayLengthParam = advance().lexeme;
@@ -3400,7 +3908,8 @@ bool Parser::parseQualifiedName(
         bool candHadArgs = false;
         bool usedExprArg = false;
         const bool isKnownSeg = std::find(knownTypeNames_.begin(), knownTypeNames_.end(), name) != knownTypeNames_.end()
-            || std::find(knownConceptNames_.begin(), knownConceptNames_.end(), name) != knownConceptNames_.end();
+            || std::find(knownConceptNames_.begin(), knownConceptNames_.end(), name) != knownConceptNames_.end()
+            || std::find(knownFuncTemplateNames_.begin(), knownFuncTemplateNames_.end(), name) != knownFuncTemplateNames_.end();
         const bool okTemplateArgs = maybeParseTemplateArgs(candidateArgs, candHadArgs, usedExprArg);
         const bool hasLogicalTop = usedExprArg
             && std::any_of(candidateArgs.begin(), candidateArgs.end(), [&](const Type& a) {
@@ -3485,8 +3994,14 @@ bool Parser::looksLikeDeclaration()
         || check(TokenKind::KwThreadLocal) || check(TokenKind::KwAlignas) || check(TokenKind::KwConst)
         || check(TokenKind::KwVolatile) || check(TokenKind::KwStruct) || check(TokenKind::KwClass)
         || check(TokenKind::KwUnion) || check(TokenKind::KwEnum) || check(TokenKind::KwDecltype)
+        || (check(TokenKind::Identifier) && current().lexeme == "register")
         || (check(TokenKind::KwAuto) && peekToken(1).kind != TokenKind::LParen && peekToken(1).kind != TokenKind::LBrace)
-        || (check(TokenKind::KwVoid) && peekToken(1).kind == TokenKind::Star)) {
+        || (check(TokenKind::KwVoid)
+            && (peekToken(1).kind == TokenKind::Star
+                || (peekToken(1).kind == TokenKind::LParen && peekToken(2).kind == TokenKind::Star)))) {
+        return true;
+    }
+    if (check(TokenKind::KwStruct) || check(TokenKind::KwClass) || check(TokenKind::KwUnion)) {
         return true;
     }
     if (check(TokenKind::KwInt) || check(TokenKind::KwLong) || check(TokenKind::KwShort)
@@ -3598,8 +4113,74 @@ Stmt* Parser::parseStatement()
         if (ud != nullptr) {
             return ud;
         }
+        if (alias != nullptr) {
+            auto* aliasStmt = context_.create<UsingDecl>();
+            aliasStmt->location = alias->location;
+            aliasStmt->isTypeAlias = true;
+            aliasStmt->name = alias->name;
+            aliasStmt->aliasTarget = alias->targetType;
+            aliasStmt->enclosingNamespaces = namespaceStack_;
+            return aliasStmt;
+        }
         auto* empty = context_.create<CompoundStmt>();
-        empty->location = alias != nullptr ? alias->location : current().location;
+        empty->location = current().location;
+        return empty;
+    }
+
+    if (match(TokenKind::KwExtern)) {
+        // [ISO/IEC 14882:2024 §6.5] Parse and register block-local extern function prototypes.
+        const SourceLocation extLoc = tokens_[cursor_ - 1].location;
+        LinkageKind extLink = currentFunctionLinkage_;
+        if (check(TokenKind::StringLiteral)) {
+            if (current().lexeme == "C") {
+                extLink = LinkageKind::ExternC;
+            }
+            advance();
+        }
+        const size_t savedExt = cursor_;
+        const bool oldProbe = silentProbe_;
+        silentProbe_ = true;
+        Type retT;
+        std::string fnName;
+        std::vector<DeclaratorChunk> chunks;
+        const bool okDecl = parseType(retT) && parseDeclarator(fnName, chunks, true, false, true);
+        silentProbe_ = oldProbe;
+        if (okDecl && !chunks.empty() && chunks.back().kind == DeclaratorChunkKind::Function
+            && check(TokenKind::Semicolon)) {
+            DeclaratorChunk fnChunk = std::move(chunks.back());
+            chunks.pop_back();
+            if (fnChunk.hasTrailingReturn) {
+                retT = fnChunk.trailingReturn;
+            } else if (!chunks.empty()) {
+                applyDeclaratorChunks(retT, chunks);
+            }
+            advance(); // ';'
+            auto* fn = context_.create<FunctionDecl>();
+            fn->location = extLoc;
+            fn->name = std::move(fnName);
+            fn->qualifiedName = (extLink == LinkageKind::ExternC) ? fn->name : qualifyName(fn->name);
+            fn->returnRichType = retT;
+            fn->returnType = retT.toTypeKind();
+            fn->linkage = extLink;
+            fn->isDeclarationOnly = true;
+            fn->isNoexcept = fnChunk.isNoexcept;
+            fn->isVariadic = fnChunk.isVariadic;
+            fn->scopeNamespaces = namespaceStack_;
+            fn->params = std::move(fnChunk.params);
+            pendingFunctions_.push_back(fn);
+            auto* empty = context_.create<CompoundStmt>();
+            empty->location = extLoc;
+            return empty;
+        }
+        cursor_ = savedExt;
+        while (!check(TokenKind::Semicolon) && !check(TokenKind::EndOfFile)) {
+            advance();
+        }
+        if (!expect(TokenKind::Semicolon, ";")) {
+            return nullptr;
+        }
+        auto* empty = context_.create<CompoundStmt>();
+        empty->location = extLoc;
         return empty;
     }
 
@@ -3642,7 +4223,7 @@ Stmt* Parser::parseStatement()
             cursor_ = saved;
             const std::string localTag = "__local_" + std::to_string(localClassCounter_++);
             namespaceStack_.push_back(localTag);
-            StructDecl* localSd = parseStructDecl(isClass, isUnion);
+            StructDecl* localSd = parseStructDecl(isClass, isUnion, false);
             namespaceStack_.pop_back();
             if (localSd == nullptr) {
                 return nullptr;
@@ -3651,9 +4232,79 @@ Stmt* Parser::parseStatement()
                 localTypeScopes_.back()[localSd->name] = localSd->qualifiedName;
             }
             pendingStructs_.push_back(localSd);
-            auto* empty = context_.create<CompoundStmt>();
-            empty->location = localSd->location;
-            return empty;
+            if (match(TokenKind::Semicolon)) {
+                auto* empty = context_.create<CompoundStmt>();
+                empty->location = localSd->location;
+                return empty;
+            }
+            // [ISO/IEC 14882:2024 §9.3] Parse inline variable declarator after local class definition.
+            auto* decl = context_.create<VarDeclStmt>();
+            decl->location = current().location;
+            decl->richType.base = BaseTypeKind::Struct;
+            decl->richType.structName = localSd->qualifiedName;
+            decl->richType.canonicalType = context_.types().getRecordType(localSd->qualifiedName);
+            std::vector<DeclaratorChunk> chunks;
+            if (!parseDeclarator(decl->name, chunks, true, false, false)) {
+                return nullptr;
+            }
+            applyDeclaratorChunks(decl->richType, chunks);
+            decl->type = decl->richType.toTypeKind();
+            if (match(TokenKind::Equal)) {
+                if (match(TokenKind::LBrace)) {
+                    decl->hasBraceInit = true;
+                    while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+                        Expr* elem = parseExpression();
+                        if (elem == nullptr) {
+                            return nullptr;
+                        }
+                        decl->initValues.push_back(elem);
+                        if (!match(TokenKind::Comma)) {
+                            break;
+                        }
+                    }
+                    if (!expect(TokenKind::RBrace, "}")) {
+                        return nullptr;
+                    }
+                } else {
+                    decl->initializer = parseExpression();
+                    if (decl->initializer == nullptr) {
+                        return nullptr;
+                    }
+                }
+            } else if (match(TokenKind::LBrace)) {
+                decl->hasBraceInit = true;
+                while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+                    Expr* elem = parseExpression();
+                    if (elem == nullptr) {
+                        return nullptr;
+                    }
+                    decl->initValues.push_back(elem);
+                    if (!match(TokenKind::Comma)) {
+                        break;
+                    }
+                }
+                if (!expect(TokenKind::RBrace, "}")) {
+                    return nullptr;
+                }
+            } else if (match(TokenKind::LParen)) {
+                while (!check(TokenKind::RParen) && !check(TokenKind::EndOfFile)) {
+                    Expr* arg = parseExpression();
+                    if (arg == nullptr) {
+                        return nullptr;
+                    }
+                    decl->initValues.push_back(arg);
+                    if (!match(TokenKind::Comma)) {
+                        break;
+                    }
+                }
+                if (!expect(TokenKind::RParen, ")")) {
+                    return nullptr;
+                }
+            }
+            if (!expect(TokenKind::Semicolon, ";")) {
+                return nullptr;
+            }
+            return decl;
         }
         cursor_ = saved;
     }
@@ -3889,13 +4540,90 @@ Stmt* Parser::parseStatement()
         return dw;
     }
 
-    // [ISO/IEC 14882:2024 §8.6.2] While loop statement.
+    // [ISO/IEC 14882:2024 §8.6.2] While loop statement with optional condition declaration.
     if (match(TokenKind::KwWhile)) {
-        auto* ws = context_.create<WhileStmt>();
-        ws->location = tokens_[cursor_ - 1].location;
+        const SourceLocation whileLoc = tokens_[cursor_ - 1].location;
         if (!expect(TokenKind::LParen, "(")) {
             return nullptr;
         }
+        if (looksLikeDeclaration()) {
+            const SourceLocation declLoc = current().location;
+            Type condType;
+            if (!parseType(condType)) {
+                return nullptr;
+            }
+            std::string condName;
+            std::vector<DeclaratorChunk> condChunks;
+            if (!parseDeclarator(condName, condChunks, true, false, false)) {
+                return nullptr;
+            }
+            applyDeclaratorChunks(condType, condChunks);
+            auto* condDecl = context_.create<VarDeclStmt>();
+            condDecl->location = declLoc;
+            condDecl->name = condName;
+            condDecl->richType = condType;
+            condDecl->type = condType.toTypeKind();
+            if (match(TokenKind::Equal)) {
+                condDecl->initializer = parseExpression();
+                if (condDecl->initializer == nullptr) {
+                    return nullptr;
+                }
+            } else if (match(TokenKind::LBrace)) {
+                condDecl->hasBraceInit = true;
+                while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+                    Expr* elem = parseExpression();
+                    if (elem == nullptr) {
+                        return nullptr;
+                    }
+                    condDecl->initValues.push_back(elem);
+                    condDecl->initDesignators.emplace_back();
+                    if (!match(TokenKind::Comma)) {
+                        break;
+                    }
+                }
+                if (!expect(TokenKind::RBrace, "}")) {
+                    return nullptr;
+                }
+            } else {
+                reportError(DiagnosticId::ExpectedToken, current().location, "=");
+                return nullptr;
+            }
+            if (!expect(TokenKind::RParen, ")")) {
+                return nullptr;
+            }
+            Stmt* origBody = parseStatement();
+            if (origBody == nullptr) {
+                return nullptr;
+            }
+            auto* condRef = context_.create<DeclRefExpr>();
+            condRef->location = declLoc;
+            condRef->name = condName;
+            auto* notCond = context_.create<UnaryExpr>();
+            notCond->location = declLoc;
+            notCond->op = UnaryOp::LogicalNot;
+            notCond->operand = condRef;
+            auto* brk = context_.create<BreakStmt>();
+            brk->location = declLoc;
+            auto* checkIf = context_.create<IfStmt>();
+            checkIf->location = declLoc;
+            checkIf->condition = notCond;
+            checkIf->thenBranch = brk;
+            auto* wrap = context_.create<CompoundStmt>();
+            wrap->location = whileLoc;
+            wrap->statements.push_back(condDecl);
+            wrap->statements.push_back(checkIf);
+            wrap->statements.push_back(origBody);
+            auto* alwaysTrue = context_.create<BoolLiteralExpr>();
+            alwaysTrue->location = whileLoc;
+            alwaysTrue->value = true;
+            auto* ws = context_.create<WhileStmt>();
+            ws->location = whileLoc;
+            ws->condition = alwaysTrue;
+            ws->body = wrap;
+            return ws;
+        }
+        auto* ws = context_.create<WhileStmt>();
+        ws->location = whileLoc;
         ws->condition = parseCommaExpression();
         if (ws->condition == nullptr || !expect(TokenKind::RParen, ")")) {
             return nullptr;
@@ -4121,7 +4849,8 @@ Stmt* Parser::parseVarDeclStmt(
 {
     const SourceLocation startLoc = current().location;
     while (check(TokenKind::KwStatic) || check(TokenKind::KwConstexpr) || check(TokenKind::KwConstinit)
-        || check(TokenKind::KwThreadLocal) || check(TokenKind::KwAlignas)) {
+        || check(TokenKind::KwThreadLocal) || check(TokenKind::KwAlignas)
+        || (check(TokenKind::Identifier) && current().lexeme == "register")) {
         if (match(TokenKind::KwStatic)) {
             isStatic = true;
         } else if (match(TokenKind::KwConstexpr)) {
@@ -4130,6 +4859,8 @@ Stmt* Parser::parseVarDeclStmt(
             isConstinit = true;
         } else if (match(TokenKind::KwThreadLocal)) {
             isThreadLocal = true;
+        } else if (check(TokenKind::Identifier) && current().lexeme == "register") {
+            advance();
         } else if (!parseAlignas(alignAsBytes)) {
             return nullptr;
         }
@@ -4168,22 +4899,50 @@ Stmt* Parser::parseVarDeclStmt(
     applyDeclaratorChunks(decl->richType, chunks);
     decl->type = decl->richType.toTypeKind();
 
+    // Parse optional GNU register asm binding: register uint64_t r10 asm("r10") = val;
+    if (match(TokenKind::KwAsm)) {
+        if (!expect(TokenKind::LParen, "(") || !check(TokenKind::StringLiteral)) {
+            reportError(DiagnosticId::InvalidInlineAsm, current().location, "register asm binding");
+            return nullptr;
+        }
+        decl->asmRegister = advance().lexeme;
+        if (!expect(TokenKind::RParen, ")")) {
+            return nullptr;
+        }
+    }
+
     if (match(TokenKind::Equal)) {
         if (match(TokenKind::LBrace)) {
             while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+                std::string desig;
+                if (match(TokenKind::Dot)) {
+                    if (!check(TokenKind::Identifier)) {
+                        reportError(DiagnosticId::ExpectedToken, current().location, "field designator");
+                        return nullptr;
+                    }
+                    desig = advance().lexeme;
+                    if (!match(TokenKind::Equal) && !check(TokenKind::LBrace)) {
+                        reportError(DiagnosticId::ExpectedToken, current().location, "=");
+                        return nullptr;
+                    }
+                }
                 Expr* elem = parseExpression();
                 if (elem == nullptr) {
                     return nullptr;
                 }
                 decl->initValues.push_back(elem);
+                decl->initDesignators.push_back(std::move(desig));
                 if (!match(TokenKind::Comma)) {
                     break;
                 }
             }
+            decl->hasBraceInit = true;
             if (!expect(TokenKind::RBrace, "}")) {
                 return nullptr;
             }
-            if (decl->richType.arrayLength == 0 && !decl->initValues.empty()) {
+            if (decl->richType.arrayLength == 0 && !decl->initValues.empty()
+                && decl->richType.canonicalType.isValid()
+                && context_.types().kindOf(decl->richType.canonicalType) == TypeNodeKind::Array) {
                 decl->richType.arrayLength = decl->initValues.size();
                 if (decl->richType.canonicalType.isValid()
                     && context_.types().kindOf(decl->richType.canonicalType) == TypeNodeKind::Array) {
@@ -4198,6 +4957,15 @@ Stmt* Parser::parseVarDeclStmt(
             decl->initializer = parseExpression();
             if (decl->initializer == nullptr) {
                 return nullptr;
+            }
+            if (auto* strLit = dynamic_cast<StringLiteralExpr*>(decl->initializer);
+                strLit != nullptr && decl->richType.arrayLength == 0 && decl->richType.arrayLengthParam.empty()
+                && decl->richType.arrayLengthExpr == nullptr && decl->richType.canonicalType.isValid()
+                && context_.types().kindOf(decl->richType.canonicalType) == TypeNodeKind::Array) {
+                // [ISO/IEC 14882:2024 §9.4.3] Deduce char array bound from string literal initializer.
+                decl->richType.arrayLength = strLit->value.size() + 1u;
+                const QualType elemQt = context_.types().nodeOf(decl->richType.canonicalType.id).elementType;
+                decl->richType.canonicalType = context_.types().getArrayOf(elemQt, decl->richType.arrayLength);
             }
         }
     } else if (match(TokenKind::LParen)) {
@@ -4221,12 +4989,26 @@ Stmt* Parser::parseVarDeclStmt(
             decl->initValues.clear();
         }
     } else if (match(TokenKind::LBrace)) {
+        decl->hasBraceInit = true;
         while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+            std::string desig;
+            if (match(TokenKind::Dot)) {
+                if (!check(TokenKind::Identifier)) {
+                    reportError(DiagnosticId::ExpectedToken, current().location, "field designator");
+                    return nullptr;
+                }
+                desig = advance().lexeme;
+                if (!match(TokenKind::Equal) && !check(TokenKind::LBrace)) {
+                    reportError(DiagnosticId::ExpectedToken, current().location, "=");
+                    return nullptr;
+                }
+            }
             Expr* elem = parseExpression();
             if (elem == nullptr) {
                 return nullptr;
             }
             decl->initValues.push_back(elem);
+            decl->initDesignators.push_back(std::move(desig));
             if (!match(TokenKind::Comma)) {
                 break;
             }
@@ -4263,11 +5045,23 @@ Stmt* Parser::parseAsmStmt()
         stmt->asmTemplate.append(advance().lexeme);
     }
 
+    std::vector<std::pair<std::string, size_t>> namedOperands;
+    size_t operandIndex = 0;
     auto parseOperandList = [&](std::vector<AsmOperand>& outList) -> bool {
-        if (check(TokenKind::Colon) || check(TokenKind::RParen)) {
+        if (check(TokenKind::Colon) || check(TokenKind::ColonColon) || check(TokenKind::RParen)) {
             return true;
         }
         while (true) {
+            if (match(TokenKind::LBracket)) {
+                if (!check(TokenKind::Identifier)) {
+                    reportError(DiagnosticId::InvalidInlineAsm, current().location, "operand name");
+                    return false;
+                }
+                namedOperands.emplace_back(advance().lexeme, operandIndex);
+                if (!expect(TokenKind::RBracket, "]")) {
+                    return false;
+                }
+            }
             if (!check(TokenKind::StringLiteral)) {
                 reportError(DiagnosticId::InvalidInlineAsm, current().location, "operand constraint");
                 return false;
@@ -4282,11 +5076,21 @@ Stmt* Parser::parseAsmStmt()
                 return false;
             }
             outList.push_back(std::move(op));
+            ++operandIndex;
             if (!match(TokenKind::Comma)) {
                 break;
             }
         }
         return true;
+    };
+
+    auto parseClobbers = [&]() {
+        while (check(TokenKind::StringLiteral)) {
+            stmt->clobbers.push_back(advance().lexeme);
+            if (!match(TokenKind::Comma)) {
+                break;
+            }
+        }
     };
 
     if (match(TokenKind::Colon)) {
@@ -4298,13 +5102,32 @@ Stmt* Parser::parseAsmStmt()
                 return nullptr;
             }
             if (match(TokenKind::Colon)) {
-                while (check(TokenKind::StringLiteral)) {
-                    stmt->clobbers.push_back(advance().lexeme);
-                    if (!match(TokenKind::Comma)) {
-                        break;
-                    }
-                }
+                parseClobbers();
             }
+        } else if (match(TokenKind::ColonColon)) {
+            parseClobbers();
+        }
+    } else if (match(TokenKind::ColonColon)) {
+        if (match(TokenKind::Colon)) {
+            parseClobbers();
+        } else {
+            if (!parseOperandList(stmt->inputs)) {
+                return nullptr;
+            }
+            if (match(TokenKind::Colon)) {
+                parseClobbers();
+            }
+        }
+    }
+
+    // Rewrite GNU named operand references (%[name]) to numeric operand indices (%N).
+    for (const auto& [opName, opIdx] : namedOperands) {
+        const std::string needle = "%[" + opName + "]";
+        const std::string repl = "%" + std::to_string(opIdx);
+        size_t pos = 0;
+        while ((pos = stmt->asmTemplate.find(needle, pos)) != std::string::npos) {
+            stmt->asmTemplate.replace(pos, needle.size(), repl);
+            pos += repl.size();
         }
     }
 
@@ -4796,6 +5619,10 @@ bool Parser::consumeFoldOp(BinaryOp& outOp)
 
 Expr* Parser::parseUnary()
 {
+    if (check(TokenKind::Identifier) && (current().lexeme == "__real__" || current().lexeme == "__imag__")) {
+        advance();
+        return parseUnary();
+    }
     if (check(TokenKind::PlusPlus) || check(TokenKind::MinusMinus)) {
         const Token opTok = advance();
         Expr* operand = parseUnary();
@@ -4831,8 +5658,15 @@ Expr* Parser::parseUnary()
             silentProbe_ = true;
             advance(); // '('
             Expr* placeExpr = parseExpression();
+            bool okExtra = (placeExpr != nullptr);
+            while (okExtra && match(TokenKind::Comma)) {
+                Expr* extraPlace = parseExpression();
+                if (extraPlace == nullptr) {
+                    okExtra = false;
+                }
+            }
             Type candType;
-            const bool okPlace = (placeExpr != nullptr) && match(TokenKind::RParen) && parseType(candType);
+            const bool okPlace = okExtra && match(TokenKind::RParen) && parseType(candType);
             silentProbe_ = oldProbe;
             if (okPlace) {
                 ne->placementAddr = placeExpr;
@@ -4919,40 +5753,6 @@ Expr* Parser::parseUnary()
         }
         expr->operand = operand;
         return expr;
-    }
-
-    if (check(TokenKind::KwStaticCast) || check(TokenKind::KwReinterpretCast)
-        || check(TokenKind::KwConstCast) || check(TokenKind::KwDynamicCast)) {
-        const Token castTok = advance();
-        if (!expect(TokenKind::Less, "<")) {
-            return nullptr;
-        }
-        Type targetType;
-        if (!parseTypeId(targetType)) {
-            return nullptr;
-        }
-        if (!expect(TokenKind::Greater, ">") || !expect(TokenKind::LParen, "(")) {
-            return nullptr;
-        }
-        Expr* inner = parseCommaExpression();
-        if (inner == nullptr || !expect(TokenKind::RParen, ")")) {
-            return nullptr;
-        }
-        if (castTok.kind == TokenKind::KwDynamicCast) {
-            auto* dcast = context_.create<DynamicCastExpr>();
-            dcast->location = castTok.location;
-            dcast->targetType = targetType;
-            dcast->expr = inner;
-            return dcast;
-        }
-        auto* castExpr = context_.create<CastExpr>();
-        castExpr->location = castTok.location;
-        castExpr->kind = (castTok.kind == TokenKind::KwStaticCast)
-            ? CastKind::Static
-            : (castTok.kind == TokenKind::KwReinterpretCast ? CastKind::Reinterpret : CastKind::Const);
-        castExpr->targetType = targetType;
-        castExpr->expr = inner;
-        return castExpr;
     }
 
     if (match(TokenKind::KwTypeid)) {
@@ -5109,6 +5909,25 @@ Expr* Parser::parseUnary()
             }
             return tt;
         }
+    }
+
+    if (check(TokenKind::Identifier) && current().lexeme == "__builtin_bit_cast") {
+        // [ISO/IEC 14882:2024 §22.15.3] Parse __builtin_bit_cast(ToType, fromExpr).
+        const SourceLocation loc = advance().location;
+        if (!expect(TokenKind::LParen, "(")) {
+            return nullptr;
+        }
+        auto* cast = context_.create<CastExpr>();
+        cast->location = loc;
+        cast->kind = CastKind::BitCast;
+        if (!parseTypeId(cast->targetType) || !expect(TokenKind::Comma, ",")) {
+            return nullptr;
+        }
+        cast->expr = parseExpression();
+        if (cast->expr == nullptr || !expect(TokenKind::RParen, ")")) {
+            return nullptr;
+        }
+        return cast;
     }
 
     if (check(TokenKind::Identifier) && current().lexeme == "__builtin_offsetof") {
@@ -5329,6 +6148,10 @@ Expr* Parser::parsePostfix()
                 }
                 fullMember.append(mName);
                 mem->memberName = std::move(fullMember);
+                if (!mArgs.empty()) {
+                    mem->templateArgs = std::move(mArgs);
+                    mem->hasTemplateArgs = true;
+                }
             } else {
                 reportError(DiagnosticId::ExpectedToken, current().location, "member name");
                 return nullptr;
@@ -5355,6 +6178,43 @@ Expr* Parser::parsePostfix()
 
 Expr* Parser::parsePrimary()
 {
+    while (check(TokenKind::Identifier) && current().lexeme == "__extension__") {
+        advance();
+    }
+    // [ISO/IEC 14882:2024 §7.6.1.1] Named casts are postfix-expressions supporting trailing [i], ., ->, ().
+    if (check(TokenKind::KwStaticCast) || check(TokenKind::KwReinterpretCast)
+        || check(TokenKind::KwConstCast) || check(TokenKind::KwDynamicCast)) {
+        const Token castTok = advance();
+        if (!expect(TokenKind::Less, "<")) {
+            return nullptr;
+        }
+        Type targetType;
+        if (!parseTypeId(targetType)) {
+            return nullptr;
+        }
+        if (!expect(TokenKind::Greater, ">") || !expect(TokenKind::LParen, "(")) {
+            return nullptr;
+        }
+        Expr* inner = parseCommaExpression();
+        if (inner == nullptr || !expect(TokenKind::RParen, ")")) {
+            return nullptr;
+        }
+        if (castTok.kind == TokenKind::KwDynamicCast) {
+            auto* dcast = context_.create<DynamicCastExpr>();
+            dcast->location = castTok.location;
+            dcast->targetType = targetType;
+            dcast->expr = inner;
+            return dcast;
+        }
+        auto* castExpr = context_.create<CastExpr>();
+        castExpr->location = castTok.location;
+        castExpr->kind = (castTok.kind == TokenKind::KwStaticCast)
+            ? CastKind::Static
+            : (castTok.kind == TokenKind::KwReinterpretCast ? CastKind::Reinterpret : CastKind::Const);
+        castExpr->targetType = targetType;
+        castExpr->expr = inner;
+        return castExpr;
+    }
     if (check(TokenKind::IntLiteral)) {
         const Token tok = advance();
         if (!tok.udlSuffix.empty()) {
@@ -5423,17 +6283,22 @@ Expr* Parser::parsePrimary()
             return nullptr;
         }
         std::string combined = first.lexeme;
+        LiteralEncoding litEnc = first.encoding;
         while (check(TokenKind::StringLiteral)) {
             const Token nextStr = advance();
             if (!nextStr.udlSuffix.empty()) {
                 reportError(DiagnosticId::UndeclaredIdentifier, nextStr.location, "operator\"\"" + nextStr.udlSuffix);
                 return nullptr;
             }
+            if (litEnc == LiteralEncoding::Ordinary && nextStr.encoding != LiteralEncoding::Ordinary) {
+                litEnc = nextStr.encoding;
+            }
             combined.append(nextStr.lexeme);
         }
         auto* lit = context_.create<StringLiteralExpr>();
         lit->location = first.location;
         lit->value = std::move(combined);
+        lit->encodingKind = static_cast<uint8_t>(litEnc);
         return lit;
     }
 
@@ -5559,6 +6424,18 @@ Expr* Parser::parsePrimary()
             init->typeName = fullName;
             init->templateArgs = std::move(tArgs);
             while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+                std::string desig;
+                if (match(TokenKind::Dot)) {
+                    if (!check(TokenKind::Identifier)) {
+                        reportError(DiagnosticId::ExpectedToken, current().location, "field designator");
+                        return nullptr;
+                    }
+                    desig = advance().lexeme;
+                    if (!match(TokenKind::Equal) && !check(TokenKind::LBrace)) {
+                        reportError(DiagnosticId::ExpectedToken, current().location, "=");
+                        return nullptr;
+                    }
+                }
                 Expr* elem = parseExpression();
                 if (elem == nullptr) {
                     return nullptr;
@@ -5570,6 +6447,7 @@ Expr* Parser::parsePrimary()
                     elem = pack;
                 }
                 init->elements.push_back(elem);
+                init->designators.push_back(std::move(desig));
                 if (!match(TokenKind::Comma)) {
                     break;
                 }
@@ -5829,11 +6707,24 @@ Expr* Parser::parsePrimary()
         auto* init = context_.create<InitListExpr>();
         init->location = current().location;
         while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+            std::string desig;
+            if (match(TokenKind::Dot)) {
+                if (!check(TokenKind::Identifier)) {
+                    reportError(DiagnosticId::ExpectedToken, current().location, "field designator");
+                    return nullptr;
+                }
+                desig = advance().lexeme;
+                if (!match(TokenKind::Equal) && !check(TokenKind::LBrace)) {
+                    reportError(DiagnosticId::ExpectedToken, current().location, "=");
+                    return nullptr;
+                }
+            }
             Expr* elem = parseExpression();
             if (elem == nullptr) {
                 return nullptr;
             }
             init->elements.push_back(elem);
+            init->designators.push_back(std::move(desig));
             if (!match(TokenKind::Comma)) {
                 break;
             }

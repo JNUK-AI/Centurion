@@ -14,6 +14,23 @@ namespace compiler {
 namespace {
 
     /**
+     * @brief Check if a bound TemplateParam holds a symbolic non-numeric identifier.
+     * @param t Bound template argument type.
+     * @return True when t represents a symbolic non-type argument such as a function name.
+     */
+    bool isSymbolicNonTypeArg(const Type& t)
+    {
+        if (t.base != BaseTypeKind::TemplateParam || t.structName.empty()) {
+            return false;
+        }
+        if (t.structName == "true" || t.structName == "false") {
+            return false;
+        }
+        const char c = t.structName[0];
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_';
+    }
+
+    /**
      * @brief RAII scope guard saving and rolling back diagnostics on SFINAE substitution failures.
      */
     class SFINAEGuard {
@@ -309,8 +326,13 @@ namespace {
                 }
             }
             Type item = arg;
+            const bool keepPackExpansion = arg.isPackExpansion;
             item.isPackExpansion = false;
-            expanded.push_back(substituteType(item, typeBindings, packs, valBindings, owner));
+            Type sub = substituteType(item, typeBindings, packs, valBindings, owner);
+            if (keepPackExpansion) {
+                sub.isPackExpansion = true;
+            }
+            expanded.push_back(std::move(sub));
         }
         return expanded;
     }
@@ -352,6 +374,26 @@ namespace {
         const std::unordered_map<std::string, int64_t>* valBindings,
         TranslationUnit* owner)
     {
+        auto resolveArrayBound = [&](Type& ty) {
+            if (ty.arrayLength == 0 && !ty.arrayLengthParam.empty()) {
+                if (valBindings != nullptr) {
+                    if (const auto vit = valBindings->find(ty.arrayLengthParam); vit != valBindings->end() && vit->second > 0) {
+                        ty.arrayLength = static_cast<uint64_t>(vit->second);
+                        ty.arrayLengthParam.clear();
+                        ty.canonicalType = QualType { };
+                        return;
+                    }
+                }
+                if (const auto tit = typeBindings.find(ty.arrayLengthParam); tit != typeBindings.end()) {
+                    int64_t parsed = 0;
+                    if (tryParseNonTypeInt(tit->second.structName, parsed) && parsed > 0) {
+                        ty.arrayLength = static_cast<uint64_t>(parsed);
+                        ty.arrayLengthParam.clear();
+                        ty.canonicalType = QualType { };
+                    }
+                }
+            }
+        };
         if ((t.base == BaseTypeKind::Struct || t.base == BaseTypeKind::TemplateParam) && !t.hasTemplateArgs
             && t.templateArgs.empty() && t.nonTypeExpr == nullptr) {
             const auto it = typeBindings.find(t.structName);
@@ -384,6 +426,7 @@ namespace {
                 if (t.arrayLengthExpr != nullptr) {
                     out.arrayLengthExpr = t.arrayLengthExpr;
                 }
+                resolveArrayBound(out);
                 return out;
             }
 
@@ -427,6 +470,7 @@ namespace {
                 owner,
                 packs);
         }
+        resolveArrayBound(out);
         return out;
     }
 
@@ -997,6 +1041,14 @@ namespace {
                     return keep(std::move(n));
                 }
             }
+            if (valBindings.contains(ref->name)) {
+                const auto tit = typeBindings.find(ref->name);
+                if (tit != typeBindings.end() && isSymbolicNonTypeArg(tit->second)) {
+                    auto n = std::make_unique<DeclRefExpr>(*ref);
+                    n->name = tit->second.structName;
+                    return keep(std::move(n));
+                }
+            }
             const auto vit = valBindings.find(ref->name);
             if (vit != valBindings.end()) {
                 auto n = std::make_unique<IntLiteralExpr>();
@@ -1034,7 +1086,9 @@ namespace {
             return keep(std::move(n));
         }
         if (const auto* pe = dynamic_cast<const PackExpansionExpr*>(expr)) {
-            return cloneExpr(pe->pattern, typeBindings, valBindings, owner, packBindings);
+            auto n = std::make_unique<PackExpansionExpr>(*pe);
+            n->pattern = cloneExpr(pe->pattern, typeBindings, valBindings, owner, packBindings);
+            return keep(std::move(n));
         }
         if (const auto* un = dynamic_cast<const UnaryExpr*>(expr)) {
             auto n = std::make_unique<UnaryExpr>(*un);
@@ -1099,6 +1153,8 @@ namespace {
         if (const auto* mem = dynamic_cast<const MemberExpr*>(expr)) {
             auto n = std::make_unique<MemberExpr>(*mem);
             n->base = cloneExpr(mem->base, typeBindings, valBindings, owner, packBindings);
+            n->templateArgs = expandTypeList(mem->templateArgs, typeBindings, packBindings, &valBindings, owner);
+            n->hasTemplateArgs = mem->hasTemplateArgs || !n->templateArgs.empty();
             return keep(std::move(n));
         }
         if (const auto* sub = dynamic_cast<const SubscriptExpr*>(expr)) {
@@ -1122,6 +1178,16 @@ namespace {
             return expandFoldExpr(fe, typeBindings, valBindings, owner, packBindings);
         }
         if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {
+            if (call->templateArgs.empty() && !call->hasTemplateArgs && valBindings.contains(call->callee)) {
+                const auto tit = typeBindings.find(call->callee);
+                if (tit != typeBindings.end() && isSymbolicNonTypeArg(tit->second)) {
+                    auto n = std::make_unique<CallExpr>(*call);
+                    n->callee = tit->second.structName;
+                    n->calleeExpr = cloneExpr(call->calleeExpr, typeBindings, valBindings, owner, packBindings);
+                    n->args = expandExprList(call->args, typeBindings, valBindings, packBindings, owner);
+                    return keep(std::move(n));
+                }
+            }
             if (call->args.size() <= 1 && call->templateArgs.empty() && !call->hasTemplateArgs) {
                 const auto tit = typeBindings.find(call->callee);
                 if (tit != typeBindings.end()) {
@@ -1257,6 +1323,13 @@ namespace {
             n->synthesizedStructName.clear();
             return keep(std::move(n));
         }
+        if (const auto* va = dynamic_cast<const BuiltinVaExpr*>(expr)) {
+            auto n = std::make_unique<BuiltinVaExpr>(*va);
+            n->listExpr = cloneExpr(va->listExpr, typeBindings, valBindings, owner, packBindings);
+            n->secondExpr = cloneExpr(va->secondExpr, typeBindings, valBindings, owner, packBindings);
+            n->targetType = substituteType(va->targetType, typeBindings, packBindings, &valBindings, owner);
+            return keep(std::move(n));
+        }
         return nullptr;
     }
 
@@ -1385,7 +1458,11 @@ namespace {
             return keep(std::move(n));
         }
         if (const auto* ud = dynamic_cast<const UsingDecl*>(stmt)) {
-            return keep(std::make_unique<UsingDecl>(*ud));
+            auto n = std::make_unique<UsingDecl>(*ud);
+            if (n->isTypeAlias) {
+                n->aliasTarget = substituteType(ud->aliasTarget, typeBindings, packBindings, &valBindings, owner);
+            }
+            return keep(std::move(n));
         }
         if (const auto* fs = dynamic_cast<const ForStmt*>(stmt)) {
             auto n = std::make_unique<ForStmt>();
@@ -1703,6 +1780,16 @@ namespace {
             return true;
         }
 
+        // [ISO/IEC 14882:2024 §13.10.3.2] Deduce non-type array bound N from T (&arr)[N].
+        if (!pt.arrayLengthParam.empty() && argType.isArray() && argType.arrayLength > 0) {
+            Type boundVal;
+            boundVal.base = BaseTypeKind::TemplateParam;
+            boundVal.structName = std::to_string(argType.arrayLength);
+            if (!recordBinding(pt.arrayLengthParam, std::move(boundVal))) {
+                return false;
+            }
+        }
+
         const bool allowedName = inTemplateArgList ? tpNames.contains(pt.structName) : typeParamNames.contains(pt.structName);
         if ((pt.base != BaseTypeKind::TemplateParam && pt.base != BaseTypeKind::Struct) || !allowedName) {
             return true;
@@ -1724,12 +1811,14 @@ namespace {
         }
         if (pt.pointerDepth > 0 && argType.isArray() && argType.pointerDepth + 1 >= pt.pointerDepth) {
             argType.arrayLength = 0;
+            argType.canonicalType = QualType { };
             argType.pointerDepth = static_cast<uint8_t>(argType.pointerDepth + 1 - pt.pointerDepth);
             argType.isPointeeConst = false;
             return recordBinding(pt.structName, std::move(argType));
         }
         if (!pt.isReference && pt.pointerDepth == 0 && argType.isArray()) {
             argType.arrayLength = 0;
+            argType.canonicalType = QualType { };
             argType.pointerDepth = 1;
             argType.isPointeeConst = false;
             return recordBinding(pt.structName, std::move(argType));
@@ -2070,10 +2159,21 @@ namespace {
         PackBindings& packBindings,
         std::vector<ParamDecl>& outParams,
         std::vector<Type>& outTypes,
-        ResolveFn&& resolveFn)
+        ResolveFn&& resolveFn,
+        const std::unordered_map<std::string, int64_t>* valBindings = nullptr)
     {
         outParams.clear();
         outTypes.clear();
+        auto adjustArrayParam = [](Type& t) {
+            // [ISO/IEC 14882:2024 §9.3.4.6] Adjust non-reference array parameter T[N] (including va_list) to pointer T*.
+            if (!t.isReference && t.isArray()) {
+                t.arrayLength = 0;
+                t.arrayLengthParam.clear();
+                t.arrayLengthExpr = nullptr;
+                ++t.pointerDepth;
+                t.canonicalType = QualType { };
+            }
+        };
         for (const ParamDecl& p : srcParams) {
             if (p.isPackExpansion) {
                 const std::string packName = findTypePackName(p.richType, packBindings);
@@ -2086,7 +2186,8 @@ namespace {
                         ParamDecl cp = p;
                         cp.isPackExpansion = false;
                         cp.name = p.name + "__pack_" + std::to_string(k);
-                        cp.richType = resolveFn(substituteType(p.richType, localTypes, &packBindings));
+                        cp.richType = resolveFn(substituteType(p.richType, localTypes, &packBindings, valBindings));
+                        adjustArrayParam(cp.richType);
                         cp.type = cp.richType.toTypeKind();
                         expandedNames.push_back(cp.name);
                         outTypes.push_back(cp.richType);
@@ -2099,7 +2200,8 @@ namespace {
                 continue;
             }
             ParamDecl cp = p;
-            cp.richType = resolveFn(substituteType(p.richType, typeBindings, &packBindings));
+            cp.richType = resolveFn(substituteType(p.richType, typeBindings, &packBindings, valBindings));
+            adjustArrayParam(cp.richType);
             cp.type = cp.richType.toTypeKind();
             outTypes.push_back(cp.richType);
             outParams.push_back(std::move(cp));
@@ -2625,9 +2727,14 @@ std::string Sema::instantiateStructTemplate(
     std::vector<std::string> nameCandidates;
     for (size_t n = scopeNamespaces.size(); n > 0; --n) {
         std::string p;
-        for (size_t i = 0; i < n; ++i) {
-            p.append(scopeNamespaces[i]);
+        if (scopeNamespaces[n - 1].find("::") != std::string::npos) {
+            p = scopeNamespaces[n - 1];
             p.append("::");
+        } else {
+            for (size_t i = 0; i < n; ++i) {
+                p.append(scopeNamespaces[i]);
+                p.append("::");
+            }
         }
         nameCandidates.push_back(p + tmplName);
     }
@@ -2820,48 +2927,51 @@ std::string Sema::instantiateStructTemplate(
         std::unordered_map<std::string, Type> fwdTypes;
         std::unordered_map<std::string, int64_t> fwdVals;
         PackBindings fwdPacks;
-        for (const std::string& cand : nameCandidates) {
-            for (TemplateDecl* td : templates_) {
-                if ((td->templatedStruct == nullptr && td->templatedAlias == nullptr)
-                    || (td->qualifiedName != cand && td->name != cand)
-                    || td->isExplicitSpecialization || td->isPartialSpecialization) {
-                    continue;
-                }
-                std::unordered_map<std::string, Type> localTypes;
-                std::unordered_map<std::string, int64_t> localVals;
-                PackBindings localPacks;
-                std::vector<Type> boundArgs = args;
-                const bool bound = bindTemplateParams(
-                    td->params,
-                    boundArgs,
-                    localTypes,
-                    localVals,
-                    localPacks,
-                    true,
-                    [&](const Type& defT) { return resolveType(defT, td->scopeNamespaces); },
-                    valEval,
-                    tu_);
-                if (bound) {
-                    if (td->templatedStruct != nullptr && td->templatedStruct->isForwardDecl) {
-                        if (chosenForward == nullptr) {
-                            chosenForward = td;
-                            fwdArgs = std::move(boundArgs);
-                            fwdTypes = std::move(localTypes);
-                            fwdVals = std::move(localVals);
-                            fwdPacks = std::move(localPacks);
-                        }
+        for (int exactPass = 0; exactPass < 2 && chosen == nullptr; ++exactPass) {
+            for (const std::string& cand : nameCandidates) {
+                for (TemplateDecl* td : templates_) {
+                    const bool nameHit = (exactPass == 0) ? (td->qualifiedName == cand) : (td->name == cand);
+                    if ((td->templatedStruct == nullptr && td->templatedAlias == nullptr)
+                        || !nameHit
+                        || td->isExplicitSpecialization || td->isPartialSpecialization) {
                         continue;
                     }
-                    chosen = td;
-                    args = std::move(boundArgs);
-                    typeBindings = std::move(localTypes);
-                    valBindings = std::move(localVals);
-                    packBindings = std::move(localPacks);
+                    std::unordered_map<std::string, Type> localTypes;
+                    std::unordered_map<std::string, int64_t> localVals;
+                    PackBindings localPacks;
+                    std::vector<Type> boundArgs = args;
+                    const bool bound = bindTemplateParams(
+                        td->params,
+                        boundArgs,
+                        localTypes,
+                        localVals,
+                        localPacks,
+                        true,
+                        [&](const Type& defT) { return resolveType(defT, td->scopeNamespaces); },
+                        valEval,
+                        tu_);
+                    if (bound) {
+                        if (td->templatedStruct != nullptr && td->templatedStruct->isForwardDecl) {
+                            if (chosenForward == nullptr) {
+                                chosenForward = td;
+                                fwdArgs = std::move(boundArgs);
+                                fwdTypes = std::move(localTypes);
+                                fwdVals = std::move(localVals);
+                                fwdPacks = std::move(localPacks);
+                            }
+                            continue;
+                        }
+                        chosen = td;
+                        args = std::move(boundArgs);
+                        typeBindings = std::move(localTypes);
+                        valBindings = std::move(localVals);
+                        packBindings = std::move(localPacks);
+                        break;
+                    }
+                }
+                if (chosen != nullptr) {
                     break;
                 }
-            }
-            if (chosen != nullptr) {
-                break;
             }
         }
         if (chosen == nullptr && chosenForward != nullptr) {
@@ -2879,9 +2989,21 @@ std::string Sema::instantiateStructTemplate(
         return "";
     }
 
-    if (chosen->requiresClause != nullptr && !satisfiesConstraint(chosen->requiresClause, typeBindings, valBindings)) {
-        diagnostics_.emitError(DiagnosticId::ConstraintNotSatisfied, chosen->location, chosen->qualifiedName);
-        return "";
+    if (chosen->requiresClause != nullptr) {
+        bool hasDependentArg = false;
+        for (const Type& arg : args) {
+            if (arg.base == BaseTypeKind::TemplateParam) {
+                hasDependentArg = true;
+                break;
+            }
+        }
+        if (hasDependentArg) {
+            return "";
+        }
+        if (!satisfiesConstraint(chosen->requiresClause, typeBindings, valBindings)) {
+            diagnostics_.emitError(DiagnosticId::ConstraintNotSatisfied, chosen->location, chosen->qualifiedName);
+            return "";
+        }
     }
 
     std::string instKey = chosen->qualifiedName + "<";
@@ -3012,7 +3134,146 @@ std::string Sema::instantiateStructTemplate(
         typeBindings.try_emplace(tmplSd->qualifiedName, injectedType);
     }
 
+    // Pre-register nested class/union names before resolving member type aliases (e.g. OwnedFrame using FrameDeleter).
+    const std::string nestedPrefix = tmplSd->qualifiedName + "::";
+    std::vector<const StructDecl*> nestedBlueprints;
+    std::vector<std::string> nestedInstKeys;
+    {
+        const size_t origStructCount = tu_->structs.size();
+        for (size_t si = 0; si < origStructCount; ++si) {
+            const StructDecl* cand = tu_->structs[si];
+            if (cand != nullptr && !cand->isTemplateInstantiation
+                && cand->qualifiedName.starts_with(nestedPrefix)) {
+                nestedBlueprints.push_back(cand);
+            }
+        }
+        nestedInstKeys.reserve(nestedBlueprints.size());
+        for (const StructDecl* nb : nestedBlueprints) {
+            const std::string relPath = nb->qualifiedName.substr(nestedPrefix.size());
+            const std::string nInstKey = instKey + "::" + relPath;
+            nestedInstKeys.push_back(nInstKey);
+            Type nType { };
+            nType.base = BaseTypeKind::Struct;
+            nType.structName = nInstKey;
+            typeBindings[nb->qualifiedName] = nType;
+            aliases_[nInstKey] = nType;
+            if (relPath.find("::") == std::string::npos) {
+                typeBindings[nb->name] = nType;
+            }
+        }
+    }
+
     // [ISO/IEC 14882:2024 §13.9.2] Bind member type aliases before resolving fields, constants, and methods.
+    std::vector<std::string> instMemberNs = chosen->scopeNamespaces;
+    if (std::find(instMemberNs.begin(), instMemberNs.end(), instKey) == instMemberNs.end()) {
+        instMemberNs.push_back(instKey);
+    }
+    // Pre-clone member struct/alias templates before resolving member aliases and methods.
+    {
+        const size_t origTmplCount = templates_.size();
+        for (size_t ti = 0; ti < origTmplCount; ++ti) {
+            TemplateDecl* mtd = templates_[ti];
+            if (mtd == nullptr) {
+                continue;
+            }
+            const bool isMemberAliasOrStruct = mtd->templatedFunction == nullptr
+                && (mtd->templatedAlias != nullptr || mtd->templatedStruct != nullptr)
+                && !mtd->scopeNamespaces.empty()
+                && mtd->scopeNamespaces.back() == tmplSd->qualifiedName;
+            if (!isMemberAliasOrStruct) {
+                continue;
+            }
+            const std::string memberQual = instKey + "::" + mtd->name;
+            bool alreadyClonedTypeTmpl = false;
+            for (const TemplateDecl* existing : templates_) {
+                if (existing != nullptr && existing->qualifiedName == memberQual) {
+                    alreadyClonedTypeTmpl = true;
+                    break;
+                }
+            }
+            if (alreadyClonedTypeTmpl) {
+                continue;
+            }
+            auto outerTypes = typeBindings;
+            auto outerVals = valBindings;
+            auto outerPacks = packBindings;
+            if (!outerTypes.contains(tmplSd->name)) {
+                Type injected { };
+                injected.base = BaseTypeKind::Struct;
+                injected.structName = instKey;
+                outerTypes[tmplSd->name] = injected;
+                outerTypes[tmplSd->qualifiedName] = std::move(injected);
+            }
+            for (const TemplateParam& tp : mtd->params) {
+                outerTypes.erase(tp.name);
+                outerVals.erase(tp.name);
+                outerPacks.typePacks.erase(tp.name);
+                outerPacks.valPacks.erase(tp.name);
+            }
+            auto mtdOwned = std::make_unique<TemplateDecl>(*mtd);
+            TemplateDecl* clonedTd = mtdOwned.get();
+            tu_->synthesizedNodes.push_back(std::move(mtdOwned));
+            clonedTd->qualifiedName = memberQual;
+            clonedTd->scopeNamespaces = instMemberNs;
+            for (TemplateParam& tp : clonedTd->params) {
+                if (tp.isTypeParam && tp.defaultType.base != BaseTypeKind::Void) {
+                    tp.defaultType = substituteType(tp.defaultType, outerTypes, &outerPacks, &outerVals, tu_);
+                }
+            }
+            clonedTd->requiresClause = cloneExpr(mtd->requiresClause, outerTypes, outerVals, tu_, &outerPacks);
+            if (mtd->templatedAlias != nullptr) {
+                auto aliasOwned = std::make_unique<TypeAliasDecl>(*mtd->templatedAlias);
+                TypeAliasDecl* clonedAlias = aliasOwned.get();
+                tu_->synthesizedNodes.push_back(std::move(aliasOwned));
+                clonedAlias->qualifiedName = memberQual;
+                clonedAlias->targetType = substituteType(mtd->templatedAlias->targetType, outerTypes, &outerPacks, &outerVals, tu_);
+                clonedTd->templatedAlias = clonedAlias;
+            } else if (mtd->templatedStruct != nullptr) {
+                const StructDecl* srcSd = mtd->templatedStruct;
+                auto sdOwned = std::make_unique<StructDecl>(*srcSd);
+                StructDecl* clonedSd = sdOwned.get();
+                tu_->synthesizedNodes.push_back(std::move(sdOwned));
+                clonedSd->qualifiedName = memberQual;
+                clonedSd->fields.clear();
+                for (const StructField& f : srcSd->fields) {
+                    StructField cf = f;
+                    cf.type = substituteType(f.type, outerTypes, &outerPacks, &outerVals, tu_);
+                    cf.ownerStruct = memberQual;
+                    cf.defaultInit = cloneExpr(f.defaultInit, outerTypes, outerVals, tu_, &outerPacks);
+                    clonedSd->fields.push_back(std::move(cf));
+                }
+                clonedSd->staticConstants.clear();
+                for (const VarDeclStmt* sc : srcSd->staticConstants) {
+                    auto scOwned = std::make_unique<VarDeclStmt>(*sc);
+                    scOwned->richType = substituteType(sc->richType, outerTypes, &outerPacks, &outerVals, tu_);
+                    scOwned->initializer = cloneExpr(sc->initializer, outerTypes, outerVals, tu_, &outerPacks);
+                    clonedSd->staticConstants.push_back(scOwned.get());
+                    tu_->synthesizedNodes.push_back(std::move(scOwned));
+                }
+                clonedSd->methods.clear();
+                for (const FunctionDecl* sm : srcSd->methods) {
+                    auto smOwned = std::make_unique<FunctionDecl>(*sm);
+                    FunctionDecl* csm = smOwned.get();
+                    tu_->synthesizedNodes.push_back(std::move(smOwned));
+                    csm->ownerStruct = memberQual;
+                    csm->qualifiedName = memberQual + "::" + (csm->isConstructor ? std::string("__ctor") : csm->name);
+                    csm->scopeNamespaces = clonedTd->scopeNamespaces;
+                    csm->returnRichType = substituteType(sm->returnRichType, outerTypes, &outerPacks, &outerVals, tu_);
+                    csm->returnType = csm->returnRichType.toTypeKind();
+                    for (ParamDecl& p : csm->params) {
+                        p.richType = substituteType(p.richType, outerTypes, &outerPacks, &outerVals, tu_);
+                        p.type = p.richType.toTypeKind();
+                        p.defaultValue = cloneExpr(p.defaultValue, outerTypes, outerVals, tu_, &outerPacks);
+                    }
+                    csm->body = dynamic_cast<CompoundStmt*>(cloneStmt(sm->body, outerTypes, outerVals, tu_, &outerPacks));
+                    clonedSd->methods.push_back(csm);
+                }
+                clonedTd->templatedStruct = clonedSd;
+            }
+            templates_.push_back(clonedTd);
+            tu_->templates.push_back(clonedTd);
+        }
+    }
     for (const VarDeclStmt* sc : tmplSd->staticConstants) {
         if (!sc->name.starts_with("__type_alias__:")) {
             continue;
@@ -3029,31 +3290,6 @@ std::string Sema::instantiateStructTemplate(
 
     // [ISO/IEC 14882:2024 §13.9.2] Instantiate nested class/union members of a class template specialization.
     {
-        const std::string nestedPrefix = tmplSd->qualifiedName + "::";
-        std::vector<const StructDecl*> nestedBlueprints;
-        const size_t origStructCount = tu_->structs.size();
-        for (size_t si = 0; si < origStructCount; ++si) {
-            const StructDecl* cand = tu_->structs[si];
-            if (cand != nullptr && !cand->isTemplateInstantiation
-                && cand->qualifiedName.starts_with(nestedPrefix)) {
-                nestedBlueprints.push_back(cand);
-            }
-        }
-        std::vector<std::string> nestedInstKeys;
-        nestedInstKeys.reserve(nestedBlueprints.size());
-        for (const StructDecl* nb : nestedBlueprints) {
-            const std::string relPath = nb->qualifiedName.substr(nestedPrefix.size());
-            const std::string nInstKey = instKey + "::" + relPath;
-            nestedInstKeys.push_back(nInstKey);
-            Type nType { };
-            nType.base = BaseTypeKind::Struct;
-            nType.structName = nInstKey;
-            typeBindings[nb->qualifiedName] = nType;
-            aliases_[nInstKey] = nType;
-            if (relPath.find("::") == std::string::npos) {
-                typeBindings[nb->name] = nType;
-            }
-        }
         for (size_t ni = 0; ni < nestedBlueprints.size(); ++ni) {
             const StructDecl* nb = nestedBlueprints[ni];
             const std::string& nInstKey = nestedInstKeys[ni];
@@ -3070,6 +3306,7 @@ std::string Sema::instantiateStructTemplate(
             nInst->isUnion = nb->isUnion;
             nInst->isPacked = nb->isPacked;
             nInst->alignAsBytes = nb->alignAsBytes;
+            nInst->alignAsExpr = cloneExpr(nb->alignAsExpr, typeBindings, valBindings, tu_, &packBindings);
             nInst->isFinal = nb->isFinal;
             nInst->isTemplateInstantiation = true;
             nInst->bases = nb->bases;
@@ -3138,7 +3375,8 @@ std::string Sema::instantiateStructTemplate(
                     nMethodPacks,
                     cnm->params,
                     npTypes,
-                    [&](const Type& t) { return resolveType(t, chosen->scopeNamespaces); });
+                    [&](const Type& t) { return resolveType(t, instMemberNs); },
+                    &valBindings);
                 for (ParamDecl& cp : cnm->params) {
                     if (cp.defaultValue != nullptr) {
                         cp.defaultValue = cloneExpr(cp.defaultValue, typeBindings, valBindings, tu_, &nMethodPacks);
@@ -3308,7 +3546,7 @@ std::string Sema::instantiateStructTemplate(
         cm->qualifiedName = instKey + "::" + (m->isConstructor ? std::string("__ctor") : m->name);
         cm->returnRichType = resolveType(
             substituteType(m->returnRichType, typeBindings, &packBindings),
-            chosen->scopeNamespaces);
+            instMemberNs);
         cm->returnType = cm->returnRichType.toTypeKind();
         cm->linkage = LinkageKind::CPlusPlus;
         cm->isInline = true;
@@ -3341,7 +3579,8 @@ std::string Sema::instantiateStructTemplate(
             methodPacks,
             cm->params,
             pTypes,
-            [&](const Type& t) { return resolveType(t, chosen->scopeNamespaces); });
+            [&](const Type& t) { return resolveType(t, instMemberNs); },
+            &valBindings);
         for (ParamDecl& cp : cm->params) {
             if (cp.defaultValue != nullptr) {
                 cp.defaultValue = cloneExpr(cp.defaultValue, typeBindings, valBindings, tu_, &methodPacks);
@@ -3446,7 +3685,10 @@ std::string Sema::instantiateStructTemplate(
     const size_t origTmplCount = templates_.size();
     for (size_t ti = 0; ti < origTmplCount; ++ti) {
         TemplateDecl* mtd = templates_[ti];
-        if (mtd == nullptr || mtd->templatedFunction == nullptr
+        if (mtd == nullptr) {
+            continue;
+        }
+        if (mtd->templatedFunction == nullptr
             || mtd->templatedFunction->ownerStruct != tmplSd->qualifiedName) {
             continue;
         }
@@ -3649,6 +3891,11 @@ bool Sema::resolveFunctionTemplateCall(
         std::unordered_map<std::string, int64_t> cVals;
         PackBindings cPacks;
         std::vector<Type> cArgs = cand.args;
+        std::vector<std::string> candTypeLookupNs = cand.td->scopeNamespaces;
+        if (cand.td->templatedFunction != nullptr && !cand.td->templatedFunction->ownerStruct.empty()
+            && std::find(candTypeLookupNs.begin(), candTypeLookupNs.end(), cand.td->templatedFunction->ownerStruct) == candTypeLookupNs.end()) {
+            candTypeLookupNs.push_back(cand.td->templatedFunction->ownerStruct);
+        }
         if (!bindTemplateParams(
                 cand.td->params,
                 cArgs,
@@ -3656,7 +3903,7 @@ bool Sema::resolveFunctionTemplateCall(
                 cVals,
                 cPacks,
                 true,
-                [&](const Type& defT) { return resolveType(defT, cand.td->scopeNamespaces); },
+                [&](const Type& defT) { return resolveType(defT, candTypeLookupNs); },
                 valEval,
                 tu_)) {
             continue;
@@ -3690,7 +3937,7 @@ bool Sema::resolveFunctionTemplateCall(
             }
             const bool needsInstOrMember = sub.hasTemplateArgs || !sub.templateArgs.empty() || !sub.memberTypeName.empty();
             const size_t beforeErrs = diagnostics_.snapshot();
-            const Type res = resolveType(sub, cand.td->scopeNamespaces);
+            const Type res = resolveType(sub, candTypeLookupNs);
             if (diagnostics_.snapshot() > beforeErrs) {
                 return false;
             }
@@ -3819,6 +4066,12 @@ bool Sema::resolveFunctionTemplateCall(
         }
         instKey.push_back('>');
 
+        std::vector<std::string> typeLookupNs = win.td->scopeNamespaces;
+        if (win.td->templatedFunction != nullptr && !win.td->templatedFunction->ownerStruct.empty()
+            && std::find(typeLookupNs.begin(), typeLookupNs.end(), win.td->templatedFunction->ownerStruct) == typeLookupNs.end()) {
+            typeLookupNs.push_back(win.td->templatedFunction->ownerStruct);
+        }
+
         std::unordered_map<std::string, Type> typeBindings;
         std::unordered_map<std::string, int64_t> valBindings;
         PackBindings packBindings;
@@ -3830,7 +4083,7 @@ bool Sema::resolveFunctionTemplateCall(
                 valBindings,
                 packBindings,
                 true,
-                [&](const Type& defT) { return resolveType(defT, win.td->scopeNamespaces); },
+                [&](const Type& defT) { return resolveType(defT, typeLookupNs); },
                 valEval,
                 tu_)) {
             return nullptr;
@@ -3845,7 +4098,8 @@ bool Sema::resolveFunctionTemplateCall(
             packBindings,
             expandedParams,
             expectedParams,
-            [&](const Type& t) { return resolveType(t, win.td->scopeNamespaces); });
+            [&](const Type& t) { return resolveType(t, typeLookupNs); },
+            &valBindings);
 
         if (const auto ovIt = overloads_.find(instKey); ovIt != overloads_.end()) {
             for (const FunctionSignature& existing : ovIt->second) {
@@ -3864,7 +4118,7 @@ bool Sema::resolveFunctionTemplateCall(
         cf->qualifiedName = instKey;
         cf->returnRichType = resolveType(
             substituteType(tmplFn->returnRichType, typeBindings, &packBindings, &valBindings, tu_),
-            win.td->scopeNamespaces);
+            typeLookupNs);
         cf->returnType = cf->returnRichType.toTypeKind();
         cf->linkage = LinkageKind::CPlusPlus;
         cf->isInline = true;
@@ -3916,6 +4170,88 @@ bool Sema::resolveFunctionTemplateCall(
             cf->memberInits.push_back(std::move(mi));
         }
         cf->body = dynamic_cast<CompoundStmt*>(cloneStmt(tmplFn->body, typeBindings, valBindings, tu_, &packBindings));
+
+        // Clone any local structs declared inside the template body whose fields depend on template parameters.
+        std::unordered_map<std::string, std::string> localStructMap;
+        auto rewriteLocalStructs = [&](auto&& self, Stmt* s) -> void {
+            if (s == nullptr) {
+                return;
+            }
+            if (auto* blk = dynamic_cast<CompoundStmt*>(s)) {
+                for (Stmt* child : blk->statements) {
+                    self(self, child);
+                }
+                return;
+            }
+            if (auto* ifs = dynamic_cast<IfStmt*>(s)) {
+                self(self, ifs->init);
+                self(self, ifs->thenBranch);
+                self(self, ifs->elseBranch);
+                return;
+            }
+            if (auto* ws = dynamic_cast<WhileStmt*>(s)) {
+                self(self, ws->body);
+                return;
+            }
+            if (auto* dw = dynamic_cast<DoWhileStmt*>(s)) {
+                self(self, dw->body);
+                return;
+            }
+            if (auto* fs = dynamic_cast<ForStmt*>(s)) {
+                self(self, fs->init);
+                self(self, fs->body);
+                return;
+            }
+            if (auto* vd = dynamic_cast<VarDeclStmt*>(s)) {
+                if (vd->richType.base == BaseTypeKind::Struct
+                    && vd->richType.structName.find("::__local_") != std::string::npos) {
+                    const std::string& origName = vd->richType.structName;
+                    auto mapIt = localStructMap.find(origName);
+                    if (mapIt == localStructMap.end()) {
+                        const auto sit = structs_.find(origName);
+                        if (sit != structs_.end() && sit->second != nullptr) {
+                            const StructDecl* origSd = sit->second;
+                            bool hasDependent = false;
+                            for (const StructField& f : origSd->fields) {
+                                if (f.type.base == BaseTypeKind::TemplateParam
+                                    || (f.type.arrayLength == 0 && (f.type.arrayLengthExpr != nullptr || !f.type.arrayLengthParam.empty()))) {
+                                    hasDependent = true;
+                                    break;
+                                }
+                            }
+                            if (hasDependent) {
+                                auto clonedOwned = std::make_unique<StructDecl>(*origSd);
+                                StructDecl* clonedSd = clonedOwned.get();
+                                const std::string newName = origName + "__inst_" + std::to_string(tu_->structs.size());
+                                clonedSd->name = newName;
+                                clonedSd->qualifiedName = newName;
+                                clonedSd->isTemplateInstantiation = true;
+                                for (StructField& f : clonedSd->fields) {
+                                    Expr* origLenExpr = f.type.arrayLengthExpr;
+                                    f.type = substituteType(f.type, typeBindings, &packBindings);
+                                    if (origLenExpr != nullptr) {
+                                        f.type.arrayLengthExpr = cloneExpr(origLenExpr, typeBindings, valBindings, tu_, &packBindings);
+                                    }
+                                }
+                                tu_->synthesizedNodes.push_back(std::move(clonedOwned));
+                                tu_->structs.push_back(clonedSd);
+                                structs_[newName] = clonedSd;
+                                layoutStruct(clonedSd);
+                                localStructMap[origName] = newName;
+                                mapIt = localStructMap.find(origName);
+                            }
+                        }
+                    }
+                    if (mapIt != localStructMap.end()) {
+                        vd->richType.structName = mapIt->second;
+                        if (tu_ != nullptr && tu_->typeSystem != nullptr) {
+                            vd->richType.canonicalType = tu_->typeSystem->getRecordType(mapIt->second);
+                        }
+                    }
+                }
+            }
+        };
+        rewriteLocalStructs(rewriteLocalStructs, cf->body);
 
         FunctionSignature fnSig {
             cf->returnRichType,
@@ -3994,9 +4330,14 @@ std::string Sema::instantiateFunctionTemplate(
     std::vector<std::string> nameCandidates;
     for (size_t n = scopeNamespaces.size(); n > 0; --n) {
         std::string p;
-        for (size_t i = 0; i < n; ++i) {
-            p.append(scopeNamespaces[i]);
+        if (scopeNamespaces[n - 1].find("::") != std::string::npos) {
+            p = scopeNamespaces[n - 1];
             p.append("::");
+        } else {
+            for (size_t i = 0; i < n; ++i) {
+                p.append(scopeNamespaces[i]);
+                p.append("::");
+            }
         }
         nameCandidates.push_back(p + tmplName);
     }
@@ -4126,6 +4467,12 @@ std::string Sema::instantiateFunctionTemplate(
     }
     instKey.push_back('>');
 
+    std::vector<std::string> typeLookupNs = chosen->scopeNamespaces;
+    if (chosen->templatedFunction != nullptr && !chosen->templatedFunction->ownerStruct.empty()
+        && std::find(typeLookupNs.begin(), typeLookupNs.end(), chosen->templatedFunction->ownerStruct) == typeLookupNs.end()) {
+        typeLookupNs.push_back(chosen->templatedFunction->ownerStruct);
+    }
+
     std::unordered_map<std::string, Type> typeBindings;
     std::unordered_map<std::string, int64_t> valBindings;
     PackBindings packBindings;
@@ -4137,7 +4484,7 @@ std::string Sema::instantiateFunctionTemplate(
             valBindings,
             packBindings,
             false,
-            [&](const Type& defT) { return resolveType(defT, chosen->scopeNamespaces); },
+            [&](const Type& defT) { return resolveType(defT, typeLookupNs); },
             valEval,
             tu_)) {
         return "";
@@ -4152,7 +4499,8 @@ std::string Sema::instantiateFunctionTemplate(
         packBindings,
         expandedParams,
         expectedParams,
-        [&](const Type& t) { return resolveType(t, chosen->scopeNamespaces); });
+        [&](const Type& t) { return resolveType(t, typeLookupNs); },
+        &valBindings);
     if (const auto ovIt = overloads_.find(instKey); ovIt != overloads_.end()) {
         for (const FunctionSignature& existing : ovIt->second) {
             if (existing.paramTypes == expectedParams) {
@@ -4169,7 +4517,7 @@ std::string Sema::instantiateFunctionTemplate(
     cf->qualifiedName = instKey;
     cf->returnRichType = resolveType(
         substituteType(tmplFn->returnRichType, typeBindings, &packBindings, &valBindings, tu_),
-        chosen->scopeNamespaces);
+        typeLookupNs);
     cf->returnType = cf->returnRichType.toTypeKind();
     cf->linkage = LinkageKind::CPlusPlus;
     cf->isInline = true;
@@ -4209,6 +4557,89 @@ std::string Sema::instantiateFunctionTemplate(
     }
     cf->body = dynamic_cast<CompoundStmt*>(cloneStmt(tmplFn->body, typeBindings, valBindings, tu_, &packBindings));
 
+    // Clone any local structs declared inside the template body whose fields depend on template parameters.
+    std::unordered_map<std::string, std::string> localStructMap;
+    auto rewriteLocalStructs = [&](auto&& self, Stmt* s) -> void {
+        if (s == nullptr) {
+            return;
+        }
+        if (auto* blk = dynamic_cast<CompoundStmt*>(s)) {
+            for (Stmt* child : blk->statements) {
+                self(self, child);
+            }
+            return;
+        }
+        if (auto* ifs = dynamic_cast<IfStmt*>(s)) {
+            self(self, ifs->init);
+            self(self, ifs->thenBranch);
+            self(self, ifs->elseBranch);
+            return;
+        }
+        if (auto* ws = dynamic_cast<WhileStmt*>(s)) {
+            self(self, ws->body);
+            return;
+        }
+        if (auto* dw = dynamic_cast<DoWhileStmt*>(s)) {
+            self(self, dw->body);
+            return;
+        }
+        if (auto* fs = dynamic_cast<ForStmt*>(s)) {
+            self(self, fs->init);
+            self(self, fs->body);
+            return;
+        }
+        if (auto* vd = dynamic_cast<VarDeclStmt*>(s)) {
+            if (vd->richType.base == BaseTypeKind::Struct
+                && (vd->richType.structName.starts_with("__local_")
+                    || vd->richType.structName.find("::__local_") != std::string::npos)) {
+                const std::string& origName = vd->richType.structName;
+                auto mapIt = localStructMap.find(origName);
+                if (mapIt == localStructMap.end()) {
+                    const auto sit = structs_.find(origName);
+                    if (sit != structs_.end() && sit->second != nullptr) {
+                        const StructDecl* origSd = sit->second;
+                        bool hasDependent = false;
+                        for (const StructField& f : origSd->fields) {
+                            if (f.type.base == BaseTypeKind::TemplateParam
+                                || (f.type.arrayLength == 0 && (f.type.arrayLengthExpr != nullptr || !f.type.arrayLengthParam.empty()))) {
+                                hasDependent = true;
+                                break;
+                            }
+                        }
+                        if (hasDependent) {
+                            auto clonedOwned = std::make_unique<StructDecl>(*origSd);
+                            StructDecl* clonedSd = clonedOwned.get();
+                            const std::string newName = origName + "__inst_" + std::to_string(tu_->structs.size());
+                            clonedSd->name = newName;
+                            clonedSd->qualifiedName = newName;
+                            clonedSd->isTemplateInstantiation = true;
+                            for (StructField& f : clonedSd->fields) {
+                                Expr* origLenExpr = f.type.arrayLengthExpr;
+                                f.type = substituteType(f.type, typeBindings, &packBindings);
+                                if (origLenExpr != nullptr) {
+                                    f.type.arrayLengthExpr = cloneExpr(origLenExpr, typeBindings, valBindings, tu_, &packBindings);
+                                }
+                            }
+                            tu_->synthesizedNodes.push_back(std::move(clonedOwned));
+                            tu_->structs.push_back(clonedSd);
+                            structs_[newName] = clonedSd;
+                            layoutStruct(clonedSd);
+                            localStructMap[origName] = newName;
+                            mapIt = localStructMap.find(origName);
+                        }
+                    }
+                }
+                if (mapIt != localStructMap.end()) {
+                    vd->richType.structName = mapIt->second;
+                    if (tu_ != nullptr && tu_->typeSystem != nullptr) {
+                        vd->richType.canonicalType = tu_->typeSystem->getRecordType(mapIt->second);
+                    }
+                }
+            }
+        }
+    };
+    rewriteLocalStructs(rewriteLocalStructs, cf->body);
+
     FunctionSignature fnSig {
         cf->returnRichType,
         std::move(expectedParams),
@@ -4234,9 +4665,14 @@ std::string Sema::deduceClassTemplateArgs(
     std::vector<std::string> nameCandidates;
     for (size_t n = scopeNamespaces.size(); n > 0; --n) {
         std::string p;
-        for (size_t i = 0; i < n; ++i) {
-            p.append(scopeNamespaces[i]);
+        if (scopeNamespaces[n - 1].find("::") != std::string::npos) {
+            p = scopeNamespaces[n - 1];
             p.append("::");
+        } else {
+            for (size_t i = 0; i < n; ++i) {
+                p.append(scopeNamespaces[i]);
+                p.append("::");
+            }
         }
         nameCandidates.push_back(p + tmplName);
     }
@@ -4412,6 +4848,84 @@ bool Sema::checkTemplateDefinitionPhase1(TemplateDecl* tmpl)
     }
 
     auto hasNamespaceSymbol = [&](const std::string& name) -> bool {
+        if (name.starts_with("__builtin_") || name.starts_with("__atomic_")) {
+            return true;
+        }
+        // [ISO/IEC 14882:2024 §13.8.3] Check enclosing class and base members inside member templates.
+        if (!tmpl->templatedFunction->ownerStruct.empty()) {
+            std::vector<std::string> baseStack;
+            std::unordered_set<std::string> visited;
+            baseStack.push_back(tmpl->templatedFunction->ownerStruct);
+            visited.insert(tmpl->templatedFunction->ownerStruct);
+            while (!baseStack.empty()) {
+                const std::string owner = std::move(baseStack.back());
+                baseStack.pop_back();
+                const std::string qn = owner + "::" + name;
+                if (functions_.contains(qn) || overloads_.contains(qn) || globals_.contains(qn)
+                    || constants_.contains(qn) || structs_.contains(qn) || enums_.contains(qn)
+                    || concepts_.contains(qn) || aliases_.contains(qn)) {
+                    return true;
+                }
+                for (const TemplateDecl* td : templates_) {
+                    if (td != nullptr && td->templatedFunction != nullptr
+                        && td->templatedFunction->ownerStruct == owner && td->name == name) {
+                        return true;
+                    }
+                }
+                if (const auto sit = structs_.find(owner); sit != structs_.end() && sit->second != nullptr) {
+                    for (const FunctionDecl* m : sit->second->methods) {
+                        if (m != nullptr && m->name == name) {
+                            return true;
+                        }
+                    }
+                    for (const VarDeclStmt* sc : sit->second->staticConstants) {
+                        if (sc != nullptr && sc->name == name) {
+                            return true;
+                        }
+                    }
+                    if (!sit->second->baseStructName.empty() && visited.insert(sit->second->baseStructName).second) {
+                        baseStack.push_back(sit->second->baseStructName);
+                    }
+                    for (const BaseClassSpec& bs : sit->second->bases) {
+                        if (!bs.baseName.empty() && visited.insert(bs.baseName).second) {
+                            baseStack.push_back(bs.baseName);
+                        }
+                    }
+                }
+                for (const TemplateDecl* ctd : templates_) {
+                    if (ctd == nullptr || ctd->templatedStruct == nullptr) {
+                        continue;
+                    }
+                    if (ctd->qualifiedName != owner && ctd->templatedStruct->qualifiedName != owner) {
+                        continue;
+                    }
+                    const StructDecl* tsd = ctd->templatedStruct;
+                    for (const FunctionDecl* m : tsd->methods) {
+                        if (m != nullptr && m->name == name) {
+                            return true;
+                        }
+                    }
+                    for (const VarDeclStmt* sc : tsd->staticConstants) {
+                        if (sc != nullptr && sc->name == name) {
+                            return true;
+                        }
+                    }
+                    for (const StructField& f : tsd->fields) {
+                        if (f.name == name) {
+                            return true;
+                        }
+                    }
+                    if (!tsd->baseStructName.empty() && visited.insert(tsd->baseStructName).second) {
+                        baseStack.push_back(tsd->baseStructName);
+                    }
+                    for (const BaseClassSpec& bs : tsd->bases) {
+                        if (!bs.baseName.empty() && visited.insert(bs.baseName).second) {
+                            baseStack.push_back(bs.baseName);
+                        }
+                    }
+                }
+            }
+        }
         if (functions_.contains(name) || overloads_.contains(name) || globals_.contains(name)
             || constants_.contains(name) || structs_.contains(name) || enums_.contains(name)
             || concepts_.contains(name) || aliases_.contains(name)) {
@@ -4424,9 +4938,14 @@ bool Sema::checkTemplateDefinitionPhase1(TemplateDecl* tmpl)
         }
         for (size_t n = tmpl->scopeNamespaces.size(); n > 0; --n) {
             std::string prefix;
-            for (size_t i = 0; i < n; ++i) {
-                prefix.append(tmpl->scopeNamespaces[i]);
+            if (tmpl->scopeNamespaces[n - 1].find("::") != std::string::npos) {
+                prefix = tmpl->scopeNamespaces[n - 1];
                 prefix.append("::");
+            } else {
+                for (size_t i = 0; i < n; ++i) {
+                    prefix.append(tmpl->scopeNamespaces[i]);
+                    prefix.append("::");
+                }
             }
             const std::string qn = prefix + name;
             if (functions_.contains(qn) || overloads_.contains(qn) || globals_.contains(qn)
@@ -4576,10 +5095,56 @@ bool Sema::satisfiesConstraint(
         }
     }
     if (const auto* rq = dynamic_cast<const RequiresExpr*>(constraint)) {
+        auto ensureStructMethodsRegistered = [&](const Type& candT) {
+            if (candT.base != BaseTypeKind::Struct) {
+                return;
+            }
+            const auto sit = structs_.find(candT.structName);
+            if (sit == structs_.end() || sit->second == nullptr) {
+                return;
+            }
+            StructDecl* sd = sit->second;
+            for (FunctionDecl* m : sd->methods) {
+                if (m == nullptr || m->qualifiedName.empty()) {
+                    continue;
+                }
+                auto& ovList = overloads_[m->qualifiedName];
+                bool exists = false;
+                for (const FunctionSignature& s : ovList) {
+                    if (s.decl == m) {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists) {
+                    std::vector<Type> expected;
+                    expected.reserve(m->params.size());
+                    for (const ParamDecl& mp : m->params) {
+                        expected.push_back(resolveType(mp.richType, activeNamespaces_));
+                    }
+                    FunctionSignature sig {
+                        resolveType(m->returnRichType, activeNamespaces_),
+                        std::move(expected),
+                        m->linkage,
+                        !m->isDeclarationOnly,
+                        m->isConstexpr || m->isConsteval,
+                        m->isMemberMethod,
+                        m->ownerStruct,
+                        m,
+                        m->isConstMethod
+                    };
+                    ovList.push_back(std::move(sig));
+                }
+            }
+        };
+        for (const auto& [_, boundT] : typeBindings) {
+            ensureStructMethodsRegistered(boundT);
+        }
         scopes_.emplace_back();
         for (const ParamDecl& p : rq->params) {
             Type pT = resolveType(substituteType(p.richType, typeBindings), activeNamespaces_);
             pT.isReference = false;
+            ensureStructMethodsRegistered(pT);
             scopes_.back()[p.name] = pT;
         }
         bool ok = true;

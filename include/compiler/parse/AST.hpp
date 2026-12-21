@@ -104,12 +104,14 @@ struct BaseClassSpec {
 /**
  * @brief Explicit type cast syntactic forms.
  * @satisfies REQ-CPP23-7-01
+ * @satisfies REQ-CPP23-6.9.3.2-01
  */
 enum class CastKind {
     Static, ///< static_cast<T>(expr).
     Reinterpret, ///< reinterpret_cast<T>(expr).
     Const, ///< const_cast<T>(expr).
-    CStyle ///< C-style cast (T)expr.
+    CStyle, ///< C-style cast (T)expr.
+    BitCast ///< __builtin_bit_cast(T, expr).
 };
 
 /**
@@ -186,6 +188,7 @@ struct NullLiteralExpr : Expr {
  */
 struct StringLiteralExpr : Expr {
     std::string value; ///< Decoded UTF-8/ASCII string bytes.
+    uint8_t encodingKind { 0 }; ///< String prefix encoding (0=char, 1=u8, 2=u, 3=U, 4=L).
 };
 
 /**
@@ -391,6 +394,8 @@ struct MemberExpr : Expr {
     uint64_t bitStorageSizeBytes { 0 }; ///< Backing storage unit byte size.
     bool hasConstValue { false }; ///< True when member names a static constexpr constant.
     int64_t constValue { 0 }; ///< Constant integer value when hasConstValue is true.
+    std::vector<Type> templateArgs; ///< Optional explicit template arguments on member template-id.
+    bool hasTemplateArgs { false }; ///< True when member-id had explicit template argument list.
 };
 
 /**
@@ -433,6 +438,7 @@ struct InitListExpr : Expr {
     std::string typeName; ///< Optional explicit aggregate struct type name.
     std::vector<Type> templateArgs; ///< Optional explicit template arguments.
     std::vector<Expr*> elements; ///< Ordered element initializer expressions.
+    std::vector<std::string> designators; ///< Optional per-element designated field names.
 };
 
 /**
@@ -468,7 +474,10 @@ struct VarDeclStmt : Stmt {
     bool isThreadLocal { false }; ///< True for thread_local declaration.
     uint64_t alignAsBytes { 0 }; ///< Requested alignas byte alignment, or zero.
     std::vector<Expr*> initValues; ///< Optional brace-initializer values.
+    std::vector<std::string> initDesignators; ///< Optional per-element designated field names.
+    bool hasBraceInit { false }; ///< True when declared with a brace-initializer list.
     FunctionDecl* resolvedDecl { nullptr }; ///< Resolved constructor overload declaration, if any.
+    std::string asmRegister; ///< Optional GNU register asm binding name such as "r10".
 };
 
 /**
@@ -639,8 +648,10 @@ struct UsingDecl : Stmt {
     bool isDirective { false }; ///< True for using namespace directive.
     bool isEnum { false }; ///< True for using enum declaration.
     bool isNamespaceAlias { false }; ///< True for namespace alias definition.
+    bool isTypeAlias { false }; ///< True for block-local type alias (using Name = Type;).
     std::vector<std::string> scopes; ///< Qualified scope path components.
     std::string name; ///< Target symbol or final namespace identifier.
+    Type aliasTarget; ///< Target type when isTypeAlias is true.
     std::vector<std::string> enclosingNamespaces; ///< Active namespace stack where declared.
     bool isPackExpansion { false }; ///< True when declarator ends with ellipsis.
 };
@@ -687,6 +698,7 @@ struct AsmStmt : Stmt {
 struct StaticAssertDecl : Stmt {
     Expr* condition { nullptr }; ///< Constant boolean condition.
     std::string message; ///< Diagnostic message when assertion fails.
+    std::vector<std::string> scopeNamespaces; ///< Enclosing namespaces for file-scope static assertion.
 };
 
 /**
@@ -921,6 +933,8 @@ struct FunctionDecl : ASTNode {
     bool isDeleted { false }; ///< True if function is marked deleted.
     bool isDefaulted { false }; ///< True if function is marked defaulted.
     bool isInline { false }; ///< True if declared inline.
+    bool isWeak { false }; ///< True if declared with __attribute__((weak)).
+    bool isNoReturn { false }; ///< True if declared with noreturn attribute.
     bool isConstexpr { false }; ///< True if declared constexpr.
     bool isConsteval { false }; ///< True if declared consteval.
     bool isStatic { false }; ///< True if static linkage or static member.
@@ -1014,6 +1028,7 @@ struct StructDecl : ASTNode {
     bool isUnion { false }; ///< True when declared with union tag keyword.
     bool isClass { false }; ///< True when declared with class tag keyword.
     uint64_t alignAsBytes { 0 }; ///< Requested alignas alignment, or zero.
+    Expr* alignAsExpr { nullptr }; ///< Optional non-literal alignas(expr) expression resolved in Sema.
     bool isFinal { false }; ///< True when marked final.
     bool isPolymorphic { false }; ///< True when class owns or inherits a vtable.
     bool isAbstract { false }; ///< True when class retains an unimplemented pure virtual slot.
@@ -1079,6 +1094,7 @@ struct TypeAliasDecl : ASTNode {
 /**
  * @brief Namespace-scope or file-scope variable declaration.
  * @satisfies REQ-CPP23-7-01
+ * @satisfies REQ-CPP23-6.9.3.2-01
  */
 struct GlobalVarDecl : ASTNode {
     std::string name; ///< Unqualified variable identifier.
@@ -1086,7 +1102,10 @@ struct GlobalVarDecl : ASTNode {
     Type type; ///< Variable type.
     Expr* initializer { nullptr }; ///< Optional scalar initializer.
     std::vector<Expr*> initValues; ///< Optional brace initializer elements.
+    std::vector<std::string> initDesignators; ///< Optional per-element designated field names.
     bool isStatic { false }; ///< True if internal linkage.
+    bool isInline { false }; ///< True if declared inline.
+    bool isWeak { false }; ///< True if declared with __attribute__((weak)).
     bool isConstexpr { false }; ///< True if constexpr constant.
     bool isConstinit { false }; ///< True if constinit variable.
     bool isThreadLocal { false }; ///< True if thread_local variable.
@@ -1094,6 +1113,8 @@ struct GlobalVarDecl : ASTNode {
     bool isExtern { false }; ///< True if extern declaration without storage.
     bool isExported { false }; ///< True when declaration is exported from a C++23 module.
     FunctionDecl* resolvedCtorDecl { nullptr }; ///< Resolved constructor declaration for global object initialization.
+    std::vector<uint8_t> constInitBytes; ///< Pre-evaluated static constant initialization bytes (ISO §6.9.3.2).
+    bool hasConstInitBytes { false }; ///< True when constInitBytes holds the complete static object image.
 };
 
 /**

@@ -5,6 +5,8 @@
 #include "compiler/sema/Sema.hpp"
 
 #include <algorithm>
+#include <cstring>
+#include <functional>
 #include <memory>
 #include <queue>
 #include <unordered_set>
@@ -24,7 +26,8 @@ namespace {
         u.isReference = false;
         return !u.isArray()
             && (u.isPointer() || u.isIntegral() || u.isFloatingPoint()
-                || u.base == BaseTypeKind::Enum || u.base == BaseTypeKind::NullPtr);
+                || u.base == BaseTypeKind::Enum || u.base == BaseTypeKind::NullPtr
+                || u.base == BaseTypeKind::Function);
     }
 
     /**
@@ -35,14 +38,17 @@ namespace {
      */
     Type promoteScalarTypes(const Type& lhs, const Type& rhs)
     {
+        // [ISO/IEC 14882:2024 §7.2.2] Strip reference qualifiers before array decay and usual arithmetic conversions.
         auto decayIfArray = [](const Type& t) -> Type {
-            if (t.isArray() && t.pointerDepth == 0) {
-                Type out = t;
+            Type out = t;
+            out.isReference = false;
+            out.isRvalueRef = false;
+            if (out.isArray() && out.pointerDepth == 0) {
                 out.arrayLength = 0;
                 out.pointerDepth = 1;
-                return out;
+                out.canonicalType = QualType { };
             }
-            return t;
+            return out;
         };
         const Type dLhs = decayIfArray(lhs);
         const Type dRhs = decayIfArray(rhs);
@@ -53,26 +59,31 @@ namespace {
             return dRhs;
         }
         // [ISO/IEC 14882:2024 §7.4] Floating-point usual arithmetic conversions.
-        if (lhs.isFloatingPoint() || rhs.isFloatingPoint()) {
-            if (lhs.base == BaseTypeKind::Float64 || rhs.base == BaseTypeKind::Float64) {
+        if (dLhs.isFloatingPoint() || dRhs.isFloatingPoint()) {
+            if (dLhs.base == BaseTypeKind::LongDouble || dRhs.base == BaseTypeKind::LongDouble) {
+                Type ld { };
+                ld.base = BaseTypeKind::LongDouble;
+                return ld;
+            }
+            if (dLhs.base == BaseTypeKind::Float64 || dRhs.base == BaseTypeKind::Float64) {
                 return Type::fromTypeKind(TypeKind::Float64);
             }
             return Type::fromTypeKind(TypeKind::Float32);
         }
-        const uint64_t lsz = lhs.scalarSizeBytes();
-        const uint64_t rsz = rhs.scalarSizeBytes();
+        const uint64_t lsz = dLhs.scalarSizeBytes();
+        const uint64_t rsz = dRhs.scalarSizeBytes();
         if (lsz == 8 || rsz == 8) {
             Type out { };
-            if ((lsz == 8 && lhs.isUnsigned()) || (rsz == 8 && rhs.isUnsigned())) {
+            if ((lsz == 8 && dLhs.isUnsigned()) || (rsz == 8 && dRhs.isUnsigned())) {
                 out.base = BaseTypeKind::UInt64;
             } else {
                 out.base = BaseTypeKind::Int64;
             }
-            out.isLongLong = lhs.isLongLong || rhs.isLongLong;
+            out.isLongLong = dLhs.isLongLong || dRhs.isLongLong;
             return out;
         }
         Type out { };
-        if ((lsz == 4 && lhs.isUnsigned()) || (rsz == 4 && rhs.isUnsigned())) {
+        if ((lsz == 4 && dLhs.isUnsigned()) || (rsz == 4 && dRhs.isUnsigned())) {
             out.base = BaseTypeKind::UInt32;
         } else {
             out.base = BaseTypeKind::Int32;
@@ -693,11 +704,28 @@ bool Sema::analyze(TranslationUnit* tu)
     for (EnumDecl* ed : tu->enums) {
         ed->underlyingType = resolveType(ed->underlyingType, extractEnclosingNs(ed->qualifiedName));
     }
+    for (auto& [aliasKey, aliasType] : aliases_) {
+        (void)aliasKey;
+        if (aliasType.base == BaseTypeKind::Enum) {
+            if (const auto eit = enums_.find(aliasType.structName); eit != enums_.end() && eit->second != nullptr) {
+                aliasType.enumUnderlyingBase = eit->second->underlyingType.base;
+            }
+        }
+    }
 
-    // Helper to detect nested classes/unions declared inside an uninstantiated class template.
+    // Helper to detect nested or local classes declared inside uninstantiated templates.
     auto isDependentTemplateNestedStruct = [&](const StructDecl* sd) -> bool {
         if (sd == nullptr || sd->isTemplateInstantiation) {
             return false;
+        }
+        if (sd->qualifiedName.starts_with("__local_")
+            || sd->qualifiedName.find("::__local_") != std::string::npos) {
+            for (const StructField& f : sd->fields) {
+                if (f.type.base == BaseTypeKind::TemplateParam
+                    || (f.type.arrayLength == 0 && f.type.arrayLengthExpr != nullptr)) {
+                    return true;
+                }
+            }
         }
         for (const TemplateDecl* td : tu->templates) {
             if (td != nullptr && td->templatedStruct != nullptr
@@ -708,6 +736,36 @@ bool Sema::analyze(TranslationUnit* tu)
         }
         return false;
     };
+
+    // Pre-register scalar integral constexpr globals into constants_ before layoutStruct runs.
+    for (const GlobalVarDecl* gv : tu->globals) {
+        if (gv == nullptr || !gv->isConstexpr || gv->initializer == nullptr) {
+            continue;
+        }
+        if (const auto* il = dynamic_cast<const IntLiteralExpr*>(gv->initializer)) {
+            constants_[gv->qualifiedName] = il->value;
+        }
+    }
+    buildScopeGraph();
+    // Second pass: evaluate simple integral/enum constexpr globals after scope graph is built.
+    for (const GlobalVarDecl* gv : tu->globals) {
+        if (gv == nullptr || !gv->isConstexpr || gv->initializer == nullptr
+            || constants_.contains(gv->qualifiedName)) {
+            continue;
+        }
+        const auto savedNs = activeNamespaces_;
+        activeNamespaces_ = extractEnclosingNs(gv->qualifiedName);
+        const Type resolvedGvT = resolveType(gv->type, activeNamespaces_);
+        if (resolvedGvT.isIntegral() || resolvedGvT.base == BaseTypeKind::Enum) {
+            const size_t savedDiags = diagnostics_.snapshot();
+            int64_t val = 0;
+            if (evalConstExpr(gv->initializer, val)) {
+                constants_[gv->qualifiedName] = val;
+            }
+            diagnostics_.restore(savedDiags);
+        }
+        activeNamespaces_ = savedNs;
+    }
 
     // 6. Lay out complete struct definitions.
     for (size_t i = 0; i < tu->structs.size(); ++i) {
@@ -761,6 +819,14 @@ bool Sema::analyze(TranslationUnit* tu)
         paramTypes.reserve(fn->params.size());
         for (ParamDecl& param : fn->params) {
             param.richType = resolveType(param.richType, fn->scopeNamespaces);
+            // [ISO/IEC 14882:2024 §9.3.4.6] Adjust non-reference array parameter T[N] (including va_list) to pointer T*.
+            if (!param.richType.isReference && param.richType.isArray()) {
+                param.richType.arrayLength = 0;
+                param.richType.arrayLengthParam.clear();
+                param.richType.arrayLengthExpr = nullptr;
+                ++param.richType.pointerDepth;
+                param.richType.canonicalType = QualType { };
+            }
             param.type = param.richType.toTypeKind();
             paramTypes.push_back(param.richType);
         }
@@ -909,8 +975,26 @@ bool Sema::analyze(TranslationUnit* tu)
             return false;
         }
         if (gv->initializer != nullptr) {
-            if (!analyzeExpr(gv->initializer)) {
+            const auto savedNs = activeNamespaces_;
+            activeNamespaces_ = gvNamespaces;
+            const bool okInit = analyzeExpr(gv->initializer);
+            activeNamespaces_ = savedNs;
+            if (!okInit) {
                 return false;
+            }
+            if (gv->type.base == BaseTypeKind::Auto) {
+                Type deduced = gv->initializer->richType;
+                if (gv->type.pointerDepth > 0 && deduced.pointerDepth >= gv->type.pointerDepth) {
+                    deduced.isPointeeConst = deduced.isPointeeConst || gv->type.isPointeeConst;
+                    deduced.isPointeeVolatile = deduced.isPointeeVolatile || gv->type.isPointeeVolatile;
+                } else {
+                    deduced.isReference = gv->type.isReference;
+                    deduced.isRvalueRef = gv->type.isRvalueRef;
+                }
+                deduced.isConst = deduced.isConst || gv->type.isConst;
+                deduced.isVolatile = deduced.isVolatile || gv->type.isVolatile;
+                gv->type = deduced;
+                globals_[gv->qualifiedName] = gv->type;
             }
             if (!isCompatibleStructPtrInit(
                     gv->type,
@@ -929,13 +1013,187 @@ bool Sema::analyze(TranslationUnit* tu)
             }
         }
         for (Expr* elem : gv->initValues) {
-            if (!analyzeExpr(elem)) {
+            const auto savedNs = activeNamespaces_;
+            activeNamespaces_ = gvNamespaces;
+            const bool okElem = analyzeExpr(elem);
+            activeNamespaces_ = savedNs;
+            if (!okElem) {
+                return false;
+            }
+        }
+        if (!gv->initValues.empty() && !gv->type.isPointer() && !gv->type.isReference) {
+            // [ISO/IEC 14882:2024 §9.4.2] Copy-initialize aggregate and array elements, propagating target types to nested braced-init-lists.
+            const auto savedNs = activeNamespaces_;
+            activeNamespaces_ = gvNamespaces;
+            std::function<bool(Expr*&, const Type&)> coerceAggregateElem;
+            coerceAggregateElem = [&](Expr*& elem, const Type& targetT) -> bool {
+                if (elem == nullptr) {
+                    return true;
+                }
+                Type tgt = targetT;
+                tgt.isConst = false;
+                tgt.canonicalType = QualType { };
+                if (tgt.isArray() && !tgt.isPointer() && !tgt.isReference) {
+                    if (auto* subIl = dynamic_cast<InitListExpr*>(elem); subIl != nullptr) {
+                        Type subElemT = tgt;
+                        subElemT.arrayLength = 0;
+                        subElemT.canonicalType = QualType { };
+                        for (Expr*& se : subIl->elements) {
+                            if (!coerceAggregateElem(se, subElemT)) {
+                                return false;
+                            }
+                        }
+                    }
+                    return true;
+                }
+                if (tgt.base == BaseTypeKind::Struct && !tgt.isPointer() && !tgt.isReference) {
+                    if (auto* il = dynamic_cast<InitListExpr*>(elem); il != nullptr) {
+                        if (il->typeName.empty()) {
+                            il->richType = tgt;
+                            il->inferredType = tgt.toTypeKind();
+                            const std::string ctorKey = tgt.structName + "::__ctor";
+                            if (overloads_.contains(ctorKey)) {
+                                std::vector<Type> cArgs;
+                                cArgs.reserve(il->elements.size());
+                                for (const Expr* e : il->elements) {
+                                    Type et = e->richType;
+                                    et.isRvalueRef = !e->isLValue;
+                                    cArgs.push_back(std::move(et));
+                                }
+                                bool ambig = false;
+                                const FunctionSignature* ctorSig = resolveOverload(ctorKey, cArgs, false, il->location, ambig);
+                                if (!ambig && ctorSig != nullptr && ctorSig->decl != nullptr) {
+                                    auto ctorCall = std::make_unique<CallExpr>();
+                                    ctorCall->location = il->location;
+                                    ctorCall->callee = tgt.structName;
+                                    ctorCall->args = il->elements;
+                                    for (size_t k = il->elements.size(); k < ctorSig->decl->params.size(); ++k) {
+                                        Expr* defCopy = cloneDefaultArgExpr(ctorSig->decl->params[k].defaultValue);
+                                        const auto savedDefNs = activeNamespaces_;
+                                        if (!ctorSig->decl->scopeNamespaces.empty()) {
+                                            activeNamespaces_ = ctorSig->decl->scopeNamespaces;
+                                        }
+                                        const bool defOk = defCopy != nullptr && analyzeExpr(defCopy);
+                                        activeNamespaces_ = savedDefNs;
+                                        if (!defOk) {
+                                            return false;
+                                        }
+                                        ctorCall->args.push_back(defCopy);
+                                    }
+                                    ctorCall->resolvedDecl = ctorSig->decl;
+                                    ctorCall->resolvedCallee = ctorKey;
+                                    ctorCall->richType = tgt;
+                                    ctorCall->inferredType = TypeKind::Int64;
+                                    ctorCall->isLValue = false;
+                                    elem = ctorCall.get();
+                                    tu_->synthesizedNodes.push_back(std::move(ctorCall));
+                                    return true;
+                                }
+                            } else {
+                                const auto sit = structs_.find(tgt.structName);
+                                if (sit != structs_.end() && sit->second != nullptr) {
+                                    const StructDecl* sd = sit->second;
+                                    for (size_t i = 0; i < il->elements.size(); ++i) {
+                                        const StructField* fPtr = nullptr;
+                                        if (i < il->designators.size() && !il->designators[i].empty()) {
+                                            for (const StructField& f : sd->fields) {
+                                                if (f.name == il->designators[i]) {
+                                                    fPtr = &f;
+                                                    break;
+                                                }
+                                            }
+                                        } else if (i < sd->fields.size()) {
+                                            fPtr = &sd->fields[i];
+                                        }
+                                        if (fPtr != nullptr && il->elements[i] != nullptr) {
+                                            if (!coerceAggregateElem(il->elements[i], fPtr->type)) {
+                                                return false;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        return true;
+                    }
+                    if (elem->richType.base != BaseTypeKind::Struct || elem->richType.isPointer()
+                        || elem->richType.structName != tgt.structName) {
+                        const ImplicitConversionSequence ics = buildICS(elem, elem->richType, tgt, true, false, false);
+                        if (ics.isValid() && ics.rank == ConversionRank::UserDefined
+                            && ics.userConvDecl != nullptr && ics.isUserConvCtor) {
+                            auto ctorCall = std::make_unique<CallExpr>();
+                            ctorCall->location = elem->location;
+                            ctorCall->callee = tgt.structName;
+                            ctorCall->args.push_back(elem);
+                            for (size_t k = 1; k < ics.userConvDecl->params.size(); ++k) {
+                                Expr* defCopy = cloneDefaultArgExpr(ics.userConvDecl->params[k].defaultValue);
+                                const auto savedDefNs = activeNamespaces_;
+                                if (!ics.userConvDecl->scopeNamespaces.empty()) {
+                                    activeNamespaces_ = ics.userConvDecl->scopeNamespaces;
+                                }
+                                const bool defOk = defCopy != nullptr && analyzeExpr(defCopy);
+                                activeNamespaces_ = savedDefNs;
+                                if (!defOk) {
+                                    return false;
+                                }
+                                ctorCall->args.push_back(defCopy);
+                            }
+                            ctorCall->resolvedDecl = ics.userConvDecl;
+                            ctorCall->resolvedCallee = tgt.structName + "::__ctor";
+                            ctorCall->richType = tgt;
+                            ctorCall->inferredType = TypeKind::Int64;
+                            ctorCall->isLValue = false;
+                            elem = ctorCall.get();
+                            tu_->synthesizedNodes.push_back(std::move(ctorCall));
+                        }
+                    }
+                }
+                return true;
+            };
+            bool coerceOk = true;
+            if (gv->type.isArray()) {
+                Type elemT = gv->type;
+                elemT.arrayLength = 0;
+                elemT.isConst = false;
+                elemT.canonicalType = QualType { };
+                for (Expr*& elem : gv->initValues) {
+                    if (!coerceAggregateElem(elem, elemT)) {
+                        coerceOk = false;
+                        break;
+                    }
+                }
+            } else if (gv->type.base == BaseTypeKind::Struct && !overloads_.contains(gv->type.structName + "::__ctor")) {
+                const auto sit = structs_.find(gv->type.structName);
+                if (sit != structs_.end() && sit->second != nullptr) {
+                    const StructDecl* sd = sit->second;
+                    for (size_t i = 0; i < gv->initValues.size(); ++i) {
+                        const StructField* fPtr = nullptr;
+                        if (i < gv->initDesignators.size() && !gv->initDesignators[i].empty()) {
+                            for (const StructField& f : sd->fields) {
+                                if (f.name == gv->initDesignators[i]) {
+                                    fPtr = &f;
+                                    break;
+                                }
+                            }
+                        } else if (i < sd->fields.size()) {
+                            fPtr = &sd->fields[i];
+                        }
+                        if (fPtr != nullptr && gv->initValues[i] != nullptr) {
+                            if (!coerceAggregateElem(gv->initValues[i], fPtr->type)) {
+                                coerceOk = false;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            activeNamespaces_ = savedNs;
+            if (!coerceOk) {
                 return false;
             }
         }
         FunctionDecl* gvCtor = nullptr;
-        if (gv->type.base == BaseTypeKind::Struct && !gv->type.isPointer() && !gv->type.isReference
-            && (!gv->initValues.empty() || gv->initializer != nullptr)) {
+        if (!gv->type.isArray() && gv->type.base == BaseTypeKind::Struct && !gv->type.isPointer() && !gv->type.isReference) {
             const std::string ctorKey = gv->type.structName + "::__ctor";
             if (overloads_.contains(ctorKey)) {
                 std::vector<Type> ctorArgs;
@@ -954,14 +1212,101 @@ bool Sema::analyze(TranslationUnit* tu)
                         ctorArgs.push_back(std::move(et));
                     }
                 }
+                const bool isEmptyDefaultInit = (gv->initializer == nullptr && gv->initValues.empty());
+                const size_t ctorSnap = diagnostics_.snapshot();
                 bool ambig = false;
                 const FunctionSignature* ctorSig = resolveOverload(ctorKey, ctorArgs, false, gv->location, ambig);
-                if (ctorSig != nullptr) {
+                if (isEmptyDefaultInit && (ctorSig == nullptr || ambig)) {
+                    diagnostics_.restore(ctorSnap);
+                } else if (ctorSig != nullptr) {
                     gvCtor = ctorSig->decl;
                     gv->resolvedCtorDecl = gvCtor;
                 }
             }
         }
+        auto serializeAPValueToBytes = [&](auto&& self, const Type& t, const APValue& val, std::vector<uint8_t>& buf, uint64_t baseOffset) -> bool {
+            if (val.kind == APValueKind::Uninitialized) {
+                return true;
+            }
+            if (val.kind == APValueKind::Int) {
+                const uint64_t sz = t.scalarSizeBytes();
+                if (sz == 0 || baseOffset + sz > buf.size()) {
+                    return false;
+                }
+                const uint64_t bits = static_cast<uint64_t>(val.intVal);
+                for (uint64_t bi = 0; bi < sz; ++bi) {
+                    buf[static_cast<size_t>(baseOffset + bi)] = static_cast<uint8_t>((bits >> (bi * 8u)) & 0xFFu);
+                }
+                return true;
+            }
+            if (val.kind == APValueKind::Float) {
+                if (t.base == BaseTypeKind::Float32) {
+                    if (baseOffset + 4u > buf.size()) {
+                        return false;
+                    }
+                    const float fv = static_cast<float>(val.floatVal);
+                    std::memcpy(buf.data() + baseOffset, &fv, 4u);
+                    return true;
+                }
+                if (baseOffset + 8u > buf.size()) {
+                    return false;
+                }
+                std::memcpy(buf.data() + baseOffset, &val.floatVal, 8u);
+                return true;
+            }
+            if (val.kind == APValueKind::Pointer) {
+                if (val.objectId == 0 && !val.isFunctionPtr && val.fnTarget == nullptr) {
+                    return baseOffset + 8u <= buf.size();
+                }
+                return false;
+            }
+            if (val.kind == APValueKind::Array) {
+                Type elemT = t;
+                elemT.arrayLength = 0;
+                uint64_t elemSz = elemT.scalarSizeBytes();
+                if (elemT.base == BaseTypeKind::Struct && !elemT.isPointer() && !elemT.isReference) {
+                    const auto esit = structs_.find(elemT.structName);
+                    if (esit == structs_.end() || esit->second == nullptr) {
+                        return false;
+                    }
+                    elemSz = esit->second->sizeBytes;
+                }
+                for (size_t i = 0; i < val.elements.size(); ++i) {
+                    if (!self(self, elemT, val.elements[i], buf, baseOffset + static_cast<uint64_t>(i) * elemSz)) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            if (val.kind == APValueKind::Struct) {
+                const auto sit = structs_.find(t.structName);
+                if (sit == structs_.end() || sit->second == nullptr) {
+                    return false;
+                }
+                const StructDecl* sd = sit->second;
+                if (sd->isPolymorphic || !sd->bases.empty()) {
+                    return false;
+                }
+                for (const StructField& f : sd->fields) {
+                    const auto fit = val.fields.find(f.name);
+                    if (fit != val.fields.end()) {
+                        if (!self(self, f.type, fit->second, buf, baseOffset + f.offsetBytes)) {
+                            return false;
+                        }
+                    }
+                }
+                return true;
+            }
+            return false;
+        };
+        const StructDecl* gvSd = nullptr;
+        if (!gv->type.isReference && gv->type.base == BaseTypeKind::Struct && !gv->type.isPointer()) {
+            const auto sit = structs_.find(gv->type.structName);
+            if (sit != structs_.end() && sit->second != nullptr) {
+                gvSd = sit->second;
+            }
+        }
+        const uint64_t gvTotalSz = gv->type.isReference ? 8u : typeSizeAndAlign(gv->type).first;
         if (gv->isConstexpr || (gv->isConstinit && !gv->isExtern)) {
             const auto savedNs = activeNamespaces_;
             activeNamespaces_ = gvNamespaces;
@@ -978,10 +1323,58 @@ bool Sema::analyze(TranslationUnit* tu)
             if (initAP.toInt64(iv)) {
                 constants_[gv->qualifiedName] = iv;
             }
-        } else if (gv->initializer != nullptr && gv->type.isConst && (gv->type.isIntegral() || gv->type.base == BaseTypeKind::Enum)) {
-            int64_t val = 0;
-            if (evalConstExpr(gv->initializer, val)) {
-                constants_[gv->qualifiedName] = val;
+            if (!gv->type.isReference && gvTotalSz > 0 && gvTotalSz <= 65536u) {
+                std::vector<uint8_t> bytes(static_cast<size_t>(gvTotalSz), 0u);
+                if (serializeAPValueToBytes(serializeAPValueToBytes, gv->type, initAP, bytes, 0u)) {
+                    gv->constInitBytes = std::move(bytes);
+                    gv->hasConstInitBytes = true;
+                }
+            }
+        } else {
+            // [ISO/IEC 14882:2024 §6.9.3.2] Attempt static constant initialization for non-constexpr globals.
+            std::unordered_set<std::string> visitedDefaultInit;
+            auto hasDefaultMemberInit = [&](auto&& self, const StructDecl* sd) -> bool {
+                if (sd == nullptr || !visitedDefaultInit.insert(sd->qualifiedName).second) {
+                    return false;
+                }
+                for (const StructField& f : sd->fields) {
+                    if (f.defaultInit != nullptr) {
+                        return true;
+                    }
+                    if (f.type.base == BaseTypeKind::Struct && !f.type.isPointer() && !f.type.isReference) {
+                        if (const auto nsit = structs_.find(f.type.structName);
+                            nsit != structs_.end() && self(self, nsit->second)) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            };
+            if (!gv->isExtern && !gv->type.isReference && gvTotalSz > 0 && gvTotalSz <= 65536u
+                && (gv->initializer != nullptr || !gv->initValues.empty() || gvCtor != nullptr
+                    || (gvSd != nullptr && hasDefaultMemberInit(hasDefaultMemberInit, gvSd)))
+                && (gvSd == nullptr || !gvSd->hasDestructor)
+                && (gvCtor == nullptr || gvCtor->isConstexpr || gvCtor->isConsteval || gvCtor->isDefaulted)) {
+                const size_t snap = diagnostics_.snapshot();
+                const auto savedNs = activeNamespaces_;
+                activeNamespaces_ = gvNamespaces;
+                APValue initAP;
+                const bool initOk = evalConstVarInit(gv->type, gv->initializer, gv->initValues, gvCtor, initAP);
+                activeNamespaces_ = savedNs;
+                diagnostics_.restore(snap);
+                if (initOk) {
+                    std::vector<uint8_t> bytes(static_cast<size_t>(gvTotalSz), 0u);
+                    if (serializeAPValueToBytes(serializeAPValueToBytes, gv->type, initAP, bytes, 0u)) {
+                        gv->constInitBytes = std::move(bytes);
+                        gv->hasConstInitBytes = true;
+                    }
+                }
+            }
+            if (gv->initializer != nullptr && gv->type.isConst && (gv->type.isIntegral() || gv->type.base == BaseTypeKind::Enum)) {
+                int64_t val = 0;
+                if (evalConstExpr(gv->initializer, val)) {
+                    constants_[gv->qualifiedName] = val;
+                }
             }
         }
     }
@@ -1048,14 +1441,19 @@ bool Sema::analyze(TranslationUnit* tu)
         activeStruct_ = savedStruct;
     }
     for (StaticAssertDecl* sa : tu->staticAsserts) {
+        const auto savedNs = activeNamespaces_;
+        activeNamespaces_ = sa->scopeNamespaces;
         if (!analyzeExpr(sa->condition)) {
+            activeNamespaces_ = savedNs;
             return false;
         }
         int64_t condVal = 0;
         if (!evalConstExpr(sa->condition, condVal) || condVal == 0) {
             diagnostics_.emitError(DiagnosticId::StaticAssertFailed, sa->location, sa->message);
+            activeNamespaces_ = savedNs;
             return false;
         }
+        activeNamespaces_ = savedNs;
     }
 
     // 8. Analyze function bodies and struct methods to a fixed point so templates instantiated
@@ -1131,6 +1529,20 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
                     ? (val != 0 ? "true" : "false")
                     : std::to_string(val);
                 type.nonTypeExpr = nullptr;
+            } else if (type.nonTypeExpr->richType.base == BaseTypeKind::Void
+                && type.nonTypeExpr->richType.pointerDepth == 1
+                && (dynamic_cast<const DeclRefExpr*>(type.nonTypeExpr) != nullptr
+                    || dynamic_cast<const QualifiedRefExpr*>(type.nonTypeExpr) != nullptr)) {
+                // [ISO/IEC 14882:2024 §13.4.3] Accept function pointer as non-type template argument.
+                std::string fnKey;
+                if (const auto* dr = dynamic_cast<const DeclRefExpr*>(type.nonTypeExpr)) {
+                    fnKey = dr->name;
+                } else if (const auto* qr = dynamic_cast<const QualifiedRefExpr*>(type.nonTypeExpr)) {
+                    fnKey = qr->resolvedQualifiedName.empty() ? qr->name : qr->resolvedQualifiedName;
+                }
+                type.base = BaseTypeKind::TemplateParam;
+                type.structName = std::move(fnKey);
+                type.nonTypeExpr = nullptr;
             } else {
                 // [ISO/IEC 14882:2024 §13.4.3] Non-type template arguments require constant expressions.
                 diagnostics_.emitError(DiagnosticId::ConstEvalRequired, type.nonTypeExpr->location, "non-type template argument");
@@ -1139,7 +1551,258 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
         return type;
     }
 
+    if (type.canonicalType.isValid() && tu_ != nullptr && tu_->typeSystem != nullptr) {
+        // [ISO/IEC 14882:2024 §9.3.4.6] Resolve aliases inside canonical function return and parameter types.
+        auto& ts = *tu_->typeSystem;
+        bool reachesFn = false;
+        QualType probe = type.canonicalType;
+        while (probe.isValid()) {
+            const TypeNodeKind pk = ts.kindOf(probe);
+            if (pk == TypeNodeKind::Function) {
+                reachesFn = true;
+                break;
+            }
+            if (pk == TypeNodeKind::LValueRef || pk == TypeNodeKind::RValueRef || pk == TypeNodeKind::Pointer) {
+                probe = ts.nodeOf(probe.id).pointee;
+                continue;
+            }
+            if (pk == TypeNodeKind::Array) {
+                probe = ts.nodeOf(probe.id).elementType;
+                continue;
+            }
+            break;
+        }
+        if (reachesFn) {
+            std::function<QualType(QualType)> resolveFnWrapper;
+            resolveFnWrapper = [&](QualType qt) -> QualType {
+                if (!qt.isValid()) {
+                    return qt;
+                }
+                const TypeNode node = ts.nodeOf(qt.id);
+                if (node.kind == TypeNodeKind::LValueRef) {
+                    return ts.getLValueRefTo(resolveFnWrapper(node.pointee));
+                }
+                if (node.kind == TypeNodeKind::RValueRef) {
+                    return ts.getRValueRefTo(resolveFnWrapper(node.pointee));
+                }
+                if (node.kind == TypeNodeKind::Pointer) {
+                    return ts.getPointerTo(resolveFnWrapper(node.pointee), qt.quals);
+                }
+                if (node.kind == TypeNodeKind::Array) {
+                    return ts.getArrayOf(resolveFnWrapper(node.elementType), node.arrayLength, node.arrayLengthParam);
+                }
+                if (node.kind == TypeNodeKind::Function) {
+                    QualType retQt = node.returnType;
+                    if (retQt.isValid()) {
+                        Type retT = resolveType(ts.toLegacyType(retQt), scopeNamespaces);
+                        if ((retT.base == BaseTypeKind::Function || retT.base == BaseTypeKind::MemberPointer)
+                            && retT.canonicalType.isValid()) {
+                            retQt = retT.canonicalType;
+                        } else {
+                            retT.canonicalType = QualType { };
+                            retQt = ts.internLegacyType(retT);
+                        }
+                    }
+                    std::vector<QualType> resolvedParams;
+                    resolvedParams.reserve(node.paramTypes.size());
+                    for (const QualType pqt : node.paramTypes) {
+                        if (!pqt.isValid()) {
+                            resolvedParams.push_back(pqt);
+                            continue;
+                        }
+                        Type pt = resolveType(ts.toLegacyType(pqt), scopeNamespaces);
+                        QualType rPqt { };
+                        if ((pt.base == BaseTypeKind::Function || pt.base == BaseTypeKind::MemberPointer)
+                            && pt.canonicalType.isValid()) {
+                            rPqt = pt.canonicalType;
+                        } else {
+                            pt.canonicalType = QualType { };
+                            rPqt = ts.internLegacyType(pt);
+                        }
+                        resolvedParams.push_back(rPqt);
+                    }
+                    return ts.getFunctionType(
+                        retQt, std::move(resolvedParams), node.isVariadic, node.isNoexcept, node.methodQuals, node.refQual);
+                }
+                return qt;
+            };
+            type.canonicalType = resolveFnWrapper(type.canonicalType);
+            return type;
+        }
+    }
+
+    // Resolve symbolic constant array bounds (e.g. char buf[kMaxPath]) recursively.
+    auto resolveConstArrayBound = [&](const std::string& pname, uint64_t& outLen) -> bool {
+        int64_t resolvedLen = 0;
+        bool foundLen = false;
+        for (auto it = localConstValues_.rbegin(); it != localConstValues_.rend() && !foundLen; ++it) {
+            if (const auto lit = it->find(pname); lit != it->end() && lit->second.toInt64(resolvedLen)) {
+                foundLen = true;
+            }
+        }
+        if (!foundLen) {
+            if (const auto cit = constants_.find(pname); cit != constants_.end()) {
+                resolvedLen = cit->second;
+                foundLen = true;
+            }
+        }
+        if (!foundLen && !activeStruct_.empty()) {
+            if (const auto cit = constants_.find(activeStruct_ + "::" + pname); cit != constants_.end()) {
+                resolvedLen = cit->second;
+                foundLen = true;
+            }
+        }
+        auto tryNsList = [&](const std::vector<std::string>& nsList) {
+            for (size_t n = nsList.size(); n > 0 && !foundLen; --n) {
+                std::string prefix;
+                if (nsList[n - 1].find("::") != std::string::npos) {
+                    prefix = nsList[n - 1];
+                } else {
+                    for (size_t i = 0; i < n; ++i) {
+                        if (i > 0) {
+                            prefix.append("::");
+                        }
+                        prefix.append(nsList[i]);
+                    }
+                }
+                if (const auto cit = constants_.find(prefix + "::" + pname); cit != constants_.end()) {
+                    resolvedLen = cit->second;
+                    foundLen = true;
+                    break;
+                }
+            }
+        };
+        if (!foundLen) {
+            tryNsList(scopeNamespaces);
+        }
+        if (!foundLen) {
+            tryNsList(activeNamespaces_);
+        }
+        if (!foundLen) {
+            for (auto bit = blockUsings_.rbegin(); bit != blockUsings_.rend() && !foundLen; ++bit) {
+                for (const UsingDecl* ud : *bit) {
+                    if (ud == nullptr || !ud->isDirective || ud->name.empty()) {
+                        continue;
+                    }
+                    std::string nsTarget;
+                    for (const std::string& seg : ud->scopes) {
+                        if (!nsTarget.empty()) {
+                            nsTarget.append("::");
+                        }
+                        nsTarget.append(seg);
+                    }
+                    if (!nsTarget.empty()) {
+                        nsTarget.append("::");
+                    }
+                    nsTarget.append(ud->name);
+                    if (const auto cit = constants_.find(nsTarget + "::" + pname); cit != constants_.end()) {
+                        resolvedLen = cit->second;
+                        foundLen = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (foundLen && resolvedLen > 0) {
+            outLen = static_cast<uint64_t>(resolvedLen);
+            return true;
+        }
+        return false;
+    };
+
+    if ((type.isArray() || !type.arrayLengthParam.empty())
+        && type.canonicalType.isValid() && tu_ != nullptr && tu_->typeSystem != nullptr
+        && tu_->typeSystem->kindOf(type.canonicalType) == TypeNodeKind::Array) {
+        auto resolveCanonicalArray = [&](auto&& self, QualType qt) -> QualType {
+            if (!qt.isValid() || tu_->typeSystem->kindOf(qt) != TypeNodeKind::Array) {
+                return qt;
+            }
+            const TypeNode node = tu_->typeSystem->nodeOf(qt.id);
+            const QualType inner = self(self, node.elementType);
+            uint64_t sz = node.arrayLength;
+            std::string param = node.arrayLengthParam;
+            if (sz == 0 && !param.empty() && resolveConstArrayBound(param, sz)) {
+                param.clear();
+            }
+            if (inner.id == node.elementType.id && sz == node.arrayLength && param == node.arrayLengthParam) {
+                return qt;
+            }
+            return tu_->typeSystem->getArrayOf(inner, sz, param);
+        };
+        type.canonicalType = resolveCanonicalArray(resolveCanonicalArray, type.canonicalType);
+        const auto& outerNode = tu_->typeSystem->nodeOf(type.canonicalType.id);
+        if (outerNode.arrayLength > 0) {
+            type.arrayLength = outerNode.arrayLength;
+            type.arrayLengthParam.clear();
+        }
+    } else if (type.isPointer() && type.canonicalType.isValid() && tu_ != nullptr && tu_->typeSystem != nullptr
+        && tu_->typeSystem->kindOf(type.canonicalType) == TypeNodeKind::Pointer) {
+        const QualType pointeeQt = tu_->typeSystem->nodeOf(type.canonicalType.id).pointee;
+        if (pointeeQt.isValid() && tu_->typeSystem->kindOf(pointeeQt) == TypeNodeKind::Array) {
+            auto resolvePointeeArray = [&](auto&& self, QualType qt) -> QualType {
+                if (!qt.isValid() || tu_->typeSystem->kindOf(qt) != TypeNodeKind::Array) {
+                    return qt;
+                }
+                const TypeNode node = tu_->typeSystem->nodeOf(qt.id);
+                const QualType inner = self(self, node.elementType);
+                uint64_t sz = node.arrayLength;
+                std::string param = node.arrayLengthParam;
+                if (sz == 0 && !param.empty() && resolveConstArrayBound(param, sz)) {
+                    param.clear();
+                }
+                if (inner.id == node.elementType.id && sz == node.arrayLength && param == node.arrayLengthParam) {
+                    return qt;
+                }
+                return tu_->typeSystem->getArrayOf(inner, sz, param);
+            };
+            const QualType resolvedPointee = resolvePointeeArray(resolvePointeeArray, pointeeQt);
+            if (resolvedPointee.id != pointeeQt.id) {
+                QualType newPtr = tu_->typeSystem->getPointerTo(resolvedPointee);
+                newPtr.quals = type.canonicalType.quals;
+                type.canonicalType = newPtr;
+            }
+        }
+    } else if (type.arrayLength == 0 && !type.arrayLengthParam.empty()) {
+        uint64_t resolvedLen = 0;
+        if (resolveConstArrayBound(type.arrayLengthParam, resolvedLen)) {
+            type.arrayLength = resolvedLen;
+            type.arrayLengthParam.clear();
+        }
+    }
+
+    // Evaluate unresolved constant-expression array bounds (e.g. char root[ns::kMax]).
+    if (type.arrayLength == 0 && type.arrayLengthExpr != nullptr) {
+        const auto savedNs = activeNamespaces_;
+        if (!scopeNamespaces.empty()) {
+            activeNamespaces_ = scopeNamespaces;
+        }
+        int64_t arrLen = 0;
+        bool resolvedArrExpr = false;
+        {
+            const size_t savedDiags = diagnostics_.snapshot();
+            if (analyzeExpr(type.arrayLengthExpr) && evalConstExpr(type.arrayLengthExpr, arrLen) && arrLen > 0) {
+                resolvedArrExpr = true;
+            }
+            diagnostics_.restore(savedDiags);
+        }
+        activeNamespaces_ = savedNs;
+        if (resolvedArrExpr) {
+            type.arrayLength = static_cast<uint64_t>(arrLen);
+            type.arrayLengthExpr = nullptr;
+            if (type.canonicalType.isValid() && tu_ != nullptr && tu_->typeSystem != nullptr
+                && tu_->typeSystem->kindOf(type.canonicalType) == TypeNodeKind::Array) {
+                const QualType elemQt = tu_->typeSystem->nodeOf(type.canonicalType.id).elementType;
+                type.canonicalType = tu_->typeSystem->getArrayOf(elemQt, type.arrayLength);
+            }
+        }
+    }
+
     if (type.base != BaseTypeKind::Struct) {
+        if (type.base == BaseTypeKind::Enum) {
+            if (const auto eit = enums_.find(type.structName); eit != enums_.end() && eit->second != nullptr) {
+                type.enumUnderlyingBase = eit->second->underlyingType.base;
+            }
+        }
         return type;
     }
 
@@ -1151,6 +1814,15 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
     }
 
     auto tryLookupAlias = [&](const std::string& name, Type& outAliased) -> bool {
+        for (auto bit = blockUsings_.rbegin(); bit != blockUsings_.rend(); ++bit) {
+            for (auto uit = bit->rbegin(); uit != bit->rend(); ++uit) {
+                const UsingDecl* ud = *uit;
+                if (ud != nullptr && ud->isTypeAlias && ud->name == name) {
+                    outAliased = ud->aliasTarget;
+                    return true;
+                }
+            }
+        }
         const auto it = aliases_.find(name);
         if (it != aliases_.end()) {
             outAliased = it->second;
@@ -1159,7 +1831,7 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
         return false;
     };
 
-    auto applyQualifiers = [](Type base, const Type& wrapper) -> Type {
+    auto applyQualifiers = [this](Type base, const Type& wrapper) -> Type {
         if (wrapper.pointerDepth > 0) {
             base.isPointeeConst = base.isPointeeConst || base.isConst || wrapper.isPointeeConst;
             base.isPointeeVolatile = base.isPointeeVolatile || base.isVolatile || wrapper.isPointeeVolatile;
@@ -1176,6 +1848,40 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
         base.isRvalueRef = base.isRvalueRef || wrapper.isRvalueRef;
         if (wrapper.arrayLength > 0) {
             base.arrayLength = wrapper.arrayLength;
+        }
+        if (!wrapper.arrayLengthParam.empty()) {
+            base.arrayLengthParam = wrapper.arrayLengthParam;
+        }
+        if (wrapper.arrayLengthExpr != nullptr) {
+            base.arrayLengthExpr = wrapper.arrayLengthExpr;
+        }
+        if (tu_ != nullptr && tu_->typeSystem != nullptr && wrapper.canonicalType.isValid()
+            && tu_->typeSystem->kindOf(wrapper.canonicalType) == TypeNodeKind::Array) {
+            auto rewrapArray = [&](auto&& self, QualType wQt, QualType leafQt) -> QualType {
+                if (!wQt.isValid() || tu_->typeSystem->kindOf(wQt) != TypeNodeKind::Array) {
+                    return leafQt;
+                }
+                const TypeNode wn = tu_->typeSystem->nodeOf(wQt.id);
+                const QualType inner = self(self, wn.elementType, leafQt);
+                return tu_->typeSystem->getArrayOf(inner, wn.arrayLength, wn.arrayLengthParam);
+            };
+            const QualType baseLeaf = base.canonicalType.isValid()
+                ? base.canonicalType
+                : tu_->typeSystem->internLegacyType(base);
+            base.canonicalType = rewrapArray(rewrapArray, wrapper.canonicalType, baseLeaf);
+        }
+        if (base.canonicalType.isValid() && tu_ != nullptr && tu_->typeSystem != nullptr) {
+            for (uint8_t pi = 0; pi < wrapper.pointerDepth; ++pi) {
+                const CVQualifiers ptrQuals = (pi + 1 == wrapper.pointerDepth && !wrapper.isReference)
+                    ? CVQualifiers { wrapper.isConst, wrapper.isVolatile }
+                    : CVQualifiers { };
+                base.canonicalType = tu_->typeSystem->getPointerTo(base.canonicalType, ptrQuals);
+            }
+            if (wrapper.isReference) {
+                base.canonicalType = wrapper.isRvalueRef
+                    ? tu_->typeSystem->getRValueRefTo(base.canonicalType)
+                    : tu_->typeSystem->getLValueRefTo(base.canonicalType);
+            }
         }
         base.memberTypeName.clear();
         return base;
@@ -1227,6 +1933,9 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
             outType.base = BaseTypeKind::Enum;
             outType.structName = memberKey;
             outType.memberTypeName.clear();
+            if (const auto eit = enums_.find(memberKey); eit != enums_.end() && eit->second != nullptr) {
+                outType.enumUnderlyingBase = eit->second->underlyingType.base;
+            }
             return true;
         }
         if (structs_.contains(memberKey)) {
@@ -1255,6 +1964,9 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
         if (enums_.contains(sgResolved)) {
             type.base = BaseTypeKind::Enum;
             type.structName = sgResolved;
+            if (const auto eit = enums_.find(sgResolved); eit != enums_.end() && eit->second != nullptr) {
+                type.enumUnderlyingBase = eit->second->underlyingType.base;
+            }
             return type;
         }
         if (structs_.contains(sgResolved)) {
@@ -1267,9 +1979,14 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
     std::string prefix;
     for (size_t n = scopeNamespaces.size(); n > 0; --n) {
         prefix.clear();
-        for (size_t i = 0; i < n; ++i) {
-            prefix.append(scopeNamespaces[i]);
+        if (scopeNamespaces[n - 1].find("::") != std::string::npos) {
+            prefix = scopeNamespaces[n - 1];
             prefix.append("::");
+        } else {
+            for (size_t i = 0; i < n; ++i) {
+                prefix.append(scopeNamespaces[i]);
+                prefix.append("::");
+            }
         }
         candidates.push_back(prefix + type.structName);
     }
@@ -1289,6 +2006,9 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
         if (enums_.contains(cand)) {
             type.base = BaseTypeKind::Enum;
             type.structName = cand;
+            if (const auto eit = enums_.find(cand); eit != enums_.end() && eit->second != nullptr) {
+                type.enumUnderlyingBase = eit->second->underlyingType.base;
+            }
             return type;
         }
         if (structs_.contains(cand)) {
@@ -1354,6 +2074,23 @@ std::pair<uint64_t, uint64_t> Sema::typeSizeAndAlign(const Type& type) const
         elemAlign = type.scalarAlignBytes();
     }
 
+    if (tu_ != nullptr && tu_->typeSystem != nullptr && type.canonicalType.isValid()
+        && tu_->typeSystem->kindOf(type.canonicalType) == TypeNodeKind::Array) {
+        uint64_t totalCount = 1;
+        QualType cur = type.canonicalType;
+        bool validNested = false;
+        while (cur.isValid() && tu_->typeSystem->kindOf(cur) == TypeNodeKind::Array) {
+            const auto& arrNode = tu_->typeSystem->nodeOf(cur.id);
+            if (arrNode.arrayLength > 0) {
+                totalCount *= arrNode.arrayLength;
+                validNested = true;
+            }
+            cur = arrNode.elementType;
+        }
+        if (validNested) {
+            return { elemSize * totalCount, elemAlign };
+        }
+    }
     if (type.arrayLength > 0) {
         return { elemSize * type.arrayLength, elemAlign };
     }
@@ -1365,12 +2102,19 @@ bool Sema::analyzeFunction(FunctionDecl* func)
     if (!analyzedFunctions_.insert(func).second) {
         return true;
     }
+    if (func->isDefaulted && (func->name == "operator==" || func->name == "operator<=>")
+        && (func->body == nullptr || func->body->statements.empty())) {
+        synthesizeDefaultedComparison(func, func->ownerStruct);
+    }
+    const bool isLambdaOp = func->ownerStruct.starts_with("__lambda_");
     scopes_.clear();
     scopes_.emplace_back();
-    localConstValues_.clear();
-    localConstValues_.emplace_back();
-    blockUsings_.clear();
-    blockUsings_.emplace_back();
+    if (!isLambdaOp) {
+        localConstValues_.clear();
+        localConstValues_.emplace_back();
+        blockUsings_.clear();
+        blockUsings_.emplace_back();
+    }
     activeNamespaces_ = func->scopeNamespaces;
     const std::string savedActiveStruct = activeStruct_;
     const std::string savedActiveFunction = activeFunction_;
@@ -1422,9 +2166,20 @@ bool Sema::analyzeFunction(FunctionDecl* func)
                 scopes_.back()[field.name] = field.type;
             }
         }
+        // [ISO/IEC 14882:2024 §6.4.1] Parameters may shadow class members.
+        scopes_.emplace_back();
     }
 
-    for (const ParamDecl& param : func->params) {
+    for (ParamDecl& param : func->params) {
+        // [ISO/IEC 14882:2024 §9.3.4.6] Adjust non-reference array parameter T[N] (including va_list) to pointer T*.
+        if (!param.richType.isReference && param.richType.isArray()) {
+            param.richType.arrayLength = 0;
+            param.richType.arrayLengthParam.clear();
+            param.richType.arrayLengthExpr = nullptr;
+            ++param.richType.pointerDepth;
+            param.richType.canonicalType = QualType { };
+            param.type = param.richType.toTypeKind();
+        }
         if (!param.richType.isPointer() && !param.richType.isReference && param.richType.base == BaseTypeKind::Struct) {
             const auto sit = structs_.find(param.richType.structName);
             if (sit != structs_.end() && sit->second->isAbstract) {
@@ -1920,7 +2675,170 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                 }
             }
         }
-        if (varDecl->richType.base == BaseTypeKind::Struct && !varDecl->richType.isPointer()
+        if (!varDecl->initValues.empty() && !varDecl->richType.isPointer() && !varDecl->richType.isReference) {
+            // [ISO/IEC 14882:2024 §9.4.2] Copy-initialize aggregate and array elements, propagating target types to nested braced-init-lists.
+            std::function<bool(Expr*&, const Type&)> coerceAggregateElem;
+            coerceAggregateElem = [&](Expr*& elem, const Type& targetT) -> bool {
+                if (elem == nullptr) {
+                    return true;
+                }
+                Type tgt = targetT;
+                tgt.isConst = false;
+                tgt.canonicalType = QualType { };
+                if (tgt.isArray() && !tgt.isPointer() && !tgt.isReference) {
+                    if (auto* subIl = dynamic_cast<InitListExpr*>(elem); subIl != nullptr) {
+                        Type subElemT = tgt;
+                        subElemT.arrayLength = 0;
+                        subElemT.canonicalType = QualType { };
+                        for (Expr*& se : subIl->elements) {
+                            if (!coerceAggregateElem(se, subElemT)) {
+                                return false;
+                            }
+                        }
+                    }
+                    return true;
+                }
+                if (tgt.base == BaseTypeKind::Struct && !tgt.isPointer() && !tgt.isReference) {
+                    if (auto* il = dynamic_cast<InitListExpr*>(elem); il != nullptr) {
+                        if (il->typeName.empty()) {
+                            il->richType = tgt;
+                            il->inferredType = tgt.toTypeKind();
+                            const std::string ctorKey = tgt.structName + "::__ctor";
+                            if (overloads_.contains(ctorKey)) {
+                                std::vector<Type> cArgs;
+                                cArgs.reserve(il->elements.size());
+                                for (const Expr* e : il->elements) {
+                                    Type et = e->richType;
+                                    et.isRvalueRef = !e->isLValue;
+                                    cArgs.push_back(std::move(et));
+                                }
+                                bool ambig = false;
+                                const FunctionSignature* ctorSig = resolveOverload(ctorKey, cArgs, false, il->location, ambig);
+                                if (!ambig && ctorSig != nullptr && ctorSig->decl != nullptr) {
+                                    auto ctorCall = std::make_unique<CallExpr>();
+                                    ctorCall->location = il->location;
+                                    ctorCall->callee = tgt.structName;
+                                    ctorCall->args = il->elements;
+                                    for (size_t k = il->elements.size(); k < ctorSig->decl->params.size(); ++k) {
+                                        Expr* defCopy = cloneDefaultArgExpr(ctorSig->decl->params[k].defaultValue);
+                                        const auto savedDefNs = activeNamespaces_;
+                                        if (!ctorSig->decl->scopeNamespaces.empty()) {
+                                            activeNamespaces_ = ctorSig->decl->scopeNamespaces;
+                                        }
+                                        const bool defOk = defCopy != nullptr && analyzeExpr(defCopy);
+                                        activeNamespaces_ = savedDefNs;
+                                        if (!defOk) {
+                                            return false;
+                                        }
+                                        ctorCall->args.push_back(defCopy);
+                                    }
+                                    ctorCall->resolvedDecl = ctorSig->decl;
+                                    ctorCall->resolvedCallee = ctorKey;
+                                    ctorCall->richType = tgt;
+                                    ctorCall->inferredType = TypeKind::Int64;
+                                    ctorCall->isLValue = false;
+                                    elem = ctorCall.get();
+                                    tu_->synthesizedNodes.push_back(std::move(ctorCall));
+                                    return true;
+                                }
+                            } else {
+                                const auto sit = structs_.find(tgt.structName);
+                                if (sit != structs_.end() && sit->second != nullptr) {
+                                    const StructDecl* sd = sit->second;
+                                    for (size_t i = 0; i < il->elements.size(); ++i) {
+                                        const StructField* fPtr = nullptr;
+                                        if (i < il->designators.size() && !il->designators[i].empty()) {
+                                            for (const StructField& f : sd->fields) {
+                                                if (f.name == il->designators[i]) {
+                                                    fPtr = &f;
+                                                    break;
+                                                }
+                                            }
+                                        } else if (i < sd->fields.size()) {
+                                            fPtr = &sd->fields[i];
+                                        }
+                                        if (fPtr != nullptr && il->elements[i] != nullptr) {
+                                            if (!coerceAggregateElem(il->elements[i], fPtr->type)) {
+                                                return false;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        return true;
+                    }
+                    if (elem->richType.base != BaseTypeKind::Struct || elem->richType.isPointer()
+                        || elem->richType.structName != tgt.structName) {
+                        const ImplicitConversionSequence ics = buildICS(elem, elem->richType, tgt, true, false, false);
+                        if (ics.isValid() && ics.rank == ConversionRank::UserDefined
+                            && ics.userConvDecl != nullptr && ics.isUserConvCtor) {
+                            auto ctorCall = std::make_unique<CallExpr>();
+                            ctorCall->location = elem->location;
+                            ctorCall->callee = tgt.structName;
+                            ctorCall->args.push_back(elem);
+                            for (size_t k = 1; k < ics.userConvDecl->params.size(); ++k) {
+                                Expr* defCopy = cloneDefaultArgExpr(ics.userConvDecl->params[k].defaultValue);
+                                const auto savedDefNs = activeNamespaces_;
+                                if (!ics.userConvDecl->scopeNamespaces.empty()) {
+                                    activeNamespaces_ = ics.userConvDecl->scopeNamespaces;
+                                }
+                                const bool defOk = defCopy != nullptr && analyzeExpr(defCopy);
+                                activeNamespaces_ = savedDefNs;
+                                if (!defOk) {
+                                    return false;
+                                }
+                                ctorCall->args.push_back(defCopy);
+                            }
+                            ctorCall->resolvedDecl = ics.userConvDecl;
+                            ctorCall->resolvedCallee = tgt.structName + "::__ctor";
+                            ctorCall->richType = tgt;
+                            ctorCall->inferredType = TypeKind::Int64;
+                            ctorCall->isLValue = false;
+                            elem = ctorCall.get();
+                            tu_->synthesizedNodes.push_back(std::move(ctorCall));
+                        }
+                    }
+                }
+                return true;
+            };
+            if (varDecl->richType.isArray()) {
+                Type elemT = varDecl->richType;
+                elemT.arrayLength = 0;
+                elemT.isConst = false;
+                elemT.canonicalType = QualType { };
+                for (Expr*& elem : varDecl->initValues) {
+                    if (!coerceAggregateElem(elem, elemT)) {
+                        return false;
+                    }
+                }
+            } else if (varDecl->richType.base == BaseTypeKind::Struct
+                && !overloads_.contains(varDecl->richType.structName + "::__ctor")) {
+                const auto sit = structs_.find(varDecl->richType.structName);
+                if (sit != structs_.end() && sit->second != nullptr) {
+                    const StructDecl* sd = sit->second;
+                    for (size_t i = 0; i < varDecl->initValues.size(); ++i) {
+                        const StructField* fPtr = nullptr;
+                        if (i < varDecl->initDesignators.size() && !varDecl->initDesignators[i].empty()) {
+                            for (const StructField& f : sd->fields) {
+                                if (f.name == varDecl->initDesignators[i]) {
+                                    fPtr = &f;
+                                    break;
+                                }
+                            }
+                        } else if (i < sd->fields.size()) {
+                            fPtr = &sd->fields[i];
+                        }
+                        if (fPtr != nullptr && varDecl->initValues[i] != nullptr) {
+                            if (!coerceAggregateElem(varDecl->initValues[i], fPtr->type)) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (!varDecl->richType.isArray() && varDecl->richType.base == BaseTypeKind::Struct && !varDecl->richType.isPointer()
             && !varDecl->richType.isReference && !varDecl->initValues.empty()) {
             const std::string ctorKey = varDecl->richType.structName + "::__ctor";
             if (overloads_.contains(ctorKey)) {
@@ -2176,7 +3094,14 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
     }
 
     if (auto* exprStmt = dynamic_cast<ExprStmt*>(stmt)) {
-        return analyzeExpr(exprStmt->expr);
+        if (!analyzeExpr(exprStmt->expr)) {
+            return false;
+        }
+        if (const auto* call = dynamic_cast<const CallExpr*>(exprStmt->expr);
+            call != nullptr && call->resolvedDecl != nullptr && call->resolvedDecl->isNoReturn) {
+            outAlwaysReturns = true;
+        }
+        return true;
     }
 
     if (auto* ifStmt = dynamic_cast<IfStmt*>(stmt)) {
@@ -2253,6 +3178,49 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
         bool bodyReturns = false;
         const bool ok = analyzeStmt(ws->body, expectedReturn, bodyReturns);
         --loopDepth_;
+        if (ok) {
+            bool isInf = false;
+            if (const auto* bl = dynamic_cast<const BoolLiteralExpr*>(ws->condition)) {
+                isInf = bl->value;
+            } else if (const auto* il = dynamic_cast<const IntLiteralExpr*>(ws->condition)) {
+                isInf = (il->value != 0);
+            }
+            if (isInf) {
+                auto hasDirectBreak = [](auto& self, const Stmt* st) -> bool {
+                    if (st == nullptr) {
+                        return false;
+                    }
+                    if (dynamic_cast<const BreakStmt*>(st) != nullptr) {
+                        return true;
+                    }
+                    if (dynamic_cast<const WhileStmt*>(st) != nullptr
+                        || dynamic_cast<const ForStmt*>(st) != nullptr
+                        || dynamic_cast<const DoWhileStmt*>(st) != nullptr
+                        || dynamic_cast<const RangeForStmt*>(st) != nullptr
+                        || dynamic_cast<const SwitchStmt*>(st) != nullptr) {
+                        return false;
+                    }
+                    if (const auto* blk = dynamic_cast<const CompoundStmt*>(st)) {
+                        for (const Stmt* c : blk->statements) {
+                            if (self(self, c)) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+                    if (const auto* ifs = dynamic_cast<const IfStmt*>(st)) {
+                        return self(self, ifs->thenBranch) || self(self, ifs->elseBranch);
+                    }
+                    if (const auto* ls = dynamic_cast<const LabelStmt*>(st)) {
+                        return self(self, ls->stmt);
+                    }
+                    return false;
+                };
+                if (!hasDirectBreak(hasDirectBreak, ws->body)) {
+                    outAlwaysReturns = true;
+                }
+            }
+        }
         return ok;
     }
 
@@ -2282,6 +3250,42 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
         const bool ok = analyzeStmt(fs->body, expectedReturn, bodyReturns);
         --loopDepth_;
         scopes_.pop_back();
+        // [ISO/IEC 14882:2024 §8.6.4] for (;;) without a direct break never falls through.
+        if (ok && fs->condition == nullptr) {
+            auto hasDirectBreak = [](auto& self, const Stmt* st) -> bool {
+                if (st == nullptr) {
+                    return false;
+                }
+                if (dynamic_cast<const BreakStmt*>(st) != nullptr) {
+                    return true;
+                }
+                if (dynamic_cast<const WhileStmt*>(st) != nullptr
+                    || dynamic_cast<const ForStmt*>(st) != nullptr
+                    || dynamic_cast<const DoWhileStmt*>(st) != nullptr
+                    || dynamic_cast<const RangeForStmt*>(st) != nullptr
+                    || dynamic_cast<const SwitchStmt*>(st) != nullptr) {
+                    return false;
+                }
+                if (const auto* blk = dynamic_cast<const CompoundStmt*>(st)) {
+                    for (const Stmt* c : blk->statements) {
+                        if (self(self, c)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                if (const auto* ifs = dynamic_cast<const IfStmt*>(st)) {
+                    return self(self, ifs->thenBranch) || self(self, ifs->elseBranch);
+                }
+                if (const auto* ls = dynamic_cast<const LabelStmt*>(st)) {
+                    return self(self, ls->stmt);
+                }
+                return false;
+            };
+            if (!hasDirectBreak(hasDirectBreak, fs->body)) {
+                outAlwaysReturns = true;
+            }
+        }
         return ok;
     }
 
@@ -2342,6 +3346,39 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
         }
         std::unordered_set<int64_t> seenCases;
         bool seenDefault = false;
+        bool hasDirectBreak = false;
+        auto stmtHasDirectBreak = [](auto& self, const Stmt* st) -> bool {
+            if (st == nullptr) {
+                return false;
+            }
+            if (dynamic_cast<const BreakStmt*>(st) != nullptr) {
+                return true;
+            }
+            if (dynamic_cast<const WhileStmt*>(st) != nullptr
+                || dynamic_cast<const ForStmt*>(st) != nullptr
+                || dynamic_cast<const DoWhileStmt*>(st) != nullptr
+                || dynamic_cast<const RangeForStmt*>(st) != nullptr
+                || dynamic_cast<const SwitchStmt*>(st) != nullptr) {
+                return false;
+            }
+            if (const auto* blk = dynamic_cast<const CompoundStmt*>(st)) {
+                for (const Stmt* c : blk->statements) {
+                    if (self(self, c)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            if (const auto* ifs = dynamic_cast<const IfStmt*>(st)) {
+                return self(self, ifs->thenBranch) || self(self, ifs->elseBranch);
+            }
+            if (const auto* ls = dynamic_cast<const LabelStmt*>(st)) {
+                return self(self, ls->stmt);
+            }
+            return false;
+        };
+        std::vector<bool> caseHasBody;
+        std::vector<bool> caseAlwaysRet;
         ++switchDepth_;
         scopes_.emplace_back();
         for (SwitchCase& sc : sw->cases) {
@@ -2376,6 +3413,7 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                     return false;
                 }
             }
+            bool thisCaseRet = false;
             for (Stmt* child : sc.body) {
                 bool childRet = false;
                 if (!analyzeStmt(child, expectedReturn, childRet)) {
@@ -2386,12 +3424,33 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                     }
                     return false;
                 }
+                if (childRet) {
+                    thisCaseRet = true;
+                }
+                if (stmtHasDirectBreak(stmtHasDirectBreak, child)) {
+                    hasDirectBreak = true;
+                }
             }
+            caseHasBody.push_back(!sc.body.empty());
+            caseAlwaysRet.push_back(thisCaseRet);
         }
         scopes_.pop_back();
         --switchDepth_;
         if (sw->init != nullptr) {
             scopes_.pop_back();
+        }
+        // [ISO/IEC 14882:2024 §8.5.2] Exhaustive switch with default and no direct break always returns.
+        if (seenDefault && !hasDirectBreak && !caseAlwaysRet.empty() && caseAlwaysRet.back()) {
+            bool allReturn = true;
+            for (size_t i = 0; i < caseHasBody.size(); ++i) {
+                if (caseHasBody[i] && !caseAlwaysRet[i]) {
+                    allReturn = false;
+                    break;
+                }
+            }
+            if (allReturn) {
+                outAlwaysReturns = true;
+            }
         }
         return true;
     }
@@ -2559,6 +3618,9 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
     }
 
     if (auto* ud = dynamic_cast<UsingDecl*>(stmt)) {
+        if (ud->isTypeAlias) {
+            ud->aliasTarget = resolveType(ud->aliasTarget, activeNamespaces_);
+        }
         if (!blockUsings_.empty()) {
             blockUsings_.back().push_back(ud);
         }
@@ -2617,7 +3679,7 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
     }
 
     if (auto* asms = dynamic_cast<AsmStmt*>(stmt)) {
-        if (asms->asmTemplate.empty()) {
+        if (asms->asmTemplate.empty() && !asms->isVolatile && asms->clobbers.empty()) {
             diagnostics_.emitError(DiagnosticId::InvalidInlineAsm, asms->location, "empty template");
             return false;
         }
@@ -2691,10 +3753,15 @@ bool Sema::analyzeExpr(Expr* expr)
             t.base = BaseTypeKind::Struct;
             t.structName = init->typeName;
             t.templateArgs = init->templateArgs;
-            t = resolveType(t, activeNamespaces_);
+            std::vector<std::string> searchNs = activeNamespaces_;
+            if (!activeStruct_.empty()
+                && std::find(searchNs.begin(), searchNs.end(), activeStruct_) == searchNs.end()) {
+                searchNs.push_back(activeStruct_);
+            }
+            t = resolveType(t, searchNs);
             if (!structs_.contains(t.structName) && init->templateArgs.empty()
-                && isClassTemplateName(init->typeName, activeNamespaces_)) {
-                const std::string deducedClass = deduceClassTemplateArgs(init->typeName, init->elements, activeNamespaces_);
+                && isClassTemplateName(init->typeName, searchNs)) {
+                const std::string deducedClass = deduceClassTemplateArgs(init->typeName, init->elements, searchNs);
                 if (!deducedClass.empty()) {
                     t.structName = deducedClass;
                 }
@@ -2774,7 +3841,23 @@ bool Sema::analyzeExpr(Expr* expr)
 
     if (auto* lit = dynamic_cast<StringLiteralExpr*>(expr)) {
         Type t { };
-        t.base = BaseTypeKind::Int8;
+        switch (lit->encodingKind) {
+        case 1:
+            t.base = BaseTypeKind::Char8;
+            break;
+        case 2:
+            t.base = BaseTypeKind::Char16;
+            break;
+        case 3:
+            t.base = BaseTypeKind::Char32;
+            break;
+        case 4:
+            t.base = BaseTypeKind::Wchar;
+            break;
+        default:
+            t.base = BaseTypeKind::Int8;
+            break;
+        }
         t.pointerDepth = 1;
         t.isPointeeConst = true;
         lit->richType = t;
@@ -2813,6 +3896,7 @@ bool Sema::analyzeExpr(Expr* expr)
                     if (eit != enums_.end() && eit->second != nullptr) {
                         constT = eit->second->underlyingType;
                         constT.base = BaseTypeKind::Enum;
+                        constT.enumUnderlyingBase = eit->second->underlyingType.base;
                         constT.structName = enumQName;
                     }
                 }
@@ -2843,23 +3927,85 @@ bool Sema::analyzeExpr(Expr* expr)
                 }
             }
         }
-        if (const auto ovIt = overloads_.find(ref->name); ovIt != overloads_.end()) {
-            // [ISO/IEC 14882:2024 §7.3.4] Function-to-pointer decay (defer noexcept-qualified function types).
-            bool hasNonNoexcept = false;
-            for (const auto& cand : ovIt->second) {
-                if (cand.decl != nullptr && !cand.decl->isNoexcept) {
-                    hasNonNoexcept = true;
-                    break;
+        auto tryResolveFuncOverload = [&](const std::string& fnKey) -> bool {
+            const auto ovIt = overloads_.find(fnKey);
+            if (ovIt == overloads_.end() || ovIt->second.empty()) {
+                return false;
+            }
+            // [ISO/IEC 14882:2024 §7.3.13] Function-to-pointer decay allows noexcept functions.
+            Type fnPtrT;
+            fnPtrT.base = BaseTypeKind::Void;
+            fnPtrT.pointerDepth = 1;
+            ref->richType = fnPtrT;
+            ref->inferredType = TypeKind::Int64;
+            ref->isLValue = false;
+            return true;
+        };
+        if (tryResolveFuncOverload(ref->name)) {
+            return true;
+        }
+        for (size_t n = activeNamespaces_.size(); n > 0; --n) {
+            std::string prefix;
+            if (activeNamespaces_[n - 1].find("::") != std::string::npos) {
+                prefix = activeNamespaces_[n - 1];
+            } else {
+                for (size_t i = 0; i < n; ++i) {
+                    if (i > 0) {
+                        prefix.append("::");
+                    }
+                    prefix.append(activeNamespaces_[i]);
                 }
             }
-            if (hasNonNoexcept) {
-                Type fnPtrT;
-                fnPtrT.base = BaseTypeKind::Void;
-                fnPtrT.pointerDepth = 1;
-                ref->richType = fnPtrT;
-                ref->inferredType = TypeKind::Int64;
-                ref->isLValue = false;
+            if (tryResolveFuncOverload(prefix + "::" + ref->name)) {
                 return true;
+            }
+        }
+        for (auto it = blockUsings_.rbegin(); it != blockUsings_.rend(); ++it) {
+            for (const UsingDecl* ud : *it) {
+                if (ud == nullptr) {
+                    continue;
+                }
+                if (ud->isDirective && !ud->name.empty()) {
+                    std::string nsTarget;
+                    for (const std::string& seg : ud->scopes) {
+                        if (!nsTarget.empty()) {
+                            nsTarget.append("::");
+                        }
+                        nsTarget.append(seg);
+                    }
+                    if (!nsTarget.empty()) {
+                        nsTarget.append("::");
+                    }
+                    nsTarget.append(ud->name);
+                    if (tryResolveFuncOverload(nsTarget + "::" + ref->name)) {
+                        return true;
+                    }
+                } else if (!ud->isDirective && !ud->isNamespaceAlias && !ud->isEnum
+                    && ud->name == ref->name && !ud->scopes.empty()) {
+                    std::string nsTarget;
+                    for (const std::string& seg : ud->scopes) {
+                        if (!nsTarget.empty()) {
+                            nsTarget.append("::");
+                        }
+                        nsTarget.append(seg);
+                    }
+                    if (tryResolveFuncOverload(nsTarget + "::" + ref->name)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        for (const auto& [ovKey, ovList] : overloads_) {
+            if (ovList.empty()) {
+                continue;
+            }
+            const std::string suffix = "::" + ref->name;
+            if (ovKey.size() > suffix.size()
+                && ovKey.compare(ovKey.size() - suffix.size(), suffix.size(), suffix) == 0
+                && ovKey.find("__anon_ns_") == 0) {
+                if (tryResolveFuncOverload(ovKey)) {
+                    return true;
+                }
             }
         }
         diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, ref->location, ref->name);
@@ -2890,6 +4036,86 @@ bool Sema::analyzeExpr(Expr* expr)
 
         if (!scopeStr.empty()) {
             scopeStr = scopeGraph_.canonicalizeNamespace(scopeStr, activeNamespaces_);
+            auto isCanonicalType = [&](const std::string& s) -> bool {
+                if (const auto sit = structs_.find(s); sit != structs_.end() && sit->second != nullptr
+                    && sit->second->qualifiedName == s) {
+                    return true;
+                }
+                if (const auto eit = enums_.find(s); eit != enums_.end() && eit->second != nullptr
+                    && eit->second->qualifiedName == s) {
+                    return true;
+                }
+                return false;
+            };
+            if (!isCanonicalType(scopeStr)) {
+                for (auto bit = blockUsings_.rbegin(); bit != blockUsings_.rend(); ++bit) {
+                    bool resolvedLocalAlias = false;
+                    for (auto uit = bit->rbegin(); uit != bit->rend(); ++uit) {
+                        const UsingDecl* ud = *uit;
+                        if (ud != nullptr && ud->isTypeAlias && ud->name == scopeStr && !ud->aliasTarget.structName.empty()) {
+                            scopeStr = ud->aliasTarget.structName;
+                            resolvedLocalAlias = true;
+                            break;
+                        }
+                    }
+                    if (resolvedLocalAlias) {
+                        break;
+                    }
+                }
+            }
+            if (!isCanonicalType(scopeStr)) {
+                std::string resolvedType;
+                if (scopeGraph_.resolveTypeName(scopeStr, activeNamespaces_, blockUsings_, resolvedType)) {
+                    scopeStr = std::move(resolvedType);
+                } else {
+                    for (auto it = blockUsings_.rbegin(); it != blockUsings_.rend(); ++it) {
+                        for (const UsingDecl* ud : *it) {
+                            if (ud == nullptr) {
+                                continue;
+                            }
+                            if (ud->isTypeAlias && ud->name == scopeStr && !ud->aliasTarget.structName.empty()) {
+                                scopeStr = ud->aliasTarget.structName;
+                                break;
+                            }
+                            if (ud->isDirective && !ud->name.empty()) {
+                                std::string nsTarget;
+                                for (const std::string& seg : ud->scopes) {
+                                    if (!nsTarget.empty()) {
+                                        nsTarget.append("::");
+                                    }
+                                    nsTarget.append(seg);
+                                }
+                                if (!nsTarget.empty()) {
+                                    nsTarget.append("::");
+                                }
+                                nsTarget.append(ud->name);
+                                const std::string cand = nsTarget + "::" + scopeStr;
+                                if (isCanonicalType(cand)) {
+                                    scopeStr = cand;
+                                    break;
+                                }
+                            } else if (!ud->isDirective && ud->name == scopeStr && !ud->scopes.empty()) {
+                                std::string cand;
+                                for (const std::string& seg : ud->scopes) {
+                                    if (!cand.empty()) {
+                                        cand.append("::");
+                                    }
+                                    cand.append(seg);
+                                }
+                                cand.append("::");
+                                cand.append(ud->name);
+                                if (isCanonicalType(cand)) {
+                                    scopeStr = cand;
+                                    break;
+                                }
+                            }
+                        }
+                        if (isCanonicalType(scopeStr)) {
+                            break;
+                        }
+                    }
+                }
+            }
         }
         const std::string full = scopeStr.empty() ? qref->name : (scopeStr + "::" + qref->name);
         qref->resolvedQualifiedName = full;
@@ -2918,6 +4144,7 @@ bool Sema::analyzeExpr(Expr* expr)
                 if (eit != enums_.end() && eit->second != nullptr) {
                     constT = eit->second->underlyingType;
                     constT.base = BaseTypeKind::Enum;
+                    constT.enumUnderlyingBase = eit->second->underlyingType.base;
                     constT.structName = scopeStr;
                 }
             }
@@ -2933,6 +4160,30 @@ bool Sema::analyzeExpr(Expr* expr)
             qref->inferredType = gType.toTypeKind();
             qref->isLValue = !gType.isArray();
             return true;
+        }
+        if (const auto ovIt = overloads_.find(full); ovIt != overloads_.end() && !ovIt->second.empty()) {
+            // [ISO/IEC 14882:2024 §7.3.4] Qualified function designator decays to pointer.
+            Type fnPtrT;
+            fnPtrT.base = BaseTypeKind::Void;
+            fnPtrT.pointerDepth = 1;
+            qref->resolvedQualifiedName = full;
+            qref->richType = fnPtrT;
+            qref->inferredType = TypeKind::Int64;
+            qref->isLValue = false;
+            return true;
+        }
+        if (!qref->templateArgs.empty()) {
+            const std::string fnInst = instantiateFunctionTemplate(full, qref->templateArgs, activeNamespaces_, 0);
+            if (!fnInst.empty()) {
+                Type fnPtrT;
+                fnPtrT.base = BaseTypeKind::Void;
+                fnPtrT.pointerDepth = 1;
+                qref->resolvedQualifiedName = fnInst;
+                qref->richType = fnPtrT;
+                qref->inferredType = TypeKind::Int64;
+                qref->isLValue = false;
+                return true;
+            }
         }
         diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, qref->location, full);
         return false;
@@ -2983,6 +4234,29 @@ bool Sema::analyzeExpr(Expr* expr)
         const Type& opT = unary->operand->richType;
         if (unary->op == UnaryOp::AddressOf) {
             if (!unary->operand->isLValue) {
+                // [ISO/IEC 14882:2024 §7.6.2.2] Allow unary & on a function designator.
+                const bool isFuncRef = (dynamic_cast<const DeclRefExpr*>(unary->operand) != nullptr
+                                           || dynamic_cast<const QualifiedRefExpr*>(unary->operand) != nullptr)
+                    && opT.base == BaseTypeKind::Void && opT.pointerDepth == 1;
+                if (isFuncRef) {
+                    unary->richType = opT;
+                    unary->inferredType = TypeKind::Int64;
+                    return true;
+                }
+                // [ISO/IEC 14882:2024 §7.6.2.2] Allow unary & on array lvalues.
+                const bool isArrLVal = opT.isArray()
+                    && (dynamic_cast<const DeclRefExpr*>(unary->operand) != nullptr
+                        || dynamic_cast<const QualifiedRefExpr*>(unary->operand) != nullptr
+                        || dynamic_cast<const MemberExpr*>(unary->operand) != nullptr
+                        || dynamic_cast<const SubscriptExpr*>(unary->operand) != nullptr);
+                if (isArrLVal) {
+                    Type ptrT = opT;
+                    ptrT.arrayLength = 0;
+                    ++ptrT.pointerDepth;
+                    unary->richType = ptrT;
+                    unary->inferredType = TypeKind::Int64;
+                    return true;
+                }
                 diagnostics_.emitError(DiagnosticId::TypeMismatch, unary->location, "address-of rvalue");
                 return false;
             }
@@ -3020,6 +4294,21 @@ bool Sema::analyzeExpr(Expr* expr)
                     // [ISO/IEC 14882:2024 §7.2.1] Rvalue reference result is an xvalue, not an lvalue.
                     unary->isLValue = unary->richType.isReference && !unary->richType.isRvalueRef;
                     return true;
+                }
+                std::vector<FunctionDecl*> tmplDecls;
+                bool tmplAmbig = false;
+                std::string tmplKey = opT.structName + "::operator*";
+                if (resolveFunctionTemplateCall(tmplKey, { }, { }, tmplDecls, tmplAmbig, unary->location, false)
+                    && !tmplDecls.empty() && tmplDecls[0] != nullptr) {
+                    unary->resolvedDecl = tmplDecls[0];
+                    unary->richType = tmplDecls[0]->returnRichType;
+                    unary->inferredType = unary->richType.toTypeKind();
+                    // [ISO/IEC 14882:2024 §7.2.1] Rvalue reference result is an xvalue, not an lvalue.
+                    unary->isLValue = unary->richType.isReference && !unary->richType.isRvalueRef;
+                    return true;
+                }
+                if (tmplAmbig) {
+                    return false;
                 }
             }
             if (!opT.isPointer()) {
@@ -3088,14 +4377,18 @@ bool Sema::analyzeExpr(Expr* expr)
             diagnostics_.emitError(DiagnosticId::TypeMismatch, unary->location, "bitwise not on float");
             return false;
         }
+        // [ISO/IEC 14882:2024 §7.6.2.1] Unary arithmetic and bitwise operators yield non-reference prvalues.
+        Type opVal = checkedOpT;
+        opVal.isReference = false;
+        opVal.isRvalueRef = false;
         if (unary->op == UnaryOp::LogicalNot) {
             unary->richType = Type::fromTypeKind(TypeKind::Bool);
             unary->inferredType = TypeKind::Bool;
-        } else if (checkedOpT.isFloatingPoint()) {
-            unary->richType = checkedOpT;
-            unary->inferredType = checkedOpT.toTypeKind();
+        } else if (opVal.isFloatingPoint()) {
+            unary->richType = opVal;
+            unary->inferredType = opVal.toTypeKind();
         } else {
-            unary->richType = (checkedOpT.scalarSizeBytes() < 4) ? Type::fromTypeKind(TypeKind::Int32) : checkedOpT;
+            unary->richType = (opVal.scalarSizeBytes() < 4) ? Type::fromTypeKind(TypeKind::Int32) : opVal;
             unary->inferredType = unary->richType.toTypeKind();
         }
         return true;
@@ -3308,6 +4601,16 @@ bool Sema::analyzeExpr(Expr* expr)
                 if (arrowSig != nullptr && arrowSig->returnType.isPointer()) {
                     mem->resolvedDecl = arrowSig->decl;
                     baseT = arrowSig->returnType;
+                } else if (arrowSig == nullptr) {
+                    std::vector<FunctionDecl*> tmplDecls;
+                    bool tmplAmbig = false;
+                    std::string tmplKey = baseT.structName + "::operator->";
+                    if (resolveFunctionTemplateCall(tmplKey, { }, { }, tmplDecls, tmplAmbig, mem->location, false)
+                        && !tmplDecls.empty() && tmplDecls[0] != nullptr
+                        && tmplDecls[0]->returnRichType.isPointer()) {
+                        mem->resolvedDecl = tmplDecls[0];
+                        baseT = tmplDecls[0]->returnRichType;
+                    }
                 }
             }
             if (!baseT.isPointer()) {
@@ -3427,16 +4730,44 @@ bool Sema::analyzeExpr(Expr* expr)
             diagnostics_.emitError(DiagnosticId::TypeMismatch, sub->location, "subscript index");
             return false;
         }
-        if (baseT.isPointer() || baseT.isArray()) {
+        const bool isCanonicalArray = tu_ != nullptr && tu_->typeSystem != nullptr
+            && baseT.canonicalType.isValid()
+            && tu_->typeSystem->kindOf(baseT.canonicalType) == TypeNodeKind::Array;
+        if (baseT.isPointer() || baseT.isArray() || isCanonicalArray) {
             Type elemT = baseT;
-            if (elemT.isArray()) {
+            // [ISO/IEC 14882:2024 §7.6.1.2] Built-in subscript yields the element object type, not a reference.
+            elemT.isReference = false;
+            elemT.isRvalueRef = false;
+            elemT.arrayLengthParam.clear();
+            elemT.arrayLengthExpr = nullptr;
+            if (elemT.isArray() || isCanonicalArray) {
                 elemT.arrayLength = 0;
+                if (tu_ != nullptr && tu_->typeSystem != nullptr && baseT.canonicalType.isValid()
+                    && tu_->typeSystem->kindOf(baseT.canonicalType) == TypeNodeKind::Array) {
+                    const QualType unwrapped = tu_->typeSystem->nodeOf(baseT.canonicalType.id).elementType;
+                    elemT.canonicalType = unwrapped;
+                    if (unwrapped.isValid() && tu_->typeSystem->kindOf(unwrapped) == TypeNodeKind::Array) {
+                        const auto& arrNode = tu_->typeSystem->nodeOf(unwrapped.id);
+                        elemT.arrayLength = arrNode.arrayLength;
+                        elemT.arrayLengthParam = arrNode.arrayLengthParam;
+                    }
+                }
             } else {
                 --elemT.pointerDepth;
                 elemT.isConst = baseT.isPointeeConst;
                 elemT.isVolatile = baseT.isPointeeVolatile;
                 elemT.isPointeeConst = false;
                 elemT.isPointeeVolatile = false;
+                if (tu_ != nullptr && tu_->typeSystem != nullptr && baseT.canonicalType.isValid()
+                    && tu_->typeSystem->kindOf(baseT.canonicalType) == TypeNodeKind::Pointer) {
+                    const QualType unwrapped = tu_->typeSystem->nodeOf(baseT.canonicalType.id).pointee;
+                    elemT.canonicalType = unwrapped;
+                    if (unwrapped.isValid() && tu_->typeSystem->kindOf(unwrapped) == TypeNodeKind::Array) {
+                        const auto& arrNode = tu_->typeSystem->nodeOf(unwrapped.id);
+                        elemT.arrayLength = arrNode.arrayLength;
+                        elemT.arrayLengthParam = arrNode.arrayLengthParam;
+                    }
+                }
             }
             sub->richType = elemT;
             sub->inferredType = elemT.toTypeKind();
@@ -3510,6 +4841,13 @@ bool Sema::analyzeExpr(Expr* expr)
         } else if (tern->thenExpr->richType.base == BaseTypeKind::Struct && !tern->thenExpr->richType.isPointer()
             && tern->elseExpr->richType.base == BaseTypeKind::Struct && !tern->elseExpr->richType.isPointer()
             && tern->thenExpr->richType.structName == tern->elseExpr->richType.structName) {
+            tern->richType = tern->thenExpr->richType;
+            tern->richType.isReference = false;
+            tern->richType.isRvalueRef = false;
+        } else if (tern->thenExpr->richType.base == BaseTypeKind::Enum && !tern->thenExpr->richType.isPointer()
+            && tern->elseExpr->richType.base == BaseTypeKind::Enum && !tern->elseExpr->richType.isPointer()
+            && tern->thenExpr->richType.structName == tern->elseExpr->richType.structName) {
+            // [ISO/IEC 14882:2024 §7.6.16] Conditional expression of matching enum types preserves that enum type.
             tern->richType = tern->thenExpr->richType;
             tern->richType.isReference = false;
             tern->richType.isRvalueRef = false;
@@ -3773,9 +5111,157 @@ bool Sema::analyzeExpr(Expr* expr)
         }
 
         if (binary->op == BinaryOp::Assign || binary->op >= BinaryOp::CompoundAdd) {
-            if (!analyzeExpr(binary->lhs) || !binary->lhs->isLValue || !analyzeExpr(binary->rhs)) {
+            if (!analyzeExpr(binary->lhs) || !binary->lhs->isLValue) {
                 diagnostics_.emitError(DiagnosticId::TypeMismatch, binary->location, "assignment");
                 return false;
+            }
+            if (!analyzeExpr(binary->rhs)) {
+                diagnostics_.emitError(DiagnosticId::TypeMismatch, binary->location, "assignment");
+                return false;
+            }
+            Type assignTarget = binary->lhs->richType;
+            assignTarget.isReference = false;
+            assignTarget.isRvalueRef = false;
+            assignTarget.isConst = false;
+            assignTarget.canonicalType = QualType { };
+            std::function<bool(Expr*&, const Type&)> coerceAssignElem;
+            coerceAssignElem = [&](Expr*& elem, const Type& targetT) -> bool {
+                if (elem == nullptr) {
+                    return true;
+                }
+                Type tgt = targetT;
+                tgt.isReference = false;
+                tgt.isRvalueRef = false;
+                tgt.isConst = false;
+                tgt.canonicalType = QualType { };
+                if (tgt.isArray() && !tgt.isPointer()) {
+                    if (auto* subIl = dynamic_cast<InitListExpr*>(elem); subIl != nullptr) {
+                        Type subElemT = tgt;
+                        subElemT.arrayLength = 0;
+                        subElemT.canonicalType = QualType { };
+                        for (Expr*& se : subIl->elements) {
+                            if (!coerceAssignElem(se, subElemT)) {
+                                return false;
+                            }
+                        }
+                    }
+                    return true;
+                }
+                if (tgt.base == BaseTypeKind::Struct && !tgt.isPointer()) {
+                    if (auto* il = dynamic_cast<InitListExpr*>(elem); il != nullptr) {
+                        if (il->typeName.empty()) {
+                            il->richType = tgt;
+                            il->inferredType = tgt.toTypeKind();
+                            const std::string ctorKey = tgt.structName + "::__ctor";
+                            if (overloads_.contains(ctorKey)) {
+                                std::vector<Type> cArgs;
+                                cArgs.reserve(il->elements.size());
+                                for (const Expr* e : il->elements) {
+                                    Type et = e->richType;
+                                    et.isRvalueRef = !e->isLValue;
+                                    cArgs.push_back(std::move(et));
+                                }
+                                bool ambig = false;
+                                const FunctionSignature* ctorSig = resolveOverload(ctorKey, cArgs, false, il->location, ambig);
+                                if (!ambig && ctorSig != nullptr && ctorSig->decl != nullptr) {
+                                    auto ctorCall = std::make_unique<CallExpr>();
+                                    ctorCall->location = il->location;
+                                    ctorCall->callee = tgt.structName;
+                                    ctorCall->args = il->elements;
+                                    for (size_t k = il->elements.size(); k < ctorSig->decl->params.size(); ++k) {
+                                        Expr* defCopy = cloneDefaultArgExpr(ctorSig->decl->params[k].defaultValue);
+                                        const auto savedDefNs = activeNamespaces_;
+                                        if (!ctorSig->decl->scopeNamespaces.empty()) {
+                                            activeNamespaces_ = ctorSig->decl->scopeNamespaces;
+                                        }
+                                        const bool defOk = defCopy != nullptr && analyzeExpr(defCopy);
+                                        activeNamespaces_ = savedDefNs;
+                                        if (!defOk) {
+                                            return false;
+                                        }
+                                        ctorCall->args.push_back(defCopy);
+                                    }
+                                    ctorCall->resolvedDecl = ctorSig->decl;
+                                    ctorCall->resolvedCallee = ctorKey;
+                                    ctorCall->richType = tgt;
+                                    ctorCall->inferredType = TypeKind::Int64;
+                                    ctorCall->isLValue = false;
+                                    elem = ctorCall.get();
+                                    tu_->synthesizedNodes.push_back(std::move(ctorCall));
+                                    return true;
+                                }
+                            } else {
+                                const auto sit = structs_.find(tgt.structName);
+                                if (sit != structs_.end() && sit->second != nullptr) {
+                                    const StructDecl* sd = sit->second;
+                                    for (size_t i = 0; i < il->elements.size(); ++i) {
+                                        const StructField* fPtr = nullptr;
+                                        if (i < il->designators.size() && !il->designators[i].empty()) {
+                                            for (const StructField& f : sd->fields) {
+                                                if (f.name == il->designators[i]) {
+                                                    fPtr = &f;
+                                                    break;
+                                                }
+                                            }
+                                        } else if (i < sd->fields.size()) {
+                                            fPtr = &sd->fields[i];
+                                        }
+                                        if (fPtr != nullptr && il->elements[i] != nullptr) {
+                                            if (!coerceAssignElem(il->elements[i], fPtr->type)) {
+                                                return false;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        return true;
+                    }
+                    if (elem->richType.base != BaseTypeKind::Struct || elem->richType.isPointer()
+                        || elem->richType.structName != tgt.structName) {
+                        const ImplicitConversionSequence ics = buildICS(elem, elem->richType, tgt, true, false, false);
+                        if (ics.isValid() && ics.rank == ConversionRank::UserDefined
+                            && ics.userConvDecl != nullptr && ics.isUserConvCtor) {
+                            auto ctorCall = std::make_unique<CallExpr>();
+                            ctorCall->location = elem->location;
+                            ctorCall->callee = tgt.structName;
+                            ctorCall->args.push_back(elem);
+                            for (size_t k = 1; k < ics.userConvDecl->params.size(); ++k) {
+                                Expr* defCopy = cloneDefaultArgExpr(ics.userConvDecl->params[k].defaultValue);
+                                const auto savedDefNs = activeNamespaces_;
+                                if (!ics.userConvDecl->scopeNamespaces.empty()) {
+                                    activeNamespaces_ = ics.userConvDecl->scopeNamespaces;
+                                }
+                                const bool defOk = defCopy != nullptr && analyzeExpr(defCopy);
+                                activeNamespaces_ = savedDefNs;
+                                if (!defOk) {
+                                    return false;
+                                }
+                                ctorCall->args.push_back(defCopy);
+                            }
+                            ctorCall->resolvedDecl = ics.userConvDecl;
+                            ctorCall->resolvedCallee = tgt.structName + "::__ctor";
+                            ctorCall->richType = tgt;
+                            ctorCall->inferredType = TypeKind::Int64;
+                            ctorCall->isLValue = false;
+                            elem = ctorCall.get();
+                            tu_->synthesizedNodes.push_back(std::move(ctorCall));
+                        }
+                    }
+                }
+                return true;
+            };
+            if (binary->op == BinaryOp::Assign) {
+                if (auto* il = dynamic_cast<InitListExpr*>(binary->rhs); il != nullptr && il->typeName.empty()) {
+                    // [ISO/IEC 14882:2024 §7.6.19] Propagate assignment target type to braced-init-list rhs.
+                    il->richType = assignTarget;
+                    il->inferredType = assignTarget.toTypeKind();
+                    if (assignTarget.base == BaseTypeKind::Struct && !assignTarget.isPointer() && !assignTarget.isArray()) {
+                        if (!coerceAssignElem(binary->rhs, assignTarget)) {
+                            return false;
+                        }
+                    }
+                }
             }
             if ((binary->op == BinaryOp::Assign || binary->op >= BinaryOp::CompoundAdd)
                 && binary->lhs->richType.base == BaseTypeKind::Struct && !binary->lhs->richType.isPointer()) {
@@ -3797,6 +5283,15 @@ bool Sema::analyzeExpr(Expr* expr)
                         binary->isLValue = retT.isReference && !retT.isRvalueRef;
                         return true;
                     }
+                }
+            }
+            if (binary->op == BinaryOp::Assign && assignTarget.base == BaseTypeKind::Struct
+                && !assignTarget.isPointer() && !assignTarget.isArray()
+                && (binary->rhs->richType.base != BaseTypeKind::Struct
+                    || binary->rhs->richType.isPointer()
+                    || binary->rhs->richType.structName != assignTarget.structName)) {
+                if (!coerceAssignElem(binary->rhs, assignTarget)) {
+                    return false;
                 }
             }
             // [ISO/IEC 14882:2024 §7.3.3] Array-to-pointer conversion on assignment rhs.
@@ -3914,8 +5409,14 @@ bool Sema::analyzeExpr(Expr* expr)
             binary->inferredType = TypeKind::Bool;
             return true;
         }
-        if ((!isScalarOrPointer(binary->lhs->richType) && !binary->lhs->richType.isArray())
-            || (!isScalarOrPointer(binary->rhs->richType) && !binary->rhs->richType.isArray())) {
+        const bool lhsCanonArr = tu_ != nullptr && tu_->typeSystem != nullptr
+            && binary->lhs->richType.canonicalType.isValid()
+            && tu_->typeSystem->kindOf(binary->lhs->richType.canonicalType) == TypeNodeKind::Array;
+        const bool rhsCanonArr = tu_ != nullptr && tu_->typeSystem != nullptr
+            && binary->rhs->richType.canonicalType.isValid()
+            && tu_->typeSystem->kindOf(binary->rhs->richType.canonicalType) == TypeNodeKind::Array;
+        if ((!isScalarOrPointer(binary->lhs->richType) && !binary->lhs->richType.isArray() && !lhsCanonArr)
+            || (!isScalarOrPointer(binary->rhs->richType) && !binary->rhs->richType.isArray() && !rhsCanonArr)) {
             diagnostics_.emitError(DiagnosticId::TypeMismatch, binary->location, "binary operand");
             return false;
         }
@@ -3943,12 +5444,17 @@ bool Sema::analyzeExpr(Expr* expr)
             binary->inferredType = TypeKind::Int32;
             break;
         case BinaryOp::Shl:
-        case BinaryOp::Shr:
-            binary->richType = (binary->lhs->richType.scalarSizeBytes() < 4)
+        case BinaryOp::Shr: {
+            // [ISO/IEC 14882:2024 §7.6.7] Strip reference qualifiers before integral promotion on shift operands.
+            Type lhsVal = binary->lhs->richType;
+            lhsVal.isReference = false;
+            lhsVal.isRvalueRef = false;
+            binary->richType = (lhsVal.scalarSizeBytes() < 4)
                 ? Type::fromTypeKind(TypeKind::Int32)
-                : binary->lhs->richType;
+                : lhsVal;
             binary->inferredType = binary->richType.toTypeKind();
             break;
+        }
         case BinaryOp::Sub:
             if ((binary->lhs->richType.isPointer() || binary->lhs->richType.isArray())
                 && (binary->rhs->richType.isPointer() || binary->rhs->richType.isArray())) {
@@ -4000,7 +5506,9 @@ bool Sema::analyzeExpr(Expr* expr)
         if ((call->callee == "__atomic_load_n" && call->args.size() == 2)
             || (call->callee == "__atomic_exchange_n" && call->args.size() == 3)
             || (call->callee == "__atomic_fetch_add" && call->args.size() == 3)
-            || (call->callee == "__atomic_fetch_sub" && call->args.size() == 3)) {
+            || (call->callee == "__atomic_fetch_sub" && call->args.size() == 3)
+            || (call->callee == "__atomic_sub_fetch" && call->args.size() == 3)
+            || (call->callee == "__atomic_and_fetch" && call->args.size() == 3)) {
             if (!call->args[0]->richType.isPointer()) {
                 diagnostics_.emitError(DiagnosticId::TypeMismatch, call->location, call->callee);
                 return false;
@@ -4008,6 +5516,131 @@ bool Sema::analyzeExpr(Expr* expr)
             call->resolvedCallee = call->callee;
             call->richType = pointeeOf(call->args[0]->richType);
             call->inferredType = call->richType.toTypeKind();
+            return true;
+        }
+        if ((call->callee == "__builtin_ctz" || call->callee == "__builtin_ctzl" || call->callee == "__builtin_ctzll"
+                || call->callee == "__builtin_clz" || call->callee == "__builtin_clzl" || call->callee == "__builtin_clzll"
+                || call->callee == "__builtin_popcount" || call->callee == "__builtin_popcountl"
+                || call->callee == "__builtin_popcountll")
+            && call->args.size() == 1) {
+            call->resolvedCallee = call->callee;
+            call->richType = Type::fromTypeKind(TypeKind::Int32);
+            call->inferredType = TypeKind::Int32;
+            return true;
+        }
+        if ((call->callee == "__builtin_bswap16" || call->callee == "__builtin_bswap32"
+                || call->callee == "__builtin_bswap64")
+            && call->args.size() == 1) {
+            call->resolvedCallee = call->callee;
+            Type rt { };
+            rt.base = (call->callee == "__builtin_bswap16") ? BaseTypeKind::UInt16
+                : (call->callee == "__builtin_bswap32")     ? BaseTypeKind::UInt32
+                                                            : BaseTypeKind::UInt64;
+            call->richType = rt;
+            call->inferredType = rt.toTypeKind();
+            return true;
+        }
+        if (call->callee == "__builtin_memcpy" && call->args.size() == 3) {
+            call->resolvedCallee = "memcpy";
+            Type vp { };
+            vp.base = BaseTypeKind::Void;
+            vp.pointerDepth = 1;
+            call->richType = vp;
+            call->inferredType = vp.toTypeKind();
+            return true;
+        }
+        if (call->callee == "__builtin_memcmp" && call->args.size() == 3) {
+            call->resolvedCallee = "memcmp";
+            call->richType = Type::fromTypeKind(TypeKind::Int32);
+            call->inferredType = TypeKind::Int32;
+            return true;
+        }
+        if (call->callee == "__builtin_unreachable" && call->args.empty()) {
+            call->resolvedCallee = "__builtin_unreachable";
+            call->richType = Type::fromTypeKind(TypeKind::Void);
+            call->inferredType = TypeKind::Void;
+            return true;
+        }
+        if ((call->callee == "__builtin_huge_val" || call->callee == "__builtin_inf"
+                || call->callee == "__builtin_huge_vall" || call->callee == "__builtin_infl"
+                || call->callee == "__builtin_huge_valf" || call->callee == "__builtin_inff")
+            && call->args.empty()) {
+            const bool isF32 = (call->callee == "__builtin_huge_valf" || call->callee == "__builtin_inff");
+            call->resolvedCallee = call->callee;
+            call->richType = Type::fromTypeKind(isF32 ? TypeKind::Float32 : TypeKind::Float64);
+            call->inferredType = isF32 ? TypeKind::Float32 : TypeKind::Float64;
+            return true;
+        }
+        if ((call->callee == "__builtin_nan" || call->callee == "__builtin_nanl"
+                || call->callee == "__builtin_nanf")
+            && call->args.size() == 1) {
+            const bool isF32 = (call->callee == "__builtin_nanf");
+            call->resolvedCallee = call->callee;
+            call->richType = Type::fromTypeKind(isF32 ? TypeKind::Float32 : TypeKind::Float64);
+            call->inferredType = isF32 ? TypeKind::Float32 : TypeKind::Float64;
+            return true;
+        }
+        if ((call->callee == "__builtin_isnan" || call->callee == "__builtin_isinf"
+                || call->callee == "__builtin_isfinite" || call->callee == "__builtin_isnormal"
+                || call->callee == "__builtin_signbit")
+            && call->args.size() == 1) {
+            call->resolvedCallee = call->callee;
+            call->richType = Type::fromTypeKind(TypeKind::Int32);
+            call->inferredType = TypeKind::Int32;
+            return true;
+        }
+        if ((call->callee == "__builtin_fabs" || call->callee == "__builtin_fabsf") && call->args.size() == 1) {
+            const bool isF32 = (call->callee == "__builtin_fabsf");
+            call->resolvedCallee = call->callee;
+            call->richType = Type::fromTypeKind(isF32 ? TypeKind::Float32 : TypeKind::Float64);
+            call->inferredType = isF32 ? TypeKind::Float32 : TypeKind::Float64;
+            return true;
+        }
+        if ((call->callee == "__builtin_copysign" || call->callee == "__builtin_copysignf") && call->args.size() == 2) {
+            const bool isF32 = (call->callee == "__builtin_copysignf");
+            call->resolvedCallee = call->callee;
+            call->richType = Type::fromTypeKind(isF32 ? TypeKind::Float32 : TypeKind::Float64);
+            call->inferredType = isF32 ? TypeKind::Float32 : TypeKind::Float64;
+            return true;
+        }
+        if ((call->callee == "__builtin_isgreater" || call->callee == "__builtin_isgreaterequal"
+                || call->callee == "__builtin_isless" || call->callee == "__builtin_islessequal"
+                || call->callee == "__builtin_islessgreater" || call->callee == "__builtin_isunordered")
+            && call->args.size() == 2) {
+            call->resolvedCallee = call->callee;
+            call->richType = Type::fromTypeKind(TypeKind::Int32);
+            call->inferredType = TypeKind::Int32;
+            return true;
+        }
+        if (call->callee == "__builtin_fpclassify" && call->args.size() == 6) {
+            call->resolvedCallee = call->callee;
+            call->richType = Type::fromTypeKind(TypeKind::Int32);
+            call->inferredType = TypeKind::Int32;
+            return true;
+        }
+        if ((call->callee == "__builtin_creal" || call->callee == "__builtin_crealf" || call->callee == "__builtin_creall"
+                || call->callee == "__builtin_cimag" || call->callee == "__builtin_cimagf" || call->callee == "__builtin_cimagl"
+                || call->callee == "__builtin_conj")
+            && call->args.size() == 1) {
+            const bool isF32 = (call->callee == "__builtin_crealf" || call->callee == "__builtin_cimagf");
+            call->resolvedCallee = call->callee;
+            call->richType = Type::fromTypeKind(isF32 ? TypeKind::Float32 : TypeKind::Float64);
+            call->inferredType = isF32 ? TypeKind::Float32 : TypeKind::Float64;
+            return true;
+        }
+        if (call->callee == "__builtin_complex" && call->args.size() == 2) {
+            call->resolvedCallee = call->callee;
+            call->richType = Type::fromTypeKind(TypeKind::Float64);
+            call->inferredType = TypeKind::Float64;
+            return true;
+        }
+        if (call->callee == "__builtin_alloca" && call->args.size() == 1) {
+            call->resolvedCallee = call->callee;
+            Type vp { };
+            vp.base = BaseTypeKind::Void;
+            vp.pointerDepth = 1;
+            call->richType = vp;
+            call->inferredType = vp.toTypeKind();
             return true;
         }
         if (call->callee == "__atomic_store_n" && call->args.size() == 3) {
@@ -4060,6 +5693,32 @@ bool Sema::analyzeExpr(Expr* expr)
         }
         if (auto* refCallee = dynamic_cast<DeclRefExpr*>(call->calleeExpr)) {
             Type varT { };
+            if (lookupVar(refCallee->name, varT)) {
+                if (varT.canonicalType.isValid() && tu_ != nullptr && tu_->typeSystem != nullptr) {
+                    const auto& ts = *tu_->typeSystem;
+                    QualType curFnQt = varT.canonicalType;
+                    if (ts.kindOf(curFnQt) == TypeNodeKind::LValueRef || ts.kindOf(curFnQt) == TypeNodeKind::RValueRef) {
+                        curFnQt = ts.nodeOf(curFnQt.id).pointee;
+                    }
+                    if (ts.kindOf(curFnQt) == TypeNodeKind::Pointer && ts.nodeOf(curFnQt.id).pointee.isValid()) {
+                        curFnQt = ts.nodeOf(curFnQt.id).pointee;
+                    }
+                    if (curFnQt.isValid() && ts.kindOf(curFnQt) == TypeNodeKind::Function) {
+                        const QualType fnRetQt = ts.nodeOf(curFnQt.id).returnType;
+                        if (!analyzeExpr(refCallee)) {
+                            return false;
+                        }
+                        Type retT = Type::fromTypeKind(TypeKind::Void);
+                        if (fnRetQt.isValid()) {
+                            retT = resolveType(tu_->typeSystem->toLegacyType(fnRetQt), activeNamespaces_);
+                        }
+                        call->richType = retT;
+                        call->inferredType = retT.toTypeKind();
+                        call->resolvedCallee = "__centurion_fp_call";
+                        return true;
+                    }
+                }
+            }
             if (lookupVar(refCallee->name, varT) && varT.base == BaseTypeKind::Struct && !varT.isPointer()) {
                 if (!analyzeExpr(refCallee)) {
                     return false;
@@ -4079,6 +5738,48 @@ bool Sema::analyzeExpr(Expr* expr)
                 call->resolvedCallee = opSym;
                 call->richType = opSig->returnType;
                 call->inferredType = call->richType.toTypeKind();
+                return true;
+            }
+        }
+
+        // Arbitrary expression indirect call: (*fn)(args), fn_arr[i](args), etc.
+        if (call->calleeExpr != nullptr
+            && dynamic_cast<DeclRefExpr*>(call->calleeExpr) == nullptr
+            && dynamic_cast<MemberExpr*>(call->calleeExpr) == nullptr
+            && dynamic_cast<QualifiedRefExpr*>(call->calleeExpr) == nullptr
+            && dynamic_cast<LambdaExpr*>(call->calleeExpr) == nullptr) {
+            if (!analyzeExpr(call->calleeExpr)) {
+                return false;
+            }
+            const Type& ct = call->calleeExpr->richType;
+            bool isFnPtr = false;
+            QualType fnQt { };
+            if (tu_ != nullptr && tu_->typeSystem != nullptr && ct.canonicalType.isValid()) {
+                const auto& ts = *tu_->typeSystem;
+                const auto& node = ts.nodeOf(ct.canonicalType.id);
+                if (node.kind == TypeNodeKind::Function) {
+                    isFnPtr = true;
+                    fnQt = ct.canonicalType;
+                } else if (node.kind == TypeNodeKind::Pointer && node.pointee.isValid()
+                    && ts.kindOf(node.pointee) == TypeNodeKind::Function) {
+                    isFnPtr = true;
+                    fnQt = node.pointee;
+                }
+            }
+            if (!isFnPtr && (ct.base == BaseTypeKind::Function || (ct.base == BaseTypeKind::Void && ct.pointerDepth == 1))) {
+                isFnPtr = true;
+            }
+            if (isFnPtr) {
+                Type retT = Type::fromTypeKind(TypeKind::Void);
+                if (fnQt.isValid() && tu_ != nullptr && tu_->typeSystem != nullptr) {
+                    const QualType fnRetQt = tu_->typeSystem->nodeOf(fnQt.id).returnType;
+                    if (fnRetQt.isValid()) {
+                        retT = resolveType(tu_->typeSystem->toLegacyType(fnRetQt), activeNamespaces_);
+                    }
+                }
+                call->richType = retT;
+                call->inferredType = retT.toTypeKind();
+                call->resolvedCallee = "__centurion_fp_call";
                 return true;
             }
         }
@@ -4178,6 +5879,48 @@ bool Sema::analyzeExpr(Expr* expr)
             return false;
         };
 
+        // [ISO/IEC 14882:2024 §11.4.3.2] Rewrite unqualified static sibling calls inside methods to Class::name(...).
+        if (!activeStruct_.empty() && activeFuncDecl_ != nullptr && !activeFuncDecl_->isFriend
+            && (call->calleeExpr == nullptr || dynamic_cast<DeclRefExpr*>(call->calleeExpr) != nullptr)
+            && !call->callee.empty() && call->callee.find("::") == std::string::npos) {
+            Type localShadowT { };
+            if (!lookupVar(call->callee, localShadowT)) {
+                std::string foundStaticOwner;
+                std::queue<std::string> baseQueue;
+                std::unordered_set<std::string> visitedBases;
+                baseQueue.push(activeStruct_);
+                visitedBases.insert(activeStruct_);
+                while (!baseQueue.empty() && foundStaticOwner.empty()) {
+                    const std::string cur = std::move(baseQueue.front());
+                    baseQueue.pop();
+                    if (const auto ovIt = overloads_.find(cur + "::" + call->callee); ovIt != overloads_.end()) {
+                        for (const FunctionSignature& sig : ovIt->second) {
+                            if (sig.decl != nullptr && sig.decl->isStatic && !sig.decl->isFriend) {
+                                foundStaticOwner = cur;
+                                break;
+                            }
+                        }
+                    }
+                    if (foundStaticOwner.empty()) {
+                        if (const auto sit = structs_.find(cur); sit != structs_.end() && sit->second != nullptr) {
+                            if (!sit->second->baseStructName.empty() && visitedBases.insert(sit->second->baseStructName).second) {
+                                baseQueue.push(sit->second->baseStructName);
+                            }
+                            for (const BaseClassSpec& bs : sit->second->bases) {
+                                if (!bs.baseName.empty() && visitedBases.insert(bs.baseName).second) {
+                                    baseQueue.push(bs.baseName);
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!foundStaticOwner.empty()) {
+                    call->callee = foundStaticOwner + "::" + call->callee;
+                    call->calleeExpr = nullptr;
+                }
+            }
+        }
+
         // [ISO/IEC 14882:2024 §11.4.3.2] Rewrite unqualified non-static member calls inside methods to this->name(...).
         if (!activeStruct_.empty() && activeFuncDecl_ != nullptr && activeFuncDecl_->isMemberMethod
             && !activeFuncDecl_->isStatic
@@ -4253,6 +5996,28 @@ bool Sema::analyzeExpr(Expr* expr)
                     MemberExpr* memRaw = memOwned.get();
                     tu_->synthesizedNodes.push_back(std::move(memOwned));
                     call->calleeExpr = memRaw;
+                } else if (activeStruct_.starts_with("__lambda_")) {
+                    Type encThisT { };
+                    if (lookupVar("__enclosing_this", encThisT) && encThisT.isPointer()
+                        && encThisT.base == BaseTypeKind::Struct) {
+                        const std::string encSym = encThisT.structName + "::" + call->callee;
+                        if (overloads_.contains(encSym)) {
+                            auto refOwned = std::make_unique<DeclRefExpr>();
+                            refOwned->location = call->location;
+                            refOwned->name = "__enclosing_this";
+                            DeclRefExpr* refRaw = refOwned.get();
+                            tu_->synthesizedNodes.push_back(std::move(refOwned));
+
+                            auto memOwned = std::make_unique<MemberExpr>();
+                            memOwned->location = call->location;
+                            memOwned->base = refRaw;
+                            memOwned->memberName = call->callee;
+                            memOwned->isArrow = true;
+                            MemberExpr* memRaw = memOwned.get();
+                            tu_->synthesizedNodes.push_back(std::move(memOwned));
+                            call->calleeExpr = memRaw;
+                        }
+                    }
                 }
             }
         }
@@ -4275,6 +6040,16 @@ bool Sema::analyzeExpr(Expr* expr)
                     if (arrowSig != nullptr && arrowSig->returnType.isPointer()) {
                         mem->resolvedDecl = arrowSig->decl;
                         objT = arrowSig->returnType;
+                    } else if (arrowSig == nullptr) {
+                        std::vector<FunctionDecl*> tmplDecls;
+                        bool tmplAmbig = false;
+                        std::string tmplKey = objT.structName + "::operator->";
+                        if (resolveFunctionTemplateCall(tmplKey, { }, { }, tmplDecls, tmplAmbig, call->location, false)
+                            && !tmplDecls.empty() && tmplDecls[0] != nullptr
+                            && tmplDecls[0]->returnRichType.isPointer()) {
+                            mem->resolvedDecl = tmplDecls[0];
+                            objT = tmplDecls[0]->returnRichType;
+                        }
                     }
                 }
                 if (!objT.isPointer()) {
@@ -4282,6 +6057,14 @@ bool Sema::analyzeExpr(Expr* expr)
                     return false;
                 }
                 --objT.pointerDepth;
+            }
+            if (!mem->memberName.empty() && mem->memberName[0] == '~' && objT.base != BaseTypeKind::Struct) {
+                // [ISO/IEC 14882:2024 §7.6.1.1] Pseudo-destructor call on a scalar type is a no-op returning void.
+                call->resolvedCallee = "__pseudo_dtor";
+                call->richType = Type::fromTypeKind(TypeKind::Void);
+                call->inferredType = TypeKind::Void;
+                call->isLValue = false;
+                return true;
             }
             if (objT.structName == "std::type_info" && mem->memberName == "name") {
                 if (!call->args.empty()) {
@@ -4416,6 +6199,15 @@ bool Sema::analyzeExpr(Expr* expr)
                 }
                 if (hasMemberTmpl) {
                     sawCandidateName = true;
+                    if (call->templateArgs.empty() && (mem->hasTemplateArgs || !mem->templateArgs.empty())) {
+                        call->templateArgs = mem->templateArgs;
+                        call->hasTemplateArgs = true;
+                        for (Type& ta : call->templateArgs) {
+                            if (ta.base != BaseTypeKind::TemplateParam || ta.nonTypeExpr != nullptr) {
+                                ta = resolveType(ta, activeNamespaces_);
+                            }
+                        }
+                    }
                     std::string tmplLookup = candSym;
                     std::vector<FunctionDecl*> instDecls;
                     bool tmplAmbig = false;
@@ -4550,6 +6342,28 @@ bool Sema::analyzeExpr(Expr* expr)
                                 }
                                 break;
                             }
+                            if (fld.name == mem->memberName && fld.type.isPointer()
+                                && fld.type.canonicalType.isValid() && tu_ != nullptr && tu_->typeSystem != nullptr) {
+                                const auto& ts = *tu_->typeSystem;
+                                const auto& ptrNode = ts.nodeOf(fld.type.canonicalType.id);
+                                if (ptrNode.kind == TypeNodeKind::Pointer && ptrNode.pointee.isValid()) {
+                                    const auto& fnNode = ts.nodeOf(ptrNode.pointee.id);
+                                    if (fnNode.kind == TypeNodeKind::Function) {
+                                        const QualType fnRetQt = fnNode.returnType;
+                                        if (!analyzeExpr(mem)) {
+                                            return false;
+                                        }
+                                        Type retT = Type::fromTypeKind(TypeKind::Void);
+                                        if (fnRetQt.isValid()) {
+                                            retT = resolveType(tu_->typeSystem->toLegacyType(fnRetQt), activeNamespaces_);
+                                        }
+                                        call->richType = retT;
+                                        call->inferredType = retT.toTypeKind();
+                                        call->resolvedCallee = "__centurion_fp_call";
+                                        return true;
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -4596,6 +6410,72 @@ bool Sema::analyzeExpr(Expr* expr)
             }
             if (!scopeStr.empty()) {
                 scopeStr = scopeGraph_.canonicalizeNamespace(scopeStr, activeNamespaces_);
+                auto isCanonicalType = [&](const std::string& s) -> bool {
+                    if (const auto sit = structs_.find(s); sit != structs_.end() && sit->second != nullptr
+                        && sit->second->qualifiedName == s) {
+                        return true;
+                    }
+                    if (const auto eit = enums_.find(s); eit != enums_.end() && eit->second != nullptr
+                        && eit->second->qualifiedName == s) {
+                        return true;
+                    }
+                    return false;
+                };
+                if (!isCanonicalType(scopeStr)) {
+                    for (auto bit = blockUsings_.rbegin(); bit != blockUsings_.rend(); ++bit) {
+                        bool resolvedLocalAlias = false;
+                        for (auto uit = bit->rbegin(); uit != bit->rend(); ++uit) {
+                            const UsingDecl* ud = *uit;
+                            if (ud != nullptr && ud->isTypeAlias && ud->name == scopeStr && !ud->aliasTarget.structName.empty()) {
+                                scopeStr = ud->aliasTarget.structName;
+                                resolvedLocalAlias = true;
+                                break;
+                            }
+                        }
+                        if (resolvedLocalAlias) {
+                            break;
+                        }
+                    }
+                }
+                if (!isCanonicalType(scopeStr)) {
+                    std::string resolvedType;
+                    if (scopeGraph_.resolveTypeName(scopeStr, activeNamespaces_, blockUsings_, resolvedType)) {
+                        scopeStr = std::move(resolvedType);
+                    } else {
+                        for (auto it = blockUsings_.rbegin(); it != blockUsings_.rend(); ++it) {
+                            for (const UsingDecl* ud : *it) {
+                                if (ud == nullptr) {
+                                    continue;
+                                }
+                                if (ud->isTypeAlias && ud->name == scopeStr && !ud->aliasTarget.structName.empty()) {
+                                    scopeStr = ud->aliasTarget.structName;
+                                    break;
+                                }
+                                if (ud->isDirective && !ud->name.empty()) {
+                                    std::string nsTarget;
+                                    for (const std::string& seg : ud->scopes) {
+                                        if (!nsTarget.empty()) {
+                                            nsTarget.append("::");
+                                        }
+                                        nsTarget.append(seg);
+                                    }
+                                    if (!nsTarget.empty()) {
+                                        nsTarget.append("::");
+                                    }
+                                    nsTarget.append(ud->name);
+                                    const std::string cand = nsTarget + "::" + scopeStr;
+                                    if (isCanonicalType(cand)) {
+                                        scopeStr = cand;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (isCanonicalType(scopeStr)) {
+                                break;
+                            }
+                        }
+                    }
+                }
             }
             lookupName = scopeStr.empty() ? qref->name : (scopeStr + "::" + qref->name);
             if (call->templateArgs.empty() && (qref->hasTemplateArgs || !qref->templateArgs.empty())) {
@@ -4686,10 +6566,21 @@ bool Sema::analyzeExpr(Expr* expr)
             };
             if (!structs_.contains(structKey) && tryResolveStructAlias(structKey)) {
                 // Resolved direct alias to a struct type.
+            } else if (!structs_.contains(structKey) && !activeStruct_.empty()
+                && tryResolveStructAlias(activeStruct_ + "::" + structKey)) {
+                // Resolved member alias to a struct type (e.g. UserAddressSpace<B>::OwnedFrame).
             } else if (!structs_.contains(structKey) && (call->hasTemplateArgs || !call->templateArgs.empty())) {
-                const std::string inst = instantiateStructTemplate(lookupName, call->templateArgs, activeNamespaces_);
+                std::vector<std::string> searchNs = activeNamespaces_;
+                if (!activeStruct_.empty()
+                    && std::find(searchNs.begin(), searchNs.end(), activeStruct_) == searchNs.end()) {
+                    searchNs.push_back(activeStruct_);
+                }
+                const std::string inst = instantiateStructTemplate(lookupName, call->templateArgs, searchNs);
                 if (!inst.empty()) {
                     structKey = inst;
+                    if (!structs_.contains(structKey)) {
+                        tryResolveStructAlias(structKey);
+                    }
                 }
             } else if (!structs_.contains(structKey) && !call->hasTemplateArgs && call->templateArgs.empty()
                 && isClassTemplateName(structKey, activeNamespaces_)) {
@@ -4711,9 +6602,14 @@ bool Sema::analyzeExpr(Expr* expr)
             if (!structs_.contains(structKey) && !activeNamespaces_.empty()) {
                 for (size_t n = activeNamespaces_.size(); n > 0; --n) {
                     std::string prefix;
-                    for (size_t i = 0; i < n; ++i) {
-                        prefix.append(activeNamespaces_[i]);
+                    if (activeNamespaces_[n - 1].find("::") != std::string::npos) {
+                        prefix = activeNamespaces_[n - 1];
                         prefix.append("::");
+                    } else {
+                        for (size_t i = 0; i < n; ++i) {
+                            prefix.append(activeNamespaces_[i]);
+                            prefix.append("::");
+                        }
                     }
                     if (structs_.contains(prefix + structKey)) {
                         structKey = prefix + structKey;
@@ -4805,8 +6701,22 @@ bool Sema::analyzeExpr(Expr* expr)
             }
         }
 
-        std::vector<FunctionDecl*> candidateDecls;
         const bool explicitTemplateCall = call->hasTemplateArgs || !call->templateArgs.empty();
+        // [ISO/IEC 14882:2024 §7.6.1.4] Functional-style type conversion for scalar/alias types such as size_t(3U).
+        if (!explicitTemplateCall && call->args.size() <= 1 && !lookupName.empty()) {
+            Type probeT;
+            probeT.base = BaseTypeKind::Struct;
+            probeT.structName = lookupName;
+            const Type resolvedAlias = resolveType(probeT, activeNamespaces_);
+            if (resolvedAlias.base != BaseTypeKind::Struct && resolvedAlias.base != BaseTypeKind::Void) {
+                call->resolvedCallee = "__functional_cast";
+                call->richType = resolvedAlias;
+                call->inferredType = resolvedAlias.toTypeKind();
+                call->isLValue = false;
+                return true;
+            }
+        }
+        std::vector<FunctionDecl*> candidateDecls;
         if (!explicitTemplateCall) {
             collectCallCandidates(call, lookupName, argTypes, candidateDecls);
             if (candidateDecls.empty()) {
@@ -4834,9 +6744,14 @@ bool Sema::analyzeExpr(Expr* expr)
         if (!explicitTemplateCall && !matchedFree && !sawOverloadName && !activeNamespaces_.empty()) {
             for (size_t n = activeNamespaces_.size(); n > 0; --n) {
                 std::string prefix;
-                for (size_t i = 0; i < n; ++i) {
-                    prefix.append(activeNamespaces_[i]);
+                if (activeNamespaces_[n - 1].find("::") != std::string::npos) {
+                    prefix = activeNamespaces_[n - 1];
                     prefix.append("::");
+                } else {
+                    for (size_t i = 0; i < n; ++i) {
+                        prefix.append(activeNamespaces_[i]);
+                        prefix.append("::");
+                    }
                 }
                 if (const auto ovIt = overloads_.find(prefix + lookupName); ovIt != overloads_.end()) {
                     lookupName = prefix + lookupName;
@@ -5088,14 +7003,29 @@ bool Sema::synthesizeLambdaClosure(LambdaExpr* lambda)
                 continue;
             }
             bool inLocalScope = false;
-            for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
-                if (it->contains(name)) {
+            size_t foundDepth = 0u;
+            for (size_t depth = scopes_.size(); depth > 0u; --depth) {
+                if (scopes_[depth - 1u].contains(name)) {
                     inLocalScope = true;
+                    foundDepth = depth - 1u;
                     break;
                 }
             }
             if (inLocalScope && !constants_.contains(name)) {
-                captureByRef[name] = (lambda->captureDefault == CaptureDefault::ByRef);
+                bool isClassMemberOnly = false;
+                if (foundDepth == 0u && scopes_.size() > 1u
+                    && !activeStruct_.empty() && !activeStruct_.starts_with("__lambda_")) {
+                    if (const auto sit = structs_.find(activeStruct_); sit != structs_.end() && sit->second != nullptr) {
+                        for (const StructField& f : sit->second->fields) {
+                            if (f.name == name) {
+                                isClassMemberOnly = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                // [ISO/IEC 14882:2024 §7.5.5.2] Member access in [=] aliases enclosing this.
+                captureByRef[name] = isClassMemberOnly || (lambda->captureDefault == CaptureDefault::ByRef);
                 captureOrder.push_back(name);
             }
         }
@@ -5110,6 +7040,20 @@ bool Sema::synthesizeLambdaClosure(LambdaExpr* lambda)
 
     lambda->resolvedCaptureNames.clear();
     lambda->resolvedCaptureByRef.clear();
+
+    if (lambda->captureDefault != CaptureDefault::None && !activeStruct_.empty()
+        && !activeStruct_.starts_with("__lambda_")) {
+        Type thisT { };
+        if (lookupVar("this", thisT) && thisT.isPointer()) {
+            StructField thisFld;
+            thisFld.name = "__enclosing_this";
+            thisFld.type = thisT;
+            thisFld.ownerStruct = closureName;
+            sd->fields.push_back(std::move(thisFld));
+            lambda->resolvedCaptureNames.push_back("this");
+            lambda->resolvedCaptureByRef.push_back(false);
+        }
+    }
 
     for (const std::string& capName : captureOrder) {
         Type srcT { };
@@ -5144,6 +7088,14 @@ bool Sema::synthesizeLambdaClosure(LambdaExpr* lambda)
 
     for (ParamDecl& p : lambda->params) {
         p.richType = resolveType(p.richType, activeNamespaces_);
+        // [ISO/IEC 14882:2024 §9.3.4.6] Adjust non-reference array parameter T[N] (including va_list) to pointer T*.
+        if (!p.richType.isReference && p.richType.isArray()) {
+            p.richType.arrayLength = 0;
+            p.richType.arrayLengthParam.clear();
+            p.richType.arrayLengthExpr = nullptr;
+            ++p.richType.pointerDepth;
+            p.richType.canonicalType = QualType { };
+        }
         p.type = p.richType.toTypeKind();
     }
 
@@ -5170,6 +7122,11 @@ bool Sema::synthesizeLambdaClosure(LambdaExpr* lambda)
     opCall->isConsteval = lambda->isConsteval;
     opCall->ownerStruct = closureName;
     opCall->scopeNamespaces = activeNamespaces_;
+    if (!activeStruct_.empty() && !activeStruct_.starts_with("__lambda_")
+        && std::find(opCall->scopeNamespaces.begin(), opCall->scopeNamespaces.end(), activeStruct_)
+            == opCall->scopeNamespaces.end()) {
+        opCall->scopeNamespaces.push_back(activeStruct_);
+    }
 
     std::vector<Type> paramTypes;
     paramTypes.reserve(opCall->params.size());

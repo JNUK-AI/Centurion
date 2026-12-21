@@ -383,7 +383,7 @@ namespace {
             return verifyExpr(sa->condition, diag);
         }
         if (const auto* asmStmt = dynamic_cast<const AsmStmt*>(stmt)) {
-            if (asmStmt->asmTemplate.empty()) {
+            if (asmStmt->asmTemplate.empty() && !asmStmt->isVolatile && asmStmt->clobbers.empty()) {
                 diag.emitError(DiagnosticId::InvalidInlineAsm, asmStmt->location, "Empty asm template");
                 return false;
             }

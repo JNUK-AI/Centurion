@@ -230,7 +230,8 @@ bool SSAVerifier::verify(const SSAModule& module, DiagnosticsEngine& diag)
                     diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "Aggregate Param lacks slot operand");
                     return false;
                 }
-                if (inst.opcode == SSAOpcode::InlineAsm && inst.asmData.asmTemplate.empty()) {
+                if (inst.opcode == SSAOpcode::InlineAsm && inst.asmData.asmTemplate.empty()
+                    && !inst.asmData.isVolatile && inst.asmData.clobbers.empty()) {
                     diag.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "InlineAsm lacks assembly template");
                     return false;
                 }

@@ -89,6 +89,13 @@ public:
     explicit ABIInfo(const TargetInfo& target);
 
     /**
+     * @brief Return the active target configuration.
+     * @return Reference to the active TargetInfo.
+     * @satisfies REQ-ITAN-2.5-01
+     */
+    const TargetInfo& target() const { return target_; }
+
+    /**
      * @brief Compute Itanium ABI size and alignment for a Phase 0 scalar type.
      * @param type Scalar type kind.
      * @return Byte size and alignment under LP64.

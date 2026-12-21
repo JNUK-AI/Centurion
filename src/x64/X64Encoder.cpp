@@ -232,6 +232,7 @@ namespace {
 EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
 {
     EncodedModule encoded;
+    encoded.weakUndefSymbols = mir.weakUndefSymbols;
     std::unordered_map<std::string, uint64_t> labelOffsets;
     std::vector<PendingFixup> fixups;
 
@@ -274,6 +275,8 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
         meta.section = g.section;
         meta.byteSize = size;
         meta.alignBytes = align;
+        meta.isWeak = g.isWeak;
+        meta.isLocal = g.isLocal;
 
         if (g.section == X64Section::Rodata) {
             padBufferTo(encoded.rodataBytes, align);
@@ -294,6 +297,12 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
             encoded.dataBytes.insert(encoded.dataBytes.end(), g.bytes.begin(), g.bytes.end());
             while (encoded.dataBytes.size() < meta.sectionOffset + size) {
                 encoded.dataBytes.push_back(0u);
+            }
+            for (const X64DataReloc& dr : g.relocations) {
+                encoded.dataRelocations.push_back(X64DataRelocEntry {
+                    meta.sectionOffset + dr.offset,
+                    dr.symbolName,
+                    dr.addend });
             }
         } else if (g.section == X64Section::Bss) {
             encoded.bssSizeBytes = (encoded.bssSizeBytes + align - 1u) & ~(align - 1u);
@@ -894,6 +903,195 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
                 out.push_back(0x5Au);
                 out.push_back(makeModRM(3, xmmCode(inst.dst.xmmReg), xmmCode(inst.src.xmmReg)));
                 break;
+            case X64Mnemonic::Pushfq:
+                // [Intel SDM Vol. 2] PUSHFQ: 9C.
+                out.push_back(0x9Cu);
+                break;
+            case X64Mnemonic::Int3:
+                // [Intel SDM Vol. 2] INT3: CC.
+                out.push_back(0xCCu);
+                break;
+            case X64Mnemonic::Cld:
+                // [Intel SDM Vol. 2] CLD: FC.
+                out.push_back(0xFCu);
+                break;
+            case X64Mnemonic::RepMovsq:
+                // [Intel SDM Vol. 2] REP MOVSQ: F3 48 A5.
+                out.push_back(0xF3u);
+                out.push_back(0x48u);
+                out.push_back(0xA5u);
+                break;
+            case X64Mnemonic::RepMovsb:
+                // [Intel SDM Vol. 2] REP MOVSB: F3 A4.
+                out.push_back(0xF3u);
+                out.push_back(0xA4u);
+                break;
+            case X64Mnemonic::RepStosq:
+                // [Intel SDM Vol. 2] REP STOSQ: F3 48 AB.
+                out.push_back(0xF3u);
+                out.push_back(0x48u);
+                out.push_back(0xABu);
+                break;
+            case X64Mnemonic::RepStosb:
+                // [Intel SDM Vol. 2] REP STOSB: F3 AA.
+                out.push_back(0xF3u);
+                out.push_back(0xAAu);
+                break;
+            case X64Mnemonic::Xgetbv:
+                // [Intel SDM Vol. 2] XGETBV: 0F 01 D0.
+                out.push_back(0x0Fu);
+                out.push_back(0x01u);
+                out.push_back(0xD0u);
+                break;
+            case X64Mnemonic::Xsetbv:
+                // [Intel SDM Vol. 2] XSETBV: 0F 01 D1.
+                out.push_back(0x0Fu);
+                out.push_back(0x01u);
+                out.push_back(0xD1u);
+                break;
+            case X64Mnemonic::MovFromFs0:
+                // [SysV AMD64 ABI] mov rax, fs:0 -> 64 48 8B 04 25 00 00 00 00.
+                out.push_back(0x64u);
+                out.push_back(0x48u);
+                out.push_back(0x8Bu);
+                out.push_back(0x04u);
+                out.push_back(0x25u);
+                out.push_back(0x00u);
+                out.push_back(0x00u);
+                out.push_back(0x00u);
+                out.push_back(0x00u);
+                break;
+            case X64Mnemonic::Fninit:
+                // [Intel SDM Vol. 2] FNINIT: DB E3.
+                out.push_back(0xDBu);
+                out.push_back(0xE3u);
+                break;
+            case X64Mnemonic::Fnclex:
+                // [Intel SDM Vol. 2] FNCLEX: DB E2.
+                out.push_back(0xDBu);
+                out.push_back(0xE2u);
+                break;
+            case X64Mnemonic::Invlpg:
+                // [Intel SDM Vol. 2] INVLPG [rax]: 0F 01 38.
+                out.push_back(0x0Fu);
+                out.push_back(0x01u);
+                out.push_back(0x38u);
+                break;
+            case X64Mnemonic::Fxsave:
+                // [Intel SDM Vol. 2] FXSAVE [rax]: 0F AE 00.
+                out.push_back(0x0Fu);
+                out.push_back(0xAEu);
+                out.push_back(0x00u);
+                break;
+            case X64Mnemonic::Fxrstor:
+                // [Intel SDM Vol. 2] FXRSTOR [rax]: 0F AE 08.
+                out.push_back(0x0Fu);
+                out.push_back(0xAEu);
+                out.push_back(0x08u);
+                break;
+            case X64Mnemonic::Ldmxcsr:
+                // [Intel SDM Vol. 2] LDMXCSR [rax]: 0F AE 10.
+                out.push_back(0x0Fu);
+                out.push_back(0xAEu);
+                out.push_back(0x10u);
+                break;
+            case X64Mnemonic::Stmxcsr:
+                // [Intel SDM Vol. 2] STMXCSR [rax]: 0F AE 18.
+                out.push_back(0x0Fu);
+                out.push_back(0xAEu);
+                out.push_back(0x18u);
+                break;
+            case X64Mnemonic::Fldenv:
+                // [Intel SDM Vol. 2] FLDENV [rax]: D9 20.
+                out.push_back(0xD9u);
+                out.push_back(0x20u);
+                break;
+            case X64Mnemonic::Fldcw:
+                // [Intel SDM Vol. 2] FLDCW [rax]: D9 28.
+                out.push_back(0xD9u);
+                out.push_back(0x28u);
+                break;
+            case X64Mnemonic::Fnstenv:
+                // [Intel SDM Vol. 2] FNSTENV [rax]: D9 30.
+                out.push_back(0xD9u);
+                out.push_back(0x30u);
+                break;
+            case X64Mnemonic::Fnstcw:
+                // [Intel SDM Vol. 2] FNSTCW [rax]: D9 38.
+                out.push_back(0xD9u);
+                out.push_back(0x38u);
+                break;
+            case X64Mnemonic::FnstswMem:
+                // [Intel SDM Vol. 2] FNSTSW [rax]: DD 38.
+                out.push_back(0xDDu);
+                out.push_back(0x38u);
+                break;
+            case X64Mnemonic::Fld64:
+                // [Intel SDM Vol. 2] FLD m64fp: DD /0 ([rax]=00, [rcx]=01).
+                out.push_back(0xDDu);
+                out.push_back(inst.dst.reg == X64Register::RCX ? 0x01u : 0x00u);
+                break;
+            case X64Mnemonic::Fstp64:
+                // [Intel SDM Vol. 2] FSTP m64fp [rax]: DD 18.
+                out.push_back(0xDDu);
+                out.push_back(0x18u);
+                break;
+            case X64Mnemonic::Fistpll:
+                // [Intel SDM Vol. 2] FISTP m64int [rax]: DF 38.
+                out.push_back(0xDFu);
+                out.push_back(0x38u);
+                break;
+            case X64Mnemonic::Sqrtsd:
+                // [Intel SDM Vol. 2] SQRTSD xmm0, xmm0: F2 0F 51 C0.
+                out.push_back(0xF2u);
+                out.push_back(0x0Fu);
+                out.push_back(0x51u);
+                out.push_back(0xC0u);
+                break;
+            case X64Mnemonic::Sqrtss:
+                // [Intel SDM Vol. 2] SQRTSS xmm0, xmm0: F3 0F 51 C0.
+                out.push_back(0xF3u);
+                out.push_back(0x0Fu);
+                out.push_back(0x51u);
+                out.push_back(0xC0u);
+                break;
+            case X64Mnemonic::Fsqrt:
+                out.push_back(0xD9u);
+                out.push_back(0xFAu);
+                break;
+            case X64Mnemonic::Fpatan:
+                out.push_back(0xD9u);
+                out.push_back(0xF3u);
+                break;
+            case X64Mnemonic::F2xm1:
+                out.push_back(0xD9u);
+                out.push_back(0xF0u);
+                break;
+            case X64Mnemonic::Fyl2x:
+                out.push_back(0xD9u);
+                out.push_back(0xF1u);
+                break;
+            case X64Mnemonic::Fyl2xp1:
+                out.push_back(0xD9u);
+                out.push_back(0xF9u);
+                break;
+            case X64Mnemonic::Frndint:
+                out.push_back(0xD9u);
+                out.push_back(0xFCu);
+                break;
+            case X64Mnemonic::FpremLoop:
+                // [Intel SDM Vol. 2] 1: fprem; fnstsw ax; test ah, 4; jnz 1b.
+                out.insert(out.end(), { 0xD9u, 0xF8u, 0xDFu, 0xE0u, 0xF6u, 0xC4u, 0x04u, 0x75u, 0xF7u });
+                break;
+            case X64Mnemonic::Fprem1Loop:
+                // [Intel SDM Vol. 2] 1: fprem1; fnstsw ax; test ah, 4; jnz 1b.
+                out.insert(out.end(), { 0xD9u, 0xF5u, 0xDFu, 0xE0u, 0xF6u, 0xC4u, 0x04u, 0x75u, 0xF7u });
+                break;
+            case X64Mnemonic::FstpSt1:
+                // [Intel SDM Vol. 2] FSTP ST(1): DD D9.
+                out.push_back(0xDDu);
+                out.push_back(0xD9u);
+                break;
             }
         }
     };
@@ -903,15 +1101,18 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
             EncodedFunction fnMeta;
             fnMeta.symbolName = fn.symbolName;
             fnMeta.hasBody = false;
+            fnMeta.isWeak = fn.isWeak;
             encoded.functions.push_back(std::move(fnMeta));
             continue;
         }
-        if (!fn.comdatGroup.empty()) {
+        if (!fn.comdatGroup.empty() || (mir.functionSections && fn.symbolName != "__centurion_global_init")) {
             EncodedComdatSection cs;
             cs.groupSymbol = fn.symbolName;
             cs.sectionName = ".text." + fn.symbolName;
             cs.section = X64Section::Text;
             cs.isWeak = fn.isWeak;
+            cs.isComdat = !fn.comdatGroup.empty();
+            cs.isLocal = fn.isLocal;
             cs.alignBytes = 16u;
             std::unordered_map<std::string, uint64_t> localLbls;
             std::vector<PendingFixup> localFixups;
@@ -974,6 +1175,7 @@ EncodedModule X64Encoder::encode(const X64Module& mir, DiagnosticsEngine& diag)
         EncodedFunction fnMeta;
         fnMeta.symbolName = fn.symbolName;
         fnMeta.hasBody = true;
+        fnMeta.isLocal = fn.isLocal;
         while ((encoded.textBytes.size() % 16u) != 0) {
             encoded.textBytes.push_back(0x90u);
         }

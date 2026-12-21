@@ -54,6 +54,8 @@ struct EncodedFunction {
     uint64_t textOffset { 0 }; ///< Byte offset in .text section.
     uint64_t byteSize { 0 }; ///< Function machine code size in bytes.
     bool hasBody { false }; ///< True if function is defined in .text.
+    bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
+    bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
     EncodedLSDA lsda; ///< Optional LSDA call-site and type tables.
 };
 
@@ -67,6 +69,8 @@ struct EncodedGlobal {
     uint64_t sectionOffset { 0 }; ///< Byte offset within the section.
     uint64_t byteSize { 0 }; ///< Storage size in bytes.
     uint64_t alignBytes { 1 }; ///< Section alignment in bytes.
+    bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
+    bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
 };
 
 /**
@@ -82,12 +86,15 @@ struct X64DataRelocEntry {
 /**
  * @brief Encoded ELF64 COMDAT section group member with its own bytes and relocations.
  * @satisfies REQ-SDM-2.2-01
+ * @satisfies REQ-ELF-4.3-01
  */
 struct EncodedComdatSection {
     std::string groupSymbol; ///< Signature symbol name for SHT_GROUP.
     std::string sectionName; ///< ELF section name (such as `.text.sym` or `.rodata.sym`).
     X64Section section { X64Section::Text }; ///< Target section kind (Text or Rodata).
     bool isWeak { true }; ///< True to emit signature symbol with STB_WEAK.
+    bool isComdat { true }; ///< True when wrapped in an ELF SHT_GROUP COMDAT group.
+    bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
     uint64_t byteSize { 0 }; ///< Section payload size in bytes.
     uint64_t alignBytes { 16 }; ///< Section alignment in bytes.
     std::vector<uint8_t> bytes; ///< Raw machine code or read-only data bytes.
@@ -99,6 +106,7 @@ struct EncodedComdatSection {
 /**
  * @brief Complete encoded sections, symbol offsets, and relocations.
  * @satisfies REQ-SDM-2.2-01
+ * @satisfies REQ-ELF-4.3-01
  */
 struct EncodedModule {
     std::vector<EncodedFunction> functions; ///< Function symbol descriptors.
@@ -110,11 +118,13 @@ struct EncodedModule {
     std::vector<uint8_t> dataBytes; ///< Raw mutable initialized bytes (.data).
     uint64_t bssSizeBytes { 0 }; ///< Total zero-initialized .bss byte size.
     std::vector<X64DataRelocEntry> rodataRelocations; ///< 64-bit relocations inside .rodata.
+    std::vector<X64DataRelocEntry> dataRelocations; ///< 64-bit relocations inside .data.
     std::vector<uint8_t> initArrayBytes; ///< Raw .init_array pointer table bytes.
     std::vector<X64DataRelocEntry> initArrayRelocations; ///< 64-bit relocations inside .init_array.
     std::vector<uint8_t> tdataBytes; ///< Raw initialized thread-local bytes (.tdata).
     uint64_t tbssSizeBytes { 0 }; ///< Total zero-initialized .tbss byte size.
     std::vector<EncodedComdatSection> comdatSections; ///< Emitted ELF SHT_GROUP COMDAT sections.
+    std::vector<std::string> weakUndefSymbols; ///< Undefined external symbols declared with weak linkage.
     bool emitEhInitStub { false }; ///< True to emit .init_array .eh_frame registration stub.
     bool emitDebugInfo { false }; ///< True to emit DWARF .debug_info/.debug_abbrev/.debug_str sections.
     std::string sourceFileName; ///< Source file path recorded in DWARF DW_AT_name.

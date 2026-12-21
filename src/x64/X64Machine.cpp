@@ -612,6 +612,10 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
 {
     X64Module mir;
     mir.relocationModel = target_.codeModel;
+    mir.functionSections = target_.functionSections;
+    mir.weakUndefSymbols = ssa.weakUndefSymbols;
+    const std::unordered_set<std::string> weakUndefSet(
+        ssa.weakUndefSymbols.begin(), ssa.weakUndefSymbols.end());
     mir.globals.reserve(ssa.globals.size());
     for (const SSAGlobal& g : ssa.globals) {
         mir.globals.push_back(X64Global {
@@ -622,7 +626,8 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
             g.bytes,
             g.relocations,
             g.comdatGroup,
-            g.isWeak });
+            g.isWeak,
+            g.isLocal });
     }
 
     for (const SSAFunction& ssaFn : ssa.functions) {
@@ -632,6 +637,7 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
         x64Fn.usesRedZone = false;
         x64Fn.comdatGroup = ssaFn.comdatGroup;
         x64Fn.isWeak = ssaFn.isWeak;
+        x64Fn.isLocal = ssaFn.isLocal;
 
         if (!ssaFn.hasBody) {
             mir.functions.push_back(std::move(x64Fn));
@@ -642,22 +648,147 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
         const std::unordered_map<uint32_t, X64Register> regMap = regAlloc.allocate(ssaFn);
         const std::vector<X64Register>& savedRegs = regAlloc.usedCalleeSaved();
 
-        // Assign RBP-relative stack slots to every Alloca and spilled SSA value id.
+        // Assign RBP-relative stack slots: dedicated slots for Allocas, reused 8-byte slots for spilled temporaries.
         std::unordered_map<uint32_t, int32_t> valueOffsets;
         uint32_t allocatedBelowRbp = 0;
 
+        // Pass 1: dedicate permanent slots for every Alloca so address-taken storage never aliases.
         for (const SSABasicBlock& bb : ssaFn.blocks) {
             for (const SSAInstruction& inst : bb.instructions) {
-                if (inst.hasResult) {
-                    if (regMap.contains(inst.id)) {
-                        continue;
-                    }
-                    const uint32_t slotBytes = (inst.opcode == SSAOpcode::Alloca && inst.sizeBytes > 8)
-                        ? align8(inst.sizeBytes)
-                        : 8u;
+                if (inst.hasResult && inst.opcode == SSAOpcode::Alloca && !regMap.contains(inst.id)) {
+                    const uint32_t slotBytes = (inst.sizeBytes > 8) ? align8(inst.sizeBytes) : 8u;
                     allocatedBelowRbp += slotBytes;
                     valueOffsets[inst.id] = -static_cast<int32_t>(allocatedBelowRbp);
                 }
+            }
+        }
+
+        // Pass 2: linear-scan 8-byte spill-slot coloring for non-Alloca SSA temporaries.
+        {
+            struct SpillInterval {
+                uint32_t vreg { 0 };
+                uint32_t startIdx { 0 };
+                uint32_t endIdx { 0 };
+                bool hasBackwardUse { false };
+            };
+            const size_t numBlocks = ssaFn.blocks.size();
+            std::vector<uint32_t> blockStart(numBlocks, 0u);
+            std::vector<uint32_t> blockEnd(numBlocks, 0u);
+            std::vector<SpillInterval> spillIntervals;
+            std::unordered_map<uint32_t, size_t> spillIdxMap;
+
+            // Pass 2a: record block boundaries and definition sites for every spilled non-Alloca vreg.
+            uint32_t curIdx = 0u;
+            for (size_t b = 0; b < numBlocks; ++b) {
+                blockStart[b] = curIdx;
+                for (const SSAInstruction& inst : ssaFn.blocks[b].instructions) {
+                    if (inst.hasResult && inst.opcode != SSAOpcode::Alloca && !regMap.contains(inst.id)) {
+                        spillIdxMap[inst.id] = spillIntervals.size();
+                        spillIntervals.push_back(SpillInterval { inst.id, curIdx, curIdx, false });
+                    }
+                    ++curIdx;
+                }
+                blockEnd[b] = (curIdx > blockStart[b]) ? (curIdx - 1u) : blockStart[b];
+            }
+
+            // Pass 2b: widen intervals for all uses, including uses earlier in block order than defs.
+            curIdx = 0u;
+            for (size_t b = 0; b < numBlocks; ++b) {
+                for (const SSAInstruction& inst : ssaFn.blocks[b].instructions) {
+                    for (uint32_t op : inst.operands) {
+                        const auto it = spillIdxMap.find(op);
+                        if (it != spillIdxMap.end()) {
+                            SpillInterval& iv = spillIntervals[it->second];
+                            if (curIdx > iv.endIdx) {
+                                iv.endIdx = curIdx;
+                            }
+                            if (curIdx < iv.startIdx) {
+                                iv.startIdx = curIdx;
+                                iv.hasBackwardUse = true;
+                            }
+                        }
+                    }
+                    ++curIdx;
+                }
+            }
+
+            // Extend spilled live ranges across backward CFG edges (loops) and unwind edges.
+            bool changed = true;
+            while (changed && !spillIntervals.empty()) {
+                changed = false;
+                for (size_t b = 0; b < numBlocks; ++b) {
+                    const auto& insts = ssaFn.blocks[b].instructions;
+                    if (insts.empty()) {
+                        continue;
+                    }
+                    auto extendEdge = [&](uint32_t dstBlock) {
+                        if (dstBlock < numBlocks && dstBlock <= b) {
+                            const uint32_t lo = blockStart[dstBlock];
+                            const uint32_t hi = blockEnd[b];
+                            for (SpillInterval& iv : spillIntervals) {
+                                if (((iv.startIdx < lo) || (iv.hasBackwardUse && iv.startIdx <= hi))
+                                    && iv.endIdx >= lo && iv.endIdx < hi) {
+                                    iv.endIdx = hi;
+                                    changed = true;
+                                }
+                            }
+                        } else if (ssaFn.hasExceptionHandling && dstBlock < numBlocks && dstBlock > b) {
+                            const uint32_t lo = blockStart[b];
+                            const uint32_t hi = blockEnd[dstBlock];
+                            for (SpillInterval& iv : spillIntervals) {
+                                if (iv.startIdx <= blockEnd[b] && iv.endIdx >= lo && iv.endIdx < hi) {
+                                    iv.endIdx = hi;
+                                    changed = true;
+                                }
+                            }
+                        }
+                    };
+                    for (const SSAInstruction& inst : insts) {
+                        if (inst.unwindBlock != 0xFFFFFFFFu) {
+                            extendEdge(inst.unwindBlock);
+                        }
+                    }
+                    const SSAInstruction& term = insts.back();
+                    if (term.opcode == SSAOpcode::Branch) {
+                        extendEdge(term.targetBlockA);
+                    } else if (term.opcode == SSAOpcode::CondBranch) {
+                        extendEdge(term.targetBlockA);
+                        extendEdge(term.targetBlockB);
+                    }
+                }
+            }
+
+            std::sort(spillIntervals.begin(), spillIntervals.end(), [](const SpillInterval& a, const SpillInterval& b) {
+                if (a.startIdx != b.startIdx) {
+                    return a.startIdx < b.startIdx;
+                }
+                return a.endIdx < b.endIdx;
+            });
+
+            std::vector<std::pair<uint32_t, int32_t>> activeSlots; // (endIdx, rbpOffset)
+            std::vector<int32_t> freeSlots;
+            for (const SpillInterval& iv : spillIntervals) {
+                // Expire strictly before cur.startIdx so def and last-use in one instruction never alias.
+                size_t writeIdx = 0;
+                for (size_t i = 0; i < activeSlots.size(); ++i) {
+                    if (activeSlots[i].first < iv.startIdx) {
+                        freeSlots.push_back(activeSlots[i].second);
+                    } else {
+                        activeSlots[writeIdx++] = activeSlots[i];
+                    }
+                }
+                activeSlots.resize(writeIdx);
+
+                int32_t offset = 0;
+                if (!freeSlots.empty()) {
+                    offset = freeSlots.back();
+                    freeSlots.pop_back();
+                } else {
+                    allocatedBelowRbp += 8u;
+                    offset = -static_cast<int32_t>(allocatedBelowRbp);
+                }
+                valueOffsets[iv.vreg] = offset;
+                activeSlots.emplace_back(iv.endIdx, offset);
             }
         }
 
@@ -1121,7 +1252,7 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                             X64Operand::makeReg(X64Register::RAX),
                             X64Operand::makeRipSymbol(inst.callee),
                             RelocationKind::Tpoff32 });
-                    } else if (target_.isPic && inst.callee.rfind(".L", 0) != 0) {
+                    } else if ((target_.isPic || weakUndefSet.contains(inst.callee)) && inst.callee.rfind(".L", 0) != 0) {
                         emitInst(X64Instruction {
                             X64Mnemonic::LeaRip,
                             X64Width::Bits64,
@@ -2038,13 +2169,50 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                         return X64Register::RAX;
                     };
 
+                    const std::string norm = normalizeAsmText(inst.asmData.asmTemplate);
+                    const bool isRepStringAsm = (norm.find("rep movs") != std::string::npos)
+                        || (norm.find("rep stos") != std::string::npos);
+
+                    // Load read-write '+' output operands into their constraint registers before emitting assembly.
+                    for (size_t i = 0; i < outCount; ++i) {
+                        const std::string& c = i < inst.asmData.outputConstraints.size()
+                            ? inst.asmData.outputConstraints[i]
+                            : std::string("=a");
+                        if (c.empty() || c[0] != '+' || c.find('t') != std::string::npos || c.find('m') != std::string::npos) {
+                            continue;
+                        }
+                        const X64Register targetReg = constraintReg(c);
+                        emitInst(X64Instruction {
+                            X64Mnemonic::Mov,
+                            X64Width::Bits64,
+                            { },
+                            X64Operand::makeReg(X64Register::R11),
+                            X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[i]]),
+                            RelocationKind::None });
+                        emitInst(X64Instruction {
+                            X64Mnemonic::Mov,
+                            X64Width::Bits64,
+                            { },
+                            X64Operand::makeReg(targetReg),
+                            X64Operand::makeMem(X64Register::R11, 0),
+                            RelocationKind::None });
+                    }
+
                     // Load input operands into their constraint registers before emitting assembly.
                     for (size_t i = 0; i + outCount < inst.operands.size(); ++i) {
                         const std::string& c = i < inst.asmData.inputConstraints.size()
                             ? inst.asmData.inputConstraints[i]
                             : std::string("r");
+                        if (c.find('t') != std::string::npos || c.find('u') != std::string::npos
+                            || c.find('x') != std::string::npos || c == "0") {
+                            continue;
+                        }
                         X64Register targetReg = constraintReg(c);
-                        if (targetReg == X64Register::RAX && c.find('r') != std::string::npos) {
+                        if (c.find('m') != std::string::npos) {
+                            targetReg = X64Register::RAX;
+                        } else if (isRepStringAsm && targetReg == X64Register::RAX && c.find('r') != std::string::npos) {
+                            targetReg = X64Register::R8;
+                        } else if (targetReg == X64Register::RAX && c.find('r') != std::string::npos) {
                             targetReg = (i == 0) ? X64Register::RAX : X64Register::RCX;
                         }
                         emitInst(X64Instruction {
@@ -2056,11 +2224,26 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                             RelocationKind::None });
                     }
 
-                    const std::string norm = normalizeAsmText(inst.asmData.asmTemplate);
                     std::istringstream parts(norm);
                     std::string line;
                     uint64_t outStoreWidth = 8;
                     bool outWrittenDirectly = false;
+                    auto loadMemInputToX87 = [&](size_t operandIndex, X64Register scratch) {
+                        emitInst(X64Instruction {
+                            X64Mnemonic::Lea,
+                            X64Width::Bits64,
+                            { },
+                            X64Operand::makeReg(scratch),
+                            X64Operand::makeMem(X64Register::RBP, valueOffsets[operandIndex]),
+                            RelocationKind::None });
+                        emitInst(X64Instruction {
+                            X64Mnemonic::Fld64,
+                            X64Width::Bits64,
+                            { },
+                            X64Operand::makeReg(scratch),
+                            { },
+                            RelocationKind::None });
+                    };
                     while (std::getline(parts, line, '\n')) {
                         std::istringstream semis(line);
                         std::string stmtText;
@@ -2083,6 +2266,190 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                                 emitInst(X64Instruction { X64Mnemonic::Pause, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
                             } else if (stmtText == "mfence") {
                                 emitInst(X64Instruction { X64Mnemonic::Mfence, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                            } else if (stmtText == "int3") {
+                                emitInst(X64Instruction { X64Mnemonic::Int3, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                            } else if (stmtText == "pushfq") {
+                                emitInst(X64Instruction { X64Mnemonic::Pushfq, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                            } else if (stmtText.rfind("popq", 0) == 0 || stmtText.rfind("pop ", 0) == 0) {
+                                emitInst(X64Instruction { X64Mnemonic::Pop, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                                outStoreWidth = 8;
+                            } else if (stmtText == "cld") {
+                                emitInst(X64Instruction { X64Mnemonic::Cld, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                            } else if (stmtText == "rep movsq") {
+                                emitInst(X64Instruction { X64Mnemonic::RepMovsq, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                            } else if (stmtText == "rep movsb") {
+                                emitInst(X64Instruction { X64Mnemonic::RepMovsb, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                            } else if (stmtText == "rep stosq") {
+                                emitInst(X64Instruction { X64Mnemonic::RepStosq, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                            } else if (stmtText == "rep stosb") {
+                                emitInst(X64Instruction { X64Mnemonic::RepStosb, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                            } else if (stmtText.rfind("mov ", 0) == 0 && stmtText.find("%rcx") != std::string::npos) {
+                                emitInst(X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RCX), X64Operand::makeReg(X64Register::R8), RelocationKind::None });
+                            } else if (stmtText.find("%fs:0") != std::string::npos) {
+                                emitInst(X64Instruction { X64Mnemonic::MovFromFs0, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                                outStoreWidth = 8;
+                            } else if (stmtText.rfind("invlpg", 0) == 0) {
+                                emitInst(X64Instruction { X64Mnemonic::Invlpg, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                            } else if (stmtText == "xgetbv") {
+                                emitInst(X64Instruction { X64Mnemonic::Xgetbv, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                                outStoreWidth = 4;
+                            } else if (stmtText == "xsetbv") {
+                                emitInst(X64Instruction { X64Mnemonic::Xsetbv, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                            } else if (stmtText == "fninit") {
+                                emitInst(X64Instruction { X64Mnemonic::Fninit, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                            } else if (stmtText == "fnclex") {
+                                emitInst(X64Instruction { X64Mnemonic::Fnclex, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                            } else if (stmtText.rfind("ldmxcsr", 0) == 0) {
+                                emitInst(X64Instruction { X64Mnemonic::Ldmxcsr, X64Width::Bits32, { }, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                            } else if (stmtText.rfind("fxrstor", 0) == 0) {
+                                emitInst(X64Instruction { X64Mnemonic::Fxrstor, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                            } else if (stmtText.rfind("fldcw", 0) == 0) {
+                                emitInst(X64Instruction { X64Mnemonic::Fldcw, X64Width::Bits16, { }, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                            } else if (stmtText.rfind("fldenv", 0) == 0) {
+                                emitInst(X64Instruction { X64Mnemonic::Fldenv, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                            } else if ((stmtText.rfind("stmxcsr", 0) == 0 || stmtText.rfind("fxsave", 0) == 0
+                                           || stmtText.rfind("fnstsw", 0) == 0 || stmtText.rfind("fnstcw", 0) == 0
+                                           || stmtText.rfind("fnstenv", 0) == 0)
+                                && outCount > 0) {
+                                emitInst(X64Instruction {
+                                    X64Mnemonic::Mov,
+                                    X64Width::Bits64,
+                                    { },
+                                    X64Operand::makeReg(X64Register::RAX),
+                                    X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[0]]),
+                                    RelocationKind::None });
+                                X64Mnemonic memMnem = X64Mnemonic::Stmxcsr;
+                                if (stmtText.rfind("fxsave", 0) == 0) {
+                                    memMnem = X64Mnemonic::Fxsave;
+                                } else if (stmtText.rfind("fnstsw", 0) == 0) {
+                                    memMnem = X64Mnemonic::FnstswMem;
+                                } else if (stmtText.rfind("fnstcw", 0) == 0) {
+                                    memMnem = X64Mnemonic::Fnstcw;
+                                } else if (stmtText.rfind("fnstenv", 0) == 0) {
+                                    memMnem = X64Mnemonic::Fnstenv;
+                                }
+                                emitInst(X64Instruction { memMnem, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                                outWrittenDirectly = true;
+                            } else if (stmtText.rfind("sqrtsd", 0) == 0 && outCount > 0 && inst.operands.size() > outCount) {
+                                emitInst(X64Instruction {
+                                    X64Mnemonic::Movsd,
+                                    X64Width::Bits64,
+                                    { },
+                                    X64Operand::makeXmm(X64XmmReg::XMM0),
+                                    X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[outCount]]),
+                                    RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Sqrtsd, X64Width::Bits64, { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeXmm(X64XmmReg::XMM0), RelocationKind::None });
+                                emitInst(X64Instruction {
+                                    X64Mnemonic::Mov,
+                                    X64Width::Bits64,
+                                    { },
+                                    X64Operand::makeReg(X64Register::R11),
+                                    X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[0]]),
+                                    RelocationKind::None });
+                                emitInst(X64Instruction {
+                                    X64Mnemonic::Movsd,
+                                    X64Width::Bits64,
+                                    { },
+                                    X64Operand::makeMem(X64Register::R11, 0),
+                                    X64Operand::makeXmm(X64XmmReg::XMM0),
+                                    RelocationKind::None });
+                                outWrittenDirectly = true;
+                            } else if (stmtText.rfind("sqrtss", 0) == 0 && outCount > 0 && inst.operands.size() > outCount) {
+                                emitInst(X64Instruction {
+                                    X64Mnemonic::Movss,
+                                    X64Width::Bits32,
+                                    { },
+                                    X64Operand::makeXmm(X64XmmReg::XMM0),
+                                    X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[outCount]]),
+                                    RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Sqrtss, X64Width::Bits32, { }, X64Operand::makeXmm(X64XmmReg::XMM0), X64Operand::makeXmm(X64XmmReg::XMM0), RelocationKind::None });
+                                emitInst(X64Instruction {
+                                    X64Mnemonic::Mov,
+                                    X64Width::Bits64,
+                                    { },
+                                    X64Operand::makeReg(X64Register::R11),
+                                    X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[0]]),
+                                    RelocationKind::None });
+                                emitInst(X64Instruction {
+                                    X64Mnemonic::Movss,
+                                    X64Width::Bits32,
+                                    { },
+                                    X64Operand::makeMem(X64Register::R11, 0),
+                                    X64Operand::makeXmm(X64XmmReg::XMM0),
+                                    RelocationKind::None });
+                                outWrittenDirectly = true;
+                            } else if ((stmtText == "fsqrt" || stmtText == "f2xm1" || stmtText == "frndint")
+                                && outCount > 0 && inst.operands.size() > outCount) {
+                                loadMemInputToX87(inst.operands[outCount], X64Register::RAX);
+                                X64Mnemonic mn = X64Mnemonic::Fsqrt;
+                                if (stmtText == "f2xm1") {
+                                    mn = X64Mnemonic::F2xm1;
+                                } else if (stmtText == "frndint") {
+                                    mn = X64Mnemonic::Frndint;
+                                }
+                                emitInst(X64Instruction { mn, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                                emitInst(X64Instruction {
+                                    X64Mnemonic::Mov,
+                                    X64Width::Bits64,
+                                    { },
+                                    X64Operand::makeReg(X64Register::RAX),
+                                    X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[0]]),
+                                    RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Fstp64, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                                outWrittenDirectly = true;
+                            } else if ((stmtText == "fpatan" || stmtText == "fyl2x" || stmtText == "fyl2xp1")
+                                && outCount > 0 && inst.operands.size() > outCount + 1) {
+                                loadMemInputToX87(inst.operands[outCount + 1], X64Register::RCX);
+                                loadMemInputToX87(inst.operands[outCount], X64Register::RAX);
+                                X64Mnemonic mn = X64Mnemonic::Fpatan;
+                                if (stmtText == "fyl2x") {
+                                    mn = X64Mnemonic::Fyl2x;
+                                } else if (stmtText == "fyl2xp1") {
+                                    mn = X64Mnemonic::Fyl2xp1;
+                                }
+                                emitInst(X64Instruction { mn, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                                emitInst(X64Instruction {
+                                    X64Mnemonic::Mov,
+                                    X64Width::Bits64,
+                                    { },
+                                    X64Operand::makeReg(X64Register::RAX),
+                                    X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[0]]),
+                                    RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Fstp64, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                                outWrittenDirectly = true;
+                            } else if ((stmtText.find("fprem1") != std::string::npos || stmtText.find("fprem") != std::string::npos)
+                                && outCount > 0 && inst.operands.size() > outCount) {
+                                loadMemInputToX87(inst.operands[outCount], X64Register::RCX);
+                                emitInst(X64Instruction {
+                                    X64Mnemonic::Mov,
+                                    X64Width::Bits64,
+                                    { },
+                                    X64Operand::makeReg(X64Register::RAX),
+                                    X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[0]]),
+                                    RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Fld64, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                                emitInst(X64Instruction {
+                                    stmtText.find("fprem1") != std::string::npos ? X64Mnemonic::Fprem1Loop : X64Mnemonic::FpremLoop,
+                                    X64Width::Bits64,
+                                    { },
+                                    { },
+                                    { },
+                                    RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Fstp64, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::FstpSt1, X64Width::Bits64, { }, { }, { }, RelocationKind::None });
+                                outWrittenDirectly = true;
+                                break;
+                            } else if (stmtText.rfind("fistpll", 0) == 0 && outCount > 0 && inst.operands.size() > outCount) {
+                                loadMemInputToX87(inst.operands[outCount], X64Register::RCX);
+                                emitInst(X64Instruction {
+                                    X64Mnemonic::Mov,
+                                    X64Width::Bits64,
+                                    { },
+                                    X64Operand::makeReg(X64Register::RAX),
+                                    X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[0]]),
+                                    RelocationKind::None });
+                                emitInst(X64Instruction { X64Mnemonic::Fistpll, X64Width::Bits64, { }, X64Operand::makeReg(X64Register::RAX), { }, RelocationKind::None });
+                                outWrittenDirectly = true;
                             } else if (stmtText.rfind("lock cmpxchg", 0) == 0) {
                                 emitInst(X64Instruction { X64Mnemonic::LockCmpxchg, X64Width::Bits64, { }, X64Operand::makeMem(X64Register::RDX, 0), X64Operand::makeReg(X64Register::RCX), RelocationKind::None });
                                 outStoreWidth = 8;
@@ -2175,19 +2542,22 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                             const std::string& c = i < inst.asmData.outputConstraints.size()
                                 ? inst.asmData.outputConstraints[i]
                                 : std::string("=a");
+                            if (c.find('m') != std::string::npos) {
+                                continue;
+                            }
                             const X64Register srcReg = constraintReg(c);
                             emitInst(X64Instruction {
                                 X64Mnemonic::Mov,
                                 X64Width::Bits64,
                                 { },
-                                X64Operand::makeReg(X64Register::RSI),
+                                X64Operand::makeReg(X64Register::R11),
                                 X64Operand::makeMem(X64Register::RBP, valueOffsets[inst.operands[i]]),
                                 RelocationKind::None });
                             emitInst(X64Instruction {
                                 X64Mnemonic::Mov,
                                 widthFromBytes(outStoreWidth),
                                 { },
-                                X64Operand::makeMem(X64Register::RSI, 0),
+                                X64Operand::makeMem(X64Register::R11, 0),
                                 X64Operand::makeReg(srcReg),
                                 RelocationKind::None });
                         }

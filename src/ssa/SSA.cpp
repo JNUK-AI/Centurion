@@ -29,6 +29,10 @@ namespace {
      */
     uint8_t sizeOfRich(const Type& t)
     {
+        // [ISO/IEC 14882:2024 §7.3.3] Decayed array, pointer, and reference SSA values are 64-bit addresses.
+        if (t.isArray() || t.isPointer() || t.isReference) {
+            return 8;
+        }
         const uint64_t sz = t.scalarSizeBytes();
         if (sz == 0 || sz > 8) {
             return 8;
@@ -43,7 +47,8 @@ namespace {
      */
     bool isUnsignedRich(const Type& t)
     {
-        return t.isUnsigned() || t.isPointer() || t.base == BaseTypeKind::NullPtr || t.base == BaseTypeKind::Bool;
+        return t.isUnsigned() || t.isPointer() || t.isArray() || t.isReference
+            || t.base == BaseTypeKind::NullPtr || t.base == BaseTypeKind::Bool;
     }
 
     /**
@@ -118,6 +123,7 @@ namespace {
             ssaFn_.paramABIs = hirFn.paramABIs;
             ssaFn_.comdatGroup = hirFn.comdatGroup;
             ssaFn_.isWeak = hirFn.isWeak;
+            ssaFn_.isLocal = hirFn.isLocal;
         }
 
         /**
@@ -1396,10 +1402,11 @@ namespace {
 SSAModule SSABuilder::build(const HIRModule& hir)
 {
     SSAModule module;
+    module.weakUndefSymbols = hir.weakUndefSymbols;
     module.globals.reserve(hir.globals.size());
     for (const HIRGlobal& g : hir.globals) {
         module.globals.push_back(SSAGlobal {
-            g.symbolName, g.section, g.sizeBytes, g.alignBytes, g.bytes, g.relocations, g.comdatGroup, g.isWeak });
+            g.symbolName, g.section, g.sizeBytes, g.alignBytes, g.bytes, g.relocations, g.comdatGroup, g.isWeak, g.isLocal });
     }
     module.functions.reserve(hir.functions.size());
     for (const HIRFunction& hirFn : hir.functions) {

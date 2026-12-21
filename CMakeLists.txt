@@ -305,6 +305,11 @@ target_link_libraries(test_victorios_libc_link PRIVATE compiler_driver)
 add_dependencies(test_victorios_libc_link cc23_runtime)
 add_test(NAME unit.victorios_libc_link COMMAND test_victorios_libc_link)
 
+add_executable(test_victorios_regressions tests/unit/test_victorios_regressions.cpp)
+target_link_libraries(test_victorios_regressions PRIVATE compiler_driver)
+add_dependencies(test_victorios_regressions cc23_runtime)
+add_test(NAME unit.victorios_regressions COMMAND test_victorios_regressions)
+
 add_executable(test_stage4_abi tests/unit/test_stage4_abi.cpp)
 target_link_libraries(test_stage4_abi PRIVATE compiler_driver)
 target_compile_definitions(test_stage4_abi PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")

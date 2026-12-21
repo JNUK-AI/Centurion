@@ -100,6 +100,7 @@ struct CompileOptions {
     std::string linkerPath; ///< Optional path to ld.lld linker binary.
     std::vector<std::string> extraObjectPaths; ///< Extra ELF64 object or archive paths linked into output.
     bool isPic { false }; ///< True when -fPIC or -fpic is active.
+    bool functionSections { false }; ///< True when -ffunction-sections is active.
     bool emitDebugInfo { false }; ///< True when -g DWARF debug emission is active.
     bool noStdLibInc { false }; ///< True when -nostdlibinc disables implicit system C/C++ includes.
     std::vector<std::string> moduleSearchDirs; ///< Search directories for .pcm module interfaces.

@@ -52,6 +52,7 @@ struct HIRGlobal {
     std::vector<HIRDataReloc> relocations; ///< 64-bit pointer relocations for vtables and RTTI.
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
+    bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
 };
 
 /**
@@ -492,6 +493,8 @@ struct HIRFunction {
     std::vector<SysVParamABI> paramABIs; ///< Ordered SysV parameter ABI descriptors.
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
+    bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
+    bool isExplicitWeak { false }; ///< True when marked explicitly with __attribute__((weak)).
     bool isNoexcept { false }; ///< True when noexcept boundary must terminate on unwind.
     std::vector<std::unique_ptr<HIRStmt>> body; ///< Top-level body statements.
 };
@@ -504,6 +507,7 @@ struct HIRModule {
     std::vector<HIRGlobal> globals; ///< Global data and string literals.
     std::vector<HIRFunction> functions; ///< Lowered functions in module order.
     std::unordered_map<std::string, std::string> mangledSymbols; ///< Source-to-ELF symbol map.
+    std::vector<std::string> weakUndefSymbols; ///< Undefined external symbols declared with weak linkage.
 };
 
 /**

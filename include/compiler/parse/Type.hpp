@@ -209,6 +209,7 @@ enum class BaseTypeKind {
  */
 struct Type {
     BaseTypeKind base { BaseTypeKind::Int32 }; ///< Fundamental base type kind.
+    BaseTypeKind enumUnderlyingBase { BaseTypeKind::Int32 }; ///< Underlying scalar base type for BaseTypeKind::Enum.
     bool isLongLong { false }; ///< True specifically for long long and unsigned long long.
     uint8_t pointerDepth { 0 }; ///< Indirection depth (0 for value, >=1 for pointer).
     bool isReference { false }; ///< True for reference types T& or T&&.
@@ -286,6 +287,10 @@ struct Type {
         case BaseTypeKind::Float64:
         case BaseTypeKind::LongDouble:
             return TypeKind::Float64;
+        case BaseTypeKind::Enum:
+            return (enumUnderlyingBase == BaseTypeKind::Int64 || enumUnderlyingBase == BaseTypeKind::UInt64)
+                ? TypeKind::Int64
+                : TypeKind::Int32;
         default:
             return TypeKind::Int32;
         }
@@ -316,10 +321,15 @@ struct Type {
         case BaseTypeKind::Int32:
         case BaseTypeKind::UInt32:
         case BaseTypeKind::Float32:
-        case BaseTypeKind::Enum:
         case BaseTypeKind::Char32:
         case BaseTypeKind::Wchar:
             return 4;
+        case BaseTypeKind::Enum: {
+            // [ISO/IEC 14882:2024 §9.7.1] Enumeration storage size matches its underlying integer type.
+            Type u { };
+            u.base = enumUnderlyingBase;
+            return u.scalarSizeBytes();
+        }
         case BaseTypeKind::Int64:
         case BaseTypeKind::UInt64:
         case BaseTypeKind::Float64:
@@ -354,8 +364,9 @@ struct Type {
         if (pointerDepth > 0 || isReference || arrayLength > 0) {
             return false;
         }
-        return base == BaseTypeKind::Int8 || base == BaseTypeKind::Int16 || base == BaseTypeKind::Int32
-            || base == BaseTypeKind::Int64 || base == BaseTypeKind::Wchar;
+        const BaseTypeKind eff = (base == BaseTypeKind::Enum) ? enumUnderlyingBase : base;
+        return eff == BaseTypeKind::Int8 || eff == BaseTypeKind::Int16 || eff == BaseTypeKind::Int32
+            || eff == BaseTypeKind::Int64 || eff == BaseTypeKind::Wchar;
     }
 
     /**
@@ -368,9 +379,10 @@ struct Type {
         if (pointerDepth > 0 || isReference || arrayLength > 0) {
             return false;
         }
-        return base == BaseTypeKind::UInt8 || base == BaseTypeKind::UInt16 || base == BaseTypeKind::UInt32
-            || base == BaseTypeKind::UInt64 || base == BaseTypeKind::Char8
-            || base == BaseTypeKind::Char16 || base == BaseTypeKind::Char32;
+        const BaseTypeKind eff = (base == BaseTypeKind::Enum) ? enumUnderlyingBase : base;
+        return eff == BaseTypeKind::UInt8 || eff == BaseTypeKind::UInt16 || eff == BaseTypeKind::UInt32
+            || eff == BaseTypeKind::UInt64 || eff == BaseTypeKind::Char8
+            || eff == BaseTypeKind::Char16 || eff == BaseTypeKind::Char32;
     }
 
     /**
@@ -380,7 +392,7 @@ struct Type {
      */
     bool isIntegral() const
     {
-        return pointerDepth == 0 && !isReference && arrayLength == 0
+        return pointerDepth == 0 && !isReference && arrayLength == 0 && base != BaseTypeKind::Enum
             && (base == BaseTypeKind::Bool || isSigned() || isUnsigned());
     }
 

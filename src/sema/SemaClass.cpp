@@ -555,6 +555,11 @@ bool Sema::isFriendOf(const std::string& ownerStruct) const
     if (!activeStruct_.empty() && activeStruct_.starts_with(ownerStruct + "::")) {
         return true;
     }
+    // [ISO/IEC 14882:2024 §7.5.5.1/2] A lambda closure type declared in a member function is a member of that class.
+    if (activeStruct_.starts_with("__lambda_")
+        && std::find(activeNamespaces_.begin(), activeNamespaces_.end(), ownerStruct) != activeNamespaces_.end()) {
+        return true;
+    }
     const auto it = structs_.find(ownerStruct);
     if (it == structs_.end() || it->second == nullptr) {
         return false;
@@ -892,29 +897,95 @@ bool Sema::layoutStruct(StructDecl* sd)
     std::vector<StructField> ownFields = sd->fields;
     std::vector<std::string> fieldScopeHints;
     if (!sd->qualifiedName.empty()) {
-        const size_t sep = sd->qualifiedName.rfind("::");
-        if (sep != std::string::npos) {
-            fieldScopeHints.push_back(sd->qualifiedName.substr(0, sep));
+        size_t pos = 0;
+        while (pos < sd->qualifiedName.size()) {
+            const size_t sep = sd->qualifiedName.find("::", pos);
+            if (sep == std::string::npos) {
+                fieldScopeHints.push_back(sd->qualifiedName.substr(pos));
+                break;
+            }
+            fieldScopeHints.push_back(sd->qualifiedName.substr(pos, sep - pos));
+            pos = sep + 2;
         }
-        fieldScopeHints.push_back(sd->qualifiedName);
     }
     for (StructField& field : ownFields) {
         field.ownerStruct = sd->qualifiedName;
         field.type = resolveType(field.type, fieldScopeHints);
+        if (field.type.arrayLength == 0 && !field.type.arrayLengthParam.empty()) {
+            const std::string& pname = field.type.arrayLengthParam;
+            int64_t resolvedLen = 0;
+            bool foundLen = false;
+            if (const auto cit = constants_.find(pname); cit != constants_.end()) {
+                resolvedLen = cit->second;
+                foundLen = true;
+            }
+            if (!foundLen && !sd->qualifiedName.empty()) {
+                const size_t sep = sd->qualifiedName.rfind("::");
+                if (sep != std::string::npos) {
+                    std::string prefix = sd->qualifiedName.substr(0, sep);
+                    while (!prefix.empty() && !foundLen) {
+                        if (const auto cit = constants_.find(prefix + "::" + pname); cit != constants_.end()) {
+                            resolvedLen = cit->second;
+                            foundLen = true;
+                            break;
+                        }
+                        const size_t prev = prefix.rfind("::");
+                        if (prev == std::string::npos) {
+                            break;
+                        }
+                        prefix.resize(prev);
+                    }
+                }
+                if (!foundLen) {
+                    if (const auto cit = constants_.find(sd->qualifiedName + "::" + pname); cit != constants_.end()) {
+                        resolvedLen = cit->second;
+                        foundLen = true;
+                    }
+                }
+            }
+            if (foundLen && resolvedLen > 0) {
+                field.type.arrayLength = static_cast<uint64_t>(resolvedLen);
+                field.type.arrayLengthParam.clear();
+            }
+        }
         if (field.type.arrayLength == 0 && field.type.arrayLengthExpr != nullptr) {
             const auto savedNs = activeNamespaces_;
             const std::string savedStruct = activeStruct_;
-            activeNamespaces_ = fieldScopeHints;
+            std::vector<std::string> nsStack;
+            if (!sd->qualifiedName.empty()) {
+                const size_t sep = sd->qualifiedName.rfind("::");
+                if (sep != std::string::npos) {
+                    size_t pos = 0;
+                    const std::string prefix = sd->qualifiedName.substr(0, sep);
+                    while (pos < prefix.size()) {
+                        const size_t next = prefix.find("::", pos);
+                        if (next == std::string::npos) {
+                            nsStack.push_back(prefix.substr(pos));
+                            break;
+                        }
+                        nsStack.push_back(prefix.substr(pos, next - pos));
+                        pos = next + 2;
+                    }
+                }
+            }
+            activeNamespaces_ = std::move(nsStack);
             activeStruct_ = sd->qualifiedName;
-            if (analyzeExpr(field.type.arrayLengthExpr)) {
-                int64_t arrLen = 0;
-                if (evalConstExpr(field.type.arrayLengthExpr, arrLen) && arrLen > 0) {
-                    field.type.arrayLength = static_cast<uint64_t>(arrLen);
+            int64_t arrLen = 0;
+            bool resolvedArrLen = false;
+            if (analyzeExpr(field.type.arrayLengthExpr) && evalConstExpr(field.type.arrayLengthExpr, arrLen) && arrLen > 0) {
+                field.type.arrayLength = static_cast<uint64_t>(arrLen);
+                resolvedArrLen = true;
+                if (field.type.canonicalType.isValid() && tu_ != nullptr && tu_->typeSystem != nullptr
+                    && tu_->typeSystem->kindOf(field.type.canonicalType) == TypeNodeKind::Array) {
+                    const QualType elemQt = tu_->typeSystem->nodeOf(field.type.canonicalType.id).elementType;
+                    field.type.canonicalType = tu_->typeSystem->getArrayOf(elemQt, field.type.arrayLength);
                 }
             }
             activeNamespaces_ = savedNs;
             activeStruct_ = savedStruct;
-            field.type.arrayLengthExpr = nullptr;
+            if (resolvedArrLen) {
+                field.type.arrayLengthExpr = nullptr;
+            }
         }
         if (field.type.base == BaseTypeKind::Struct && !field.type.isPointer() && !field.type.isReference) {
             if (const auto fit = structs_.find(field.type.structName); fit != structs_.end() && fit->second != nullptr) {
@@ -1189,10 +1260,33 @@ bool Sema::layoutStruct(StructDecl* sd)
         maxAlign = std::max(maxAlign, al);
     }
 
-    sd->nvAlignBytes = sd->isPacked ? 1 : maxAlign;
+    if (sd->alignAsExpr != nullptr) {
+        const auto savedNs = activeNamespaces_;
+        std::vector<std::string> structNs;
+        size_t pos = 0;
+        while (pos < sd->qualifiedName.size()) {
+            const size_t sep = sd->qualifiedName.find("::", pos);
+            if (sep == std::string::npos) {
+                break;
+            }
+            structNs.push_back(sd->qualifiedName.substr(pos, sep - pos));
+            pos = sep + 2;
+        }
+        activeNamespaces_ = structNs;
+        const size_t savedDiags = diagnostics_.snapshot();
+        int64_t evalAlign = 0;
+        if (analyzeExpr(sd->alignAsExpr) && evalConstExpr(sd->alignAsExpr, evalAlign) && evalAlign > 0
+            && static_cast<uint64_t>(evalAlign) > sd->alignAsBytes) {
+            sd->alignAsBytes = static_cast<uint64_t>(evalAlign);
+        }
+        diagnostics_.restore(savedDiags);
+        activeNamespaces_ = savedNs;
+    }
+
+    sd->nvAlignBytes = sd->isPacked ? 1 : std::max(maxAlign, sd->alignAsBytes);
     sd->dataSizeBytes = std::max(offset, dataSize);
     if (sd->isEmpty) {
-        sd->nvSizeBytes = 1;
+        sd->nvSizeBytes = sd->alignAsBytes > 0 ? sd->alignAsBytes : 1;
     } else if (sd->isPacked) {
         sd->nvSizeBytes = std::max<uint64_t>(1, sd->dataSizeBytes);
     } else {
@@ -1285,6 +1379,21 @@ bool Sema::layoutStruct(StructDecl* sd)
             continue;
         }
         flattened.push_back(f);
+        // [ISO/IEC 14882:2024 §11.5.2] Inject anonymous union/struct members into enclosing class.
+        if (f.name.empty() && f.type.base == BaseTypeKind::Struct && !f.type.isPointer()) {
+            if (const auto ait = structs_.find(f.type.structName); ait != structs_.end() && ait->second != nullptr) {
+                for (const StructField& sub : ait->second->fields) {
+                    if (sub.name.empty()) {
+                        continue;
+                    }
+                    StructField injected = sub;
+                    injected.offsetBytes += f.offsetBytes;
+                    injected.ownerStruct = sd->qualifiedName;
+                    injected.access = combineAccess(f.access, sub.access);
+                    flattened.push_back(std::move(injected));
+                }
+            }
+        }
     }
     sd->ownFieldEndIndex = flattened.size();
     for (const BaseSubobjectInfo& vb : sd->virtualBases) {

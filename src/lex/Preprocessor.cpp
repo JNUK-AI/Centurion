@@ -701,6 +701,23 @@ Preprocessor::Preprocessor(DiagnosticsEngine& diagnostics, bool isFreestanding)
     if (isFreestanding) {
         defineMacro("__VICTORIOS_KERNEL__", "1");
     }
+    // [SysV AMD64 ABI §3.1.2] Standard LP64 built-in type macros.
+    defineMacro("__SIZE_TYPE__", "unsigned long");
+    defineMacro("__PTRDIFF_TYPE__", "long");
+    defineMacro("__INT8_TYPE__", "signed char");
+    defineMacro("__INT16_TYPE__", "short");
+    defineMacro("__INT32_TYPE__", "int");
+    defineMacro("__INT64_TYPE__", "long");
+    defineMacro("__UINT8_TYPE__", "unsigned char");
+    defineMacro("__UINT16_TYPE__", "unsigned short");
+    defineMacro("__UINT32_TYPE__", "unsigned int");
+    defineMacro("__UINT64_TYPE__", "unsigned long");
+    defineMacro("__INTPTR_TYPE__", "long");
+    defineMacro("__UINTPTR_TYPE__", "unsigned long");
+    defineMacro("__INTMAX_TYPE__", "long");
+    defineMacro("__UINTMAX_TYPE__", "unsigned long");
+    defineMacro("__WCHAR_TYPE__", "int");
+    defineMacro("__CHAR_BIT__", "8");
 }
 
 void Preprocessor::addIncludeDir(std::string path)

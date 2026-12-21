@@ -23,12 +23,19 @@ namespace {
         if (tu == nullptr || name.empty()) {
             return nullptr;
         }
+        // [ISO/IEC 14882:2024 §6.2] Prefer complete struct definition over earlier forward declaration.
+        const StructDecl* fallback = nullptr;
         for (const StructDecl* sd : tu->structs) {
             if (sd != nullptr && (sd->qualifiedName == name || sd->name == name)) {
-                return sd;
+                if (!sd->isForwardDecl) {
+                    return sd;
+                }
+                if (fallback == nullptr) {
+                    fallback = sd;
+                }
             }
         }
-        return nullptr;
+        return fallback;
     }
 
     /**
@@ -66,30 +73,45 @@ namespace {
      * @param byteOffset Byte offset relative to the outermost aggregate.
      * @param tu Enclosing TranslationUnit for nested struct lookup.
      * @param ebClasses Two-element array of accumulated eightbyte classes.
+     * @param isBitfield True when classifying a bitfield member.
      * @return False if classification falls back to Memory immediately.
      */
     bool classifyFieldsRecursive(
         const Type& type,
         uint64_t byteOffset,
         const TranslationUnit* tu,
-        SysVArgClass ebClasses[2])
+        SysVArgClass ebClasses[2],
+        bool isBitfield = false)
     {
         if (type.isPointer() || type.isReference || type.base == BaseTypeKind::NullPtr
             || type.base == BaseTypeKind::Function || type.base == BaseTypeKind::MemberPointer) {
-            const size_t ebIdx = static_cast<size_t>(byteOffset / 8u);
-            if (ebIdx >= 2u) {
+            if (!isBitfield && (byteOffset % 8u) != 0u) {
+                // [SysV AMD64 ABI §3.2.3] Unaligned fields force MEMORY classification.
                 return false;
             }
-            ebClasses[ebIdx] = mergeSysVClass(ebClasses[ebIdx], SysVArgClass::Integer);
+            const size_t startEb = static_cast<size_t>(byteOffset / 8u);
+            const size_t endEb = static_cast<size_t>((byteOffset + 7u) / 8u);
+            if (endEb >= 2u) {
+                return false;
+            }
+            for (size_t eb = startEb; eb <= endEb; ++eb) {
+                ebClasses[eb] = mergeSysVClass(ebClasses[eb], SysVArgClass::Integer);
+            }
             return true;
         }
 
         if (type.isArray()) {
             Type elem = type;
             elem.arrayLength = 0;
-            const uint64_t elemSz = std::max<uint64_t>(1u, elem.scalarSizeBytes());
+            uint64_t elemSz = 1u;
+            if (elem.base == BaseTypeKind::Struct && !elem.isPointer() && !elem.isReference) {
+                const StructDecl* elemSd = findStructInTU(tu, elem.structName);
+                elemSz = (elemSd != nullptr) ? std::max<uint64_t>(1u, elemSd->sizeBytes) : 1u;
+            } else {
+                elemSz = std::max<uint64_t>(1u, elem.scalarSizeBytes());
+            }
             for (uint64_t i = 0; i < type.arrayLength; ++i) {
-                if (!classifyFieldsRecursive(elem, byteOffset + i * elemSz, tu, ebClasses)) {
+                if (!classifyFieldsRecursive(elem, byteOffset + i * elemSz, tu, ebClasses, false)) {
                     return false;
                 }
             }
@@ -113,20 +135,20 @@ namespace {
                 }
                 for (size_t fi = bSd->ownFieldStartIndex; fi < bSd->ownFieldEndIndex && fi < bSd->fields.size(); ++fi) {
                     const StructField& f = bSd->fields[fi];
-                    if (!classifyFieldsRecursive(f.type, byteOffset + base.offsetBytes + f.offsetBytes, tu, ebClasses)) {
+                    if (!classifyFieldsRecursive(f.type, byteOffset + base.offsetBytes + f.offsetBytes, tu, ebClasses, f.isBitfield)) {
                         return false;
                     }
                 }
             }
             for (size_t fi = sd->ownFieldStartIndex; fi < sd->ownFieldEndIndex && fi < sd->fields.size(); ++fi) {
                 const StructField& f = sd->fields[fi];
-                if (!classifyFieldsRecursive(f.type, byteOffset + f.offsetBytes, tu, ebClasses)) {
+                if (!classifyFieldsRecursive(f.type, byteOffset + f.offsetBytes, tu, ebClasses, f.isBitfield)) {
                     return false;
                 }
             }
             if (sd->ownFieldStartIndex == 0 && sd->ownFieldEndIndex == 0) {
                 for (const StructField& f : sd->fields) {
-                    if (!classifyFieldsRecursive(f.type, byteOffset + f.offsetBytes, tu, ebClasses)) {
+                    if (!classifyFieldsRecursive(f.type, byteOffset + f.offsetBytes, tu, ebClasses, f.isBitfield)) {
                         return false;
                     }
                 }
@@ -134,8 +156,15 @@ namespace {
             return true;
         }
 
-        const size_t ebIdx = static_cast<size_t>(byteOffset / 8u);
-        if (ebIdx >= 2u) {
+        const uint64_t sz = std::max<uint64_t>(1u, type.scalarSizeBytes());
+        const uint64_t align = std::max<uint64_t>(1u, type.scalarAlignBytes());
+        if (!isBitfield && align > 1u && (byteOffset % align) != 0u) {
+            // [SysV AMD64 ABI §3.2.3] Unaligned fields force MEMORY classification.
+            return false;
+        }
+        const size_t startEb = static_cast<size_t>(byteOffset / 8u);
+        const size_t endEb = static_cast<size_t>((byteOffset + sz - 1u) / 8u);
+        if (endEb >= 2u) {
             return false;
         }
         SysVArgClass cls = SysVArgClass::Integer;
@@ -146,7 +175,9 @@ namespace {
         } else if (type.base == BaseTypeKind::Void) {
             cls = SysVArgClass::NoClass;
         }
-        ebClasses[ebIdx] = mergeSysVClass(ebClasses[ebIdx], cls);
+        for (size_t eb = startEb; eb <= endEb; ++eb) {
+            ebClasses[eb] = mergeSysVClass(ebClasses[eb], cls);
+        }
         return true;
     }
 
@@ -774,6 +805,7 @@ namespace {
         {
             // Builtins without qualifiers or pointers are never added to the substitution table.
             const bool isPlainBuiltin = !type.isReference && type.pointerDepth == 0
+                && type.arrayLength == 0
                 && !type.isConst && !type.isVolatile && !type.isPointeeConst && !type.isPointeeVolatile
                 && type.base != BaseTypeKind::Struct && type.base != BaseTypeKind::Enum
                 && type.base != BaseTypeKind::TemplateParam && type.base != BaseTypeKind::Function
@@ -821,6 +853,10 @@ namespace {
             }
             for (uint8_t i = 0; i < type.pointerDepth; ++i) {
                 wrapStep("P");
+            }
+            if (type.arrayLength > 0) {
+                // [Itanium C++ ABI §5.1.5.2] Array type encoding A<dimension>_<element-type>.
+                wrapStep("A" + std::to_string(type.arrayLength) + "_");
             }
             if (type.isReference) {
                 wrapStep(type.isRvalueRef ? "O" : "R");

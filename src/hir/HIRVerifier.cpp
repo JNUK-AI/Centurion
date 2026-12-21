@@ -275,7 +275,7 @@ namespace {
             return true;
         }
         if (const auto* asms = dynamic_cast<const HIRAsmStmt*>(stmt)) {
-            if (asms->asmTemplate.empty()) {
+            if (asms->asmTemplate.empty() && !asms->isVolatile && asms->clobbers.empty()) {
                 diag.emitError(DiagnosticId::InvalidInlineAsm, SourceLocation { }, "Empty HIRAsmStmt template");
                 return false;
             }

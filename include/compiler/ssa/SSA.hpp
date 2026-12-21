@@ -74,6 +74,7 @@ struct SSAGlobal {
     std::vector<HIRDataReloc> relocations; ///< 64-bit data relocations for vtables and RTTI.
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
+    bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
 };
 
 /**
@@ -152,6 +153,7 @@ struct SSAFunction {
     std::vector<SysVParamABI> paramABIs; ///< Ordered SysV parameter ABI descriptors.
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
+    bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
     bool hasExceptionHandling { false }; ///< True when function contains landing pads or unwind calls.
     std::vector<SSABasicBlock> blocks; ///< Control-flow graph basic blocks.
     uint32_t nextValueId { 1 }; ///< Monotonic SSA value identifier counter.
@@ -164,6 +166,7 @@ struct SSAFunction {
 struct SSAModule {
     std::vector<SSAGlobal> globals; ///< Global variables and constant literals.
     std::vector<SSAFunction> functions; ///< Functions in module order.
+    std::vector<std::string> weakUndefSymbols; ///< Undefined external symbols declared with weak linkage.
 };
 
 /**
