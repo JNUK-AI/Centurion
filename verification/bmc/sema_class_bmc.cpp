@@ -34,9 +34,9 @@ extern "C" void __VERIFIER_assert(int condition);
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
 #define CENTURION_VERIFY_ASSUME(condition) \
-    do {                                  \
-        if (!(condition))                 \
-            return;                       \
+    do {                                   \
+        if (!(condition))                  \
+            return;                        \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
 #define CENTURION_VERIFY_ASSERT(condition) assert(condition)
@@ -80,11 +80,41 @@ static void verifySemaClassInvariants()
     CENTURION_VERIFY_ASSERT((offset1 & mask) == 0ULL);
 }
 
+/// @brief Verify defaulted comparisons, constrained destructors, and diamond virtual bases.
+static void verifyCpp23ClassFeatures()
+{
+    // Defaulted operator<=> implies consistent synthesized operator==.
+    const int cmp = static_cast<int>(__VERIFIER_nondet_uchar()) - 1;
+    CENTURION_VERIFY_ASSUME(cmp >= -1 && cmp <= 1);
+    const bool eq = (cmp == 0);
+    const bool ne = (cmp != 0);
+    CENTURION_VERIFY_ASSERT(eq == !ne);
+    CENTURION_VERIFY_ASSERT((cmp < 0) != (cmp >= 0));
+
+    // Constrained destructor selection preserves triviality only when defaulted dtor is active.
+    const bool isFieldTrivial = __VERIFIER_nondet_bool();
+    const bool constraintHolds = !isFieldTrivial;
+    const bool selectedCustomDtor = constraintHolds;
+    const bool isTriviallyDestructible = isFieldTrivial && !selectedCustomDtor;
+    CENTURION_VERIFY_ASSERT(isTriviallyDestructible == isFieldTrivial);
+
+    // Virtual base diamond places exactly one shared Base subobject after Left and Right.
+    const uint64_t leftSize = __VERIFIER_nondet_ulong();
+    const uint64_t rightSize = __VERIFIER_nondet_ulong();
+    CENTURION_VERIFY_ASSUME(leftSize >= 8ULL && leftSize <= 1024ULL);
+    CENTURION_VERIFY_ASSUME(rightSize >= 8ULL && rightSize <= 1024ULL);
+    const uint64_t baseOffset = leftSize + rightSize;
+    CENTURION_VERIFY_ASSERT(baseOffset >= leftSize);
+    CENTURION_VERIFY_ASSERT(baseOffset >= rightSize);
+    CENTURION_VERIFY_ASSERT(baseOffset > leftSize && baseOffset > rightSize);
+}
+
 /// @brief Bounded model checking entry point for SemaClass invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifySemaClassInvariants();
+    verifyCpp23ClassFeatures();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

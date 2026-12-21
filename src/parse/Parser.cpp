@@ -1927,6 +1927,13 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                     dtor->isFinal = true;
                 }
             }
+            if (match(TokenKind::KwRequires)) {
+                // [ISO/IEC 14882:2024 §11.4.4/6] Parse trailing requires clause on destructor.
+                dtor->requiresClause = parseLogicalOr();
+                if (dtor->requiresClause == nullptr) {
+                    return nullptr;
+                }
+            }
             if (!parseFunctionBodyOrEnding(dtor, true, true)) {
                 return nullptr;
             }
@@ -3752,7 +3759,8 @@ bool Parser::parseDeclarator(
                     }
                     qualName.append(advance().lexeme);
                 }
-                if (check(TokenKind::LParen)) {
+                if (check(TokenKind::LParen) || check(TokenKind::Equal) || check(TokenKind::Semicolon)
+                    || check(TokenKind::LBrace) || check(TokenKind::LBracket)) {
                     outName = std::move(qualName);
                 } else {
                     cursor_ = savedQual;

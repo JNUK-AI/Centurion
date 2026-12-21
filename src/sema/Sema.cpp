@@ -1079,6 +1079,7 @@ bool Sema::analyze(TranslationUnit* tu)
         if (sd->isTemplateInstantiation || isDependentTemplateNestedStruct(sd)) {
             continue;
         }
+        std::vector<FunctionDecl*> synthEqMethods;
         for (FunctionDecl* method : sd->methods) {
             if (!registerFunc(method)) {
                 return false;
@@ -1086,9 +1087,52 @@ bool Sema::analyze(TranslationUnit* tu)
             if (method->isDefaulted && (method->name == "operator==" || method->name == "operator<=>")) {
                 synthesizeDefaultedComparison(method, sd->qualifiedName);
             }
+            // [ISO/IEC 14882:2024 §11.10.1/1] Defaulted operator<=> implicitly declares defaulted operator==.
+            if (method->isDefaulted && method->name == "operator<=>") {
+                bool hasEq = false;
+                for (const FunctionDecl* other : sd->methods) {
+                    if (other != nullptr && other->name == "operator=="
+                        && other->params.size() == method->params.size()
+                        && other->isConstMethod == method->isConstMethod) {
+                        hasEq = true;
+                        break;
+                    }
+                }
+                if (!hasEq) {
+                    auto eqOwned = std::make_unique<FunctionDecl>();
+                    FunctionDecl* eqFn = eqOwned.get();
+                    eqFn->location = method->location;
+                    eqFn->name = "operator==";
+                    eqFn->qualifiedName = sd->qualifiedName + "::operator==";
+                    eqFn->returnRichType = Type::fromTypeKind(TypeKind::Bool);
+                    eqFn->returnType = TypeKind::Bool;
+                    eqFn->isDefaulted = true;
+                    eqFn->isInline = true;
+                    eqFn->isConstexpr = method->isConstexpr;
+                    eqFn->isNoexcept = method->isNoexcept;
+                    eqFn->isMemberMethod = true;
+                    eqFn->isConstMethod = method->isConstMethod;
+                    eqFn->ownerStruct = sd->qualifiedName;
+                    eqFn->scopeNamespaces = method->scopeNamespaces;
+                    eqFn->params = method->params;
+                    auto bodyOwned = std::make_unique<CompoundStmt>();
+                    bodyOwned->location = method->location;
+                    eqFn->body = bodyOwned.get();
+                    tu->synthesizedNodes.push_back(std::move(bodyOwned));
+                    tu->synthesizedNodes.push_back(std::move(eqOwned));
+                    synthEqMethods.push_back(eqFn);
+                }
+            }
             if (method->isDefaulted && method->name == "operator=") {
                 synthesizeDefaultedAssign(method, sd->qualifiedName);
             }
+        }
+        for (FunctionDecl* eqFn : synthEqMethods) {
+            if (!registerFunc(eqFn)) {
+                return false;
+            }
+            synthesizeDefaultedComparison(eqFn, sd->qualifiedName);
+            sd->methods.push_back(eqFn);
         }
         for (FunctionDecl* friendFn : sd->friendFunctions) {
             if (!registerFunc(friendFn)) {
@@ -3445,8 +3489,16 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                 }
                 if (activeDeducedReturn_ != nullptr && activeDeducedReturn_->base == BaseTypeKind::Auto) {
                     Type deduced = ret->value->richType;
-                    deduced.isReference = false;
-                    deduced.isConst = false;
+                    if (expectedReturn.isReference) {
+                        // [ISO/IEC 14882:2024 §9.2.9.6] Preserve reference and const qualification for auto& / auto&&.
+                        deduced.isReference = true;
+                        deduced.isRvalueRef = expectedReturn.isRvalueRef && !ret->value->isLValue;
+                        deduced.isConst = expectedReturn.isConst || ret->value->richType.isConst;
+                    } else {
+                        deduced.isReference = false;
+                        deduced.isRvalueRef = false;
+                        deduced.isConst = false;
+                    }
                     *activeDeducedReturn_ = deduced;
                 }
             }
@@ -4383,6 +4435,30 @@ bool Sema::analyzeExpr(Expr* expr)
     if (auto* ref = dynamic_cast<DeclRefExpr*>(expr)) {
         Type found { };
         if (lookupVar(ref->name, found)) {
+            bool isLocal = false;
+            for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) {
+                if (it->contains(ref->name)) {
+                    isLocal = true;
+                    break;
+                }
+            }
+            if (!isLocal && !globals_.contains(ref->name)) {
+                if (!activeStruct_.empty() && globals_.contains(activeStruct_ + "::" + ref->name)) {
+                    ref->resolvedGlobalName = activeStruct_ + "::" + ref->name;
+                } else {
+                    for (size_t n = activeNamespaces_.size(); n > 0; --n) {
+                        std::string prefix;
+                        for (size_t i = 0; i < n; ++i) {
+                            prefix.append(activeNamespaces_[i]);
+                            prefix.append("::");
+                        }
+                        if (globals_.contains(prefix + ref->name)) {
+                            ref->resolvedGlobalName = prefix + ref->name;
+                            break;
+                        }
+                    }
+                }
+            }
             ref->richType = found;
             ref->inferredType = found.toTypeKind();
             ref->isLValue = !found.isArray();
@@ -4428,6 +4504,14 @@ bool Sema::analyzeExpr(Expr* expr)
                 if (ambig) {
                     diagnostics_.emitError(DiagnosticId::AmbiguousMember, ref->location, ref->name);
                     return false;
+                }
+                const std::string staticGlobalKey = activeStruct_ + "::" + ref->name;
+                if (const auto sgit = globals_.find(staticGlobalKey); sgit != globals_.end()) {
+                    ref->richType = sgit->second;
+                    ref->inferredType = sgit->second.toTypeKind();
+                    ref->isLValue = !sgit->second.isArray();
+                    ref->resolvedGlobalName = staticGlobalKey;
+                    return true;
                 }
             }
         }
@@ -5313,6 +5397,10 @@ bool Sema::analyzeExpr(Expr* expr)
         mem->bitWidth = fld.bitfieldWidthBits;
         mem->bitStorageSizeBytes = fld.isBitfield ? std::max<uint64_t>(1u, typeSizeAndAlign(fld.type).first) : 0u;
         mem->richType = fld.type;
+        const bool baseIsConst = mem->isArrow ? mem->base->richType.isPointeeConst : mem->base->richType.isConst;
+        if (baseIsConst && !fld.isMutable) {
+            mem->richType.isConst = true;
+        }
         mem->inferredType = fld.type.toTypeKind();
         mem->isLValue = true;
         return true;

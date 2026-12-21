@@ -129,8 +129,6 @@ namespace {
         if (baseInit != nullptr) {
             if (!baseInit->args.empty()) {
                 initArgs.assign(baseInit->args.begin(), baseInit->args.end());
-            } else if (baseInit->value != nullptr) {
-                initArgs.push_back(baseInit->value);
             }
         }
         const size_t argCount = initArgs.size();
@@ -1687,6 +1685,15 @@ namespace {
         std::unique_ptr<HIRExpr> lowerLValueAddr(const Expr* expr)
         {
             if (const auto* ref = dynamic_cast<const DeclRefExpr*>(expr)) {
+                if (!ref->resolvedGlobalName.empty()) {
+                    if (const auto gIt = globalSymbols_.find(ref->resolvedGlobalName); gIt != globalSymbols_.end()) {
+                        auto gNode = std::make_unique<HIRGlobalAddrExpr>();
+                        gNode->type = TypeKind::Int64;
+                        gNode->richType.base = BaseTypeKind::UInt64;
+                        gNode->symbolName = gIt->second;
+                        return gNode;
+                    }
+                }
                 if (const auto stIt = staticLocalSymbols_.find(ref->name); stIt != staticLocalSymbols_.end()) {
                     auto gNode = std::make_unique<HIRGlobalAddrExpr>();
                     gNode->type = TypeKind::Int64;
@@ -2511,6 +2518,25 @@ namespace {
                 return node;
             }
             if (const auto* ref = dynamic_cast<const DeclRefExpr*>(expr)) {
+                if (!ref->resolvedGlobalName.empty()) {
+                    if (const auto gIt = globalSymbols_.find(ref->resolvedGlobalName); gIt != globalSymbols_.end()) {
+                        auto gNode = std::make_unique<HIRGlobalAddrExpr>();
+                        gNode->type = TypeKind::Int64;
+                        gNode->richType.base = BaseTypeKind::UInt64;
+                        gNode->symbolName = gIt->second;
+                        if (ref->richType.isArray() || (ref->richType.base == BaseTypeKind::Struct && !ref->richType.isPointer())) {
+                            return gNode;
+                        }
+                        auto load = std::make_unique<HIRLoadMemExpr>();
+                        load->type = ref->inferredType;
+                        load->richType = ref->richType;
+                        load->address = std::move(gNode);
+                        load->sizeBytes = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, ref->richType.scalarSizeBytes())));
+                        load->isSigned = ref->richType.isSigned();
+                        load->isVolatile = ref->richType.isVolatile;
+                        return load;
+                    }
+                }
                 if (const auto stIt = staticLocalSymbols_.find(ref->name); stIt != staticLocalSymbols_.end()) {
                     auto gNode = std::make_unique<HIRGlobalAddrExpr>();
                     gNode->type = TypeKind::Int64;
@@ -10424,8 +10450,11 @@ namespace {
                                     calleeSym = abi.mangleCtorSymbol(*ctorDecl, bVar);
                                 }
                                 if (calleeSym.empty()) {
-                                    // [ISO/IEC 14882:2024 §11.9.3] Initialize base NSDMIs when base has no user constructor.
-                                    for (const StructField& bf : bSd->fields) {
+                                    // [ISO/IEC 14882:2024 §11.9.3] Initialize base own NSDMIs when base has no user constructor.
+                                    const size_t bOwnStart = std::min(bSd->ownFieldStartIndex, bSd->fields.size());
+                                    const size_t bOwnEnd = std::min(bSd->ownFieldEndIndex, bSd->fields.size());
+                                    for (size_t fi = bOwnStart; fi < bOwnEnd; ++fi) {
+                                        const StructField& bf = bSd->fields[fi];
                                         if (bf.defaultInit == nullptr || bf.type.isArray()
                                             || (bf.type.base == BaseTypeKind::Struct && !bf.type.isPointer())) {
                                             continue;
@@ -10490,9 +10519,6 @@ namespace {
                                                 bCall->callArgABIs.push_back(SysVParamABI { });
                                             }
                                         }
-                                    } else if (baseInit->value != nullptr) {
-                                        bCall->args.push_back(state.lowerExpr(baseInit->value));
-                                        bCall->callArgABIs.push_back(SysVParamABI { });
                                     }
                                 }
                                 auto es = std::make_unique<HIRExprStmt>();

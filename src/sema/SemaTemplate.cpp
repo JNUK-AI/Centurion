@@ -3309,6 +3309,7 @@ std::string Sema::instantiateStructTemplate(
     }
     instSd->isTemplateInstantiation = true;
     instSd->isForwardDecl = tmplSd->isForwardDecl;
+    instSd->friendDecls = tmplSd->friendDecls;
     if (instSd->isForwardDecl) {
         structs_[instKey] = instSd;
         tu_->structs.push_back(instSd);
@@ -3775,7 +3776,26 @@ std::string Sema::instantiateStructTemplate(
         }
     }
 
+    bool selectedDtorConstrained = false;
+    std::vector<FunctionDecl*> synthEqMethods;
     for (const FunctionDecl* m : tmplSd->methods) {
+        if (m->requiresClause != nullptr) {
+            // [ISO/IEC 14882:2024 §11.4.4/6] Skip constrained special members and methods whose constraint fails.
+            const auto savedNs = activeNamespaces_;
+            const std::string savedStruct = activeStruct_;
+            activeNamespaces_ = chosen->scopeNamespaces;
+            activeStruct_ = instKey;
+            bool satisfied = false;
+            {
+                SFINAEGuard sfinae(diagnostics_);
+                satisfied = satisfiesConstraint(m->requiresClause, typeBindings, valBindings);
+            }
+            activeNamespaces_ = savedNs;
+            activeStruct_ = savedStruct;
+            if (!satisfied) {
+                continue;
+            }
+        }
         auto mOwned = std::make_unique<FunctionDecl>();
         FunctionDecl* cm = mOwned.get();
         tu_->synthesizedNodes.push_back(std::move(mOwned));
@@ -3886,6 +3906,44 @@ std::string Sema::instantiateStructTemplate(
             cm->memberInits.push_back(std::move(cmi));
         }
         cm->body = dynamic_cast<CompoundStmt*>(cloneStmt(m->body, typeBindings, valBindings, tu_, &methodPacks));
+        if (cm->isDefaulted && (cm->name == "operator==" || cm->name == "operator<=>")) {
+            synthesizeDefaultedComparison(cm, instKey);
+        }
+        if (cm->isDefaulted && cm->name == "operator<=>") {
+            bool hasEq = false;
+            for (const FunctionDecl* other : tmplSd->methods) {
+                if (other != nullptr && other->name == "operator=="
+                    && other->params.size() == cm->params.size()
+                    && other->isConstMethod == cm->isConstMethod) {
+                    hasEq = true;
+                    break;
+                }
+            }
+            if (!hasEq) {
+                auto eqOwned = std::make_unique<FunctionDecl>();
+                FunctionDecl* eqFn = eqOwned.get();
+                eqFn->location = cm->location;
+                eqFn->name = "operator==";
+                eqFn->qualifiedName = instKey + "::operator==";
+                eqFn->returnRichType = Type::fromTypeKind(TypeKind::Bool);
+                eqFn->returnType = TypeKind::Bool;
+                eqFn->isDefaulted = true;
+                eqFn->isInline = true;
+                eqFn->isConstexpr = cm->isConstexpr;
+                eqFn->isNoexcept = cm->isNoexcept;
+                eqFn->isMemberMethod = true;
+                eqFn->isConstMethod = cm->isConstMethod;
+                eqFn->ownerStruct = instKey;
+                eqFn->scopeNamespaces = chosen->scopeNamespaces;
+                eqFn->params = cm->params;
+                auto bodyOwned = std::make_unique<CompoundStmt>();
+                bodyOwned->location = cm->location;
+                eqFn->body = bodyOwned.get();
+                tu_->synthesizedNodes.push_back(std::move(bodyOwned));
+                tu_->synthesizedNodes.push_back(std::move(eqOwned));
+                synthEqMethods.push_back(eqFn);
+            }
+        }
         if (cm->isDefaulted && cm->name == "operator=") {
             synthesizeDefaultedAssign(cm, instKey);
         }
@@ -3914,10 +3972,47 @@ std::string Sema::instantiateStructTemplate(
             functions_[funcKey] = std::move(sig);
         }
         if (cm->isDestructor) {
-            instSd->destructor = cm;
-            instSd->hasDestructor = true;
+            if (instSd->destructor == nullptr || (m->requiresClause != nullptr && !selectedDtorConstrained)) {
+                if (instSd->destructor != nullptr) {
+                    const FunctionDecl* oldDtor = instSd->destructor;
+                    instSd->methods.erase(
+                        std::remove(instSd->methods.begin(), instSd->methods.end(), oldDtor),
+                        instSd->methods.end());
+                }
+                instSd->destructor = cm;
+                instSd->hasDestructor = !cm->isDefaulted || !cm->isDeleted;
+                selectedDtorConstrained = (m->requiresClause != nullptr);
+            } else {
+                continue;
+            }
         }
         instSd->methods.push_back(cm);
+    }
+    for (FunctionDecl* eqFn : synthEqMethods) {
+        std::vector<Type> eqPTypes;
+        for (const ParamDecl& p : eqFn->params) {
+            eqPTypes.push_back(p.richType);
+        }
+        synthesizeDefaultedComparison(eqFn, instKey);
+        FunctionSignature eqSig {
+            eqFn->returnRichType,
+            std::move(eqPTypes),
+            eqFn->linkage,
+            true,
+            eqFn->isConstexpr,
+            true,
+            instKey,
+            eqFn,
+            eqFn->isConstMethod
+        };
+        overloads_[eqFn->qualifiedName].push_back(eqSig);
+        if (eqFn->isConstMethod) {
+            functions_[eqFn->qualifiedName + "#const"] = eqSig;
+        }
+        if (!functions_.contains(eqFn->qualifiedName)) {
+            functions_[eqFn->qualifiedName] = std::move(eqSig);
+        }
+        instSd->methods.push_back(eqFn);
     }
 
     // [ISO/IEC 14882:2024 §6.5.4 / §11.8.4] Instantiate hidden friend functions for this specialization.

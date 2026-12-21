@@ -2,6 +2,7 @@
  * @file test_sema_class_model.cpp
  * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.2 class object model.
  * @verifies REQ-CPP23-11-01
+ * @verifies REQ-CPP23-11-02
  * @verifies REQ-CPP23-6.3-01
  * @verifies REQ-CPP23-9-01
  */
@@ -825,6 +826,155 @@ int main() {
             }
         }
         COMPILER_EXPECT_EQ(supWarns, 0u);
+    }
+
+    // 7. [REQ-CPP23-11-02] deducing this, defaulted <=>/==, out-of-line statics,
+    //    virtual base diamond, friend templates, and constrained special-member triviality.
+    {
+        // 7a. Explicit object member function (deducing this) with mutable and const receivers.
+        const auto dtRes = compileHosted(R"(
+struct Box {
+    int v;
+    template <typename Self>
+    auto& get(this Self& self) { return self.v; }
+};
+int main() {
+    Box b { 5 };
+    b.get() = 7;
+    const Box& cb = b;
+    return cb.get();
+}
+)");
+        COMPILER_EXPECT_TRUE(dtRes.success);
+        COMPILER_EXPECT_EQ(runElf(dtRes.elfBytes, "deducing_this"), 7);
+
+        // 7b. Defaulted operator<=> implicitly declares defaulted operator== and !=.
+        const auto cmpRes = compileHosted(R"(
+struct Point {
+    int x;
+    int y;
+    auto operator<=>(const Point&) const = default;
+};
+int main() {
+    Point a { 1, 2 };
+    Point b { 1, 2 };
+    Point c { 1, 3 };
+    int r = 0;
+    if (a == b) r += 1;
+    if (a != c) r += 2;
+    if (a < c) r += 4;
+    if (c > a) r += 8;
+    if (a <= b) r += 16;
+    if (c >= b) r += 32;
+    return r;
+}
+)");
+        COMPILER_EXPECT_TRUE(cmpRes.success);
+        COMPILER_EXPECT_EQ(runElf(cmpRes.elfBytes, "defaulted_spaceship"), 63);
+
+        // 7c. Out-of-line static data member definition and unqualified access inside member method.
+        const auto smRes = compileHosted(R"(
+struct Outer {
+    static int counter;
+    static int bump(int d) {
+        counter += d;
+        return counter;
+    }
+};
+int Outer::counter = 10;
+int main() {
+    Outer::counter += 5;
+    return Outer::bump(7);
+}
+)");
+        COMPILER_EXPECT_TRUE(smRes.success);
+        COMPILER_EXPECT_EQ(runElf(smRes.elfBytes, "out_of_line_static"), 22);
+
+        // 7d. Virtual base diamond with user-defined base/middle ctors and shared Base subobject.
+        const auto diamRes = compileHosted(R"(
+struct Base {
+    int id;
+    Base(int v) : id(v) {}
+    Base() : id(1) {}
+};
+struct Left : virtual Base {
+    int l;
+    Left() : Base(2), l(10) {}
+};
+struct Right : virtual Base {
+    int r;
+    Right() : Base(3), r(20) {}
+};
+struct Diamond : Left, Right {
+    Diamond() : Base(99), Left(), Right() {}
+};
+int main() {
+    Diamond d;
+    Base* bl = static_cast<Left*>(&d);
+    Base* br = static_cast<Right*>(&d);
+    if (bl != br) return 1;
+    if (d.id != 99 || d.l != 10 || d.r != 20) return 2;
+    return d.id + d.l + d.r;
+}
+)");
+        COMPILER_EXPECT_TRUE(diamRes.success);
+        COMPILER_EXPECT_EQ(runElf(diamRes.elfBytes, "vbase_diamond_ctor"), 129);
+
+        // 7e. Friend function template accessing private member of class template.
+        const auto frRes = compileHosted(R"(
+template <typename T>
+class Secret {
+    T v;
+public:
+    explicit Secret(T x) : v(x) {}
+    template <typename U>
+    friend U reveal(const Secret<U>& s);
+};
+template <typename U>
+U reveal(const Secret<U>& s) {
+    return s.v;
+}
+int main() {
+    Secret<int> s(42);
+    return reveal(s);
+}
+)");
+        COMPILER_EXPECT_TRUE(frRes.success);
+        COMPILER_EXPECT_EQ(runElf(frRes.elfBytes, "friend_fn_template"), 42);
+
+        // 7f. Constrained special-member destructor triviality.
+        const auto ctRes = compileHosted(R"(
+#include <type_traits>
+int g_dtor = 0;
+struct NonTrivial {
+    int x;
+    ~NonTrivial() { g_dtor += 1; }
+};
+template <typename T>
+struct Wrap {
+    T v;
+    ~Wrap() = default;
+    ~Wrap() requires (!std::is_trivially_destructible_v<T>) {
+        g_dtor += 10;
+    }
+};
+static_assert(std::is_trivially_destructible_v<Wrap<int>>);
+static_assert(!std::is_trivially_destructible_v<Wrap<NonTrivial>>);
+int main() {
+    {
+        Wrap<int> wi;
+        wi.v = 3;
+    }
+    if (g_dtor != 0) return 1;
+    {
+        Wrap<NonTrivial> wn;
+        wn.v.x = 4;
+    }
+    return g_dtor;
+}
+)");
+        COMPILER_EXPECT_TRUE(ctRes.success);
+        COMPILER_EXPECT_EQ(runElf(ctRes.elfBytes, "constrained_dtor"), 11);
     }
 
     return 0;

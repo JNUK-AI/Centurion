@@ -199,6 +199,7 @@ struct StringLiteralExpr : Expr {
  */
 struct DeclRefExpr : Expr {
     std::string name; ///< Referenced identifier text.
+    std::string resolvedGlobalName; ///< Resolved qualified global or static member name when set.
     FunctionDecl* resolvedFuncDecl { nullptr }; ///< Selected overload for function address selection.
 };
 

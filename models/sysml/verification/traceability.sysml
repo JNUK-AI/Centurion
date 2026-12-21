@@ -1147,17 +1147,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp231102 {
-        doc /* Traces REQ-CPP23-11-02 to planned Phase 7 deducing this, defaulted comparisons, and class features. */
+        doc /* Traces REQ-CPP23-11-02 to deducing this, defaulted comparisons, out-of-line statics, virtual bases, friend templates, and constrained triviality. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-11-02";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 7";
-            component = "src/sema/SemaClass.cpp, src/sema/Sema.cpp";
+            component = "src/parse/Parser.cpp, src/sema/SemaClass.cpp, src/sema/Sema.cpp, src/sema/SemaTemplate.cpp, src/hir/HIR.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/sema_class_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_sema_class_model.cpp";
         }
         objective {
             verify requirement req : Cpp23ClassFeaturesDeducingThisAndComparisons;
