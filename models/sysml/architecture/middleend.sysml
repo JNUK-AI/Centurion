@@ -19,7 +19,7 @@ package CenturionMiddleendArchitecture {
     }
 
     part def HirBuilderUnit {
-        doc /* AST-to-HIR lowering for linkage, weak undefs, data relocations, indirect calls, qualified decay, offset-0 addresses, in-place value-init, P2718R2 range-for temporary lifetime extension with single-evaluation range lowering, direct prvalue non-trivial argument passing, cookie-free placement new[], value-initialized new T[n](), lambda init-captures, and single-evaluation array/reference structured bindings. */
+        doc /* AST-to-HIR lowering for linkage, extern const linkage, .tdata/.tbss TLS with __cxa_thread_atexit, weak undefs, data relocations, indirect calls, qualified decay, offset-0 addresses, RHS-before-LHS assignment sequencing, pointer-to-member dot-star and arrow-star lowering, in-place value-init, P2718R2 range-for temporary lifetime extension with single-evaluation range lowering, direct prvalue non-trivial argument passing, cookie-free placement new[], value-initialized new T[n](), over-aligned and destroying operator new/delete, virtual base diamond C2 constructors, coroutine await_transform and static promise_type operator new/delete, -fno-exceptions and freestanding EH omission, lambda init-captures, and single-evaluation array/reference structured bindings. */
         part sections : SectionKindValues;
         part linkagePolicy : SymbolLinkagePolicy;
         action lowerHir : LowerAstToHir;
@@ -39,7 +39,7 @@ package CenturionMiddleendArchitecture {
     }
 
     part def SsaBuilderUnit {
-        doc /* SSA IR representation and construction preserving linkage and weak undefined symbol metadata. */
+        doc /* SSA IR representation and construction preserving linkage, weak undefined symbol metadata, volatile load/store propagation, and conditional throw lowering. */
         part opcodes : SSAOpcodeValues;
         part linkagePolicy : SymbolLinkagePolicy;
         action buildSsa : ConstructSsaModule;
@@ -50,7 +50,7 @@ package CenturionMiddleendArchitecture {
     }
 
     part def SsaOptimizerUnit {
-        doc /* Semantics-preserving SSA optimization pass pipeline. */
+        doc /* Semantics-preserving SSA optimization pass pipeline with volatile preservation across Mem2Reg and DCE and guarded INT64_MIN / -1 constant folding. */
         action optimize : OptimizeSsaPasses;
     }
 

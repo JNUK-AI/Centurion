@@ -53,7 +53,7 @@ package CenturionBackendRuntimeArchitecture {
     }
 
     part def CompilerDriverUnit {
-        doc /* CLI driver handling -ffunction-sections, -fhosted/-ffreestanding conformance modes, -Werror/-pedantic-errors warning promotion, target profiles, and BMI1 module interface coordination. */
+        doc /* CLI driver supporting -ffunction-sections, -fhosted/-ffreestanding conformance modes, -Werror/-pedantic-errors warning promotion, -fno-exceptions and freestanding EH registration omission, target profiles, synthesized import std and import std.compat module interfaces, and BMI1 module coordination. */
         part symbolKinds : ModuleSymbolKindValues;
         action compile : OrchestrateCompilationPipeline;
     }
@@ -63,7 +63,7 @@ package CenturionBackendRuntimeArchitecture {
     }
 
     part def CxxAbiRuntimeUnit {
-        doc /* Sovereign runtime/cxxabi_runtime.cpp implementation unit. */
+        doc /* Sovereign runtime/cxxabi_runtime.cpp implementation unit with over-aligned std::align_val_t operator new/delete hooks and __cxa_thread_atexit TLS destructor support. */
         action runAbi : ExecuteRuntimeAbiSupport;
     }
 

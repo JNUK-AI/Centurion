@@ -34,7 +34,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ParserUnit {
-        doc /* Recursive-descent parser handling bit_cast, weak/noreturn attributes, alignas expressions and packs, designators, string encodings, __underlying_type(T), extended type-trait builtins, P2360R0 init-statement alias-declarations, if [!] consteval, if constexpr, [[assume(expr)]], switch leading statements, noexcept(expr), UDL invocations, placement new[], friend templates, ::template dependent template-ids, and Annex B nesting limits. */
+        doc /* Recursive-descent parser supporting bit_cast, weak/noreturn attributes, alignas expressions and packs, designators, string encodings, __underlying_type(T), extended type-trait builtins, P2360R0 init-statement alias-declarations, if [!] consteval, if constexpr, [[assume(expr)]], switch leading statements, noexcept(expr), UDL invocations, placement new[], friend templates, ::template dependent template-ids, out-of-line static data member definitions, explicit template instantiations (template/extern template), variable template specializations, destructor trailing requires clauses, global-qualified ::operator new/delete, pointer-to-member-function declarators, conditional throw expressions, and Annex B nesting limits. */
         part castKinds : CastKindValues;
         action parse : ParseTranslationUnit;
     }
@@ -53,7 +53,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ScopeGraphUnit {
-        doc /* Hierarchical scope graph and name lookup component supporting inherited static, type, and method lookup, chained using-declaration templates, elaborated type specifiers, class-template hidden-friend ADL, scoped init-statement blockUsings_, and ISO 8.8 goto/switch initialization-bypass diagnostics. */
+        doc /* Hierarchical scope graph and name lookup component supporting inherited static, type, and method lookup, chained using-declaration templates, elaborated type specifiers, class-template hidden-friend ADL, scoped init-statement blockUsings_, ISO 13.8.4.2 two-phase name lookup (Phase-1 definition-point visibility filtering and Phase-2 ADL), global-qualified :: scope isolation, and ISO 8.8 goto/switch initialization-bypass diagnostics. */
         part scopeKinds : ScopeKindValues;
         action lookup : ResolveQualifiedAndAdlLookup;
     }
@@ -63,7 +63,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def OverloadResolverUnit {
-        doc /* Overload resolution, partial-ordering, function default-argument merging, and caller-site source-location propagation component. */
+        doc /* Overload resolution, partial-ordering, function default-argument merging, ref-qualified (&/&&) member ranking, overloaded function address selection, rewritten/reversed == and <=> candidates, contextual explicit operator bool(), UDL resolution, and caller-site source-location propagation component. */
         part conversionRanks : ConversionRankValues;
         action resolveOverload : RankOverloadCandidates;
     }
@@ -73,7 +73,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ClassModelUnit {
-        doc /* Class hierarchy, inheritance, access-control, single-TU ODR enforcement, complete-class context lookup (NSDMIs, default arguments, conditional noexcept and explicit), extended type-trait evaluation, and [[nodiscard]]/[[deprecated]]/[[noreturn]] attribute semantics. */
+        doc /* Class hierarchy, inheritance, access-control, single-TU ODR enforcement, complete-class context lookup (NSDMIs, default arguments, conditional noexcept and explicit), explicit object member functions (deducing this), defaulted operator<=> to operator== synthesis, out-of-line static data members, friend function templates, constrained special-member triviality, extended type-trait evaluation, and [[nodiscard]]/[[deprecated]]/[[noreturn]] attribute semantics. */
         action checkClass : CheckClassHierarchyAndAccess;
     }
 
@@ -82,7 +82,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def TemplateConceptUnit {
-        doc /* Template instantiation, array-reference deduction, parameter decay, long double promotions, self-qualified specialization types, specialization default-argument padding, concept subsumption, lambda init-capture pack expansion, dependent member template substitution, alignas(T...) expansion, explicit deduction guides, and alias CTAD. */
+        doc /* Template instantiation, array-reference deduction, parameter decay, long double promotions, self-qualified specialization types, specialization default-argument padding, T[], T[N], const T*, T&&, and R (C::*)() partial specializations, variable template partial/explicit specializations, default/float/class/auto NTTPs, explicit instantiation, concept subsumption, constraint satisfaction caching, lambda init-capture pack expansion, dependent member template substitution, alignas(T...) expansion, explicit deduction guides, and alias CTAD. */
         action instantiate : InstantiateTemplatesAndSubsumption;
     }
 
@@ -91,7 +91,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ConstEvalUnit {
-        doc /* Constant evaluation VM supporting global static initialization, nested braced-init-lists, converting constructors, NSDMIs, __builtin_is_constant_evaluated, __builtin_addressof, and source-location builtins. */
+        doc /* Constant evaluation VM supporting global static initialization, nested braced-init-lists, converting constructors, NSDMIs, P2647R1 static constexpr local variables, P2242R3 constexpr goto, freestanding and hosted std::is_constant_evaluated(), __builtin_is_constant_evaluated, __builtin_addressof, and source-location builtins. */
         part valueKinds : APValueKindValues;
         action evaluate : EvaluateConstantExpression;
     }
