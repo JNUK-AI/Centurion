@@ -1286,10 +1286,17 @@ namespace {
                 if (paramType.base == BaseTypeKind::Struct && !paramType.isPointer() && !paramType.isArray()) {
                     const StructDecl* sd = findStructDecl(tu_, paramType.structName);
                     if (sd != nullptr && abi_.isNonTrivialForCalls(sd, &tu_)) {
+                        // [ISO/IEC 14882:2024 §11.9.3] Pass prvalue struct temporary directly without redundant copy.
+                        if (!argExpr->isLValue && !argExpr->richType.isReference
+                            && argExpr->richType.base == BaseTypeKind::Struct
+                            && argExpr->richType.structName == paramType.structName) {
+                            return lowerStructAddr(argExpr);
+                        }
                         // [Itanium C++ ABI §3.1.1] Copy-construct non-trivial struct into caller temp and pass address.
                         Type tmpT = paramType;
                         tmpT.isConst = false;
                         const uint32_t tmpSlot = declareLocal("__nt_arg_" + std::to_string(func_.localTypes.size()), tmpT);
+                        registerTempDestructorIfExtended(tmpSlot, tmpT);
                         auto decl = std::make_unique<HIRVarDeclStmt>();
                         decl->localIndex = tmpSlot;
                         decl->type = tmpT.toTypeKind();
@@ -1446,6 +1453,7 @@ namespace {
             Type retObjT = retType;
             retObjT.isReference = false;
             const uint32_t aggSlot = declareLocal("__op_ret_" + std::to_string(func_.localTypes.size()), retObjT);
+            registerTempDestructorIfExtended(aggSlot, retObjT);
             auto seq = std::make_unique<HIRSeqExpr>();
             seq->type = TypeKind::Int64;
             seq->richType = retType;
@@ -4578,6 +4586,7 @@ namespace {
                 if (init->richType.base == BaseTypeKind::Struct && !init->richType.isPointer() && !init->richType.isReference) {
                     const StructDecl* sd = findStructDecl(tu_, init->richType.structName);
                     const uint32_t tmpSlot = declareLocal("__init_struct_" + std::to_string(func_.localTypes.size()), init->richType);
+                    registerTempDestructorIfExtended(tmpSlot, init->richType);
                     auto decl = std::make_unique<HIRVarDeclStmt>();
                     decl->localIndex = tmpSlot;
                     decl->type = TypeKind::Int64;
@@ -5491,6 +5500,7 @@ namespace {
                                     Type retObjT = call->richType;
                                     retObjT.isReference = false;
                                     aggRetSlot = declareLocal("__vcall_ret_" + std::to_string(func_.localTypes.size()), retObjT);
+                                    registerTempDestructorIfExtended(aggRetSlot, retObjT);
                                     auto retAddr = std::make_unique<HIRAddrOfLocalExpr>();
                                     retAddr->type = TypeKind::Int64;
                                     retAddr->richType.base = BaseTypeKind::UInt64;
@@ -5577,6 +5587,7 @@ namespace {
                     const uint32_t tmpSlot = declareLocal(
                         "__tmp_ctor_" + std::to_string(func_.localTypes.size()),
                         call->richType);
+                    registerTempDestructorIfExtended(tmpSlot, call->richType);
                     auto decl = std::make_unique<HIRVarDeclStmt>();
                     decl->localIndex = tmpSlot;
                     decl->type = call->inferredType;
@@ -5650,6 +5661,7 @@ namespace {
                         Type retObjT = call->richType;
                         retObjT.isReference = false;
                         aggRetSlot = declareLocal("__call_ret_" + std::to_string(func_.localTypes.size()), retObjT);
+                        registerTempDestructorIfExtended(aggRetSlot, retObjT);
                         lamSeq = std::make_unique<HIRSeqExpr>();
                         lamSeq->type = TypeKind::Int64;
                         lamSeq->richType = call->richType;
@@ -7148,9 +7160,27 @@ namespace {
                 std::unique_ptr<HIRExpr> beginExpr;
                 std::unique_ptr<HIRExpr> endExpr;
 
+                // [ISO/IEC 14882:2024 §8.6.5] Evaluate range-for initializer once and extend temporaries (P2718R2).
+                const bool savedExtendTemps = extendRangeForTemps_;
+                extendRangeForTemps_ = true;
+
                 if (rf->rangeExpr->richType.isArray()) {
-                    auto b1 = lowerLValueAddr(rf->rangeExpr);
-                    auto b2 = lowerLValueAddr(rf->rangeExpr);
+                    const uint32_t baseSlot = declareLocal("__rf_base_" + std::to_string(func_.localTypes.size()), ptrT);
+                    auto baseDecl = std::make_unique<HIRVarDeclStmt>();
+                    baseDecl->localIndex = baseSlot;
+                    baseDecl->type = TypeKind::Int64;
+                    baseDecl->richType = ptrT;
+                    baseDecl->initializer = lowerLValueAddr(rf->rangeExpr);
+                    outer->stmts.push_back(std::move(baseDecl));
+
+                    auto b1 = std::make_unique<HIRLocalRef>();
+                    b1->type = TypeKind::Int64;
+                    b1->richType = ptrT;
+                    b1->localIndex = baseSlot;
+                    auto b2 = std::make_unique<HIRLocalRef>();
+                    b2->type = TypeKind::Int64;
+                    b2->richType = ptrT;
+                    b2->localIndex = baseSlot;
                     auto totalBytes = std::make_unique<HIRIntConst>();
                     totalBytes->type = TypeKind::Int64;
                     totalBytes->richType.base = BaseTypeKind::UInt64;
@@ -7163,33 +7193,29 @@ namespace {
                     eAdd->rhs = std::move(totalBytes);
                     beginExpr = std::move(b1);
                     endExpr = std::move(eAdd);
+                    extendRangeForTemps_ = savedExtendTemps;
                 } else {
-                    std::unique_ptr<HIRExpr> rangeAddr1;
-                    std::unique_ptr<HIRExpr> rangeAddr2;
-                    if (rf->rangeExpr->isLValue) {
-                        rangeAddr1 = lowerLValueAddr(rf->rangeExpr);
-                        rangeAddr2 = lowerLValueAddr(rf->rangeExpr);
-                    } else {
-                        Type rValT = rf->rangeExpr->richType;
-                        rValT.isReference = false;
-                        const uint32_t tmpRangeSlot = declareLocal("__rf_obj_" + std::to_string(func_.localTypes.size()), rValT);
-                        auto tmpDecl = std::make_unique<HIRVarDeclStmt>();
-                        tmpDecl->localIndex = tmpRangeSlot;
-                        tmpDecl->type = rValT.toTypeKind();
-                        tmpDecl->richType = rValT;
-                        tmpDecl->initializer = lowerExpr(rf->rangeExpr);
-                        outer->stmts.push_back(std::move(tmpDecl));
-                        auto a1 = std::make_unique<HIRAddrOfLocalExpr>();
-                        a1->type = TypeKind::Int64;
-                        a1->richType.base = BaseTypeKind::UInt64;
-                        a1->localIndex = tmpRangeSlot;
-                        auto a2 = std::make_unique<HIRAddrOfLocalExpr>();
-                        a2->type = TypeKind::Int64;
-                        a2->richType.base = BaseTypeKind::UInt64;
-                        a2->localIndex = tmpRangeSlot;
-                        rangeAddr1 = std::move(a1);
-                        rangeAddr2 = std::move(a2);
-                    }
+                    Type rangePtrT { };
+                    rangePtrT.base = BaseTypeKind::UInt64;
+                    const uint32_t rangePtrSlot = declareLocal("__rf_ref_" + std::to_string(func_.localTypes.size()), rangePtrT);
+                    auto rangeRefDecl = std::make_unique<HIRVarDeclStmt>();
+                    rangeRefDecl->localIndex = rangePtrSlot;
+                    rangeRefDecl->type = TypeKind::Int64;
+                    rangeRefDecl->richType = rangePtrT;
+                    rangeRefDecl->initializer = rf->rangeExpr->isLValue
+                        ? lowerLValueAddr(rf->rangeExpr)
+                        : lowerStructAddr(rf->rangeExpr);
+                    outer->stmts.push_back(std::move(rangeRefDecl));
+                    extendRangeForTemps_ = savedExtendTemps;
+
+                    auto rangeAddr1 = std::make_unique<HIRLocalRef>();
+                    rangeAddr1->type = TypeKind::Int64;
+                    rangeAddr1->richType = rangePtrT;
+                    rangeAddr1->localIndex = rangePtrSlot;
+                    auto rangeAddr2 = std::make_unique<HIRLocalRef>();
+                    rangeAddr2->type = TypeKind::Int64;
+                    rangeAddr2->richType = rangePtrT;
+                    rangeAddr2->localIndex = rangePtrSlot;
                     if (rf->hasBeginEnd) {
                         auto c1 = std::make_unique<HIRCallExpr>();
                         c1->type = TypeKind::Int64;
@@ -7792,6 +7818,27 @@ namespace {
         }
 
         /**
+         * @brief Register a materialized temporary slot for loop-end destruction under P2718R2.
+         * @param slotIdx Local stack slot holding the temporary struct object.
+         * @param objType Object type stored in @p slotIdx.
+         */
+        void registerTempDestructorIfExtended(uint32_t slotIdx, const Type& objType)
+        {
+            // [ISO/IEC 14882:2024 §8.6.5] Extend range-for initializer temporaries to the enclosing loop scope (P2718R2).
+            if (!extendRangeForTemps_ || dtorScopes_.empty() || objType.isPointer()
+                || objType.isReference || objType.base != BaseTypeKind::Struct) {
+                return;
+            }
+            const StructDecl* sd = findStructDecl(tu_, objType.structName);
+            if (sd != nullptr && sd->hasDestructor) {
+                dtorScopes_.back().push_back(ScopeDtorEntry {
+                    slotIdx,
+                    sd->qualifiedName,
+                    objType.arrayLength });
+            }
+        }
+
+        /**
          * @brief Lower a branch statement into a target statement list.
          * @param branch Input branch AST statement.
          * @param outStmts Output HIR statement vector.
@@ -7834,6 +7881,7 @@ namespace {
         std::unordered_set<uint32_t> nonTrivialParamSlots_; ///< Parameter slots storing invisible object pointers.
         std::unordered_map<std::string, std::string> staticLocalSymbols_; ///< Local static variable symbol map.
         std::unordered_map<std::string, uint32_t> staticLocalDisambig_; ///< Static local name disambiguator counts.
+        bool extendRangeForTemps_ { false }; ///< True while lowering a range-for initializer under P2718R2.
     };
 
     /**

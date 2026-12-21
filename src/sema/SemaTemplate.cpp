@@ -1428,6 +1428,9 @@ namespace {
             n->location = sw->location;
             n->init = cloneStmt(sw->init, typeBindings, valBindings, owner, packBindings);
             n->condition = cloneExpr(sw->condition, typeBindings, valBindings, owner, packBindings);
+            for (Stmt* ls : sw->leadingStmts) {
+                n->leadingStmts.push_back(cloneStmt(ls, typeBindings, valBindings, owner, packBindings));
+            }
             for (const SwitchCase& sc : sw->cases) {
                 SwitchCase copy = sc;
                 copy.value = cloneExpr(sc.value, typeBindings, valBindings, owner, packBindings);
@@ -5337,7 +5340,7 @@ bool Sema::checkTemplateDefinitionPhase1(TemplateDecl* tmpl)
             return checkExpr(checkExpr, es->expr);
         }
         if (const auto* ifs = dynamic_cast<const IfStmt*>(st)) {
-            return checkExpr(checkExpr, ifs->condition) && selfStmt(selfStmt, ifs->thenBranch) && selfStmt(selfStmt, ifs->elseBranch);
+            return selfStmt(selfStmt, ifs->init) && checkExpr(checkExpr, ifs->condition) && selfStmt(selfStmt, ifs->thenBranch) && selfStmt(selfStmt, ifs->elseBranch);
         }
         if (const auto* ws = dynamic_cast<const WhileStmt*>(st)) {
             return checkExpr(checkExpr, ws->condition) && selfStmt(selfStmt, ws->body);

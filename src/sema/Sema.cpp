@@ -2688,6 +2688,10 @@ bool Sema::analyzeFunction(FunctionDecl* func)
         alwaysReturns = alwaysReturns || stmtReturns;
     }
 
+    if (!checkGotoInitBypass(func->body)) {
+        return false;
+    }
+
     if (activeDeducedReturn_ == &deducedRet) {
         if (deducedRet.base == BaseTypeKind::Auto) {
             deducedRet = Type::fromTypeKind(TypeKind::Void);
@@ -3471,8 +3475,10 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
     if (auto* ifStmt = dynamic_cast<IfStmt*>(stmt)) {
         if (ifStmt->init != nullptr) {
             scopes_.emplace_back();
+            blockUsings_.emplace_back();
             bool dummyRet = false;
             if (!analyzeStmt(ifStmt->init, expectedReturn, dummyRet)) {
+                blockUsings_.pop_back();
                 scopes_.pop_back();
                 return false;
             }
@@ -3481,6 +3487,7 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
             || !isScalarOrPointer(ifStmt->condition->richType)) {
             diagnostics_.emitError(DiagnosticId::TypeMismatch, ifStmt->location, "if condition");
             if (ifStmt->init != nullptr) {
+                blockUsings_.pop_back();
                 scopes_.pop_back();
             }
             return false;
@@ -3490,6 +3497,7 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
             if (!evalConstExpr(ifStmt->condition, condVal)) {
                 diagnostics_.emitError(DiagnosticId::ConstEvalRequired, ifStmt->condition->location, "if constexpr condition");
                 if (ifStmt->init != nullptr) {
+                    blockUsings_.pop_back();
                     scopes_.pop_back();
                 }
                 return false;
@@ -3504,6 +3512,7 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                 ok = analyzeStmt(ifStmt->elseBranch, expectedReturn, branchRet);
             }
             if (ifStmt->init != nullptr) {
+                blockUsings_.pop_back();
                 scopes_.pop_back();
             }
             outAlwaysReturns = branchRet;
@@ -3512,6 +3521,7 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
         bool thenReturns = false;
         if (!analyzeStmt(ifStmt->thenBranch, expectedReturn, thenReturns)) {
             if (ifStmt->init != nullptr) {
+                blockUsings_.pop_back();
                 scopes_.pop_back();
             }
             return false;
@@ -3520,12 +3530,14 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
         if (ifStmt->elseBranch != nullptr) {
             if (!analyzeStmt(ifStmt->elseBranch, expectedReturn, elseReturns)) {
                 if (ifStmt->init != nullptr) {
+                    blockUsings_.pop_back();
                     scopes_.pop_back();
                 }
                 return false;
             }
         }
         if (ifStmt->init != nullptr) {
+            blockUsings_.pop_back();
             scopes_.pop_back();
         }
         outAlwaysReturns = thenReturns && elseReturns;
@@ -3590,9 +3602,11 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
 
     if (auto* fs = dynamic_cast<ForStmt*>(stmt)) {
         scopes_.emplace_back();
+        blockUsings_.emplace_back();
         if (fs->init != nullptr) {
             bool dummyRet = false;
             if (!analyzeStmt(fs->init, expectedReturn, dummyRet)) {
+                blockUsings_.pop_back();
                 scopes_.pop_back();
                 return false;
             }
@@ -3601,11 +3615,13 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
             if (!analyzeExpr(fs->condition) || !convertToBoolIfStruct(fs->condition)
                 || !isScalarOrPointer(fs->condition->richType)) {
                 diagnostics_.emitError(DiagnosticId::TypeMismatch, fs->location, "for condition");
+                blockUsings_.pop_back();
                 scopes_.pop_back();
                 return false;
             }
         }
         if (fs->increment != nullptr && !analyzeExpr(fs->increment)) {
+            blockUsings_.pop_back();
             scopes_.pop_back();
             return false;
         }
@@ -3613,6 +3629,7 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
         bool bodyReturns = false;
         const bool ok = analyzeStmt(fs->body, expectedReturn, bodyReturns);
         --loopDepth_;
+        blockUsings_.pop_back();
         scopes_.pop_back();
         // [ISO/IEC 14882:2024 §8.6.4] for (;;) without a direct break never falls through.
         if (ok && fs->condition == nullptr) {
@@ -3686,26 +3703,39 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
     }
 
     if (auto* sw = dynamic_cast<SwitchStmt*>(stmt)) {
+        struct SwitchScopeGuard {
+            std::vector<std::unordered_map<std::string, Type>>& scopes;
+            std::vector<std::vector<const UsingDecl*>>& usings;
+            int& depth;
+            bool hasInit;
+            bool bodyActive { false };
+            ~SwitchScopeGuard()
+            {
+                if (bodyActive) {
+                    --depth;
+                    usings.pop_back();
+                    scopes.pop_back();
+                }
+                if (hasInit) {
+                    usings.pop_back();
+                    scopes.pop_back();
+                }
+            }
+        } swGuard { scopes_, blockUsings_, switchDepth_, sw->init != nullptr };
         if (sw->init != nullptr) {
             scopes_.emplace_back();
+            blockUsings_.emplace_back();
             bool dummyRet = false;
             if (!analyzeStmt(sw->init, expectedReturn, dummyRet)) {
-                scopes_.pop_back();
                 return false;
             }
         }
         if (!analyzeExpr(sw->condition)) {
-            if (sw->init != nullptr) {
-                scopes_.pop_back();
-            }
             return false;
         }
         const Type& condT = sw->condition->richType;
         if (!condT.isIntegral() && condT.base != BaseTypeKind::Enum) {
             diagnostics_.emitError(DiagnosticId::TypeMismatch, sw->location, "switch condition");
-            if (sw->init != nullptr) {
-                scopes_.pop_back();
-            }
             return false;
         }
         std::unordered_set<int64_t> seenCases;
@@ -3745,34 +3775,52 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
         std::vector<bool> caseAlwaysRet;
         ++switchDepth_;
         scopes_.emplace_back();
+        blockUsings_.emplace_back();
+        swGuard.bodyActive = true;
+
+        // [ISO/IEC 14882:2024 §8.8] Reject switch cases that bypass non-vacuous initialization.
+        bool seenNonVacuousDecl = false;
+        std::string bypassedName;
+        auto recordDirectDecl = [&](const Stmt* s) {
+            const Stmt* cur = s;
+            while (const auto* ls = dynamic_cast<const LabelStmt*>(cur)) {
+                cur = ls->stmt;
+            }
+            if (const auto* vd = dynamic_cast<const VarDeclStmt*>(cur)) {
+                if (varDeclHasNonVacuousInit(vd)) {
+                    seenNonVacuousDecl = true;
+                    bypassedName = vd->name;
+                }
+            } else if (const auto* sb = dynamic_cast<const StructuredBindingStmt*>(cur)) {
+                seenNonVacuousDecl = true;
+                bypassedName = sb->names.empty() ? "binding" : sb->names[0];
+            }
+        };
+        for (Stmt* leading : sw->leadingStmts) {
+            bool leadingRet = false;
+            if (!analyzeStmt(leading, expectedReturn, leadingRet)) {
+                return false;
+            }
+            recordDirectDecl(leading);
+        }
+
         for (SwitchCase& sc : sw->cases) {
+            if (seenNonVacuousDecl) {
+                diagnostics_.emitError(DiagnosticId::VerifierFailure, sw->location, "switch case bypasses initialization of " + bypassedName);
+                return false;
+            }
             if (sc.isDefault) {
                 if (seenDefault) {
-                    scopes_.pop_back();
-                    --switchDepth_;
-                    if (sw->init != nullptr) {
-                        scopes_.pop_back();
-                    }
                     diagnostics_.emitError(DiagnosticId::DuplicateDeclaration, sw->location, "default");
                     return false;
                 }
                 seenDefault = true;
             } else {
                 if (!analyzeExpr(sc.value) || !evalConstExpr(sc.value, sc.evaluatedValue)) {
-                    scopes_.pop_back();
-                    --switchDepth_;
-                    if (sw->init != nullptr) {
-                        scopes_.pop_back();
-                    }
                     diagnostics_.emitError(DiagnosticId::TypeMismatch, sw->location, "case constant");
                     return false;
                 }
                 if (!seenCases.insert(sc.evaluatedValue).second) {
-                    scopes_.pop_back();
-                    --switchDepth_;
-                    if (sw->init != nullptr) {
-                        scopes_.pop_back();
-                    }
                     diagnostics_.emitError(DiagnosticId::DuplicateDeclaration, sw->location, "case");
                     return false;
                 }
@@ -3781,13 +3829,9 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
             for (Stmt* child : sc.body) {
                 bool childRet = false;
                 if (!analyzeStmt(child, expectedReturn, childRet)) {
-                    scopes_.pop_back();
-                    --switchDepth_;
-                    if (sw->init != nullptr) {
-                        scopes_.pop_back();
-                    }
                     return false;
                 }
+                recordDirectDecl(child);
                 if (childRet) {
                     thisCaseRet = true;
                 }
@@ -3797,11 +3841,6 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
             }
             caseHasBody.push_back(!sc.body.empty());
             caseAlwaysRet.push_back(thisCaseRet);
-        }
-        scopes_.pop_back();
-        --switchDepth_;
-        if (sw->init != nullptr) {
-            scopes_.pop_back();
         }
         // [ISO/IEC 14882:2024 §8.5.2] Exhaustive switch with default and no direct break always returns.
         if (seenDefault && !hasDirectBreak && !caseAlwaysRet.empty() && caseAlwaysRet.back()) {
@@ -3837,14 +3876,17 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
     if (auto* rf = dynamic_cast<RangeForStmt*>(stmt)) {
         if (rf->init != nullptr) {
             scopes_.emplace_back();
+            blockUsings_.emplace_back();
             bool dummyRet = false;
             if (!analyzeStmt(rf->init, expectedReturn, dummyRet)) {
+                blockUsings_.pop_back();
                 scopes_.pop_back();
                 return false;
             }
         }
         if (!analyzeExpr(rf->rangeExpr)) {
             if (rf->init != nullptr) {
+                blockUsings_.pop_back();
                 scopes_.pop_back();
             }
             return false;
@@ -3884,6 +3926,7 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                 } else {
                     diagnostics_.emitError(DiagnosticId::TypeMismatch, rf->location, "range-for expression");
                     if (rf->init != nullptr) {
+                        blockUsings_.pop_back();
                         scopes_.pop_back();
                     }
                     return false;
@@ -3892,6 +3935,7 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
         } else {
             diagnostics_.emitError(DiagnosticId::TypeMismatch, rf->location, "range-for expression");
             if (rf->init != nullptr) {
+                blockUsings_.pop_back();
                 scopes_.pop_back();
             }
             return false;
@@ -3913,6 +3957,7 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                     diagnostics_.emitError(DiagnosticId::TypeMismatch, rf->location, "structured binding range element");
                     scopes_.pop_back();
                     if (rf->init != nullptr) {
+                        blockUsings_.pop_back();
                         scopes_.pop_back();
                     }
                     return false;
@@ -3924,6 +3969,7 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                 diagnostics_.emitError(DiagnosticId::TypeMismatch, rf->location, "structured binding range element");
                 scopes_.pop_back();
                 if (rf->init != nullptr) {
+                    blockUsings_.pop_back();
                     scopes_.pop_back();
                 }
                 return false;
@@ -3937,6 +3983,7 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
         --loopDepth_;
         scopes_.pop_back();
         if (rf->init != nullptr) {
+            blockUsings_.pop_back();
             scopes_.pop_back();
         }
         return ok;
@@ -7731,6 +7778,220 @@ bool Sema::synthesizeLambdaClosure(LambdaExpr* lambda)
     closureType.structName = closureName;
     lambda->richType = closureType;
     lambda->inferredType = TypeKind::Int64;
+    return true;
+}
+
+bool Sema::varDeclHasNonVacuousInit(const VarDeclStmt* vd) const
+{
+    // [ISO/IEC 14882:2024 §8.8] Check whether automatic variable initialization is non-vacuous.
+    if (vd == nullptr || vd->isStatic || vd->isThreadLocal) {
+        return false;
+    }
+    if (vd->initializer != nullptr || vd->hasBraceInit || !vd->initValues.empty()
+        || vd->richType.isReference) {
+        return true;
+    }
+    if (vd->richType.base == BaseTypeKind::Struct && !vd->richType.isPointer()) {
+        const auto sit = structs_.find(vd->richType.structName);
+        if (sit != structs_.end() && sit->second != nullptr) {
+            const StructDecl* sd = sit->second;
+            if (sd->hasDestructor || (vd->resolvedDecl != nullptr && !vd->resolvedDecl->isDefaulted)) {
+                return true;
+            }
+            for (const StructField& field : sd->fields) {
+                if (field.defaultInit != nullptr) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+bool Sema::checkGotoInitBypass(const CompoundStmt* body)
+{
+    if (body == nullptr) {
+        return true;
+    }
+    struct ScopeStep {
+        const void* scopeId;
+        size_t nonVacuousCount;
+    };
+    struct GotoRecord {
+        const GotoStmt* stmt;
+        std::vector<ScopeStep> path;
+    };
+
+    std::vector<ScopeStep> stack;
+    stack.push_back(ScopeStep { body, 0u });
+    std::unordered_map<std::string, std::vector<ScopeStep>> labelPaths;
+    std::vector<GotoRecord> gotos;
+
+    auto stmtIsNonVacuousDecl = [&](const Stmt* s) -> bool {
+        if (const auto* vd = dynamic_cast<const VarDeclStmt*>(s)) {
+            return varDeclHasNonVacuousInit(vd);
+        }
+        return dynamic_cast<const StructuredBindingStmt*>(s) != nullptr;
+    };
+
+    auto walk = [&](auto& self, const Stmt* s) -> void {
+        if (s == nullptr) {
+            return;
+        }
+        if (const auto* ls = dynamic_cast<const LabelStmt*>(s)) {
+            labelPaths[ls->labelName] = stack;
+            self(self, ls->stmt);
+            return;
+        }
+        if (const auto* gs = dynamic_cast<const GotoStmt*>(s)) {
+            gotos.push_back(GotoRecord { gs, stack });
+            return;
+        }
+        if (stmtIsNonVacuousDecl(s)) {
+            ++stack.back().nonVacuousCount;
+            return;
+        }
+        if (const auto* blk = dynamic_cast<const CompoundStmt*>(s)) {
+            stack.push_back(ScopeStep { blk, 0u });
+            for (const Stmt* child : blk->statements) {
+                self(self, child);
+            }
+            stack.pop_back();
+            return;
+        }
+        if (const auto* ifs = dynamic_cast<const IfStmt*>(s)) {
+            stack.push_back(ScopeStep { ifs, 0u });
+            if (ifs->init != nullptr) {
+                self(self, ifs->init);
+            }
+            if (ifs->isConstexpr && ifs->condition != nullptr && ifs->condition->hasConstValue) {
+                const Stmt* active = (ifs->condition->constValue != 0) ? ifs->thenBranch : ifs->elseBranch;
+                if (active != nullptr) {
+                    if (dynamic_cast<const CompoundStmt*>(active) != nullptr) {
+                        self(self, active);
+                    } else {
+                        stack.push_back(ScopeStep { active, 0u });
+                        self(self, active);
+                        stack.pop_back();
+                    }
+                }
+            } else {
+                if (ifs->thenBranch != nullptr) {
+                    if (dynamic_cast<const CompoundStmt*>(ifs->thenBranch) != nullptr) {
+                        self(self, ifs->thenBranch);
+                    } else {
+                        stack.push_back(ScopeStep { ifs->thenBranch, 0u });
+                        self(self, ifs->thenBranch);
+                        stack.pop_back();
+                    }
+                }
+                if (ifs->elseBranch != nullptr) {
+                    if (dynamic_cast<const CompoundStmt*>(ifs->elseBranch) != nullptr) {
+                        self(self, ifs->elseBranch);
+                    } else {
+                        stack.push_back(ScopeStep { ifs->elseBranch, 0u });
+                        self(self, ifs->elseBranch);
+                        stack.pop_back();
+                    }
+                }
+            }
+            stack.pop_back();
+            return;
+        }
+        if (const auto* ic = dynamic_cast<const IfConstevalStmt*>(s)) {
+            self(self, ic->constevalBranch);
+            self(self, ic->runtimeBranch);
+            return;
+        }
+        if (const auto* ws = dynamic_cast<const WhileStmt*>(s)) {
+            stack.push_back(ScopeStep { ws, 0u });
+            self(self, ws->body);
+            stack.pop_back();
+            return;
+        }
+        if (const auto* dw = dynamic_cast<const DoWhileStmt*>(s)) {
+            stack.push_back(ScopeStep { dw, 0u });
+            self(self, dw->body);
+            stack.pop_back();
+            return;
+        }
+        if (const auto* fs = dynamic_cast<const ForStmt*>(s)) {
+            stack.push_back(ScopeStep { fs, 0u });
+            if (fs->init != nullptr) {
+                self(self, fs->init);
+            }
+            self(self, fs->body);
+            stack.pop_back();
+            return;
+        }
+        if (const auto* rf = dynamic_cast<const RangeForStmt*>(s)) {
+            stack.push_back(ScopeStep { rf, 0u });
+            if (rf->init != nullptr) {
+                self(self, rf->init);
+            }
+            // [ISO/IEC 14882:2024 §8.6.5] Range-for always initializes its hidden range and loop variable.
+            ++stack.back().nonVacuousCount;
+            self(self, rf->body);
+            stack.pop_back();
+            return;
+        }
+        if (const auto* sw = dynamic_cast<const SwitchStmt*>(s)) {
+            stack.push_back(ScopeStep { sw, 0u });
+            if (sw->init != nullptr) {
+                self(self, sw->init);
+            }
+            stack.push_back(ScopeStep { &sw->cases, 0u });
+            for (const Stmt* ls : sw->leadingStmts) {
+                self(self, ls);
+            }
+            for (const SwitchCase& sc : sw->cases) {
+                for (const Stmt* child : sc.body) {
+                    self(self, child);
+                }
+            }
+            stack.pop_back();
+            stack.pop_back();
+            return;
+        }
+        if (const auto* ts = dynamic_cast<const TryStmt*>(s)) {
+            // [ISO/IEC 14882:2024 §14.1] Goto cannot enter a try block or catch handler.
+            stack.push_back(ScopeStep { ts->tryBody, 1u });
+            self(self, ts->tryBody);
+            stack.pop_back();
+            for (const CatchClause& cc : ts->catches) {
+                stack.push_back(ScopeStep { &cc, 1u });
+                self(self, cc.body);
+                stack.pop_back();
+            }
+            return;
+        }
+    };
+
+    for (const Stmt* stmt : body->statements) {
+        walk(walk, stmt);
+    }
+
+    for (const GotoRecord& g : gotos) {
+        const auto it = labelPaths.find(g.stmt->targetLabel);
+        if (it == labelPaths.end()) {
+            continue;
+        }
+        const auto& lPath = it->second;
+        size_t lca = 0u;
+        while (lca < g.path.size() && lca < lPath.size() && g.path[lca].scopeId == lPath[lca].scopeId) {
+            ++lca;
+        }
+        if (lca > 0u && lPath[lca - 1u].nonVacuousCount > g.path[lca - 1u].nonVacuousCount) {
+            diagnostics_.emitError(DiagnosticId::VerifierFailure, g.stmt->location, "goto bypasses variable initialization");
+            return false;
+        }
+        for (size_t k = lca; k < lPath.size(); ++k) {
+            if (lPath[k].nonVacuousCount > 0u) {
+                diagnostics_.emitError(DiagnosticId::VerifierFailure, g.stmt->location, "goto bypasses variable initialization");
+                return false;
+            }
+        }
+    }
     return true;
 }
 

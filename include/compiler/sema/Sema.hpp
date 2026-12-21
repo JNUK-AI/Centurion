@@ -573,6 +573,22 @@ private:
      */
     bool synthesizeLambdaClosure(LambdaExpr* lambda);
 
+    /**
+     * @brief Check if a local variable declaration has non-vacuous initialization.
+     * @param vd Variable declaration statement to inspect.
+     * @return True when jumping past @p vd violates ISO initialization rules.
+     * @satisfies REQ-CPP23-8-01
+     */
+    bool varDeclHasNonVacuousInit(const VarDeclStmt* vd) const;
+
+    /**
+     * @brief Check all goto jumps in a function body for initialization bypass.
+     * @param body Analyzed function compound statement.
+     * @return True when no goto bypasses non-vacuous initialization or enters try/catch.
+     * @satisfies REQ-CPP23-8-01
+     */
+    bool checkGotoInitBypass(const CompoundStmt* body);
+
     const TargetInfo& target_; ///< Target configuration.
     DiagnosticsEngine& diagnostics_; ///< Diagnostic output engine.
     TranslationUnit* tu_ { nullptr }; ///< Active translation unit for instantiations.

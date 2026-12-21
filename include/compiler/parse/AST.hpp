@@ -592,6 +592,7 @@ struct SwitchCase {
 struct SwitchStmt : Stmt {
     Stmt* init { nullptr }; ///< Optional init-statement before the condition.
     Expr* condition { nullptr }; ///< Switched integral or enum expression.
+    std::vector<Stmt*> leadingStmts; ///< Statements appearing before the first case or default label.
     std::vector<SwitchCase> cases; ///< Ordered case and default arms.
 };
 

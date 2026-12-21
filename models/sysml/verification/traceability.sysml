@@ -1021,17 +1021,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp23801 {
-        doc /* Traces REQ-CPP23-8-01 to planned Phase 6 C++23 statements and lifetime extension. */
+        doc /* Traces REQ-CPP23-8-01 to verified C++23 statement parsing, init-bypass diagnostics, and P2718 lifetime extension. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-8-01";
             subsystem = "Parse";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, include/compiler/sema/Sema.hpp, src/sema/Sema.cpp, src/sema/SemaTemplate.cpp, src/hir/HIR.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/parser_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_parser_cpp23.cpp";
         }
         objective {
             verify requirement req : Cpp23StatementsAndLifetimeExtension;

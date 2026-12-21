@@ -2,6 +2,7 @@
  * @file test_parser_cpp23.cpp
  * @brief TDD unit and end-to-end tests for Stage 2 Milestone 2.3 C++23 grammar.
  * @verifies REQ-CPP23-7-01
+ * @verifies REQ-CPP23-8-01
  */
 
 #include "TestHarness.hpp"
@@ -548,6 +549,334 @@ int main() {
 
         const compiler::CompileResult negRawSub = compileHosted("int main() { int a[4] = {1,2,3,4}; return a[1, 2]; }");
         COMPILER_EXPECT_FALSE(negRawSub.success);
+    }
+
+    // 7. REQ-CPP23-8-01: P2360R0 init-statement alias-declarations.
+    {
+        const std::string p2360Src = R"(
+template <typename T>
+T tmplAliasInit(T x) {
+    if (using U = T; U v = x) {
+        return v + 1;
+    }
+    return 0;
+}
+
+int main() {
+    int acc = 0;
+    if (using I = int; sizeof(I) == 4) {
+        I a = 1;
+        acc += a;
+    }
+    if (using I = int; I a = 5) {
+        acc += a;
+    }
+    if constexpr (using C = int; sizeof(C) == 4) {
+        C b = 2;
+        acc += b;
+    } else {
+        acc += 100;
+    }
+    switch (using K = int; static_cast<K>(2)) {
+    case 2:
+        acc += 3;
+        break;
+    default:
+        break;
+    }
+    switch (using K = int; K v = 4) {
+    case 4:
+        acc += v;
+        break;
+    default:
+        break;
+    }
+    int k = 0;
+    for (using J = int; k < 3; ++k) {
+        J step = 1;
+        acc += step;
+    }
+    int arr[2] = { 4, 6 };
+    for (using E = int; E x : arr) {
+        acc += x;
+    }
+    acc += tmplAliasInit(2);
+    return acc;
+}
+)";
+        const compiler::CompileResult res = compileHosted(p2360Src);
+        COMPILER_EXPECT_TRUE(res.success);
+        // 1 + 5 + 2 + 3 + 4 + 3 + 10 + 3 = 31.
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "p2360_init_alias"), 31);
+
+        // Negative: using-directive and using-declaration are not allowed in init-statements.
+        const std::string negDir = "namespace N { int x = 1; }\nint main() { if ("
+                                   "using "
+                                   "namespace N; x == 1) return 1; return 0; }";
+        COMPILER_EXPECT_FALSE(compileHosted(negDir).success);
+
+        const std::string negUsingDecl = "namespace N { int x = 1; }\nint main() { if (using N::x; x == 1) return 1; return 0; }";
+        COMPILER_EXPECT_FALSE(compileHosted(negUsingDecl).success);
+
+        const std::string negForDir = "namespace N { int x = 1; }\nint main() { for ("
+                                      "using "
+                                      "namespace N; false; ) {} return 0; }";
+        COMPILER_EXPECT_FALSE(compileHosted(negForDir).success);
+
+        // Negative: init-statement alias must not leak past the if statement.
+        const std::string negLeak = R"(
+int main() {
+    if (using ScopedAlias = int; true) {
+        ScopedAlias a = 1;
+        (void)a;
+    }
+    ScopedAlias y = 2;
+    return y;
+}
+)";
+        COMPILER_EXPECT_FALSE(compileHosted(negLeak).success);
+    }
+
+    // 8. REQ-CPP23-8-01: P2718R2 range-based for temporary lifetime extension.
+    {
+        const std::string p2718Src = R"(
+int gDtorCount = 0;
+int gMakeCount = 0;
+int gDtorOrder[4] = { 0, 0, 0, 0 };
+int gDtorOrderIdx = 0;
+
+struct Holder {
+    int data[2];
+    int id;
+    Holder(int a, int b, int cid) : id(cid) {
+        data[0] = a;
+        data[1] = b;
+    }
+    ~Holder() {
+        ++gDtorCount;
+        if (gDtorOrderIdx < 4) {
+            gDtorOrder[gDtorOrderIdx++] = id;
+        }
+    }
+    const int* begin() const { return data; }
+    const int* end() const { return data + 2; }
+};
+
+struct Wrapper {
+    Holder h;
+    Wrapper(int a, int b, int cid) : h(a, b, cid) {}
+    const Holder& get() const { return h; }
+};
+
+struct Guard {
+    int id;
+    Guard(int gid) : id(gid) {}
+    ~Guard() {
+        ++gDtorCount;
+        if (gDtorOrderIdx < 4) {
+            gDtorOrder[gDtorOrderIdx++] = id;
+        }
+    }
+};
+
+Wrapper makeWrapper() {
+    ++gMakeCount;
+    return Wrapper(3, 4, 10);
+}
+
+Holder makeHolder() {
+    return Holder(5, 6, 20);
+}
+
+Wrapper makeWrapperWithGuard(Guard) {
+    return Wrapper(1, 2, 30);
+}
+
+int main() {
+    int sum = 0;
+    int aliveAll = 1;
+    for (int x : makeWrapper().get()) {
+        if (gDtorCount != 0) {
+            aliveAll = 0;
+        }
+        sum += x;
+    }
+    if (!aliveAll || gMakeCount != 1 || gDtorCount != 1 || sum != 7) {
+        return 100;
+    }
+
+    int sum2 = 0;
+    for (int x : makeHolder()) {
+        if (gDtorCount != 1) {
+            return 101;
+        }
+        sum2 += x;
+    }
+    if (gDtorCount != 2 || sum2 != 11) {
+        return 102;
+    }
+
+    gDtorOrderIdx = 0;
+    int sum3 = 0;
+    for (int x : makeWrapperWithGuard(Guard(40)).get()) {
+        sum3 += x;
+        if (x == 1) {
+            break;
+        }
+    }
+    if (sum3 != 1 || gDtorOrderIdx < 2) {
+        return 103;
+    }
+    // Reverse destruction order: wrapper (30) before guard argument (40) or teardown completed.
+    if (gDtorCount != 4) {
+        return 104;
+    }
+    return sum + sum2;
+}
+)";
+        const compiler::CompileResult res = compileHosted(p2718Src);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "p2718_range_for_lifetime"), 18);
+    }
+
+    // 9. REQ-CPP23-8-01: goto and switch initialization bypass diagnostics.
+    {
+        // Reject: forward goto bypassing initialized scalar.
+        COMPILER_EXPECT_FALSE(compileHosted("int main() { goto skip; int x = 5; skip: return x; }").success);
+        // Reject: goto into block bypassing initialized local.
+        COMPILER_EXPECT_FALSE(compileHosted("int main() { goto inside; { int y = 3; inside: return y; } }").success);
+        // Reject: forward goto bypassing non-trivial struct with ctor/dtor.
+        COMPILER_EXPECT_FALSE(compileHosted(R"(
+struct Guard {
+    int v;
+    Guard() : v(1) {}
+    ~Guard() {}
+};
+int main() {
+    goto skip;
+    Guard g;
+skip:
+    return 0;
+}
+)")
+                .success);
+        // Reject: goto into try block.
+        COMPILER_EXPECT_FALSE(compileHosted("int main() { goto into_try; try { into_try: return 1; } catch (...) {} return 0; }").success);
+        // Reject: switch case bypassing direct initialized local.
+        COMPILER_EXPECT_FALSE(compileHosted("int f(int k) { switch (k) { case 1: int x = 10; return x; case 2: return 3; } return 0; } int main() { return f(2); }").success);
+        // Reject: switch case bypassing pre-case initialized local.
+        COMPILER_EXPECT_FALSE(compileHosted("int f(int k) { switch (k) { int x = 10; case 1: return x; } return 0; } int main() { return f(1); }").success);
+
+        // Accept: uninitialized trivial scalar, backward jump, jump out of scope, scoped/uninit switch cases.
+        const std::string validBypassSrc = R"(
+int testGoto() {
+    goto skip;
+    int x;
+skip:
+    x = 7;
+    int y = 1;
+back:
+    if (y < 3) {
+        ++y;
+        goto back;
+    }
+    {
+        int z = 5;
+        if (z == 5) {
+            goto out;
+        }
+    }
+out:
+    return x + y;
+}
+
+int testSwitch(int k) {
+    switch (k) {
+    case 1: {
+        int a = 10;
+        return a;
+    }
+    case 2:
+        int b;
+        b = 4;
+        return b;
+    default:
+        return 0;
+    }
+}
+
+int main() {
+    return testGoto() + testSwitch(1) + testSwitch(2);
+}
+)";
+        const compiler::CompileResult validRes = compileHosted(validBypassSrc);
+        COMPILER_EXPECT_TRUE(validRes.success);
+        // (7 + 3) + 10 + 4 = 24.
+        COMPILER_EXPECT_EQ(runElf(validRes.elfBytes, "valid_goto_switch"), 24);
+    }
+
+    // 10. REQ-CPP23-8-01: if [!] consteval, template if constexpr discarding, and [[assume(expr)]].
+    {
+        const std::string stmtSrc = R"(
+struct WithField {
+    int val;
+};
+struct WithoutField {
+    int other;
+};
+
+template <typename T>
+struct HasVal {
+    static constexpr bool value = false;
+};
+template <>
+struct HasVal<WithField> {
+    static constexpr bool value = true;
+};
+
+template <typename T>
+int readVal(const T& obj) {
+    if constexpr (HasVal<T>::value) {
+        return obj.val;
+    } else {
+        return 9;
+    }
+}
+
+constexpr int pickConsteval() {
+    if consteval {
+        return 10;
+    } else {
+        return 20;
+    }
+}
+
+constexpr int pickNotConsteval() {
+    if !consteval {
+        return 3;
+    } else {
+        return 7;
+    }
+}
+
+static_assert(pickConsteval() == 10);
+static_assert(pickNotConsteval() == 7);
+
+int main() {
+    int sideEffect = 0;
+    [[assume(++sideEffect > 0)]];
+    WithField wf { 5 };
+    WithoutField wof { 1 };
+    if (sideEffect != 0) {
+        return 99;
+    }
+    return pickConsteval() + pickNotConsteval() + readVal(wf) + readVal(wof);
+}
+)";
+        const compiler::CompileResult res = compileHosted(stmtSrc);
+        COMPILER_EXPECT_TRUE(res.success);
+        // 20 + 3 + 5 + 9 = 37.
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "consteval_constexpr_assume"), 37);
     }
 
     return 0;

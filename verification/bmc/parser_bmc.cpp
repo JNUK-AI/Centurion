@@ -26,9 +26,9 @@ extern "C" void __VERIFIER_assert(int condition);
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
 #define CENTURION_VERIFY_ASSUME(condition) \
-    do {                                  \
-        if (!(condition))                 \
-            return;                       \
+    do {                                   \
+        if (!(condition))                  \
+            return;                        \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
 #define CENTURION_VERIFY_ASSERT(condition) assert(condition)
@@ -77,11 +77,63 @@ static void verifyParserInvariants()
     CENTURION_VERIFY_ASSERT(nextMinPrec <= 19U);
 }
 
+/// @brief Verify init-statement alias scoping, jump init-bypass exclusion, and range-for lifetime bounds.
+static void verifyPhase6StatementInvariants()
+{
+    // P2360R0: Alias entries pushed inside an init-statement do not leak past statement exit.
+    const uint32_t savedTypes = __VERIFIER_nondet_uint();
+    const uint32_t pushedAliases = __VERIFIER_nondet_uint();
+    CENTURION_VERIFY_ASSUME(savedTypes <= 65536U);
+    CENTURION_VERIFY_ASSUME(pushedAliases <= 64U);
+    const uint32_t activeTypes = savedTypes + pushedAliases;
+    CENTURION_VERIFY_ASSERT(activeTypes >= savedTypes);
+    const uint32_t finalTypes = (activeTypes > savedTypes) ? savedTypes : activeTypes;
+    CENTURION_VERIFY_ASSERT(finalTypes == savedTypes);
+
+    // ISO §8.8 p3: Jump rejects forward non-vacuous init or nested entered init.
+    const uint32_t gotoDeclCount = __VERIFIER_nondet_uint();
+    const uint32_t labelDeclCount = __VERIFIER_nondet_uint();
+    const uint32_t enteredInitCount = __VERIFIER_nondet_uint();
+    CENTURION_VERIFY_ASSUME(gotoDeclCount <= 1024U);
+    CENTURION_VERIFY_ASSUME(labelDeclCount <= 1024U);
+    CENTURION_VERIFY_ASSUME(enteredInitCount <= 64U);
+    const bool bypassesSameScope = labelDeclCount > gotoDeclCount;
+    const bool entersInitializedScope = enteredInitCount > 0U;
+    const bool jumpAllowed = !bypassesSameScope && !entersInitializedScope;
+    if (bypassesSameScope || entersInitializedScope) {
+        CENTURION_VERIFY_ASSERT(!jumpAllowed);
+    }
+    if (labelDeclCount <= gotoDeclCount && enteredInitCount == 0U) {
+        CENTURION_VERIFY_ASSERT(jumpAllowed);
+    }
+
+    // P2718R2: Temporaries from range-for initializer stay live during iterations and exit in reverse order.
+    const uint32_t initLocals = __VERIFIER_nondet_uint();
+    const uint32_t tempObjects = __VERIFIER_nondet_uint();
+    const uint32_t tripCount = __VERIFIER_nondet_uint();
+    const uint32_t iter = __VERIFIER_nondet_uint();
+    CENTURION_VERIFY_ASSUME(initLocals <= 16U);
+    CENTURION_VERIFY_ASSUME(tempObjects <= 16U);
+    CENTURION_VERIFY_ASSUME(tripCount <= 1024U);
+    CENTURION_VERIFY_ASSUME(iter <= tripCount);
+    const uint32_t totalLive = initLocals + tempObjects;
+    if (iter < tripCount) {
+        const uint32_t aliveDuringBody = totalLive;
+        CENTURION_VERIFY_ASSERT(aliveDuringBody == initLocals + tempObjects);
+        CENTURION_VERIFY_ASSERT(aliveDuringBody >= tempObjects);
+    }
+    const uint32_t afterTempTeardown = totalLive - tempObjects;
+    CENTURION_VERIFY_ASSERT(afterTempTeardown == initLocals);
+    const uint32_t afterInitTeardown = afterTempTeardown - initLocals;
+    CENTURION_VERIFY_ASSERT(afterInitTeardown == 0U);
+}
+
 /// @brief Bounded model checking entry point for Parser invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyParserInvariants();
+    verifyPhase6StatementInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

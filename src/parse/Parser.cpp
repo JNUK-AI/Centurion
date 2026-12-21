@@ -4453,12 +4453,116 @@ Stmt* Parser::parseStatement()
         return cret;
     }
 
-    auto parseConditionOrInit = [&](Stmt*& outInit, Expr*& outCond) -> bool {
+    struct KnownTypeScopeGuard {
+        std::vector<std::string>& names; ///< Active parser type-name list.
+        size_t savedSize; ///< Entry size restored on scope exit.
+        ~KnownTypeScopeGuard()
+        {
+            if (names.size() > savedSize) {
+                names.resize(savedSize);
+            }
+        }
+    };
+
+    auto parseInitAliasStmt = [&]() -> Stmt* {
+        // [ISO/IEC 14882:2024 §8.5.1] Init-statements accept alias-declarations, not using-directives (P2360R0).
+        TypeAliasDecl* alias = nullptr;
+        UsingDecl* ud = nullptr;
+        if (!parseUsingDeclOrAlias(nullptr, true, &alias, &ud)) {
+            return nullptr;
+        }
+        if (alias == nullptr || ud != nullptr) {
+            reportError(DiagnosticId::ExpectedToken, current().location, "=");
+            return nullptr;
+        }
+        auto* aliasStmt = context_.create<UsingDecl>();
+        aliasStmt->location = alias->location;
+        aliasStmt->isTypeAlias = true;
+        aliasStmt->name = alias->name;
+        aliasStmt->aliasTarget = alias->targetType;
+        aliasStmt->enclosingNamespaces = namespaceStack_;
+        return aliasStmt;
+    };
+
+    auto parseConditionDecl = [&](Stmt*& outDecl, Expr*& outRef) -> bool {
+        auto* condDecl = context_.create<VarDeclStmt>();
+        condDecl->location = current().location;
+        if (!parseType(condDecl->richType)) {
+            return false;
+        }
+        std::vector<DeclaratorChunk> chunks;
+        if (!parseDeclarator(condDecl->name, chunks, true, false, false)) {
+            return false;
+        }
+        applyDeclaratorChunks(condDecl->richType, chunks);
+        condDecl->type = condDecl->richType.toTypeKind();
+        if (match(TokenKind::Equal)) {
+            condDecl->initializer = parseExpression();
+            if (condDecl->initializer == nullptr) {
+                return false;
+            }
+        } else if (match(TokenKind::LBrace)) {
+            condDecl->hasBraceInit = true;
+            while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+                Expr* elem = parseExpression();
+                if (elem == nullptr) {
+                    return false;
+                }
+                condDecl->initValues.push_back(elem);
+                condDecl->initDesignators.emplace_back();
+                if (!match(TokenKind::Comma)) {
+                    break;
+                }
+            }
+            if (!expect(TokenKind::RBrace, "}")) {
+                return false;
+            }
+        } else {
+            return false;
+        }
+        outDecl = condDecl;
+        auto* ref = context_.create<DeclRefExpr>();
+        ref->location = condDecl->location;
+        ref->name = condDecl->name;
+        outRef = ref;
+        return true;
+    };
+
+    auto parseConditionOrInit = [&](Stmt*& outOuterInit, Stmt*& outInit, Expr*& outCond) -> bool {
+        outOuterInit = nullptr;
         outInit = nullptr;
         outCond = nullptr;
+        auto parseConditionAfterInit = [&](Stmt* initStmt) -> bool {
+            const size_t savedAfterInit = cursor_;
+            if (looksLikeDeclaration()) {
+                const bool oldProbe = silentProbe_;
+                silentProbe_ = true;
+                Stmt* condDecl = nullptr;
+                Expr* condRef = nullptr;
+                const bool okDecl = parseConditionDecl(condDecl, condRef);
+                silentProbe_ = oldProbe;
+                if (okDecl && check(TokenKind::RParen)) {
+                    outOuterInit = initStmt;
+                    outInit = condDecl;
+                    outCond = condRef;
+                    return true;
+                }
+                cursor_ = savedAfterInit;
+            }
+            outInit = initStmt;
+            outCond = parseCommaExpression();
+            return outCond != nullptr;
+        };
         if (match(TokenKind::Semicolon)) {
             outCond = parseCommaExpression();
             return outCond != nullptr;
+        }
+        if (check(TokenKind::KwUsing)) {
+            Stmt* aliasStmt = parseInitAliasStmt();
+            if (aliasStmt == nullptr) {
+                return false;
+            }
+            return parseConditionAfterInit(aliasStmt);
         }
         const size_t savedCond = cursor_;
         if (looksLikeDeclaration()) {
@@ -4467,36 +4571,11 @@ Stmt* Parser::parseStatement()
             Stmt* initDecl = parseVarDeclStmt();
             silentProbe_ = oldProbe;
             if (initDecl != nullptr) {
-                outInit = initDecl;
-                outCond = parseCommaExpression();
-                return outCond != nullptr;
+                return parseConditionAfterInit(initDecl);
             }
             cursor_ = savedCond;
             // Condition declaration without trailing semicolon: `if (int* p = get())`.
-            auto* condDecl = context_.create<VarDeclStmt>();
-            condDecl->location = current().location;
-            if (!parseType(condDecl->richType)) {
-                return false;
-            }
-            std::vector<DeclaratorChunk> chunks;
-            if (!parseDeclarator(condDecl->name, chunks, true, false, false)) {
-                return false;
-            }
-            applyDeclaratorChunks(condDecl->richType, chunks);
-            condDecl->type = condDecl->richType.toTypeKind();
-            if (!expect(TokenKind::Equal, "=")) {
-                return false;
-            }
-            condDecl->initializer = parseExpression();
-            if (condDecl->initializer == nullptr) {
-                return false;
-            }
-            outInit = condDecl;
-            auto* ref = context_.create<DeclRefExpr>();
-            ref->location = condDecl->location;
-            ref->name = condDecl->name;
-            outCond = ref;
-            return true;
+            return parseConditionDecl(outInit, outCond);
         }
 
         Expr* first = parseCommaExpression();
@@ -4507,9 +4586,7 @@ Stmt* Parser::parseStatement()
             auto* es = context_.create<ExprStmt>();
             es->location = first->location;
             es->expr = first;
-            outInit = es;
-            outCond = parseCommaExpression();
-            return outCond != nullptr;
+            return parseConditionAfterInit(es);
         }
         outCond = first;
         return true;
@@ -4539,13 +4616,15 @@ Stmt* Parser::parseStatement()
             }
             return ic;
         }
+        KnownTypeScopeGuard ifTypeGuard { knownTypeNames_, knownTypeNames_.size() };
         auto* ifStmt = context_.create<IfStmt>();
         ifStmt->location = ifLoc;
         ifStmt->isConstexpr = match(TokenKind::KwConstexpr);
         if (!expect(TokenKind::LParen, "(")) {
             return nullptr;
         }
-        if (!parseConditionOrInit(ifStmt->init, ifStmt->condition) || !expect(TokenKind::RParen, ")")) {
+        Stmt* outerInit = nullptr;
+        if (!parseConditionOrInit(outerInit, ifStmt->init, ifStmt->condition) || !expect(TokenKind::RParen, ")")) {
             return nullptr;
         }
         ifStmt->thenBranch = parseStatement();
@@ -4557,6 +4636,13 @@ Stmt* Parser::parseStatement()
             if (ifStmt->elseBranch == nullptr) {
                 return nullptr;
             }
+        }
+        if (outerInit != nullptr) {
+            auto* wrap = context_.create<CompoundStmt>();
+            wrap->location = ifLoc;
+            wrap->statements.push_back(outerInit);
+            wrap->statements.push_back(ifStmt);
+            return wrap;
         }
         return ifStmt;
     }
@@ -4574,12 +4660,14 @@ Stmt* Parser::parseStatement()
 
     // [ISO/IEC 14882:2024 §8.5.2] Switch selection statement with optional init-statement.
     if (match(TokenKind::KwSwitch)) {
+        KnownTypeScopeGuard switchTypeGuard { knownTypeNames_, knownTypeNames_.size() };
         auto* sw = context_.create<SwitchStmt>();
         sw->location = tokens_[cursor_ - 1].location;
         if (!expect(TokenKind::LParen, "(")) {
             return nullptr;
         }
-        if (!parseConditionOrInit(sw->init, sw->condition)
+        Stmt* outerInit = nullptr;
+        if (!parseConditionOrInit(outerInit, sw->init, sw->condition)
             || !expect(TokenKind::RParen, ")")
             || !expect(TokenKind::LBrace, "{")) {
             return nullptr;
@@ -4607,11 +4695,20 @@ Stmt* Parser::parseStatement()
                 }
                 if (!sw->cases.empty()) {
                     sw->cases.back().body.push_back(s);
+                } else {
+                    sw->leadingStmts.push_back(s);
                 }
             }
         }
         if (!expect(TokenKind::RBrace, "}")) {
             return nullptr;
+        }
+        if (outerInit != nullptr) {
+            auto* wrap = context_.create<CompoundStmt>();
+            wrap->location = sw->location;
+            wrap->statements.push_back(outerInit);
+            wrap->statements.push_back(sw);
+            return wrap;
         }
         return sw;
     }
@@ -4728,6 +4825,7 @@ Stmt* Parser::parseStatement()
 
     // [ISO/IEC 14882:2024 §8.6.4, §8.6.5] Classic and range-based for loop statements with init-statement.
     if (match(TokenKind::KwFor)) {
+        KnownTypeScopeGuard forTypeGuard { knownTypeNames_, knownTypeNames_.size() };
         const SourceLocation forLoc = tokens_[cursor_ - 1].location;
         if (!expect(TokenKind::LParen, "(")) {
             return nullptr;
@@ -4784,7 +4882,9 @@ Stmt* Parser::parseStatement()
         }
         Stmt* initStmt = nullptr;
         if (!match(TokenKind::Semicolon)) {
-            if (looksLikeDeclaration()) {
+            if (check(TokenKind::KwUsing)) {
+                initStmt = parseInitAliasStmt();
+            } else if (looksLikeDeclaration()) {
                 initStmt = parseVarDeclStmt();
             } else {
                 auto* initExpr = context_.create<ExprStmt>();
