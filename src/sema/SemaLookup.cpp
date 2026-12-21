@@ -217,6 +217,17 @@ std::string ScopeGraph::resolveNamespacePrefix(const std::string& prefix, const 
 
     // Walk namespace tree including inline children when traversing each segment.
     const ScopeNode* walk = root_.get();
+    // [ISO/IEC 14882:2024 §6.5.3] Resolve relative child namespace prefixes from enclosing scope outward.
+    if (cur != nullptr && !resolvedSegs.empty()) {
+        const ScopeNode* probe = cur;
+        while (probe != nullptr) {
+            if (probe->children.contains(resolvedSegs[0])) {
+                walk = probe;
+                break;
+            }
+            probe = probe->parent;
+        }
+    }
     for (const std::string& seg : resolvedSegs) {
         if (walk == nullptr) {
             break;
@@ -311,36 +322,7 @@ void ScopeGraph::build(
         }
     }
 
-    // 2. Register namespace aliases, using-directives, using-declarations, and using-enums.
-    for (const UsingDecl* ud : tu->usingDecls) {
-        if (ud == nullptr) {
-            continue;
-        }
-        const std::string enclosingPath = joinNamespacePath(ud->enclosingNamespaces);
-        ScopeNode* ownerNode = ensureNamespace(enclosingPath);
-        if (ud->isNamespaceAlias) {
-            const std::string rawTarget = joinNamespacePath(ud->scopes);
-            const std::string canonTarget = resolveNamespacePrefix(rawTarget, ownerNode);
-            ownerNode->namespaceAliases[ud->name] = canonTarget;
-        } else if (ud->isDirective) {
-            std::vector<std::string> segs = ud->scopes;
-            if (!ud->name.empty()) {
-                segs.push_back(ud->name);
-            }
-            const std::string targetPath = resolveNamespacePrefix(joinNamespacePath(segs), ownerNode);
-            ownerNode->usingDirectives.push_back(targetPath);
-        } else if (ud->isEnum) {
-            const std::string prefixPath = resolveNamespacePrefix(joinNamespacePath(ud->scopes), ownerNode);
-            const std::string enumQName = prefixPath.empty() ? ud->name : (prefixPath + "::" + ud->name);
-            ownerNode->usingEnums.push_back(enumQName);
-        } else {
-            const std::string prefixPath = resolveNamespacePrefix(joinNamespacePath(ud->scopes), ownerNode);
-            const std::string symQName = prefixPath.empty() ? ud->name : (prefixPath + "::" + ud->name);
-            ownerNode->usingDecls[ud->name] = symQName;
-        }
-    }
-
-    // 3. Index structs and their hidden friend functions.
+    // 2. Index structs and their hidden friend functions before resolving relative using-declarations.
     for (const auto& [key, sd] : structs) {
         if (sd == nullptr || key != sd->qualifiedName) {
             continue;
@@ -436,6 +418,42 @@ void ScopeGraph::build(
         }
         if (!merged) {
             vec.push_back(fn);
+        }
+    }
+
+    // 5. Register namespace aliases, using-directives, using-declarations, and using-enums
+    // after child namespace nodes exist so relative child prefixes (e.g. detail::helper) resolve.
+    for (const UsingDecl* ud : tu->usingDecls) {
+        if (ud == nullptr || !ud->isNamespaceAlias) {
+            continue;
+        }
+        const std::string enclosingPath = joinNamespacePath(ud->enclosingNamespaces);
+        ScopeNode* ownerNode = ensureNamespace(enclosingPath);
+        const std::string rawTarget = joinNamespacePath(ud->scopes);
+        const std::string canonTarget = resolveNamespacePrefix(rawTarget, ownerNode);
+        ownerNode->namespaceAliases[ud->name] = canonTarget;
+    }
+    for (const UsingDecl* ud : tu->usingDecls) {
+        if (ud == nullptr || ud->isNamespaceAlias) {
+            continue;
+        }
+        const std::string enclosingPath = joinNamespacePath(ud->enclosingNamespaces);
+        ScopeNode* ownerNode = ensureNamespace(enclosingPath);
+        if (ud->isDirective) {
+            std::vector<std::string> segs = ud->scopes;
+            if (!ud->name.empty()) {
+                segs.push_back(ud->name);
+            }
+            const std::string targetPath = resolveNamespacePrefix(joinNamespacePath(segs), ownerNode);
+            ownerNode->usingDirectives.push_back(targetPath);
+        } else if (ud->isEnum) {
+            const std::string prefixPath = resolveNamespacePrefix(joinNamespacePath(ud->scopes), ownerNode);
+            const std::string enumQName = prefixPath.empty() ? ud->name : (prefixPath + "::" + ud->name);
+            ownerNode->usingEnums.push_back(enumQName);
+        } else {
+            const std::string prefixPath = resolveNamespacePrefix(joinNamespacePath(ud->scopes), ownerNode);
+            const std::string symQName = prefixPath.empty() ? ud->name : (prefixPath + "::" + ud->name);
+            ownerNode->usingDecls[ud->name] = symQName;
         }
     }
 }

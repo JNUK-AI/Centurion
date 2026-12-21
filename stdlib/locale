@@ -383,6 +383,139 @@ public:
     }
 };
 
+// [ISO/IEC 14882:2024 Annex D §D.19] Deprecated UTF-16/UTF-32 codecvt specializations.
+template <>
+class [[deprecated("codecvt<char16_t, char, mbstate_t> is deprecated")]] codecvt<char16_t, char, mbstate_t>
+    : public locale::facet, public codecvt_base {
+public:
+    using intern_type = char16_t;
+    using extern_type = char;
+    using state_type = mbstate_t;
+    static inline locale::id id {};
+
+    [[deprecated("codecvt<char16_t, char, mbstate_t> is deprecated")]] explicit codecvt(size_t refs = 0)
+        : locale::facet(refs)
+    {
+    }
+
+    result out(state_type&, const intern_type* from, const intern_type* from_end, const intern_type*& from_next,
+        extern_type* to, extern_type* to_end, extern_type*& to_next) const
+    {
+        from_next = from;
+        to_next = to;
+        while (from_next != from_end && to_next != to_end) {
+            *to_next++ = static_cast<extern_type>(*from_next++);
+        }
+        return from_next == from_end ? ok : partial;
+    }
+
+    result in(state_type&, const extern_type* from, const extern_type* from_end, const extern_type*& from_next,
+        intern_type* to, intern_type* to_end, intern_type*& to_next) const
+    {
+        from_next = from;
+        to_next = to;
+        while (from_next != from_end && to_next != to_end) {
+            *to_next++ = static_cast<intern_type>(*from_next++);
+        }
+        return from_next == from_end ? ok : partial;
+    }
+
+    result unshift(state_type&, extern_type* to, extern_type*, extern_type*& to_next) const
+    {
+        to_next = to;
+        return noconv;
+    }
+
+    bool always_noconv() const noexcept { return false; }
+    int encoding() const noexcept { return 0; }
+    int length(state_type&, const extern_type* from, const extern_type* end, size_t max) const
+    {
+        const size_t avail = static_cast<size_t>(end - from);
+        return static_cast<int>(avail < max ? avail : max);
+    }
+    int max_length() const noexcept { return 4; }
+};
+
+template <>
+class [[deprecated("codecvt<char32_t, char, mbstate_t> is deprecated")]] codecvt<char32_t, char, mbstate_t>
+    : public locale::facet, public codecvt_base {
+public:
+    using intern_type = char32_t;
+    using extern_type = char;
+    using state_type = mbstate_t;
+    static inline locale::id id {};
+
+    [[deprecated("codecvt<char32_t, char, mbstate_t> is deprecated")]] explicit codecvt(size_t refs = 0)
+        : locale::facet(refs)
+    {
+    }
+
+    result out(state_type&, const intern_type* from, const intern_type* from_end, const intern_type*& from_next,
+        extern_type* to, extern_type* to_end, extern_type*& to_next) const
+    {
+        from_next = from;
+        to_next = to;
+        while (from_next != from_end && to_next != to_end) {
+            *to_next++ = static_cast<extern_type>(*from_next++);
+        }
+        return from_next == from_end ? ok : partial;
+    }
+
+    result in(state_type&, const extern_type* from, const extern_type* from_end, const extern_type*& from_next,
+        intern_type* to, intern_type* to_end, intern_type*& to_next) const
+    {
+        from_next = from;
+        to_next = to;
+        while (from_next != from_end && to_next != to_end) {
+            *to_next++ = static_cast<intern_type>(*from_next++);
+        }
+        return from_next == from_end ? ok : partial;
+    }
+
+    result unshift(state_type&, extern_type* to, extern_type*, extern_type*& to_next) const
+    {
+        to_next = to;
+        return noconv;
+    }
+
+    bool always_noconv() const noexcept { return false; }
+    int encoding() const noexcept { return 0; }
+    int length(state_type&, const extern_type* from, const extern_type* end, size_t max) const
+    {
+        const size_t avail = static_cast<size_t>(end - from);
+        return static_cast<int>(avail < max ? avail : max);
+    }
+    int max_length() const noexcept { return 4; }
+};
+
+template <>
+class [[deprecated("codecvt_byname<char16_t, char, mbstate_t> is deprecated")]] codecvt_byname<char16_t, char, mbstate_t>
+    : public codecvt<char16_t, char, mbstate_t> {
+public:
+    [[deprecated("codecvt_byname<char16_t, char, mbstate_t> is deprecated")]] explicit codecvt_byname(const char*, size_t refs = 0)
+        : codecvt<char16_t, char, mbstate_t>(refs)
+    {
+    }
+    [[deprecated("codecvt_byname<char16_t, char, mbstate_t> is deprecated")]] explicit codecvt_byname(const string&, size_t refs = 0)
+        : codecvt<char16_t, char, mbstate_t>(refs)
+    {
+    }
+};
+
+template <>
+class [[deprecated("codecvt_byname<char32_t, char, mbstate_t> is deprecated")]] codecvt_byname<char32_t, char, mbstate_t>
+    : public codecvt<char32_t, char, mbstate_t> {
+public:
+    [[deprecated("codecvt_byname<char32_t, char, mbstate_t> is deprecated")]] explicit codecvt_byname(const char*, size_t refs = 0)
+        : codecvt<char32_t, char, mbstate_t>(refs)
+    {
+    }
+    [[deprecated("codecvt_byname<char32_t, char, mbstate_t> is deprecated")]] explicit codecvt_byname(const string&, size_t refs = 0)
+        : codecvt<char32_t, char, mbstate_t>(refs)
+    {
+    }
+};
+
 // ---- numpunct facets ----
 
 template <typename CharT>

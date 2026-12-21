@@ -1,51 +1,52 @@
 {
-  "generated_utc": "2026-12-21 21:55:08 UTC",
+  "generated_utc": "2026-12-21 23:12:58 UTC",
   "cc23": "/home/jon/Documents/Code/JNUKAi/Centurion/build/cc23",
-  "git_sha": "218a027",
-  "total_failures": 13405,
+  "git_sha": "3ccb871",
+  "total_failures": 13354,
   "totals_by_category": {
-    "sema_reject": 10011,
-    "syntax_error": 2248,
-    "missing_diag": 451,
-    "wrong_diag_line": 249,
+    "sema_reject": 9966,
+    "syntax_error": 2194,
+    "missing_diag": 458,
+    "wrong_diag_line": 246,
     "crash": 215,
-    "runtime_abort": 160,
-    "codegen_link_fail": 65,
-    "timeout": 6
+    "runtime_abort": 165,
+    "codegen_link_fail": 99,
+    "timeout": 11
   },
   "by_suite": {
     "clang-cxx": {
-      "syntax_error": 328,
-      "missing_diag": 116,
-      "wrong_diag_line": 85,
-      "sema_reject": 56
+      "syntax_error": 310,
+      "missing_diag": 119,
+      "wrong_diag_line": 84,
+      "sema_reject": 57
     },
     "gcc-cpp23": {
-      "sema_reject": 513,
-      "syntax_error": 433,
-      "missing_diag": 202,
-      "wrong_diag_line": 91,
-      "codegen_link_fail": 21,
+      "sema_reject": 519,
+      "syntax_error": 398,
+      "missing_diag": 206,
+      "wrong_diag_line": 89,
+      "codegen_link_fail": 17,
       "crash": 9,
+      "timeout": 7,
       "runtime_abort": 3
     },
     "libcxx-stdlib[cc23]": {
-      "sema_reject": 6173,
+      "sema_reject": 6120,
       "syntax_error": 97,
+      "codegen_link_fail": 81,
       "wrong_diag_line": 63,
       "missing_diag": 46,
-      "codegen_link_fail": 43,
-      "crash": 1,
-      "timeout": 1
+      "runtime_abort": 6,
+      "crash": 1
     },
     "libcxx-stdlib[host-header-audit]": {
-      "sema_reject": 3269,
-      "syntax_error": 1390,
+      "sema_reject": 3270,
+      "syntax_error": 1389,
       "crash": 205,
-      "runtime_abort": 157,
+      "runtime_abort": 156,
       "missing_diag": 87,
       "wrong_diag_line": 10,
-      "timeout": 5,
+      "timeout": 4,
       "codegen_link_fail": 1
     }
   },
@@ -59,7 +60,7 @@
       },
       "class": {
         "syntax_error": 17,
-        "missing_diag": 15,
+        "missing_diag": 14,
         "wrong_diag_line": 5,
         "sema_reject": 2
       },
@@ -68,32 +69,32 @@
         "wrong_diag_line": 1
       },
       "class.derived": {
-        "syntax_error": 6,
-        "missing_diag": 3,
+        "syntax_error": 5,
+        "missing_diag": 2,
         "sema_reject": 1
       },
       "conv": {
         "missing_diag": 2,
-        "sema_reject": 1,
-        "syntax_error": 1
+        "sema_reject": 1
       },
       "dcl": {
         "syntax_error": 1
       },
       "dcl.dcl": {
-        "syntax_error": 47,
+        "syntax_error": 42,
         "missing_diag": 13,
-        "wrong_diag_line": 5
+        "wrong_diag_line": 6,
+        "sema_reject": 1
       },
       "dcl.decl": {
-        "syntax_error": 28,
-        "missing_diag": 14,
-        "wrong_diag_line": 7,
+        "syntax_error": 26,
+        "missing_diag": 15,
+        "wrong_diag_line": 6,
         "sema_reject": 3
       },
       "drs": {
         "syntax_error": 16,
-        "sema_reject": 4,
+        "sema_reject": 3,
         "wrong_diag_line": 2
       },
       "except": {
@@ -102,9 +103,9 @@
         "wrong_diag_line": 1
       },
       "expr": {
-        "syntax_error": 31,
+        "syntax_error": 27,
+        "missing_diag": 15,
         "wrong_diag_line": 14,
-        "missing_diag": 13,
         "sema_reject": 4
       },
       "lex": {
@@ -120,57 +121,58 @@
       },
       "over": {
         "missing_diag": 18,
-        "syntax_error": 12,
+        "syntax_error": 11,
         "wrong_diag_line": 8,
         "sema_reject": 2
       },
       "special": {
-        "syntax_error": 13,
+        "syntax_error": 10,
+        "missing_diag": 8,
         "sema_reject": 7,
-        "missing_diag": 6,
-        "wrong_diag_line": 4
+        "wrong_diag_line": 3
       },
       "stmt.stmt": {
         "syntax_error": 2,
         "sema_reject": 1
       },
       "temp": {
-        "syntax_error": 106,
+        "syntax_error": 105,
         "wrong_diag_line": 21,
         "missing_diag": 19,
-        "sema_reject": 16
+        "sema_reject": 17
       }
     },
     "gcc-cpp23": {
       "concepts": {
-        "syntax_error": 36,
-        "missing_diag": 21,
-        "sema_reject": 6,
+        "syntax_error": 27,
+        "missing_diag": 23,
+        "sema_reject": 7,
         "wrong_diag_line": 4,
         "codegen_link_fail": 2,
         "runtime_abort": 1
       },
       "coroutines": {
-        "sema_reject": 140,
-        "syntax_error": 70,
-        "wrong_diag_line": 25,
-        "codegen_link_fail": 13,
-        "missing_diag": 9,
+        "sema_reject": 137,
+        "syntax_error": 69,
+        "wrong_diag_line": 24,
+        "missing_diag": 10,
+        "codegen_link_fail": 8,
+        "timeout": 7,
         "crash": 4,
         "runtime_abort": 2
       },
       "cpp23": {
-        "sema_reject": 63,
-        "syntax_error": 46,
+        "sema_reject": 62,
+        "syntax_error": 45,
         "missing_diag": 23,
         "wrong_diag_line": 12
       },
       "cpp2a": {
-        "sema_reject": 304,
-        "syntax_error": 281,
-        "missing_diag": 149,
-        "wrong_diag_line": 50,
-        "codegen_link_fail": 6,
+        "sema_reject": 313,
+        "syntax_error": 257,
+        "missing_diag": 150,
+        "wrong_diag_line": 49,
+        "codegen_link_fail": 7,
         "crash": 5
       }
     },
@@ -308,17 +310,17 @@
         "syntax_error": 6
       },
       "filesystem": {
-        "sema_reject": 140,
+        "sema_reject": 133,
+        "codegen_link_fail": 7,
         "wrong_diag_line": 2
       },
       "flat_map": {
         "sema_reject": 86
       },
       "format": {
-        "sema_reject": 89,
+        "sema_reject": 90,
         "wrong_diag_line": 12,
-        "syntax_error": 1,
-        "timeout": 1
+        "syntax_error": 1
       },
       "forward_list": {
         "sema_reject": 83
@@ -367,7 +369,8 @@
         "sema_reject": 86
       },
       "locale": {
-        "sema_reject": 303,
+        "sema_reject": 287,
+        "runtime_abort": 6,
         "syntax_error": 1
       },
       "map": {
@@ -383,7 +386,8 @@
         "sema_reject": 2
       },
       "mutex": {
-        "sema_reject": 107,
+        "sema_reject": 77,
+        "codegen_link_fail": 30,
         "wrong_diag_line": 4
       },
       "new": {
@@ -431,7 +435,8 @@
         "sema_reject": 32
       },
       "semaphore": {
-        "sema_reject": 8
+        "sema_reject": 7,
+        "codegen_link_fail": 1
       },
       "set": {
         "sema_reject": 69,
@@ -650,10 +655,9 @@
       },
       "future": {
         "sema_reject": 46,
-        "runtime_abort": 5,
+        "runtime_abort": 6,
         "syntax_error": 2,
-        "missing_diag": 1,
-        "timeout": 1
+        "missing_diag": 1
       },
       "iomanip": {
         "crash": 75,
@@ -690,7 +694,7 @@
         "syntax_error": 67,
         "sema_reject": 59,
         "crash": 52,
-        "runtime_abort": 47,
+        "runtime_abort": 45,
         "missing_diag": 2
       },
       "map": {
@@ -846,8 +850,8 @@
         "missing_diag": 4
       },
       "unordered_set": {
-        "sema_reject": 78,
-        "syntax_error": 15,
+        "sema_reject": 79,
+        "syntax_error": 14,
         "missing_diag": 4
       },
       "utility": {
@@ -888,14 +892,6 @@
         "detail": "compile failed rc=1"
       },
       {
-        "test_id": "gcc-cpp23::coroutines/pr100611.C",
-        "detail": "compile failed rc=1"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/pr101976.C",
-        "detail": "compile failed rc=1"
-      },
-      {
         "test_id": "gcc-cpp23::coroutines/pr105287.C",
         "detail": "compile failed rc=1"
       },
@@ -904,19 +900,11 @@
         "detail": "compile failed rc=1"
       },
       {
-        "test_id": "gcc-cpp23::coroutines/pr108620.C",
-        "detail": "compile failed rc=1"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/pr110635.C",
-        "detail": "compile failed rc=1"
-      },
-      {
         "test_id": "gcc-cpp23::coroutines/pr113457-1.C",
         "detail": "compile failed rc=1"
       },
       {
-        "test_id": "gcc-cpp23::coroutines/pr95736.C",
+        "test_id": "gcc-cpp23::coroutines/pr94288.C",
         "detail": "compile failed rc=1"
       },
       {
@@ -925,10 +913,6 @@
       },
       {
         "test_id": "gcc-cpp23::coroutines/pr98480.C",
-        "detail": "compile failed rc=1"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/pr99576_1.C",
         "detail": "compile failed rc=1"
       },
       {
@@ -941,6 +925,10 @@
       },
       {
         "test_id": "gcc-cpp23::cpp2a/concepts-friend15.C",
+        "detail": "compile failed rc=1"
+      },
+      {
+        "test_id": "gcc-cpp23::cpp2a/concepts-lambda21.C",
         "detail": "compile failed rc=1"
       },
       {
@@ -960,19 +948,35 @@
         "detail": "compile failed rc=1"
       },
       {
+        "test_id": "libcxx-stdlib[cc23]::input.output/filesystems/class.directory_iterator/iterator_concept_conformance.compile.pass.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
+        "test_id": "libcxx-stdlib[cc23]::input.output/filesystems/class.directory_iterator/range_concept_conformance.compile.pass.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
+        "test_id": "libcxx-stdlib[cc23]::input.output/filesystems/class.path/range_concept_conformance.compile.pass.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
+        "test_id": "libcxx-stdlib[cc23]::input.output/filesystems/class.rec.dir.itr/range_concept_conformance.compile.pass.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
+        "test_id": "libcxx-stdlib[cc23]::input.output/filesystems/fs.filesystem.synopsis/enable_borrowed_range.compile.pass.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
+        "test_id": "libcxx-stdlib[cc23]::input.output/filesystems/fs.filesystem.synopsis/enable_view.compile.pass.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
+        "test_id": "libcxx-stdlib[cc23]::input.output/filesystems/fs.req.namespace/namespace.compile.pass.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
         "test_id": "libcxx-stdlib[cc23]::input.output/iostream.format/output.streams/ostream.formatted/ostream.inserters.arithmetic/pointer.volatile.pass.cpp",
-        "detail": "compile failed rc=1"
-      },
-      {
-        "test_id": "libcxx-stdlib[cc23]::input.output/iostream.format/print.fun/includes.compile.pass.cpp",
-        "detail": "compile failed rc=1"
-      },
-      {
-        "test_id": "libcxx-stdlib[cc23]::input.output/iostream.format/print.fun/no_file_description.pass.cpp",
-        "detail": "compile failed rc=1"
-      },
-      {
-        "test_id": "libcxx-stdlib[cc23]::input.output/iostream.format/std.manip/setfill_wchar_max.pass.cpp",
         "detail": "compile failed rc=1"
       }
     ],
@@ -1128,15 +1132,7 @@
         "detail": "unexpected compile success"
       },
       {
-        "test_id": "clang-cxx::class.derived/class.virtual/p2.cpp",
-        "detail": "unexpected compile success"
-      },
-      {
         "test_id": "clang-cxx::class/class.base/class.base.init/p5-0x.cpp",
-        "detail": "unexpected compile success"
-      },
-      {
-        "test_id": "clang-cxx::class/class.bit/p2.cpp",
         "detail": "unexpected compile success"
       },
       {
@@ -1178,6 +1174,14 @@
       {
         "test_id": "clang-cxx::class/class.static/class.static.data/p4.cpp",
         "detail": "unexpected compile success"
+      },
+      {
+        "test_id": "clang-cxx::class/class.union/class.union.anon/p1.cpp",
+        "detail": "unexpected compile success"
+      },
+      {
+        "test_id": "clang-cxx::class/class.union/class.union.anon/p4.cpp",
+        "detail": "unexpected compile success"
       }
     ],
     "runtime_abort": [
@@ -1191,6 +1195,30 @@
       },
       {
         "test_id": "gcc-cpp23::coroutines/torture/local-var-06-structured-binding.C",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "libcxx-stdlib[cc23]::localization/locale.categories/category.ctype/locale.codecvt/locale.codecvt.members/char16_t_char8_t_in.pass.cpp",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "libcxx-stdlib[cc23]::localization/locale.categories/category.ctype/locale.codecvt/locale.codecvt.members/char16_t_char8_t_max_length.pass.cpp",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "libcxx-stdlib[cc23]::localization/locale.categories/category.ctype/locale.codecvt/locale.codecvt.members/char16_t_char8_t_out.pass.cpp",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "libcxx-stdlib[cc23]::localization/locale.categories/category.ctype/locale.codecvt/locale.codecvt.members/char32_t_char8_t_in.pass.cpp",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "libcxx-stdlib[cc23]::localization/locale.categories/category.ctype/locale.codecvt/locale.codecvt.members/char32_t_char8_t_max_length.pass.cpp",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "libcxx-stdlib[cc23]::localization/locale.categories/category.ctype/locale.codecvt/locale.codecvt.members/char32_t_char8_t_out.pass.cpp",
         "detail": "runtime assert abort rc=-6"
       },
       {
@@ -1256,30 +1284,6 @@
       {
         "test_id": "libcxx-stdlib[host-header-audit]::input.output/iostream.format/input.streams/istream.formatted/istream.formatted.arithmetic/int.pass.cpp",
         "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "libcxx-stdlib[host-header-audit]::input.output/iostream.format/input.streams/istream.formatted/istream.formatted.arithmetic/short.pass.cpp",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "libcxx-stdlib[host-header-audit]::input.output/iostream.format/input.streams/istream.manip/ws.pass.cpp",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "libcxx-stdlib[host-header-audit]::input.output/iostream.format/input.streams/istream.unformatted/getline_pointer_size.pass.cpp",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "libcxx-stdlib[host-header-audit]::input.output/iostream.format/input.streams/istream.unformatted/getline_pointer_size_chart.pass.cpp",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "libcxx-stdlib[host-header-audit]::input.output/iostream.format/input.streams/istream.unformatted/sync.pass.cpp",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "libcxx-stdlib[host-header-audit]::input.output/iostreams.base/ios.base/ios.types/ios_failure/ctor_char_pointer_error_code.pass.cpp",
-        "detail": "runtime assert abort rc=-6"
       }
     ],
     "sema_reject": [
@@ -1316,7 +1320,7 @@
         "detail": "compile failed rc=1"
       },
       {
-        "test_id": "clang-cxx::class.derived/class.virtual/p12.cpp",
+        "test_id": "clang-cxx::class.derived/class.member.lookup/p7.cpp",
         "detail": "compile failed rc=1"
       },
       {
@@ -1332,6 +1336,10 @@
         "detail": "compile failed rc=1"
       },
       {
+        "test_id": "clang-cxx::dcl.dcl/dcl.spec/dcl.type/dcl.type.decltype/p1.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
         "test_id": "clang-cxx::dcl.decl/dcl.fct.def/dcl.fct.def.general/p8.cpp",
         "detail": "compile failed rc=1"
       },
@@ -1341,10 +1349,6 @@
       },
       {
         "test_id": "clang-cxx::dcl.decl/dcl.init/dcl.init.general/p16-cxx20.cpp",
-        "detail": "compile failed rc=1"
-      },
-      {
-        "test_id": "clang-cxx::drs/cwg118.cpp",
         "detail": "compile failed rc=1"
       },
       {
@@ -1482,13 +1486,37 @@
         "detail": "rejected by syntax/lexer error instead of semantic diagnostic"
       },
       {
-        "test_id": "clang-cxx::class.derived/class.member.lookup/p7.cpp",
-        "detail": "compile failed rc=1"
+        "test_id": "clang-cxx::class.derived/class.member.lookup/p8.cpp",
+        "detail": "rejected by syntax/lexer error instead of semantic diagnostic"
       }
     ],
     "timeout": [
       {
-        "test_id": "libcxx-stdlib[cc23]::utilities/format/format.functions/locale-specific_form.pass.cpp",
+        "test_id": "gcc-cpp23::coroutines/pr100611.C",
+        "detail": "timeout"
+      },
+      {
+        "test_id": "gcc-cpp23::coroutines/pr101976.C",
+        "detail": "timeout"
+      },
+      {
+        "test_id": "gcc-cpp23::coroutines/pr108620.C",
+        "detail": "timeout"
+      },
+      {
+        "test_id": "gcc-cpp23::coroutines/pr110635.C",
+        "detail": "timeout"
+      },
+      {
+        "test_id": "gcc-cpp23::coroutines/pr95736.C",
+        "detail": "timeout"
+      },
+      {
+        "test_id": "gcc-cpp23::coroutines/pr99576_1.C",
+        "detail": "timeout"
+      },
+      {
+        "test_id": "gcc-cpp23::coroutines/symmetric-transfer-00-basic.C",
         "detail": "timeout"
       },
       {
@@ -1501,10 +1529,6 @@
       },
       {
         "test_id": "libcxx-stdlib[host-header-audit]::re/re.alg/re.alg.search/exponential.pass.cpp",
-        "detail": "timeout"
-      },
-      {
-        "test_id": "libcxx-stdlib[host-header-audit]::thread/futures/futures.async/async_race.pass.cpp",
         "detail": "timeout"
       },
       {
@@ -1582,6 +1606,10 @@
         "detail": "diagnostic lines [88] missed expected [137, 139, 142, 144, 163]"
       },
       {
+        "test_id": "clang-cxx::dcl.dcl/basic.namespace/namespace.udecl/p18.cpp",
+        "detail": "diagnostic lines [49] missed expected [25, 30, 35, 43, 55, 56]"
+      },
+      {
         "test_id": "clang-cxx::dcl.dcl/dcl.spec/dcl.constexpr/p3.cpp",
         "detail": "diagnostic lines [111, 206] missed expected [46, 55, 90, 147, 215, 233, 247, 291, 292, 293]"
       },
@@ -1598,20 +1626,16 @@
         "detail": "diagnostic lines [11] missed expected [19, 20]"
       },
       {
-        "test_id": "clang-cxx::dcl.decl/dcl.fct.def/dcl.fct.def.default/p2.cpp",
-        "detail": "diagnostic lines [55, 101] missed expected [6, 9, 10, 11, 21, 22, 39, 48, 49, 134]"
-      },
-      {
         "test_id": "clang-cxx::dcl.decl/dcl.init/dcl.init.aggr/p1.cpp",
         "detail": "diagnostic lines [65] missed expected [23, 29, 36, 47, 54, 59, 67, 69, 82, 84, 86, 88, 90, 94, 95, 96, 112, 117, 137, 150, 153, 162]"
       },
       {
-        "test_id": "clang-cxx::dcl.decl/dcl.init/dcl.init.ref/p5-cxx03-extra-copy.cpp",
-        "detail": "diagnostic lines [71, 76] missed expected [33, 46]"
+        "test_id": "clang-cxx::dcl.decl/dcl.init/dcl.init.ref/p5-0x.cpp",
+        "detail": "diagnostic lines [151] missed expected [64, 65, 106, 108, 121, 126, 129, 162, 163, 199, 200, 201, 216, 217, 221, 222, 231, 232]"
       },
       {
-        "test_id": "clang-cxx::dcl.decl/dcl.meaning/dcl.array/p3.cpp",
-        "detail": "diagnostic lines [169] missed expected [10, 12, 20, 27, 34, 44, 60, 72, 85, 87, 100, 113, 125, 139, 140, 148, 149, 161, 162, 172, 173, 200, 205, 213]"
+        "test_id": "clang-cxx::dcl.decl/dcl.init/dcl.init.ref/p5-cxx03-extra-copy.cpp",
+        "detail": "diagnostic lines [71, 76] missed expected [33, 46]"
       }
     ]
   }

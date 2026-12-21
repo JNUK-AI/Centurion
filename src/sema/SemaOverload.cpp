@@ -1165,7 +1165,22 @@ int Sema::resolveBinaryComparison(BinaryExpr* binary)
                     if (c.isMemberMethod && recConst && !c.isConstMethod) {
                         c.viable = false;
                     }
-                    c.icsList.push_back(buildICS(effRExpr, effR, sig.paramTypes[0], true, false, c.isTemplateInstantiation));
+                    // [ISO/IEC 14882:2024 §12.2.2.3 / §12.2.4] Include implicit object parameter ICS in original (lhs, rhs) order.
+                    Type selfParam;
+                    selfParam.base = BaseTypeKind::Struct;
+                    selfParam.structName = effL.structName;
+                    selfParam.isReference = true;
+                    selfParam.isConst = c.isConstMethod;
+                    selfParam.isPointeeConst = c.isConstMethod;
+                    const ImplicitConversionSequence selfIcs = buildICS(effLExpr, effL, selfParam, true, false, c.isTemplateInstantiation);
+                    const ImplicitConversionSequence rhsIcs = buildICS(effRExpr, effR, sig.paramTypes[0], true, false, c.isTemplateInstantiation);
+                    if (isReversed) {
+                        c.icsList.push_back(rhsIcs);
+                        c.icsList.push_back(selfIcs);
+                    } else {
+                        c.icsList.push_back(selfIcs);
+                        c.icsList.push_back(rhsIcs);
+                    }
                     candidates.push_back(std::move(c));
                 }
             }
@@ -1175,6 +1190,137 @@ int Sema::resolveBinaryComparison(BinaryExpr* binary)
         std::vector<FunctionDecl*> freeDecls;
         scopeGraph_.collectUnqualifiedFunctions(opName, activeNamespaces_, blockUsings_, freeDecls);
         scopeGraph_.collectADLFunctions(opName, { effL, effR }, structs_, tu_ != nullptr ? tu_->typeSystem : nullptr, freeDecls);
+        std::unordered_set<const FunctionDecl*> seenFreeDecls;
+        for (FunctionDecl* fn : freeDecls) {
+            if (fn != nullptr) {
+                seenFreeDecls.insert(fn);
+            }
+        }
+        // [ISO/IEC 14882:2024 §12.2.2.3 / §6.5.4] Instantiate matching non-member function template operators via ADL.
+        static thread_local int s_cmpOpTmplDepth = 0;
+        if (s_cmpOpTmplDepth < 8) {
+            struct OpTmplDepthGuard {
+                int& depth;
+                explicit OpTmplDepthGuard(int& d)
+                    : depth(d)
+                {
+                    ++depth;
+                }
+                ~OpTmplDepthGuard()
+                {
+                    --depth;
+                }
+            } depthGuard(s_cmpOpTmplDepth);
+            std::unordered_set<std::string> assocNs;
+            std::unordered_set<std::string> assocClasses;
+            scopeGraph_.collectAssociatedNamespacesAndClasses(
+                { effL, effR }, structs_, tu_ != nullptr ? tu_->typeSystem : nullptr, assocNs, assocClasses);
+            std::vector<std::string> tmplKeys;
+            std::unordered_set<std::string> seenKeys;
+            auto addTmplKey = [&](const std::string& k) {
+                if (!k.empty() && seenKeys.insert(k).second) {
+                    tmplKeys.push_back(k);
+                }
+            };
+            addTmplKey(opName);
+            for (const std::string& ns : assocNs) {
+                addTmplKey(ns + "::" + opName);
+            }
+            for (const std::string& candKey : tmplKeys) {
+                bool hasMatchingTmpl = false;
+                for (const TemplateDecl* td : templates_) {
+                    if (td == nullptr || td->templatedFunction == nullptr) {
+                        continue;
+                    }
+                    if (td->name != opName && td->qualifiedName != candKey) {
+                        continue;
+                    }
+                    if (candKey.find("::") != std::string::npos && td->qualifiedName != candKey) {
+                        continue;
+                    }
+                    if (td->templatedFunction->params.size() == 2u) {
+                        hasMatchingTmpl = true;
+                        break;
+                    }
+                }
+                if (!hasMatchingTmpl) {
+                    continue;
+                }
+                std::string lookupKey = candKey;
+                std::vector<FunctionDecl*> tmplDecls;
+                bool tmplAmbig = false;
+                std::vector<Expr*> callArgs { const_cast<Expr*>(effLExpr), const_cast<Expr*>(effRExpr) };
+                const size_t savedDiags = diagnostics_.snapshot();
+                const bool resolvedTmpl = resolveFunctionTemplateCall(
+                    lookupKey, { }, callArgs, tmplDecls, tmplAmbig, binary->location, true);
+                diagnostics_.restore(savedDiags);
+                if (resolvedTmpl) {
+                    for (FunctionDecl* tfn : tmplDecls) {
+                        if (tfn != nullptr && tfn->params.size() == 2u && seenFreeDecls.insert(tfn).second) {
+                            freeDecls.push_back(tfn);
+                        }
+                    }
+                }
+            }
+            // Also check member function template operators on effective LHS struct.
+            if (effL.base == BaseTypeKind::Struct && !effL.isPointer()) {
+                const std::string memKey = effL.structName + "::" + opName;
+                bool hasMemTmpl = false;
+                for (const TemplateDecl* td : templates_) {
+                    if (td != nullptr && td->templatedFunction != nullptr
+                        && td->qualifiedName == memKey && td->templatedFunction->params.size() == 1u) {
+                        hasMemTmpl = true;
+                        break;
+                    }
+                }
+                if (hasMemTmpl) {
+                    std::string lookupKey = memKey;
+                    std::vector<FunctionDecl*> tmplDecls;
+                    bool tmplAmbig = false;
+                    std::vector<Expr*> callArgs { const_cast<Expr*>(effRExpr) };
+                    const size_t savedDiags = diagnostics_.snapshot();
+                    const bool resolvedTmpl = resolveFunctionTemplateCall(
+                        lookupKey, { }, callArgs, tmplDecls, tmplAmbig, binary->location, true);
+                    diagnostics_.restore(savedDiags);
+                    if (resolvedTmpl) {
+                        const bool recConst = effL.isConst || effL.isPointeeConst;
+                        for (FunctionDecl* tfn : tmplDecls) {
+                            if (tfn == nullptr || tfn->params.size() != 1u) {
+                                continue;
+                            }
+                            OverloadCandidate c;
+                            c.decl = tfn;
+                            c.isMemberMethod = tfn->isMemberMethod;
+                            c.isConstMethod = tfn->isConstMethod;
+                            c.isTemplateInstantiation = true;
+                            c.isRewritten = isRewritten;
+                            c.isReversed = isReversed;
+                            c.synthesizedCompareOp = synthOp;
+                            c.resolvedKey = memKey;
+                            if (c.isMemberMethod && recConst && !c.isConstMethod) {
+                                c.viable = false;
+                            }
+                            Type selfParam;
+                            selfParam.base = BaseTypeKind::Struct;
+                            selfParam.structName = effL.structName;
+                            selfParam.isReference = true;
+                            selfParam.isConst = c.isConstMethod;
+                            selfParam.isPointeeConst = c.isConstMethod;
+                            const ImplicitConversionSequence selfIcs = buildICS(effLExpr, effL, selfParam, true, false, true);
+                            const ImplicitConversionSequence rhsIcs = buildICS(effRExpr, effR, tfn->params[0].richType, true, false, true);
+                            if (isReversed) {
+                                c.icsList.push_back(rhsIcs);
+                                c.icsList.push_back(selfIcs);
+                            } else {
+                                c.icsList.push_back(selfIcs);
+                                c.icsList.push_back(rhsIcs);
+                            }
+                            candidates.push_back(std::move(c));
+                        }
+                    }
+                }
+            }
+        }
         for (FunctionDecl* fn : freeDecls) {
             if (fn == nullptr || fn->params.size() != 2) {
                 continue;
@@ -1187,8 +1333,15 @@ int Sema::resolveBinaryComparison(BinaryExpr* binary)
             c.isReversed = isReversed;
             c.synthesizedCompareOp = synthOp;
             c.resolvedKey = fn->qualifiedName.empty() ? opName : fn->qualifiedName;
-            c.icsList.push_back(buildICS(effLExpr, effL, fn->params[0].richType, true, false, c.isTemplateInstantiation));
-            c.icsList.push_back(buildICS(effRExpr, effR, fn->params[1].richType, true, false, c.isTemplateInstantiation));
+            const ImplicitConversionSequence effLIcs = buildICS(effLExpr, effL, fn->params[0].richType, true, false, c.isTemplateInstantiation);
+            const ImplicitConversionSequence effRIcs = buildICS(effRExpr, effR, fn->params[1].richType, true, false, c.isTemplateInstantiation);
+            if (isReversed) {
+                c.icsList.push_back(effRIcs);
+                c.icsList.push_back(effLIcs);
+            } else {
+                c.icsList.push_back(effLIcs);
+                c.icsList.push_back(effRIcs);
+            }
             candidates.push_back(std::move(c));
         }
     };
@@ -1285,27 +1438,36 @@ int Sema::resolveBinaryComparison(BinaryExpr* binary)
         Expr*& effL = winner->isReversed ? binary->rhs : binary->lhs;
         Expr*& effR = winner->isReversed ? binary->lhs : binary->rhs;
         if (winner->decl->isMemberMethod) {
-            if (!winner->icsList.empty() && !winner->decl->params.empty()
-                && !applyUserConvToOperand(effR, winner->icsList[0], winner->decl->params[0].richType)) {
-                return -1;
+            if (winner->icsList.size() >= 2 && !winner->decl->params.empty()) {
+                const size_t rhsIdx = winner->isReversed ? 0u : 1u;
+                if (!applyUserConvToOperand(effR, winner->icsList[rhsIdx], winner->decl->params[0].richType)) {
+                    return -1;
+                }
             }
         } else {
-            if (winner->icsList.size() >= 1 && winner->decl->params.size() >= 1
-                && !applyUserConvToOperand(effL, winner->icsList[0], winner->decl->params[0].richType)) {
-                return -1;
-            }
-            if (winner->icsList.size() >= 2 && winner->decl->params.size() >= 2
-                && !applyUserConvToOperand(effR, winner->icsList[1], winner->decl->params[1].richType)) {
-                return -1;
+            if (winner->icsList.size() >= 2 && winner->decl->params.size() >= 2) {
+                const size_t lIdx = winner->isReversed ? 1u : 0u;
+                const size_t rIdx = winner->isReversed ? 0u : 1u;
+                if (!applyUserConvToOperand(effL, winner->icsList[lIdx], winner->decl->params[0].richType)) {
+                    return -1;
+                }
+                if (!applyUserConvToOperand(effR, winner->icsList[rIdx], winner->decl->params[1].richType)) {
+                    return -1;
+                }
             }
         }
     }
 
+    auto isOperatorBase = [](const std::string& full, const std::string_view op) -> bool {
+        const size_t sep = full.rfind("::");
+        const std::string_view leaf = (sep == std::string::npos) ? std::string_view(full) : std::string_view(full).substr(sep + 2);
+        return leaf == op || (leaf.size() > op.size() && leaf.starts_with(op) && leaf[op.size()] == '<');
+    };
     binary->resolvedDecl = winner->decl;
     binary->isRewrittenReversed = winner->isReversed;
-    binary->isRewrittenNegated = (binary->op == BinaryOp::Ne && winner->decl != nullptr && winner->decl->name == "operator==");
+    binary->isRewrittenNegated = (binary->op == BinaryOp::Ne && winner->decl != nullptr && isOperatorBase(winner->decl->name, "operator=="));
     binary->usesSynthesizedCompare = (binary->op != BinaryOp::Spaceship
-        && winner->decl != nullptr && winner->decl->name == "operator<=>");
+        && winner->decl != nullptr && isOperatorBase(winner->decl->name, "operator<=>"));
     binary->synthesizedCompareOp = winner->synthesizedCompareOp;
     binary->synthesizedRelDecl = nullptr;
 

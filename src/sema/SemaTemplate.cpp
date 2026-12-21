@@ -3591,6 +3591,8 @@ std::string Sema::instantiateStructTemplate(
     instSd->templateSpecArgs = args;
     instSd->isFinal = tmplSd->isFinal;
     instSd->isPacked = tmplSd->isPacked;
+    instSd->isNoDiscard = tmplSd->isNoDiscard;
+    instSd->isDeprecated = tmplSd->isDeprecated;
     instSd->alignAsBytes = tmplSd->alignAsBytes;
     if (!tmplSd->alignAsTypes.empty()) {
         const std::vector<Type> expandedAligns = expandTypeList(
@@ -3864,19 +3866,24 @@ std::string Sema::instantiateStructTemplate(
             nInst->isTemplateInstantiation = true;
             nInst->bases = nb->bases;
             nInst->baseStructName = nb->baseStructName;
+            nInst->friendDecls = nb->friendDecls;
+            nInst->friendFunctions = nb->friendFunctions;
+            // [ISO/IEC 14882:2024 §13.9.2] Include enclosing and nested instantiated class scopes when resolving member types.
+            std::vector<std::string> nInstMemberNs = instMemberNs;
+            nInstMemberNs.push_back(nInstKey);
             for (const VarDeclStmt* sc : nb->staticConstants) {
                 if (sc->name.starts_with("__type_alias__:")) {
                     const std::string aliasShort = sc->name.substr(15);
                     const Type subT = substituteType(sc->richType, typeBindings, &packBindings);
                     if (!subT.structName.starts_with("__dependent_failure::")) {
-                        aliases_[nInstKey + "::" + aliasShort] = resolveType(subT, chosen->scopeNamespaces);
+                        aliases_[nInstKey + "::" + aliasShort] = resolveType(subT, nInstMemberNs);
                     }
                     continue;
                 }
                 auto scOwned = std::make_unique<VarDeclStmt>(*sc);
                 scOwned->richType = resolveType(
                     substituteType(sc->richType, typeBindings, &packBindings),
-                    chosen->scopeNamespaces);
+                    nInstMemberNs);
                 scOwned->type = scOwned->richType.toTypeKind();
                 scOwned->initializer = cloneExpr(sc->initializer, typeBindings, valBindings, tu_, &packBindings);
                 VarDeclStmt* scRaw = scOwned.get();
@@ -3885,7 +3892,7 @@ std::string Sema::instantiateStructTemplate(
             }
             for (const StructField& f : nb->fields) {
                 StructField cf = f;
-                cf.type = resolveType(substituteType(f.type, typeBindings, &packBindings), chosen->scopeNamespaces);
+                cf.type = resolveType(substituteType(f.type, typeBindings, &packBindings), nInstMemberNs);
                 cf.ownerStruct = nInstKey;
                 cf.defaultInit = cloneExpr(f.defaultInit, typeBindings, valBindings, tu_, &packBindings);
                 nInst->fields.push_back(std::move(cf));
@@ -3901,7 +3908,7 @@ std::string Sema::instantiateStructTemplate(
                 cnm->qualifiedName = nInstKey + "::" + (nm->isConstructor ? std::string("__ctor") : nm->name);
                 cnm->returnRichType = resolveType(
                     substituteType(nm->returnRichType, typeBindings, &packBindings),
-                    chosen->scopeNamespaces);
+                    nInstMemberNs);
                 cnm->returnType = cnm->returnRichType.toTypeKind();
                 cnm->linkage = LinkageKind::CPlusPlus;
                 cnm->isInline = true;
@@ -3916,7 +3923,7 @@ std::string Sema::instantiateStructTemplate(
                 cnm->isNoexcept = nm->isNoexcept;
                 cnm->access = nm->access;
                 cnm->ownerStruct = nInstKey;
-                cnm->scopeNamespaces = chosen->scopeNamespaces;
+                cnm->scopeNamespaces = nInstMemberNs;
                 cnm->isDeclarationOnly = nm->isDeclarationOnly;
                 cnm->isDeleted = nm->isDeleted;
                 cnm->isDefaulted = nm->isDefaulted;
@@ -3928,7 +3935,7 @@ std::string Sema::instantiateStructTemplate(
                     nMethodPacks,
                     cnm->params,
                     npTypes,
-                    [&](const Type& t) { return resolveType(t, instMemberNs); },
+                    [&](const Type& t) { return resolveType(t, nInstMemberNs); },
                     &valBindings);
                 for (ParamDecl& cp : cnm->params) {
                     if (cp.defaultValue != nullptr) {

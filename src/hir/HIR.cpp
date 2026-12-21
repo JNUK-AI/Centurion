@@ -4797,6 +4797,56 @@ namespace {
                         auto vs = std::make_unique<HIRExprStmt>();
                         vs->expr = std::move(stV);
                         seq->stmts.push_back(std::move(vs));
+                    } else if (sd != nullptr && !ne->args.empty()) {
+                        auto makePtrRef = [&]() {
+                            auto p = std::make_unique<HIRLocalRef>();
+                            p->type = TypeKind::Int64;
+                            p->richType = ne->richType;
+                            p->localIndex = ptrSlot;
+                            return p;
+                        };
+                        if (ne->args.size() == 1u && ne->args[0] != nullptr
+                            && ne->args[0]->richType.base == BaseTypeKind::Struct
+                            && !ne->args[0]->richType.isPointer()
+                            && ne->args[0]->richType.structName == sd->qualifiedName) {
+                            // [ISO/IEC 14882:2024 §11.4.5.3] Trivial implicit copy/move construction in new-expression.
+                            emitCopyBytes(makePtrRef(), lowerStructAddr(ne->args[0]), elemSz, seq->stmts);
+                        } else {
+                            // [ISO/IEC 14882:2024 §9.4.1 / §7.6.2.8] C++20 parenthesized aggregate initialization in new-expression.
+                            emitZeroBytes(makePtrRef(), elemSz, seq->stmts);
+                            const size_t initCount = std::min(ne->args.size(), sd->fields.size());
+                            for (size_t fi = 0; fi < initCount; ++fi) {
+                                if (ne->args[fi] == nullptr) {
+                                    continue;
+                                }
+                                std::unique_ptr<HIRExpr> dst = makePtrRef();
+                                if (sd->fields[fi].offsetBytes > 0) {
+                                    auto add = std::make_unique<HIRBinaryExpr>();
+                                    add->type = TypeKind::Int64;
+                                    add->richType = u64T;
+                                    add->op = BinaryOp::Add;
+                                    add->lhs = std::move(dst);
+                                    add->rhs = makeU64(sd->fields[fi].offsetBytes);
+                                    dst = std::move(add);
+                                }
+                                if (sd->fields[fi].type.base == BaseTypeKind::Struct
+                                    && !sd->fields[fi].type.isPointer() && !sd->fields[fi].type.isReference
+                                    && ne->args[fi]->richType.base == BaseTypeKind::Struct
+                                    && !ne->args[fi]->richType.isPointer()) {
+                                    emitCopyBytes(std::move(dst), lowerStructAddr(ne->args[fi]), sizeOfType(sd->fields[fi].type), seq->stmts);
+                                } else {
+                                    auto st = std::make_unique<HIRStoreMemExpr>();
+                                    st->type = sd->fields[fi].type.toTypeKind();
+                                    st->richType = sd->fields[fi].type;
+                                    st->address = std::move(dst);
+                                    st->value = wrapImplicitCast(lowerExpr(ne->args[fi]), sd->fields[fi].type);
+                                    st->sizeBytes = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, sd->fields[fi].type.scalarSizeBytes())));
+                                    auto es = std::make_unique<HIRExprStmt>();
+                                    es->expr = std::move(st);
+                                    seq->stmts.push_back(std::move(es));
+                                }
+                            }
+                        }
                     }
                 } else if (ne->args.size() == 1u) {
                     auto selfRef = std::make_unique<HIRLocalRef>();
@@ -6082,7 +6132,9 @@ namespace {
                                 }
                             }
                         }
-                        if (targetMethod != nullptr && targetMethod->vtableSlot >= 0) {
+                        // [ISO/IEC 14882:2024 §11.7.3/15] Qualified member call suppresses virtual dispatch.
+                        if (targetMethod != nullptr && targetMethod->vtableSlot >= 0
+                            && mem->memberName.find("::") == std::string::npos) {
                             auto basePtr = [&]() -> std::unique_ptr<HIRExpr> {
                                 if (mem->resolvedDecl != nullptr) {
                                     auto ac = std::make_unique<HIRCallExpr>();

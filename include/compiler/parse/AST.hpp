@@ -980,6 +980,7 @@ struct FunctionDecl : ASTNode {
     bool isDeclarationOnly { false }; ///< True for prototype without body.
     bool isDeleted { false }; ///< True if function is marked deleted.
     bool isDefaulted { false }; ///< True if function is marked defaulted.
+    bool isOutOfLineDefaulted { false }; ///< True when explicitly defaulted outside the class definition.
     bool isInline { false }; ///< True if declared inline.
     bool isWeak { false }; ///< True if declared with __attribute__((weak)).
     bool isNoReturn { false }; ///< True if declared with noreturn attribute.

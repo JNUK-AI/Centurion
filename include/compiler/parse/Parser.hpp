@@ -685,6 +685,7 @@ private:
     std::vector<std::string> knownConceptNames_; ///< Declared concept names for shorthand constraints.
     std::vector<TemplateDecl*> pendingTemplates_; ///< Member templates queued inside struct definitions.
     std::vector<StructDecl*> pendingStructs_; ///< Nested structs queued inside struct definitions.
+    std::vector<EnumDecl*> pendingEnums_; ///< Nested enums queued inside struct definitions.
     std::vector<FunctionDecl*> pendingFunctions_; ///< Block-local extern function prototypes queued for TU.
     bool insideTemplateHeader_ { false }; ///< True while parsing template parameter or pattern.
     bool parsingTemplateArgExpr_ { false }; ///< True while parsing unparenthesized non-type template argument expressions.

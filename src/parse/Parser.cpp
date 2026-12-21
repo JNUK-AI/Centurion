@@ -26,6 +26,7 @@ TranslationUnit* Parser::parseTranslationUnit()
 {
     pendingTemplates_.clear();
     pendingStructs_.clear();
+    pendingEnums_.clear();
     pendingFunctions_.clear();
     parsingExport_ = false;
     insideAnonNamespace_ = false;
@@ -52,6 +53,10 @@ TranslationUnit* Parser::parseTranslationUnit()
             tu->structs.push_back(nestedSd);
         }
         pendingStructs_.clear();
+        for (EnumDecl* nestedEd : pendingEnums_) {
+            tu->enums.push_back(nestedEd);
+        }
+        pendingEnums_.clear();
         for (FunctionDecl* extFn : pendingFunctions_) {
             tu->functions.push_back(extFn);
         }
@@ -456,7 +461,7 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
                     || peekToken(1).kind == TokenKind::Colon || peekToken(1).kind == TokenKind::KwFinal
                     || peekToken(1).kind == TokenKind::KwAlignas))) {
             cursor_ = saved;
-            StructDecl* sd = parseStructDecl(isClass, isUnion);
+            StructDecl* sd = parseStructDecl(isClass, isUnion, false);
             if (sd == nullptr) {
                 return false;
             }
@@ -468,6 +473,98 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
             }
             sd->isExported = parsingExport_;
             tu->structs.push_back(sd);
+            if (!sd->isForwardDecl) {
+                if (match(TokenKind::Semicolon)) {
+                    return true;
+                }
+                // [ISO/IEC 14882:2024 §9.1] Support trailing declarators after struct/class/union definitions.
+                if (check(TokenKind::Identifier) || check(TokenKind::Star)
+                    || check(TokenKind::Amp) || check(TokenKind::AmpAmp)) {
+                    while (true) {
+                        Type baseT;
+                        baseT.base = BaseTypeKind::Struct;
+                        baseT.structName = sd->qualifiedName;
+                        baseT.canonicalType = context_.types().getRecordType(sd->qualifiedName);
+                        std::string declName;
+                        std::vector<DeclaratorChunk> chunks;
+                        if (!parseDeclarator(declName, chunks, true, false, false)) {
+                            return false;
+                        }
+                        applyDeclaratorChunks(baseT, chunks);
+                        auto* gv = context_.create<GlobalVarDecl>();
+                        gv->location = current().location;
+                        gv->name = std::move(declName);
+                        gv->qualifiedName = qualifyName(gv->name);
+                        gv->type = baseT;
+                        gv->isExported = parsingExport_;
+                        if (match(TokenKind::Equal)) {
+                            if (match(TokenKind::LBrace)) {
+                                gv->hasBraceInit = true;
+                                while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+                                    Expr* elem = parseExpression();
+                                    if (elem == nullptr) {
+                                        return false;
+                                    }
+                                    gv->initValues.push_back(elem);
+                                    gv->initDesignators.emplace_back();
+                                    if (!match(TokenKind::Comma)) {
+                                        break;
+                                    }
+                                }
+                                if (!expect(TokenKind::RBrace, "}")) {
+                                    return false;
+                                }
+                            } else {
+                                gv->initializer = parseExpression();
+                                if (gv->initializer == nullptr) {
+                                    return false;
+                                }
+                            }
+                        } else if (match(TokenKind::LParen)) {
+                            if (!check(TokenKind::RParen)) {
+                                while (true) {
+                                    Expr* arg = parseExpression();
+                                    if (arg == nullptr) {
+                                        return false;
+                                    }
+                                    gv->initValues.push_back(arg);
+                                    gv->initDesignators.emplace_back();
+                                    if (!match(TokenKind::Comma)) {
+                                        break;
+                                    }
+                                }
+                            }
+                            if (!expect(TokenKind::RParen, ")")) {
+                                return false;
+                            }
+                        } else if (match(TokenKind::LBrace)) {
+                            gv->hasBraceInit = true;
+                            while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+                                Expr* elem = parseExpression();
+                                if (elem == nullptr) {
+                                    return false;
+                                }
+                                gv->initValues.push_back(elem);
+                                gv->initDesignators.emplace_back();
+                                if (!match(TokenKind::Comma)) {
+                                    break;
+                                }
+                            }
+                            if (!expect(TokenKind::RBrace, "}")) {
+                                return false;
+                            }
+                        }
+                        tu->globals.push_back(gv);
+                        if (!match(TokenKind::Comma)) {
+                            break;
+                        }
+                    }
+                    return expect(TokenKind::Semicolon, ";");
+                }
+                if (!expect(TokenKind::Semicolon, ";")) {
+                    return false;
+                }
+            }
             return true;
         }
         cursor_ = saved;
@@ -656,7 +753,8 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
                     }
                 }
             }
-            if (!parseFunctionBodyOrEnding(fn, false, false)) {
+            // [ISO/IEC 14882:2024 §9.5.2] Out-of-line constructors and destructors may be defaulted.
+            if (!parseFunctionBodyOrEnding(fn, true, false)) {
                 return false;
             }
             if (owner != nullptr) {
@@ -666,13 +764,25 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
                         && existing->params.size() == fn->params.size()) {
                         existing->body = fn->body;
                         existing->memberInits = std::move(fn->memberInits);
+                        for (size_t pi = 0; pi < existing->params.size() && pi < fn->params.size(); ++pi) {
+                            if (fn->params[pi].defaultValue == nullptr && existing->params[pi].defaultValue != nullptr) {
+                                fn->params[pi].defaultValue = existing->params[pi].defaultValue;
+                            }
+                        }
                         existing->params = std::move(fn->params);
                         existing->isDeclarationOnly = false;
+                        existing->isDefaulted = existing->isDefaulted || fn->isDefaulted;
+                        if (fn->isDefaulted) {
+                            existing->isOutOfLineDefaulted = true;
+                        }
                         existing->isNoexcept = existing->isNoexcept || fn->isNoexcept;
                         existing->isInline = existing->isInline || fn->isInline;
                         existing->location = fn->location;
                         return true;
                     }
+                }
+                if (fn->isDefaulted) {
+                    fn->isOutOfLineDefaulted = true;
                 }
                 owner->methods.push_back(fn);
                 return true;

@@ -250,4 +250,51 @@ package CenturionCpp23SemaRequirements {
          */
         subject sema : SemaModule;
     }
+
+    requirement def <'REQ-CPP23-6-03'> EnclosingClassLookupAdlAndFriendVisibility {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "6.5";
+            normType = "shall";
+        }
+        doc /*
+         * SemaLookup shall resolve enclosing-class nested enums, static constants,
+         * and type aliases. It shall find ADL candidates across associated
+         * namespaces, include non-member operator templates, and enforce friend
+         * visibility.
+         */
+        subject sema : SemaModule;
+    }
+
+    requirement def <'REQ-CPP23-11-03'> ClassImplicitSpecialMembersAndAggregateNew {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "11.4 / 9.4";
+            normType = "shall";
+        }
+        doc /*
+         * SemaClass shall support implicit copy and move construction, C++20
+         * parenthesized aggregate initialization in new-expressions, enclosing-scope
+         * static constant analysis, and class access checks.
+         */
+        subject sema : SemaModule;
+    }
+
+    requirement def <'REQ-CPP23-12-03'> OverloadStrictWeakOrderArrowChainingAndTemplateOps {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "12.2 / 12.4";
+            normType = "shall";
+        }
+        doc /*
+         * SemaOverload shall keep strict weak ordering for standard conversion
+         * sequences. It shall resolve non-member function template binary and
+         * comparison operators with rewriting, and bound iterative operator->
+         * chaining.
+         */
+        subject sema : SemaModule;
+    }
 }

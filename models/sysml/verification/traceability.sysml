@@ -1685,4 +1685,58 @@ package CenturionTraceability {
             verify requirement req : Cpp23DeclaratorsAttributesAndGranularDiagnostics;
         }
     }
+
+    verification def TraceCpp23603 {
+        doc /* Traces REQ-CPP23-6-03 to enclosing-class lookup, ADL operator templates, and friend visibility. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-6-03";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 13";
+            component = "include/compiler/sema/ScopeGraph.hpp, src/sema/SemaLookup.cpp, src/sema/Sema.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+        }
+        objective {
+            verify requirement req : EnclosingClassLookupAdlAndFriendVisibility;
+        }
+    }
+
+    verification def TraceCpp231103 {
+        doc /* Traces REQ-CPP23-11-03 to implicit special members, aggregate new-expressions, and static constant scope. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-11-03";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 13";
+            component = "src/sema/SemaClass.cpp, src/sema/Sema.cpp, src/hir/HIR.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_class_model.cpp";
+        }
+        objective {
+            verify requirement req : ClassImplicitSpecialMembersAndAggregateNew;
+        }
+    }
+
+    verification def TraceCpp231203 {
+        doc /* Traces REQ-CPP23-12-03 to strict weak ordering, template operator rewriting, and bounded operator-> chaining. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-12-03";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 13";
+            component = "include/compiler/sema/Overload.hpp, src/sema/SemaOverload.cpp, src/sema/Sema.cpp";
+            smtProof = "verification/smt/overload_ranking_proof.py";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+        }
+        objective {
+            verify requirement req : OverloadStrictWeakOrderArrowChainingAndTemplateOps;
+        }
+    }
 }

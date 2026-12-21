@@ -977,5 +977,103 @@ int main() {
         COMPILER_EXPECT_EQ(runElf(ctRes.elfBytes, "constrained_dtor"), 11);
     }
 
+    // 8. [REQ-CPP23-11-03] Placement new C++20 parenthesized aggregate init and implicit copy ctor.
+    {
+        const auto newAggRes = compileHosted(R"(
+#include <new>
+struct Pair {
+    int a;
+    int b;
+};
+int main() {
+    alignas(Pair) char buf1[sizeof(Pair)];
+    alignas(Pair) char buf2[sizeof(Pair)];
+    Pair* p1 = new (buf1) Pair(10, 32);
+    Pair* p2 = new (buf2) Pair(*p1);
+    return p2->a + p2->b;
+}
+)");
+        COMPILER_EXPECT_TRUE(newAggRes.success);
+        COMPILER_EXPECT_EQ(runElf(newAggRes.elfBytes, "p13_new_agg_copy"), 42);
+    }
+
+    // 9. [REQ-CPP23-6-03, REQ-CPP23-11-03] Phase 13 Batch 2 class & access rules.
+    {
+        // 9a. Nested class inherits enclosing class friendship access (§11.8.8).
+        const auto nestedFriendRes = compileHosted(R"(
+class Outer {
+public:
+    class Iter {
+        int val_;
+        friend class Outer;
+        int secret() const { return val_; }
+    public:
+        explicit Iter(int v) : val_(v) {}
+    };
+    class ConstIter {
+        int v_;
+    public:
+        explicit ConstIter(const Iter& it) : v_(it.secret()) {}
+        int get() const { return v_; }
+    };
+};
+int main() {
+    Outer::Iter it(19);
+    Outer::ConstIter cit(it);
+    return cit.get();
+}
+)");
+        COMPILER_EXPECT_TRUE(nestedFriendRes.success);
+        COMPILER_EXPECT_EQ(runElf(nestedFriendRes.elfBytes, "p13_nested_friend"), 19);
+
+        // 9b. Out-of-line defaulted destructor (§9.5.2).
+        const auto oolDtorRes = compileHosted(R"(
+struct NonTrivial {
+    int x;
+    ~NonTrivial();
+};
+NonTrivial::~NonTrivial() = default;
+int main() {
+    NonTrivial n { 7 };
+    return n.x;
+}
+)");
+        COMPILER_EXPECT_TRUE(oolDtorRes.success);
+        COMPILER_EXPECT_EQ(runElf(oolDtorRes.elfBytes, "p13_ool_default_dtor"), 7);
+
+        // 9c. Qualified member call p->Base::f() (§11.7.3).
+        const auto qualCallRes = compileHosted(R"(
+struct Base {
+    virtual int f() { return 11; }
+};
+struct Derived : Base {
+    int f() override { return 99; }
+};
+int callBase(Base* p) {
+    return p->Base::f();
+}
+int main() {
+    Derived d;
+    return callBase(&d);
+}
+)");
+        COMPILER_EXPECT_TRUE(qualCallRes.success);
+        COMPILER_EXPECT_EQ(runElf(qualCallRes.elfBytes, "p13_qual_member_call"), 11);
+
+        // 9d. Ambiguous diamond virtual final overrider rejection (§11.7.3/2).
+        COMPILER_EXPECT_FALSE(compileHosted(R"(
+struct V { virtual void f() {} };
+struct L : virtual V { void f() override {} };
+struct R : virtual V { void f() override {} };
+struct D : L, R {};
+int main() { D d; (void)d; return 0; }
+)")
+                .success);
+
+        // 9e. Unnamed bit-field cv-qualifier rejection & excess aggregate init (§11.4.10).
+        COMPILER_EXPECT_FALSE(compileHosted("struct B { const int : 0; };\nint main() { B b; (void)b; return 0; }\n").success);
+        COMPILER_EXPECT_FALSE(compileHosted("struct A { private: int : 0; };\nA a = { 1 };\nint main() { return 0; }\n").success);
+    }
+
     return 0;
 }

@@ -731,11 +731,15 @@ bool Sema::analyze(TranslationUnit* tu)
     // 2. Pre-register enums and enumerator constants before alias resolution.
     std::unordered_set<std::string> seenEnumDefs;
     for (EnumDecl* ed : tu->enums) {
-        if (!ed->name.empty() && !seenEnumDefs.insert(ed->qualifiedName).second) {
+        if (!ed->name.empty() && !ed->enumerators.empty() && !seenEnumDefs.insert(ed->qualifiedName).second) {
             diagnostics_.emitError(DiagnosticId::DuplicateDeclaration, ed->location, ed->qualifiedName);
             return false;
         }
-        enums_[ed->qualifiedName] = ed;
+        const auto prevEit = enums_.find(ed->qualifiedName);
+        if (prevEit == enums_.end() || prevEit->second == nullptr
+            || (prevEit->second->enumerators.empty() && !ed->enumerators.empty())) {
+            enums_[ed->qualifiedName] = ed;
+        }
         if (ed->name != ed->qualifiedName && !enums_.contains(ed->name)) {
             enums_[ed->name] = ed;
         }
@@ -1400,6 +1404,39 @@ bool Sema::analyze(TranslationUnit* tu)
                 const auto sit = structs_.find(gv->type.structName);
                 if (sit != structs_.end() && sit->second != nullptr) {
                     const StructDecl* sd = sit->second;
+                    // [ISO/IEC 14882:2024 §11.4.10 / §9.4.2] Reject excess positional aggregate initializers.
+                    bool isTmplBlueprint = (sd->fields.empty()
+                        && (sd->isForwardDecl || sd->qualifiedName.find('<') != std::string::npos));
+                    if (!isTmplBlueprint) {
+                        for (const TemplateDecl* td : templates_) {
+                            if (td != nullptr && td->templatedStruct != nullptr
+                                && (td->templatedStruct == sd || td->qualifiedName == sd->qualifiedName
+                                    || (sd->fields.empty() && td->name == sd->name))) {
+                                isTmplBlueprint = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!isTmplBlueprint && !sd->isUnion && sd->bases.empty()) {
+                        size_t initableFields = 0;
+                        for (const StructField& f : sd->fields) {
+                            if (!(f.isBitfield && f.name.empty())) {
+                                ++initableFields;
+                            }
+                        }
+                        bool hasAnyDesig = false;
+                        for (const std::string& d : gv->initDesignators) {
+                            if (!d.empty()) {
+                                hasAnyDesig = true;
+                                break;
+                            }
+                        }
+                        if (!hasAnyDesig && gv->initValues.size() > initableFields) {
+                            diagnostics_.emitError(DiagnosticId::TypeMismatch, gv->location, "excess aggregate initializer");
+                            activeNamespaces_ = savedNs;
+                            return false;
+                        }
+                    }
                     for (size_t i = 0; i < gv->initValues.size(); ++i) {
                         const StructField* fPtr = nullptr;
                         if (i < gv->initDesignators.size() && !gv->initDesignators[i].empty()) {
@@ -3028,6 +3065,27 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
             } else if (sit->second->isAbstract) {
                 diagnostics_.emitError(DiagnosticId::AbstractClassInstantiation, varDecl->location, varDecl->richType.structName);
                 return false;
+            } else {
+                // [ISO/IEC 14882:2024 §9.12.5] Warn when instantiating a [[deprecated]] class or derived wrapper.
+                std::string depName;
+                if (sit->second->isDeprecated) {
+                    depName = sit->second->qualifiedName;
+                } else {
+                    for (const BaseClassSpec& bs : sit->second->bases) {
+                        if (const auto bit = structs_.find(bs.baseName);
+                            bit != structs_.end() && bit->second != nullptr && bit->second->isDeprecated) {
+                            depName = bit->second->qualifiedName;
+                            break;
+                        }
+                    }
+                }
+                if (!depName.empty()) {
+                    diagnostics_.emit(
+                        DiagnosticId::PreprocessorWarning,
+                        DiagnosticSeverity::Warning,
+                        varDecl->location,
+                        "deprecated: " + depName);
+                }
             }
         }
         if (varDecl->initializer != nullptr) {
@@ -3645,7 +3703,11 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                 const std::string ctorKey = expectedReturn.structName + "::__ctor";
                 if (overloads_.contains(ctorKey)) {
                     Type retArgT = ret->value->richType;
-                    if (!ret->value->isLValue) {
+                    // [ISO/IEC 14882:2024 §11.9.5.3] P2266R1 implicit move treats returned local id-expression as xvalue.
+                    const bool isLocalIdReturn = (dynamic_cast<const DeclRefExpr*>(ret->value) != nullptr
+                        && !ret->value->richType.isReference
+                        && !ret->value->richType.isConst);
+                    if (!ret->value->isLValue || isLocalIdReturn) {
                         retArgT.isRvalueRef = true;
                     }
                     bool ambiguous = false;
@@ -4825,6 +4887,52 @@ bool Sema::analyzeExpr(Expr* expr)
                     }
                 }
             }
+            // [ISO/IEC 14882:2024 §6.5.3] Dereference type aliases targeting a class or enum scope.
+            if (!isCanonicalType(scopeStr)) {
+                if (const auto ait = aliases_.find(scopeStr); ait != aliases_.end()
+                    && (ait->second.base == BaseTypeKind::Struct || ait->second.base == BaseTypeKind::Enum)
+                    && !ait->second.structName.empty()) {
+                    scopeStr = ait->second.structName;
+                }
+            }
+            // [ISO/IEC 14882:2024 §6.5.2] Search enclosing classes and base classes for nested enum, class, or alias scopes.
+            if (!isCanonicalType(scopeStr) && !activeStruct_.empty()) {
+                auto tryClassScope = [&](const std::string& cand) -> bool {
+                    if (isCanonicalType(cand)) {
+                        scopeStr = cand;
+                        return true;
+                    }
+                    if (const auto ait = aliases_.find(cand); ait != aliases_.end()
+                        && (ait->second.base == BaseTypeKind::Struct || ait->second.base == BaseTypeKind::Enum)
+                        && !ait->second.structName.empty()) {
+                        scopeStr = ait->second.structName;
+                        return true;
+                    }
+                    return false;
+                };
+                std::string prefix = activeStruct_;
+                while (!prefix.empty()) {
+                    if (tryClassScope(prefix + "::" + scopeStr)) {
+                        break;
+                    }
+                    const size_t sep = prefix.rfind("::");
+                    if (sep == std::string::npos) {
+                        break;
+                    }
+                    prefix.resize(sep);
+                }
+                if (!isCanonicalType(scopeStr)) {
+                    if (const auto sit = structs_.find(activeStruct_); sit != structs_.end() && sit->second != nullptr) {
+                        std::vector<std::string> baseNames;
+                        collectBaseClassNames(sit->second, structs_, baseNames);
+                        for (const std::string& bName : baseNames) {
+                            if (tryClassScope(bName + "::" + scopeStr)) {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
         }
         const std::string full = scopeStr.empty() ? qref->name : (scopeStr + "::" + qref->name);
         qref->resolvedQualifiedName = full;
@@ -5140,7 +5248,14 @@ bool Sema::analyzeExpr(Expr* expr)
             unary->richType = opVal;
             unary->inferredType = opVal.toTypeKind();
         } else {
-            unary->richType = (opVal.scalarSizeBytes() < 4) ? Type::fromTypeKind(TypeKind::Int32) : opVal;
+            if (const auto* bfMem = dynamic_cast<const MemberExpr*>(unary->operand);
+                bfMem != nullptr && bfMem->isBitfield && bfMem->bitWidth < 32u
+                && opVal.isIntegral() && opVal.base != BaseTypeKind::Enum) {
+                // [ISO/IEC 14882:2024 §7.3.7/5] Promote narrow integral bit-fields to int.
+                unary->richType = Type::fromTypeKind(TypeKind::Int32);
+            } else {
+                unary->richType = (opVal.scalarSizeBytes() < 4) ? Type::fromTypeKind(TypeKind::Int32) : opVal;
+            }
             unary->inferredType = unary->richType.toTypeKind();
         }
         return true;
@@ -5425,27 +5540,69 @@ bool Sema::analyzeExpr(Expr* expr)
         }
         Type baseT = mem->base->richType;
         if (mem->isArrow) {
-            if (!baseT.isPointer() && baseT.base == BaseTypeKind::Struct) {
+            // [ISO/IEC 14882:2024 §12.4.5] Iteratively drill through class-returning operator->() with bounded hops.
+            int arrowHops = 0;
+            constexpr int kMaxArrowHops = 64;
+            while (!baseT.isPointer() && baseT.base == BaseTypeKind::Struct && arrowHops < kMaxArrowHops) {
                 bool ambiguous = false;
                 const bool isConstRec = baseT.isConst || baseT.isPointeeConst;
+                FunctionDecl* arrowDecl = nullptr;
+                Type arrowRet { };
                 const FunctionSignature* arrowSig = resolveOverload(baseT.structName + "::operator->", { }, isConstRec, mem->location, ambiguous);
                 if (ambiguous) {
                     return false;
                 }
-                if (arrowSig != nullptr && arrowSig->returnType.isPointer()) {
-                    mem->resolvedDecl = arrowSig->decl;
-                    baseT = arrowSig->returnType;
+                if (arrowSig != nullptr && arrowSig->decl != nullptr) {
+                    arrowDecl = arrowSig->decl;
+                    arrowRet = arrowSig->returnType;
                 } else if (arrowSig == nullptr) {
                     std::vector<FunctionDecl*> tmplDecls;
                     bool tmplAmbig = false;
                     std::string tmplKey = baseT.structName + "::operator->";
-                    if (resolveFunctionTemplateCall(tmplKey, { }, { }, tmplDecls, tmplAmbig, mem->location, false)
-                        && !tmplDecls.empty() && tmplDecls[0] != nullptr
-                        && tmplDecls[0]->returnRichType.isPointer()) {
-                        mem->resolvedDecl = tmplDecls[0];
-                        baseT = tmplDecls[0]->returnRichType;
+                    const size_t savedDiags = diagnostics_.snapshot();
+                    const bool okTmpl = resolveFunctionTemplateCall(tmplKey, { }, { }, tmplDecls, tmplAmbig, mem->location, true);
+                    diagnostics_.restore(savedDiags);
+                    if (okTmpl && !tmplDecls.empty() && tmplDecls[0] != nullptr) {
+                        arrowDecl = tmplDecls[0];
+                        arrowRet = arrowDecl->returnRichType;
                     }
                 }
+                if (arrowDecl == nullptr) {
+                    break;
+                }
+                Type effRet = arrowRet;
+                effRet.isReference = false;
+                effRet.isRvalueRef = false;
+                if (effRet.isPointer()) {
+                    mem->resolvedDecl = arrowDecl;
+                    baseT = effRet;
+                    break;
+                }
+                if (effRet.base == BaseTypeKind::Struct) {
+                    auto interMem = std::make_unique<MemberExpr>();
+                    interMem->location = mem->location;
+                    interMem->base = mem->base;
+                    interMem->memberName = "operator->";
+                    interMem->isArrow = false;
+                    MemberExpr* interMemRaw = interMem.get();
+                    tu_->synthesizedNodes.push_back(std::move(interMem));
+
+                    auto interCall = std::make_unique<CallExpr>();
+                    interCall->location = mem->location;
+                    interCall->callee = "operator->";
+                    interCall->calleeExpr = interMemRaw;
+                    interCall->resolvedDecl = arrowDecl;
+                    interCall->resolvedCallee = arrowDecl->qualifiedName;
+                    interCall->richType = arrowRet;
+                    interCall->inferredType = arrowRet.toTypeKind();
+                    interCall->isLValue = arrowRet.isReference && !arrowRet.isRvalueRef;
+                    mem->base = interCall.get();
+                    tu_->synthesizedNodes.push_back(std::move(interCall));
+                    baseT = effRet;
+                    ++arrowHops;
+                    continue;
+                }
+                break;
             }
             if (!baseT.isPointer()) {
                 diagnostics_.emitError(DiagnosticId::TypeMismatch, mem->location, "arrow on non-pointer");
@@ -5711,7 +5868,15 @@ bool Sema::analyzeExpr(Expr* expr)
             tern->richType.isReference = false;
             tern->richType.isRvalueRef = false;
         } else {
-            tern->richType = promoteScalarTypes(tern->thenExpr->richType, tern->elseExpr->richType);
+            auto bfProm = [](const Expr* e) -> Type {
+                if (const auto* bfMem = dynamic_cast<const MemberExpr*>(e);
+                    bfMem != nullptr && bfMem->isBitfield && bfMem->bitWidth < 32u
+                    && bfMem->richType.isIntegral() && bfMem->richType.base != BaseTypeKind::Enum) {
+                    return Type::fromTypeKind(TypeKind::Int32);
+                }
+                return e->richType;
+            };
+            tern->richType = promoteScalarTypes(bfProm(tern->thenExpr), bfProm(tern->elseExpr));
         }
         tern->inferredType = tern->richType.toTypeKind();
         return true;
@@ -5786,8 +5951,80 @@ bool Sema::analyzeExpr(Expr* expr)
                     ne->resolvedCtor = ctorKey + "#" + std::to_string(ne->args.size());
                     ne->resolvedCtorDecl = cit->decl;
                 } else if (!ne->args.empty()) {
-                    diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, ne->location, ctorKey);
-                    return false;
+                    bool handledNew = false;
+                    // [ISO/IEC 14882:2024 §11.4.5] Try constructor templates before implicit special/aggregate init.
+                    bool hasTmplCtor = false;
+                    for (const TemplateDecl* td : templates_) {
+                        if (td != nullptr && td->templatedFunction != nullptr
+                            && td->templatedFunction->isConstructor && td->qualifiedName == ctorKey) {
+                            hasTmplCtor = true;
+                            break;
+                        }
+                    }
+                    if (hasTmplCtor) {
+                        std::string ctorLookup = ctorKey;
+                        std::vector<FunctionDecl*> tmplDecls;
+                        bool tmplAmbig = false;
+                        const size_t savedDiags = diagnostics_.snapshot();
+                        resolveFunctionTemplateCall(ctorLookup, { }, ne->args, tmplDecls, tmplAmbig, ne->location, true);
+                        diagnostics_.restore(savedDiags);
+                        if (!tmplAmbig && !tmplDecls.empty()) {
+                            std::vector<OverloadCandidate> cands;
+                            for (FunctionDecl* tcd : tmplDecls) {
+                                if (tcd == nullptr || tcd->params.size() < ne->args.size()) {
+                                    continue;
+                                }
+                                OverloadCandidate c;
+                                c.decl = tcd;
+                                c.isTemplateInstantiation = true;
+                                c.resolvedKey = tcd->qualifiedName;
+                                for (size_t i = 0; i < ne->args.size(); ++i) {
+                                    Type at = ctorArgs[i];
+                                    at.isRvalueRef = !ne->args[i]->isLValue;
+                                    c.icsList.push_back(buildICS(ne->args[i], at, tcd->params[i].richType, true, true, true));
+                                }
+                                cands.push_back(std::move(c));
+                            }
+                            bool cAmbig = false;
+                            const OverloadCandidate* win = resolveOverloadCandidates(cands, false, ne->location, cAmbig);
+                            if (cAmbig) {
+                                return false;
+                            }
+                            if (win != nullptr && win->decl != nullptr) {
+                                ne->resolvedCtor = ctorKey + "#" + std::to_string(ne->args.size());
+                                ne->resolvedCtorDecl = win->decl;
+                                handledNew = true;
+                            }
+                        }
+                    }
+                    if (!handledNew) {
+                        const auto sit = structs_.find(ne->allocType.structName);
+                        const StructDecl* sd = (sit != structs_.end()) ? sit->second : nullptr;
+                        if (sd != nullptr) {
+                            // [ISO/IEC 14882:2024 §11.4.5.3] Implicit copy/move construction in new-expressions.
+                            if (ne->args.size() == 1u && ne->args[0] != nullptr
+                                && ne->args[0]->richType.base == BaseTypeKind::Struct
+                                && !ne->args[0]->richType.isPointer()
+                                && (ne->args[0]->richType.structName == sd->qualifiedName
+                                    || isDerivedFrom(ne->args[0]->richType.structName, sd->qualifiedName))) {
+                                const bool deletedCtor = (!ne->args[0]->isLValue && sd->moveCtorDeleted && sd->copyCtorDeleted)
+                                    || (ne->args[0]->isLValue && sd->copyCtorDeleted);
+                                if (deletedCtor) {
+                                    diagnostics_.emitError(DiagnosticId::DeletedFunctionCall, ne->location, ctorKey);
+                                    return false;
+                                }
+                                handledNew = true;
+                            } else if (!sd->hasUserDeclaredCtor && !sd->isPolymorphic
+                                && sd->bases.empty() && ne->args.size() <= sd->fields.size()) {
+                                // [ISO/IEC 14882:2024 §9.4.1 / §7.6.2.8] C++20 parenthesized aggregate initialization.
+                                handledNew = true;
+                            }
+                        }
+                    }
+                    if (!handledNew) {
+                        diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, ne->location, ctorKey);
+                        return false;
+                    }
                 }
             }
         }
@@ -5804,6 +6041,28 @@ bool Sema::analyzeExpr(Expr* expr)
         if (!de->operand->richType.isPointer() && de->operand->richType.base != BaseTypeKind::NullPtr) {
             diagnostics_.emitError(DiagnosticId::TypeMismatch, de->location, "delete operand");
             return false;
+        }
+        // [ISO/IEC 14882:2024 §7.6.2.9] Reject deleting a class whose class-specific operator delete is deleted.
+        if (de->operand->richType.isPointer() && de->operand->richType.base == BaseTypeKind::Struct) {
+            if (const auto sit = structs_.find(de->operand->richType.structName);
+                sit != structs_.end() && sit->second != nullptr) {
+                const std::string delName = de->isArray ? "operator delete[]" : "operator delete";
+                bool sawDel = false;
+                bool allDeleted = true;
+                for (const FunctionDecl* m : sit->second->methods) {
+                    if (m != nullptr && m->name == delName) {
+                        sawDel = true;
+                        if (!m->isDeleted) {
+                            allDeleted = false;
+                            break;
+                        }
+                    }
+                }
+                if (sawDel && allDeleted) {
+                    diagnostics_.emitError(DiagnosticId::DeletedFunctionCall, de->location, sit->second->qualifiedName + "::" + delName);
+                    return false;
+                }
+            }
         }
         de->richType = Type::fromTypeKind(TypeKind::Void);
         de->inferredType = TypeKind::Void;
@@ -5881,6 +6140,79 @@ bool Sema::analyzeExpr(Expr* expr)
                 std::vector<FunctionDecl*> freeDecls;
                 scopeGraph_.collectUnqualifiedFunctions(opName, activeNamespaces_, blockUsings_, freeDecls);
                 scopeGraph_.collectADLFunctions(opName, { lhsT, rhsT }, structs_, tu_ != nullptr ? tu_->typeSystem : nullptr, freeDecls);
+                std::unordered_set<const FunctionDecl*> seenFreeDecls;
+                for (FunctionDecl* fn : freeDecls) {
+                    if (fn != nullptr) {
+                        seenFreeDecls.insert(fn);
+                    }
+                }
+                // [ISO/IEC 14882:2024 §12.2.2.2 / §6.5.4] Instantiate non-member operator templates via ADL.
+                static thread_local int s_binOpTmplDepth = 0;
+                if (s_binOpTmplDepth < 8) {
+                    struct BinOpTmplDepthGuard {
+                        int& depth;
+                        explicit BinOpTmplDepthGuard(int& d)
+                            : depth(d)
+                        {
+                            ++depth;
+                        }
+                        ~BinOpTmplDepthGuard()
+                        {
+                            --depth;
+                        }
+                    } depthGuard(s_binOpTmplDepth);
+                    std::unordered_set<std::string> assocNs;
+                    std::unordered_set<std::string> assocClasses;
+                    scopeGraph_.collectAssociatedNamespacesAndClasses(
+                        { lhsT, rhsT }, structs_, tu_ != nullptr ? tu_->typeSystem : nullptr, assocNs, assocClasses);
+                    std::vector<std::string> tmplKeys;
+                    std::unordered_set<std::string> seenKeys;
+                    auto addTmplKey = [&](const std::string& k) {
+                        if (!k.empty() && seenKeys.insert(k).second) {
+                            tmplKeys.push_back(k);
+                        }
+                    };
+                    addTmplKey(opName);
+                    for (const std::string& ns : assocNs) {
+                        addTmplKey(ns + "::" + opName);
+                    }
+                    for (const std::string& candKey : tmplKeys) {
+                        bool hasMatchingTmpl = false;
+                        for (const TemplateDecl* td : templates_) {
+                            if (td == nullptr || td->templatedFunction == nullptr) {
+                                continue;
+                            }
+                            if (td->name != opName && td->qualifiedName != candKey) {
+                                continue;
+                            }
+                            if (candKey.find("::") != std::string::npos && td->qualifiedName != candKey) {
+                                continue;
+                            }
+                            if (td->templatedFunction->params.size() == 2u) {
+                                hasMatchingTmpl = true;
+                                break;
+                            }
+                        }
+                        if (!hasMatchingTmpl) {
+                            continue;
+                        }
+                        std::string lookupKey = candKey;
+                        std::vector<FunctionDecl*> tmplDecls;
+                        bool tmplAmbig = false;
+                        std::vector<Expr*> callArgs { binary->lhs, binary->rhs };
+                        const size_t savedDiags = diagnostics_.snapshot();
+                        const bool resolvedTmpl = resolveFunctionTemplateCall(
+                            lookupKey, { }, callArgs, tmplDecls, tmplAmbig, binary->location, true);
+                        diagnostics_.restore(savedDiags);
+                        if (resolvedTmpl) {
+                            for (FunctionDecl* tfn : tmplDecls) {
+                                if (tfn != nullptr && tfn->params.size() == 2u && seenFreeDecls.insert(tfn).second) {
+                                    freeDecls.push_back(tfn);
+                                }
+                            }
+                        }
+                    }
+                }
                 if (!freeDecls.empty()) {
                     std::vector<OverloadCandidate> cands;
                     for (FunctionDecl* fn : freeDecls) {
@@ -6335,10 +6667,19 @@ bool Sema::analyzeExpr(Expr* expr)
                 binary->inferredType = binary->richType.toTypeKind();
             }
             break;
-        default:
-            binary->richType = promoteScalarTypes(binary->lhs->richType, binary->rhs->richType);
+        default: {
+            auto bfProm = [](const Expr* e) -> Type {
+                if (const auto* bfMem = dynamic_cast<const MemberExpr*>(e);
+                    bfMem != nullptr && bfMem->isBitfield && bfMem->bitWidth < 32u
+                    && bfMem->richType.isIntegral() && bfMem->richType.base != BaseTypeKind::Enum) {
+                    return Type::fromTypeKind(TypeKind::Int32);
+                }
+                return e->richType;
+            };
+            binary->richType = promoteScalarTypes(bfProm(binary->lhs), bfProm(binary->rhs));
             binary->inferredType = binary->richType.toTypeKind();
             break;
+        }
         }
         return true;
     }
@@ -7121,27 +7462,69 @@ bool Sema::analyzeExpr(Expr* expr)
             Type objT = mem->base->richType;
             objT.isReference = false;
             if (mem->isArrow) {
-                if (!objT.isPointer() && objT.base == BaseTypeKind::Struct) {
+                // [ISO/IEC 14882:2024 §12.4.5] Iteratively drill through class-returning operator->() with bounded hops.
+                int arrowHops = 0;
+                constexpr int kMaxArrowHops = 64;
+                while (!objT.isPointer() && objT.base == BaseTypeKind::Struct && arrowHops < kMaxArrowHops) {
                     bool arrowAmbiguous = false;
                     const bool isConstObj = objT.isConst || objT.isPointeeConst;
+                    FunctionDecl* arrowDecl = nullptr;
+                    Type arrowRet { };
                     const FunctionSignature* arrowSig = resolveOverload(objT.structName + "::operator->", { }, isConstObj, call->location, arrowAmbiguous);
                     if (arrowAmbiguous) {
                         return false;
                     }
-                    if (arrowSig != nullptr && arrowSig->returnType.isPointer()) {
-                        mem->resolvedDecl = arrowSig->decl;
-                        objT = arrowSig->returnType;
+                    if (arrowSig != nullptr && arrowSig->decl != nullptr) {
+                        arrowDecl = arrowSig->decl;
+                        arrowRet = arrowSig->returnType;
                     } else if (arrowSig == nullptr) {
                         std::vector<FunctionDecl*> tmplDecls;
                         bool tmplAmbig = false;
                         std::string tmplKey = objT.structName + "::operator->";
-                        if (resolveFunctionTemplateCall(tmplKey, { }, { }, tmplDecls, tmplAmbig, call->location, false)
-                            && !tmplDecls.empty() && tmplDecls[0] != nullptr
-                            && tmplDecls[0]->returnRichType.isPointer()) {
-                            mem->resolvedDecl = tmplDecls[0];
-                            objT = tmplDecls[0]->returnRichType;
+                        const size_t savedDiags = diagnostics_.snapshot();
+                        const bool okTmpl = resolveFunctionTemplateCall(tmplKey, { }, { }, tmplDecls, tmplAmbig, call->location, true);
+                        diagnostics_.restore(savedDiags);
+                        if (okTmpl && !tmplDecls.empty() && tmplDecls[0] != nullptr) {
+                            arrowDecl = tmplDecls[0];
+                            arrowRet = arrowDecl->returnRichType;
                         }
                     }
+                    if (arrowDecl == nullptr) {
+                        break;
+                    }
+                    Type effRet = arrowRet;
+                    effRet.isReference = false;
+                    effRet.isRvalueRef = false;
+                    if (effRet.isPointer()) {
+                        mem->resolvedDecl = arrowDecl;
+                        objT = effRet;
+                        break;
+                    }
+                    if (effRet.base == BaseTypeKind::Struct) {
+                        auto interMem = std::make_unique<MemberExpr>();
+                        interMem->location = mem->location;
+                        interMem->base = mem->base;
+                        interMem->memberName = "operator->";
+                        interMem->isArrow = false;
+                        MemberExpr* interMemRaw = interMem.get();
+                        tu_->synthesizedNodes.push_back(std::move(interMem));
+
+                        auto interCall = std::make_unique<CallExpr>();
+                        interCall->location = call->location;
+                        interCall->callee = "operator->";
+                        interCall->calleeExpr = interMemRaw;
+                        interCall->resolvedDecl = arrowDecl;
+                        interCall->resolvedCallee = arrowDecl->qualifiedName;
+                        interCall->richType = arrowRet;
+                        interCall->inferredType = arrowRet.toTypeKind();
+                        interCall->isLValue = arrowRet.isReference && !arrowRet.isRvalueRef;
+                        mem->base = interCall.get();
+                        tu_->synthesizedNodes.push_back(std::move(interCall));
+                        objT = effRet;
+                        ++arrowHops;
+                        continue;
+                    }
+                    break;
                 }
                 if (!objT.isPointer()) {
                     diagnostics_.emitError(DiagnosticId::TypeMismatch, call->location, mem->memberName);
@@ -7177,16 +7560,35 @@ bool Sema::analyzeExpr(Expr* expr)
             OverloadCandidate winningCand;
             bool sawCandidateName = false;
             const bool isConstRec = objT.isConst || objT.isPointeeConst;
+            // [ISO/IEC 14882:2024 §11.7.3] Handle qualified member calls such as xp->Base::f().
+            std::string searchStartStruct = objT.structName;
+            std::string searchMemberName = mem->memberName;
+            if (const size_t qSep = mem->memberName.rfind("::"); qSep != std::string::npos) {
+                const std::string qualPrefix = mem->memberName.substr(0u, qSep);
+                const std::string leafMember = mem->memberName.substr(qSep + 2u);
+                std::string resolvedQual = qualPrefix;
+                Type qType;
+                qType.base = BaseTypeKind::Struct;
+                qType.structName = qualPrefix;
+                qType = resolveType(qType, activeNamespaces_);
+                if (!qType.structName.empty() && structs_.contains(qType.structName)) {
+                    resolvedQual = qType.structName;
+                }
+                if (resolvedQual == objT.structName || isDerivedFrom(objT.structName, resolvedQual)) {
+                    searchStartStruct = resolvedQual;
+                    searchMemberName = leafMember;
+                }
+            }
             std::queue<std::string> baseQueue;
             std::unordered_set<std::string> visitedStructs;
-            if (!objT.structName.empty()) {
-                baseQueue.push(objT.structName);
-                visitedStructs.insert(objT.structName);
+            if (!searchStartStruct.empty()) {
+                baseQueue.push(searchStartStruct);
+                visitedStructs.insert(searchStartStruct);
             }
             while (!baseQueue.empty()) {
                 const std::string curStruct = std::move(baseQueue.front());
                 baseQueue.pop();
-                const std::string candSym = curStruct + "::" + mem->memberName;
+                const std::string candSym = curStruct + "::" + searchMemberName;
                 std::vector<OverloadCandidate> memCands;
                 std::unordered_set<std::string> visitedKeys;
                 auto appendOverloadsFromKey = [&](const std::string& sym) {

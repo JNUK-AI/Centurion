@@ -27,7 +27,7 @@ CLANG_CPP26_ONLY_STDS = {"c++26", "c++2c", "gnu++26", "gnu++2c"}
 GCC_DG_DO_RE = re.compile(r"\{\s*dg-do\s+(compile|run|link|assemble|preprocess)([^}]*)\}")
 GCC_DG_ERR_RE = re.compile(r"\{\s*dg-error\b((?:[^{}]|\{[^{}]*\})*)\}")
 GCC_TARGET_CPP26_RE = re.compile(r"\bc\+\+2[6c]\b")
-GCC_OLD_ONLY_TARGET_RE = re.compile(r"\b(?:c\+\+98|c\+\+11|c\+\+14|c\+\+17|c\+\+20|c\+\+20_down)\b")
+GCC_OLD_ONLY_TARGET_RE = re.compile(r"\b(?:c\+\+98|c\+\+11|c\+\+14|c\+\+17|c\+\+20_only|c\+\+20_down)\b")
 
 LIBCXX_UNSUPPORTED_CPP23_RE = re.compile(r"//\s*UNSUPPORTED:.*\bc\+\+23\b")
 LIBCXX_REQUIRES_CPP26_RE = re.compile(r"//\s*REQUIRES:.*\bc\+\+2[6c]\b")

@@ -25,6 +25,7 @@ public:
     using key_type = Key;
     using value_type = Key;
     using size_type = size_t;
+    using iterator = typename unordered_map<Key, __empty, Hash, KeyEqual>::iterator;
     using hasher = Hash;
     using key_equal = KeyEqual;
     using allocator_type = Allocator;
@@ -51,8 +52,8 @@ public:
     void clear() noexcept { __map.clear(); }
     void swap(unordered_set& other) noexcept { __map.swap(other.__map); }
 
-    bool insert(const Key& k) { return __map.emplace(k, __empty {}).second; }
-    bool insert(Key&& k) { return __map.emplace(static_cast<Key&&>(k), __empty {}).second; }
+    pair<iterator, bool> insert(const Key& k) { return __map.emplace(k, __empty {}); }
+    pair<iterator, bool> insert(Key&& k) { return __map.emplace(static_cast<Key&&>(k), __empty {}); }
     template <typename R>
     void insert_range(R&& rg)
     {

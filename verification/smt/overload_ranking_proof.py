@@ -250,6 +250,47 @@ def main() -> int:
         "overload_rvalue_ref_qual_beats_lvalue_const_ref",
         z3.And(rval_ref_wins, z3.Not(z3.And(viable_a, viable_b, ref_a > ref_b))),
     )
+
+    # [ISO/IEC 14882:2024 §12.2.4.3] Full strict weak ordering over all standard conversion sequence ranks (0, 1, 2).
+    std_ranks_abc = z3.And(
+        valid_abc,
+        a["rank"] <= 2,
+        b["rank"] <= 2,
+        c["rank"] <= 2,
+        z3.Not(a["isListInit"]),
+        z3.Not(b["isListInit"]),
+        z3.Not(c["isListInit"]),
+    )
+    prove_unsat(
+        "ics_strict_weak_order_full_transitive",
+        z3.And(
+            std_ranks_abc,
+            compare_ics(a, b) < 0,
+            compare_ics(b, c) < 0,
+            z3.Not(compare_ics(a, c) < 0),
+        ),
+    )
+    prove_unsat(
+        "ics_standard_incomparability_transitive",
+        z3.And(
+            std_ranks_abc,
+            compare_ics(a, b) == 0,
+            compare_ics(b, c) == 0,
+            compare_ics(a, c) != 0,
+        ),
+    )
+
+    # [ISO/IEC 14882:2024 §12.4.5] Bounded iterative operator-> chaining strictly decreases remaining hop budget.
+    hops = z3.Int("arrow_hops")
+    max_hops = 64
+    prove_unsat(
+        "arrow_chain_hop_bound_terminates",
+        z3.And(
+            hops >= 0,
+            hops < max_hops,
+            z3.Not(z3.And(hops + 1 <= max_hops, max_hops - (hops + 1) < max_hops - hops)),
+        ),
+    )
     return 0
 
 

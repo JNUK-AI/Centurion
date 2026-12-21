@@ -627,6 +627,28 @@ Expr* Parser::parseUnary()
             if (!expect(TokenKind::RParen, ")")) {
                 return nullptr;
             }
+        } else if (match(TokenKind::LBrace)) {
+            // [ISO/IEC 14882:2024 §7.6.2.8] Support scalar and class brace-init in new-expressions.
+            ne->hasValueInit = true;
+            while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+                Expr* arg = parseExpression();
+                if (arg == nullptr) {
+                    return nullptr;
+                }
+                if (match(TokenKind::Ellipsis)) {
+                    auto* pack = context_.create<PackExpansionExpr>();
+                    pack->location = arg->location;
+                    pack->pattern = arg;
+                    arg = pack;
+                }
+                ne->args.push_back(arg);
+                if (!match(TokenKind::Comma)) {
+                    break;
+                }
+            }
+            if (!expect(TokenKind::RBrace, "}")) {
+                return nullptr;
+            }
         }
         return ne;
     }
@@ -736,14 +758,37 @@ Expr* Parser::parseUnary()
         silentProbe_ = true;
         Type queryType;
         if ((isBuiltinTypeToken(current().kind)
+                || check(TokenKind::KwStruct) || check(TokenKind::KwClass) || check(TokenKind::KwUnion)
                 || (check(TokenKind::Identifier)
                     && (std::find(knownTypeNames_.begin(), knownTypeNames_.end(), current().lexeme) != knownTypeNames_.end()
                         || peekToken(1).kind == TokenKind::ColonColon)))
-            && parseTypeId(queryType) && match(TokenKind::RParen)) {
-            silentProbe_ = oldProbe;
-            sz->isType = true;
-            sz->queryType = queryType;
-            return sz;
+            && parseTypeId(queryType)) {
+            if (check(TokenKind::LBrace)) {
+                silentProbe_ = oldProbe;
+                // [ISO/IEC 14882:2024 §7.6.2.5/2] Types cannot be defined in sizeof operands.
+                diagnostics_.emitError(DiagnosticId::TypeMismatch, loc, "type cannot be defined in sizeof or alignof");
+                int depth = 0;
+                do {
+                    const TokenKind tk = advance().kind;
+                    if (tk == TokenKind::LBrace) {
+                        ++depth;
+                    } else if (tk == TokenKind::RBrace) {
+                        --depth;
+                    }
+                } while (depth > 0 && !check(TokenKind::EndOfFile));
+                if (!expect(TokenKind::RParen, ")")) {
+                    return nullptr;
+                }
+                sz->isType = true;
+                sz->queryType = queryType;
+                return sz;
+            }
+            if (match(TokenKind::RParen)) {
+                silentProbe_ = oldProbe;
+                sz->isType = true;
+                sz->queryType = queryType;
+                return sz;
+            }
         }
         silentProbe_ = oldProbe;
         cursor_ = saved;
@@ -777,7 +822,23 @@ Expr* Parser::parseUnary()
         }
         auto* al = context_.create<AlignofExpr>();
         al->location = loc;
-        if (!parseTypeId(al->queryType) || !expect(TokenKind::RParen, ")")) {
+        if (!parseTypeId(al->queryType)) {
+            return nullptr;
+        }
+        if (check(TokenKind::LBrace)) {
+            // [ISO/IEC 14882:2024 §7.6.2.5/2] Types cannot be defined in alignof operands.
+            diagnostics_.emitError(DiagnosticId::TypeMismatch, loc, "type cannot be defined in sizeof or alignof");
+            int depth = 0;
+            do {
+                const TokenKind tk = advance().kind;
+                if (tk == TokenKind::LBrace) {
+                    ++depth;
+                } else if (tk == TokenKind::RBrace) {
+                    --depth;
+                }
+            } while (depth > 0 && !check(TokenKind::EndOfFile));
+        }
+        if (!expect(TokenKind::RParen, ")")) {
             return nullptr;
         }
         return al;

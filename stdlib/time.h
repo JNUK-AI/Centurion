@@ -19,14 +19,25 @@
 #define CLOCKS_PER_SEC 1000000L
 #define TIME_UTC 1
 
+#ifndef __clock_t_defined
+#define __clock_t_defined 1
 typedef long clock_t;
+#endif
+#ifndef __time_t_defined
+#define __time_t_defined 1
 typedef long time_t;
+#endif
 
+#ifndef _STRUCT_TIMESPEC
+#define _STRUCT_TIMESPEC 1
 struct timespec {
     time_t tv_sec;
     long tv_nsec;
 };
+#endif
 
+#ifndef __struct_tm_defined
+#define __struct_tm_defined 1
 struct tm {
     int tm_sec;
     int tm_min;
@@ -38,6 +49,7 @@ struct tm {
     int tm_yday;
     int tm_isdst;
 };
+#endif
 
 #ifdef __cplusplus
 extern "C" {

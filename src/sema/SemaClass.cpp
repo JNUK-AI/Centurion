@@ -838,17 +838,26 @@ bool Sema::isFriendOf(const std::string& ownerStruct) const
         return false;
     }
     const StructDecl* sd = it->second;
-    const std::string structLeaf = leafName(activeStruct_);
     const std::string fnLeaf = leafName(activeFunction_);
     auto stripTmplArgs = [](const std::string& s) -> std::string_view {
         const size_t pos = s.find('<');
         return (pos == std::string::npos) ? std::string_view(s) : std::string_view(s).substr(0u, pos);
     };
-    const std::string_view structBase = stripTmplArgs(structLeaf);
     const std::string_view fnBase = stripTmplArgs(fnLeaf);
     for (const std::string& fdecl : sd->friendDecls) {
-        if (!activeStruct_.empty() && (fdecl == activeStruct_ || fdecl == structLeaf || fdecl == structBase)) {
-            return true;
+        // [ISO/IEC 14882:2024 §11.8.8] Nested classes inherit enclosing-class friendship access.
+        std::string cur = activeStruct_;
+        while (!cur.empty()) {
+            const std::string curLeaf = leafName(cur);
+            const std::string_view curBase = stripTmplArgs(curLeaf);
+            if (fdecl == cur || fdecl == curLeaf || fdecl == curBase) {
+                return true;
+            }
+            const size_t sep = cur.rfind("::");
+            if (sep == std::string::npos) {
+                break;
+            }
+            cur.resize(sep);
         }
         if (!activeFunction_.empty() && (fdecl == activeFunction_ || fdecl == fnLeaf || fdecl == fnBase)) {
             return true;
@@ -1129,6 +1138,7 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
     }
 
     sd->isAbstract = false;
+    // [ISO/IEC 14882:2024 §11.7.3] Compute abstract status before derived layout completes.
     for (const FunctionDecl* vm : sd->vtableMethods) {
         if (vm != nullptr && vm->isPureVirtual) {
             sd->isAbstract = true;
@@ -1470,6 +1480,11 @@ bool Sema::layoutStruct(StructDecl* sd)
             }
             field.isBitfield = true;
             field.bitfieldWidthBits = static_cast<uint32_t>(widthVal);
+            // [ISO/IEC 14882:2024 §11.4.10] Unnamed bit-fields cannot be cv-qualified.
+            if (field.name.empty() && (field.type.isConst || field.type.isVolatile)) {
+                diagnostics_.emitError(DiagnosticId::TypeMismatch, sd->location, "cv-qualified unnamed bit-field");
+                return false;
+            }
             if (widthVal == 0) {
                 if (inBitfieldUnit) {
                     offset = std::max(offset, bfUnitOffset + bfUnitBytes);
@@ -1819,6 +1834,73 @@ bool Sema::layoutStruct(StructDecl* sd)
     };
 
     sd->isAbstract = false;
+    // [ISO/IEC 14882:2024 §11.7.3/2] Reject ambiguous virtual final overriders across multiple base paths.
+    if (!sd->virtualBases.empty()) {
+        for (const BaseSubobjectInfo& vb : sd->virtualBases) {
+            const auto vbit = structs_.find(vb.baseQualifiedName);
+            const StructDecl* vbSd = (vbit != structs_.end()) ? vbit->second : nullptr;
+            if (vbSd == nullptr) {
+                continue;
+            }
+            std::vector<const FunctionDecl*> vbVirtuals;
+            for (const FunctionDecl* vm : vbSd->vtableMethods) {
+                if (vm != nullptr && !vm->isDestructor) {
+                    vbVirtuals.push_back(vm);
+                }
+            }
+            for (const FunctionDecl* vbVm : vbVirtuals) {
+                bool overriddenInSd = false;
+                for (const FunctionDecl* m : sd->methods) {
+                    if (matchesPureVirtual(m, vbVm)) {
+                        overriddenInSd = true;
+                        break;
+                    }
+                }
+                if (overriddenInSd) {
+                    continue;
+                }
+                std::vector<std::string> overriders;
+                auto addOverrider = [&](const std::string& owner) {
+                    if (std::find(overriders.begin(), overriders.end(), owner) == overriders.end()) {
+                        overriders.push_back(owner);
+                    }
+                };
+                for (const BaseSubobjectInfo& sub : sd->baseSubobjects) {
+                    const auto sit = structs_.find(sub.baseQualifiedName);
+                    const StructDecl* subSd = (sit != structs_.end()) ? sit->second : nullptr;
+                    if (!inheritsVirtualBase(subSd, vb.baseQualifiedName)) {
+                        continue;
+                    }
+                    for (const FunctionDecl* m : subSd->methods) {
+                        if (matchesPureVirtual(m, vbVm)) {
+                            addOverrider(subSd->qualifiedName);
+                            break;
+                        }
+                    }
+                }
+                if (overriders.size() > 1u) {
+                    bool hasUniqueFinal = false;
+                    for (size_t i = 0; i < overriders.size(); ++i) {
+                        bool dominatesAll = true;
+                        for (size_t j = 0; j < overriders.size(); ++j) {
+                            if (i != j && !isDerivedFrom(overriders[i], overriders[j])) {
+                                dominatesAll = false;
+                                break;
+                            }
+                        }
+                        if (dominatesAll) {
+                            hasUniqueFinal = true;
+                            break;
+                        }
+                    }
+                    if (!hasUniqueFinal) {
+                        diagnostics_.emitError(DiagnosticId::AmbiguousMember, sd->location, vbVm->name);
+                        return false;
+                    }
+                }
+            }
+        }
+    }
     for (const FunctionDecl* vm : sd->vtableMethods) {
         if (vm != nullptr && vm->isPureVirtual) {
             sd->isAbstract = true;
@@ -1875,15 +1957,49 @@ bool Sema::layoutStruct(StructDecl* sd)
         }
     }
 
+    const auto savedNamespaces = activeNamespaces_;
+    const std::string savedStruct = activeStruct_;
+    std::vector<std::string> enclosingNs;
+    {
+        size_t pos = 0;
+        while (true) {
+            const size_t sep = sd->qualifiedName.find("::", pos);
+            if (sep == std::string::npos) {
+                break;
+            }
+            if (sep > pos) {
+                enclosingNs.push_back(sd->qualifiedName.substr(pos, sep - pos));
+            }
+            pos = sep + 2;
+        }
+        while (!enclosingNs.empty()) {
+            std::string prefix;
+            for (size_t i = 0; i < enclosingNs.size(); ++i) {
+                if (i > 0) {
+                    prefix.append("::");
+                }
+                prefix.append(enclosingNs[i]);
+            }
+            if (!structs_.contains(prefix)) {
+                break;
+            }
+            enclosingNs.pop_back();
+        }
+    }
+    activeNamespaces_ = enclosingNs;
+    activeStruct_ = sd->qualifiedName;
+
     for (VarDeclStmt* sc : sd->staticConstants) {
         if (sc->name.starts_with("__type_alias__:")) {
             const std::string aliasShort = sc->name.substr(15);
-            aliases_[sd->qualifiedName + "::" + aliasShort] = resolveType(sc->richType, { });
+            aliases_[sd->qualifiedName + "::" + aliasShort] = resolveType(sc->richType, activeNamespaces_);
             continue;
         }
-        sc->richType = resolveType(sc->richType, { });
+        sc->richType = resolveType(sc->richType, activeNamespaces_);
         if (sc->initializer != nullptr) {
             if (!analyzeExpr(sc->initializer)) {
+                activeNamespaces_ = savedNamespaces;
+                activeStruct_ = savedStruct;
                 return false;
             }
             int64_t val = 0;
@@ -1892,6 +2008,8 @@ bool Sema::layoutStruct(StructDecl* sd)
             }
         }
     }
+    activeNamespaces_ = savedNamespaces;
+    activeStruct_ = savedStruct;
 
     return true;
 }
@@ -2065,6 +2183,179 @@ void Sema::declareImplicitSpecialMembers(StructDecl* sd)
             functions_[inh->qualifiedName + "#" + std::to_string(sig.paramTypes.size())] = std::move(sig);
             tu_->synthesizedNodes.push_back(std::move(bodyOwned));
             tu_->synthesizedNodes.push_back(std::move(inhOwned));
+        }
+    }
+
+    // [ISO/IEC 14882:2024 §9.5.2/1] Diagnose out-of-line defaulted special members that are implicitly deleted.
+    for (const FunctionDecl* m : sd->methods) {
+        if (m == nullptr || !m->isOutOfLineDefaulted) {
+            continue;
+        }
+        bool wouldDelete = false;
+        auto isNonTrivialStruct = [&](const Type& t, bool checkDtor, bool checkCopy, bool checkMove, bool checkDefault) -> bool {
+            if (t.base != BaseTypeKind::Struct || t.isPointer() || t.isReference) {
+                return false;
+            }
+            const auto fit = structs_.find(t.structName);
+            if (fit == structs_.end() || fit->second == nullptr) {
+                return false;
+            }
+            const StructDecl* fsd = fit->second;
+            if (checkDefault && (fsd->hasUserDeclaredCtor || fsd->defaultCtorDeleted)) {
+                return true;
+            }
+            if (checkCopy && (fsd->hasUserDeclaredCopyCtor || fsd->hasUserDeclaredCopyAssign || fsd->copyCtorDeleted)) {
+                return true;
+            }
+            if (checkMove && (fsd->hasUserDeclaredMoveCtor || fsd->hasUserDeclaredMoveAssign || fsd->moveCtorDeleted)) {
+                return true;
+            }
+            if (checkDtor && fsd->hasUserDeclaredDtor) {
+                return true;
+            }
+            return false;
+        };
+        auto findBaseSd = [&](const BaseClassSpec& bs) -> const StructDecl* {
+            const auto bit = structs_.find(bs.baseName);
+            return (bit != structs_.end()) ? bit->second : nullptr;
+        };
+        auto hasDeletedOrPrivateSpecial = [&](const StructDecl* bsd, int kind) -> bool {
+            if (bsd == nullptr) {
+                return false;
+            }
+            if (kind == 0 && bsd->defaultCtorDeleted) {
+                return true;
+            }
+            if (kind == 1 && bsd->copyCtorDeleted) {
+                return true;
+            }
+            if (kind == 2 && bsd->moveCtorDeleted && bsd->copyCtorDeleted) {
+                return true;
+            }
+            if (kind == 3 && bsd->copyAssignDeleted) {
+                return true;
+            }
+            if (kind == 4 && bsd->moveAssignDeleted && bsd->copyAssignDeleted) {
+                return true;
+            }
+            if (kind == 5 && bsd->destructor != nullptr && (bsd->destructor->isDeleted || bsd->destructor->access == AccessSpecifier::Private)) {
+                return true;
+            }
+            for (const FunctionDecl* bm : bsd->methods) {
+                if (bm == nullptr || bm->access != AccessSpecifier::Private) {
+                    continue;
+                }
+                bool isMv = false;
+                if (kind == 0 && bm->isConstructor && bm->params.empty()) {
+                    return true;
+                }
+                if (kind == 1 && bm->isConstructor && isCopyOrMoveCtor(bm, bsd->qualifiedName, isMv) && !isMv) {
+                    return true;
+                }
+                if (kind == 2 && bm->isConstructor && isCopyOrMoveCtor(bm, bsd->qualifiedName, isMv) && isMv) {
+                    return true;
+                }
+                if (kind == 3 && bm->name == "operator=" && isCopyOrMoveAssign(bm, bsd->qualifiedName, isMv) && !isMv) {
+                    return true;
+                }
+                if (kind == 4 && bm->name == "operator=" && isCopyOrMoveAssign(bm, bsd->qualifiedName, isMv) && isMv) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        bool isMove = false;
+        if (m->isConstructor && m->params.empty()) {
+            for (const BaseClassSpec& bs : sd->bases) {
+                if (hasDeletedOrPrivateSpecial(findBaseSd(bs), 0)) {
+                    wouldDelete = true;
+                    break;
+                }
+            }
+            for (const StructField& f : sd->fields) {
+                if (wouldDelete || f.defaultInit != nullptr) {
+                    continue;
+                }
+                if (f.type.isReference || (f.type.isConst && f.type.base != BaseTypeKind::Struct)) {
+                    wouldDelete = true;
+                } else if (f.type.base == BaseTypeKind::Struct && !f.type.isPointer()) {
+                    if (const auto fit = structs_.find(f.type.structName); fit != structs_.end()) {
+                        wouldDelete = hasDeletedOrPrivateSpecial(fit->second, 0)
+                            || (sd->isUnion && isNonTrivialStruct(f.type, false, false, false, true));
+                    }
+                }
+            }
+        } else if (m->isConstructor && isCopyOrMoveCtor(m, sd->qualifiedName, isMove)) {
+            const int bKind = isMove ? 2 : 1;
+            for (const BaseClassSpec& bs : sd->bases) {
+                if (hasDeletedOrPrivateSpecial(findBaseSd(bs), bKind)) {
+                    wouldDelete = true;
+                    break;
+                }
+            }
+            for (const StructField& f : sd->fields) {
+                if (wouldDelete) {
+                    break;
+                }
+                if (f.type.isVolatile || (!isMove && f.type.isRvalueRef)) {
+                    wouldDelete = true;
+                } else if (f.type.base == BaseTypeKind::Struct && !f.type.isPointer() && !f.type.isReference) {
+                    if (const auto fit = structs_.find(f.type.structName); fit != structs_.end()) {
+                        if (isMove) {
+                            wouldDelete = (f.type.isConst && hasDeletedOrPrivateSpecial(fit->second, 1))
+                                || hasDeletedOrPrivateSpecial(fit->second, 2)
+                                || (sd->isUnion && isNonTrivialStruct(f.type, true, true, true, false));
+                        } else {
+                            wouldDelete = hasDeletedOrPrivateSpecial(fit->second, 1)
+                                || (sd->isUnion && isNonTrivialStruct(f.type, true, true, true, false));
+                        }
+                    }
+                }
+            }
+        } else if (m->name == "operator=" && isCopyOrMoveAssign(m, sd->qualifiedName, isMove)) {
+            const int bKind = isMove ? 4 : 3;
+            for (const BaseClassSpec& bs : sd->bases) {
+                if (hasDeletedOrPrivateSpecial(findBaseSd(bs), bKind)) {
+                    wouldDelete = true;
+                    break;
+                }
+            }
+            for (const StructField& f : sd->fields) {
+                if (wouldDelete) {
+                    break;
+                }
+                if (f.type.isConst || f.type.isVolatile || f.type.isReference) {
+                    wouldDelete = true;
+                } else if (f.type.base == BaseTypeKind::Struct && !f.type.isPointer() && !f.type.isReference) {
+                    if (const auto fit = structs_.find(f.type.structName); fit != structs_.end()) {
+                        wouldDelete = hasDeletedOrPrivateSpecial(fit->second, bKind)
+                            || (sd->isUnion && isNonTrivialStruct(f.type, true, true, true, false));
+                    }
+                }
+            }
+        } else if (m->isDestructor) {
+            for (const BaseClassSpec& bs : sd->bases) {
+                if (hasDeletedOrPrivateSpecial(findBaseSd(bs), 5)) {
+                    wouldDelete = true;
+                    break;
+                }
+            }
+            for (const StructField& f : sd->fields) {
+                if (wouldDelete) {
+                    break;
+                }
+                if (f.type.base == BaseTypeKind::Struct && !f.type.isPointer() && !f.type.isReference) {
+                    if (const auto fit = structs_.find(f.type.structName); fit != structs_.end()) {
+                        wouldDelete = hasDeletedOrPrivateSpecial(fit->second, 5)
+                            || (sd->isUnion && isNonTrivialStruct(f.type, true, false, false, false));
+                    }
+                }
+            }
+        }
+
+        if (wouldDelete) {
+            diagnostics_.emitError(DiagnosticId::DeletedFunctionCall, m->location, m->qualifiedName);
         }
     }
 }

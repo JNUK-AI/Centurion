@@ -863,5 +863,135 @@ int main() {
         COMPILER_EXPECT_EQ(runElf(udlRes.elfBytes, "udl_resolution"), 0);
     }
 
+    // Phase 13 Batch 1 (REQ-CPP23-6-03, REQ-CPP23-12-03): Enclosing-class lookup,
+    // static constant scope, ADL operator templates, and iterative operator-> chaining.
+    {
+        const std::string encLookupSrc = R"(
+namespace ns {
+struct Limits {
+    static constexpr int kMax = 12;
+};
+struct Outer {
+    enum class Kind { Atom, List };
+    struct Inner {
+        Kind k { Kind::Atom };
+        int val { 5 };
+    };
+    static constexpr int kCap = Limits::kMax;
+};
+}
+int main() {
+    ns::Outer::Inner node;
+    return (node.k == ns::Outer::Kind::Atom ? node.val : 0) + ns::Outer::kCap;
+}
+)";
+        const auto encRes = compileHosted(encLookupSrc);
+        COMPILER_EXPECT_TRUE(encRes.success);
+        COMPILER_EXPECT_EQ(runElf(encRes.elfBytes, "p13_enclosing_lookup"), 17);
+
+        const std::string adlTmplOpSrc = R"(
+namespace lib {
+template <typename T>
+struct Box {
+    T v;
+};
+template <typename T>
+bool operator==(const Box<T>& a, const Box<T>& b)
+{
+    return a.v == b.v;
+}
+}
+int main() {
+    lib::Box<int> a { 7 };
+    lib::Box<int> b { 7 };
+    lib::Box<int> c { 9 };
+    return (a == b && a != c) ? 11 : 1;
+}
+)";
+        const auto adlRes = compileHosted(adlTmplOpSrc);
+        COMPILER_EXPECT_TRUE(adlRes.success);
+        COMPILER_EXPECT_EQ(runElf(adlRes.elfBytes, "p13_adl_tmpl_op"), 11);
+
+        const std::string arrowChainSrc = R"(
+struct Target {
+    int val;
+    int get() const { return val + 1; }
+};
+struct Hop1 {
+    Target* p;
+    Target* operator->() const { return p; }
+};
+struct Hop2 {
+    Hop1 h;
+    Hop1 operator->() const { return h; }
+};
+int main() {
+    Target t { 20 };
+    Hop2 wrapper { Hop1 { &t } };
+    return wrapper->val + wrapper->get();
+}
+)";
+        const auto arrowRes = compileHosted(arrowChainSrc);
+        COMPILER_EXPECT_TRUE(arrowRes.success);
+        COMPILER_EXPECT_EQ(runElf(arrowRes.elfBytes, "p13_arrow_chain"), 41);
+
+        // Batch 2 (REQ-CPP23-6-03, REQ-CPP23-12-03): relative child namespace using-decl,
+        // out-of-line member default args, and nested template class alias operator->().
+        const std::string relNsSrc = R"(
+namespace outer {
+namespace detail {
+int helper(int x) { return x + 5; }
+}
+using detail::helper;
+int run() { return helper(8); }
+}
+int main() {
+    return outer::run();
+}
+)";
+        const auto relNsRes = compileHosted(relNsSrc);
+        COMPILER_EXPECT_TRUE(relNsRes.success);
+        COMPILER_EXPECT_EQ(runElf(relNsRes.elfBytes, "p13_rel_ns_using"), 13);
+
+        const std::string oolDefArgSrc = R"(
+struct P {
+    int foo(int a, int b = 10, int c = 20);
+};
+int P::foo(int a, int b, int c) {
+    return a + b + c;
+}
+int main() {
+    P p;
+    return p.foo(3);
+}
+)";
+        const auto oolDefRes = compileHosted(oolDefArgSrc);
+        COMPILER_EXPECT_TRUE(oolDefRes.success);
+        COMPILER_EXPECT_EQ(runElf(oolDefRes.elfBytes, "p13_ool_defarg"), 33);
+
+        const std::string nestedAliasArrowSrc = R"(
+template <typename T>
+struct Container {
+    struct Entry { T val; };
+    struct ConstIter {
+        using value_type = Entry;
+        using pointer = const value_type*;
+        const value_type* ptr;
+        pointer operator->() const { return ptr; }
+    };
+    ConstIter make(const Entry* e) const { return ConstIter { e }; }
+};
+int main() {
+    Container<int>::Entry e { 29 };
+    Container<int> c;
+    auto it = c.make(&e);
+    return it->val;
+}
+)";
+        const auto nestedArrowRes = compileHosted(nestedAliasArrowSrc);
+        COMPILER_EXPECT_TRUE(nestedArrowRes.success);
+        COMPILER_EXPECT_EQ(runElf(nestedArrowRes.elfBytes, "p13_nested_alias_arrow"), 29);
+    }
+
     return 0;
 }

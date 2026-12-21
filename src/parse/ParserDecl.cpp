@@ -460,6 +460,75 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
         return true;
     }
 
+    if (tmpl->isExplicitSpecialization && check(TokenKind::KwEnum)) {
+        // [ISO/IEC 14882:2024 §13.9.4] Accept explicit specialization of member enumerations.
+        const SourceLocation enumLoc = advance().location;
+        auto* ed = context_.create<EnumDecl>();
+        ed->location = enumLoc;
+        ed->isScoped = match(TokenKind::KwClass) || match(TokenKind::KwStruct);
+        ed->underlyingType = Type::fromTypeKind(TypeKind::Int32);
+        std::vector<std::string> scopes;
+        std::vector<std::vector<Type>> scopeArgs;
+        std::string eName;
+        std::vector<Type> eArgs;
+        if (!parseQualifiedName(scopes, scopeArgs, eName, eArgs)) {
+            restoreLocalTypes();
+            return false;
+        }
+        std::string qual;
+        for (const std::string& s : scopes) {
+            qual.append(s);
+            qual.append("::");
+        }
+        qual.append(eName);
+        ed->name = eName;
+        ed->qualifiedName = qualifyName(qual);
+        if (match(TokenKind::Colon) && !parseType(ed->underlyingType)) {
+            restoreLocalTypes();
+            return false;
+        }
+        if (match(TokenKind::Semicolon)) {
+            restoreLocalTypes();
+            tu->enums.push_back(ed);
+            return true;
+        }
+        if (!expect(TokenKind::LBrace, "{")) {
+            restoreLocalTypes();
+            return false;
+        }
+        int64_t nextValue = 0;
+        while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
+            if (!check(TokenKind::Identifier)) {
+                reportError(DiagnosticId::ExpectedToken, current().location, "enumerator");
+                restoreLocalTypes();
+                return false;
+            }
+            const std::string en = advance().lexeme;
+            if (match(TokenKind::Equal)) {
+                Expr* initExpr = parseAssignment();
+                if (initExpr == nullptr) {
+                    restoreLocalTypes();
+                    return false;
+                }
+                int64_t evaluated = 0;
+                if (evaluateEnumInitExpr(initExpr, ed->enumerators, evaluated)) {
+                    nextValue = evaluated;
+                }
+            }
+            ed->enumerators.emplace_back(en, nextValue++);
+            if (!match(TokenKind::Comma)) {
+                break;
+            }
+        }
+        if (!expect(TokenKind::RBrace, "}") || !expect(TokenKind::Semicolon, ";")) {
+            restoreLocalTypes();
+            return false;
+        }
+        restoreLocalTypes();
+        tu->enums.push_back(ed);
+        return true;
+    }
+
     if (check(TokenKind::KwStruct) || check(TokenKind::KwClass) || check(TokenKind::KwUnion)) {
         const bool isClass = check(TokenKind::KwClass);
         const bool isUnion = check(TokenKind::KwUnion);
@@ -1151,9 +1220,13 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
         }
 
         if (check(TokenKind::KwEnum)) {
-            if (parseEnumDecl() == nullptr) {
+            namespaceStack_.push_back(baseName);
+            EnumDecl* nestedEd = parseEnumDecl();
+            namespaceStack_.pop_back();
+            if (nestedEd == nullptr) {
                 return nullptr;
             }
+            pendingEnums_.push_back(nestedEd);
             continue;
         }
 
@@ -1814,16 +1887,43 @@ EnumDecl* Parser::parseEnumDecl(bool expectTrailingSemicolon)
     ed->underlyingType = Type::fromTypeKind(TypeKind::Int32);
 
     if (check(TokenKind::Identifier)) {
-        ed->name = advance().lexeme;
-        ed->qualifiedName = qualifyName(ed->name);
-        knownTypeNames_.push_back(ed->name);
-        knownTypeNames_.push_back(ed->qualifiedName);
+        if (peekToken(1).kind == TokenKind::Less || peekToken(1).kind == TokenKind::ColonColon) {
+            // [ISO/IEC 14882:2024 §9.7.1 / CWG 1638] Parse qualified enum name and reject non-specialized template syntax.
+            std::vector<std::string> scopes;
+            std::vector<std::vector<Type>> scopeArgs;
+            std::string qName;
+            std::vector<Type> qArgs;
+            if (!parseQualifiedName(scopes, scopeArgs, qName, qArgs)) {
+                return nullptr;
+            }
+            std::string fullName;
+            for (const std::string& s : scopes) {
+                fullName.append(s);
+                fullName.append("::");
+            }
+            fullName.append(qName);
+            ed->name = qName;
+            ed->qualifiedName = qualifyName(fullName);
+            if (!scopes.empty()) {
+                diagnostics_.emitError(DiagnosticId::TypeMismatch, startLoc, "qualified enum declaration requires template specialization");
+            }
+        } else {
+            ed->name = advance().lexeme;
+            ed->qualifiedName = qualifyName(ed->name);
+            knownTypeNames_.push_back(ed->name);
+            knownTypeNames_.push_back(ed->qualifiedName);
+        }
     }
 
     if (match(TokenKind::Colon)) {
         if (!parseType(ed->underlyingType)) {
             return nullptr;
         }
+    }
+
+    // [ISO/IEC 14882:2024 §9.7.1] Accept opaque-enum-declarations ending in ';'.
+    if (match(TokenKind::Semicolon)) {
+        return ed;
     }
 
     if (!expect(TokenKind::LBrace, "{")) {
@@ -2217,10 +2317,28 @@ bool Parser::parseFunctionOrGlobal(
             parseAttributes(ignoredPacked, nullptr, &fn->isWeak, &fn->isNoReturn, &fn->isNoDiscard, &fn->isDeprecated);
         }
 
-        if (!parseFunctionBodyOrEnding(fn, false, false)) {
+        bool allowOutOfLineDefault = false;
+        const size_t sep = fn->name.rfind("::");
+        if (sep != std::string::npos) {
+            const std::string clsPart = fn->name.substr(0, sep);
+            const std::string memName = fn->name.substr(sep + 2);
+            // [ISO/IEC 14882:2024 §9.5.2] Permit out-of-line defaulted special members and comparison operators.
+            const size_t clsLeafSep = clsPart.rfind("::");
+            const std::string clsLeaf = (clsLeafSep == std::string::npos) ? clsPart : clsPart.substr(clsLeafSep + 2);
+            allowOutOfLineDefault = (memName == clsLeaf)
+                || (memName == "~" + clsLeaf)
+                || memName == "operator="
+                || memName == "operator=="
+                || memName == "operator!="
+                || memName == "operator<=>"
+                || memName == "operator<"
+                || memName == "operator<="
+                || memName == "operator>"
+                || memName == "operator>=";
+        }
+        if (!parseFunctionBodyOrEnding(fn, allowOutOfLineDefault, false)) {
             return false;
         }
-        const size_t sep = fn->name.rfind("::");
         if (sep != std::string::npos) {
             const std::string clsPart = fn->name.substr(0, sep);
             const std::string memName = fn->name.substr(sep + 2);
@@ -2248,14 +2366,27 @@ bool Parser::parseFunctionOrGlobal(
                         && existing->params.size() == fn->params.size()
                         && existing->isConstMethod == fn->isConstMethod) {
                         existing->body = fn->body;
+                        // [ISO/IEC 14882:2024 §9.3.4.7] Preserve in-class default arguments on out-of-line definitions.
+                        for (size_t pi = 0; pi < existing->params.size() && pi < fn->params.size(); ++pi) {
+                            if (fn->params[pi].defaultValue == nullptr && existing->params[pi].defaultValue != nullptr) {
+                                fn->params[pi].defaultValue = existing->params[pi].defaultValue;
+                            }
+                        }
                         existing->params = fn->params;
                         existing->isDeclarationOnly = false;
+                        existing->isDefaulted = existing->isDefaulted || fn->isDefaulted;
+                        if (fn->isDefaulted) {
+                            existing->isOutOfLineDefaulted = true;
+                        }
                         existing->isNoexcept = existing->isNoexcept || fn->isNoexcept;
                         existing->isInline = existing->isInline || fn->isInline;
                         existing->isStatic = existing->isStatic || fn->isStatic;
                         existing->location = fn->location;
                         return true;
                     }
+                }
+                if (fn->isDefaulted) {
+                    fn->isOutOfLineDefaulted = true;
                 }
                 owner->methods.push_back(fn);
                 return true;
