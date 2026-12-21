@@ -368,8 +368,8 @@ public:
     }
 
 private:
-    static constexpr uint64_t kMaxSteps = 100000; ///< Instruction evaluation step limit.
-    static constexpr uint32_t kMaxCallDepth = 256; ///< Recursive constexpr call limit.
+    static constexpr uint64_t kMaxSteps = TranslationLimits::kMaxConstEvalSteps; ///< Instruction evaluation step limit.
+    static constexpr uint32_t kMaxCallDepth = TranslationLimits::kMaxConstEvalDepth; ///< Recursive constexpr call limit.
 
     /**
      * @brief Record one evaluation step and fail when step budget expires.

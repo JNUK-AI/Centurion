@@ -794,7 +794,7 @@ std::string Preprocessor::preprocess(std::string_view inputPath, std::string_vie
 
 void Preprocessor::processBuffer(std::string_view filePath, std::string_view text, std::string& outText, int depth)
 {
-    if (depth > 64) {
+    if (static_cast<uint32_t>(depth) > TranslationLimits::kMaxIncludeDepth) {
         diagnostics_.emitError(DiagnosticId::IncludeNotFound, SourceLocation { }, "Include recursion limit");
         return;
     }
@@ -1532,7 +1532,7 @@ std::string Preprocessor::expandMacrosImpl(
     std::unordered_set<std::string>& active,
     int depth) const
 {
-    if (depth > 64) {
+    if (static_cast<uint32_t>(depth) > TranslationLimits::kMaxMacroExpansionDepth) {
         return std::string(text);
     }
     std::string out;

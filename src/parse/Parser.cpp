@@ -4127,6 +4127,23 @@ bool Parser::parseQualifiedName(
 CompoundStmt* Parser::parseCompoundStmt()
 {
     const SourceLocation startLoc = current().location;
+    if (nestingDepth_ >= TranslationLimits::kMaxParserNestingDepth) {
+        // [ISO/IEC 14882:2024 Annex B] Enforce maximum nested compound statement depth.
+        reportError(DiagnosticId::VerifierFailure, startLoc, "translation limit exceeded: nesting depth");
+        return nullptr;
+    }
+    struct NestingDepthGuard {
+        uint32_t& depth;
+        explicit NestingDepthGuard(uint32_t& d)
+            : depth(d)
+        {
+            ++depth;
+        }
+        ~NestingDepthGuard()
+        {
+            --depth;
+        }
+    } depthGuard(nestingDepth_);
     if (!expect(TokenKind::LBrace, "{")) {
         return nullptr;
     }
@@ -6930,6 +6947,23 @@ Expr* Parser::parsePrimary()
 
     if (match(TokenKind::LParen)) {
         const SourceLocation parenLoc = tokens_[cursor_ - 1].location;
+        if (nestingDepth_ >= TranslationLimits::kMaxParserNestingDepth) {
+            // [ISO/IEC 14882:2024 Annex B] Enforce maximum nested parenthesized expression depth.
+            reportError(DiagnosticId::VerifierFailure, parenLoc, "translation limit exceeded: nesting depth");
+            return nullptr;
+        }
+        struct ParenDepthGuard {
+            uint32_t& depth;
+            explicit ParenDepthGuard(uint32_t& d)
+                : depth(d)
+            {
+                ++depth;
+            }
+            ~ParenDepthGuard()
+            {
+                --depth;
+            }
+        } parenDepthGuard(nestingDepth_);
         struct ScopedParenTmplReset {
             bool& flag;
             bool saved;

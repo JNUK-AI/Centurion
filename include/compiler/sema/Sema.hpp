@@ -612,6 +612,7 @@ private:
     FunctionDecl* activeFuncDecl_ { nullptr }; ///< Enclosing function declaration during body analysis.
     int loopDepth_ { 0 }; ///< Current loop nesting depth for break/continue validation.
     int switchDepth_ { 0 }; ///< Current switch nesting depth for break validation.
+    uint32_t templateInstantiationDepth_ { 0u }; ///< Active recursive template instantiation depth.
     std::unordered_set<std::string> functionLabels_; ///< Declared goto labels in active function.
     bool inConstEvalContext_ { false }; ///< True inside consteval or if-consteval blocks.
     bool inUnevaluatedContext_ { false }; ///< True inside unevaluated operands such as sizeof.

@@ -23,7 +23,7 @@ int main(int argc, char** argv)
         const std::string arg(argv[idx]);
         if (arg == "--mode=kernel" || arg == "--mode=freestanding" || arg == "-ffreestanding") {
             options.mode = compiler::TargetMode::FreestandingKernel;
-        } else if (arg == "--mode=hosted") {
+        } else if (arg == "--mode=hosted" || arg == "-fhosted") {
             options.mode = compiler::TargetMode::HostedUserspace;
         } else if (arg == "--emit-obj" || arg == "-c") {
             options.outputKind = compiler::ELFOutputKind::RelocatableObject;
@@ -54,6 +54,10 @@ int main(int argc, char** argv)
             options.optLevel = compiler::OptLevel::O2;
         } else if (arg == "-ffunction-sections") {
             options.functionSections = true;
+        } else if (arg == "-Werror" || arg == "-pedantic-errors") {
+            options.warningsAsErrors = true;
+        } else if (arg == "-Wno-error") {
+            options.warningsAsErrors = false;
         } else if (arg == "-mno-mmx" || arg == "-mno-sse" || arg == "-mno-sse2"
             || arg == "-mno-stack-arg-probe" || arg == "-fshort-wchar"
             || arg == "-fdata-sections"

@@ -103,6 +103,7 @@ struct CompileOptions {
     bool functionSections { false }; ///< True when -ffunction-sections is active.
     bool emitDebugInfo { false }; ///< True when -g DWARF debug emission is active.
     bool noStdLibInc { false }; ///< True when -nostdlibinc disables implicit system C/C++ includes.
+    bool warningsAsErrors { false }; ///< True when -Werror or -pedantic-errors promotes warnings to errors.
     std::vector<std::string> moduleSearchDirs; ///< Search directories for .pcm module interfaces.
     std::unordered_map<std::string, std::string> inMemoryModules; ///< In-memory .pcm map for unit tests.
 };

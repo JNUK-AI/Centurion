@@ -669,6 +669,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
 
     SourceManager sourceManager;
     DiagnosticsEngine diagnostics;
+    diagnostics.setWarningsAsErrors(options.warningsAsErrors);
 
     // Stage 0: Translation phase 4 preprocessing.
     Preprocessor preprocessor(diagnostics, target.isFreestanding);

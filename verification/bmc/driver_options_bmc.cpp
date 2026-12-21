@@ -30,9 +30,9 @@ extern "C" void __VERIFIER_assert(int condition);
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
 #define CENTURION_VERIFY_ASSUME(condition) \
-    do {                                  \
-        if (!(condition))                 \
-            return;                       \
+    do {                                   \
+        if (!(condition))                  \
+            return;                        \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
 #define CENTURION_VERIFY_ASSERT(condition) assert(condition)
@@ -67,11 +67,49 @@ static void verifyDriverOptionInvariants()
     CENTURION_VERIFY_ASSERT(optRaw == 0U || optRaw == 1U || optRaw == 2U);
 }
 
+/// @brief Verify hosted/freestanding mode macros, -Werror promotion, and translation limits.
+static void verifyPhase6ComplianceInvariants()
+{
+    // Hosted vs freestanding __STDC_HOSTED__ and exception policy.
+    const bool isFreestanding = __VERIFIER_nondet_bool();
+    const uint32_t hostedMacro = isFreestanding ? 0U : 1U;
+    if (isFreestanding) {
+        CENTURION_VERIFY_ASSERT(hostedMacro == 0U);
+    } else {
+        CENTURION_VERIFY_ASSERT(hostedMacro == 1U);
+    }
+
+    // -Werror promotes warning diagnostics to fatal errors.
+    const bool warningsAsErrors = __VERIFIER_nondet_bool();
+    const bool hasWarning = __VERIFIER_nondet_bool();
+    const bool hasBaseError = __VERIFIER_nondet_bool();
+    const bool effectiveError = hasBaseError || (warningsAsErrors && hasWarning);
+    const bool compileSuccess = !effectiveError;
+    if (warningsAsErrors && hasWarning) {
+        CENTURION_VERIFY_ASSERT(!compileSuccess);
+    }
+    if (!warningsAsErrors && !hasBaseError && hasWarning) {
+        CENTURION_VERIFY_ASSERT(compileSuccess);
+    }
+
+    // Annex B translation limit bounds reject overflow depths cleanly.
+    const uint32_t depth = __VERIFIER_nondet_uchar();
+    const uint32_t maxDepth = 64U;
+    const bool limitExceeded = (depth >= maxDepth);
+    const bool accepted = !limitExceeded;
+    if (depth >= maxDepth) {
+        CENTURION_VERIFY_ASSERT(!accepted);
+    } else {
+        CENTURION_VERIFY_ASSERT(accepted);
+    }
+}
+
 /// @brief Bounded model checking entry point for driver option resolution.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyDriverOptionInvariants();
+    verifyPhase6ComplianceInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

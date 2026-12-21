@@ -2,6 +2,7 @@
  * @file test_driver.cpp
  * @brief TDD unit tests for CompilerDriver success and per-stage failure paths.
  * @verifies REQ-ARCH-DRV-01
+ * @verifies REQ-CPP23-4.1-01
  */
 
 #include "TestHarness.hpp"
@@ -123,6 +124,107 @@ int main()
                               "#error bad_rtti_macro_state\n"
                               "#endif\n";
         COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(rttiOff, noRtti).success);
+    }
+
+    // REQ-CPP23-4.1-01: Hosted vs freestanding conformance, #error/#warning, -Werror, and translation limits.
+    {
+        compiler::CompileOptions hosted;
+        hosted.mode = compiler::TargetMode::HostedUserspace;
+        hosted.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        hosted.inputPath = "hosted_mode.cpp";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(
+            "#if __STDC_HOSTED__ != 1\n#error bad_hosted\n#endif\nint hosted_ok() { return 1; }\n",
+            hosted)
+                .success);
+
+        compiler::CompileOptions freestanding;
+        freestanding.mode = compiler::TargetMode::FreestandingKernel;
+        freestanding.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        freestanding.inputPath = "freestanding_mode.cpp";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(
+            "#if __STDC_HOSTED__ != 0\n#error bad_freestanding\n#endif\n"
+            "#if defined(__cpp_exceptions) || defined(__cpp_rtti)\n#error bad_freestanding_flags\n#endif\n"
+            "extern \"C\" int kernel_ok() { return 2; }\n",
+            freestanding)
+                .success);
+
+        // #error stops compilation with PreprocessorError.
+        const auto errRes = compiler::CompilerDriver::compileSource("#error halt_now\nint f() { return 0; }\n", hosted);
+        COMPILER_EXPECT_FALSE(errRes.success);
+        COMPILER_EXPECT_TRUE(!errRes.diagnostics.empty());
+        COMPILER_EXPECT_TRUE(errRes.diagnostics[0].id == compiler::DiagnosticId::PreprocessorError);
+        COMPILER_EXPECT_TRUE(errRes.diagnostics[0].severity == compiler::DiagnosticSeverity::Error);
+
+        // #warning succeeds by default with Warning severity, fails under warningsAsErrors (-Werror).
+        const auto warnRes = compiler::CompilerDriver::compileSource("#warning soft_note\nint f() { return 0; }\n", hosted);
+        COMPILER_EXPECT_TRUE(warnRes.success);
+        COMPILER_EXPECT_TRUE(!warnRes.diagnostics.empty());
+        COMPILER_EXPECT_TRUE(warnRes.diagnostics[0].id == compiler::DiagnosticId::PreprocessorWarning);
+        COMPILER_EXPECT_TRUE(warnRes.diagnostics[0].severity == compiler::DiagnosticSeverity::Warning);
+
+        compiler::CompileOptions werror = hosted;
+        werror.warningsAsErrors = true;
+        const auto werrRes = compiler::CompilerDriver::compileSource("#warning soft_note\nint f() { return 0; }\n", werror);
+        COMPILER_EXPECT_FALSE(werrRes.success);
+        COMPILER_EXPECT_TRUE(!werrRes.diagnostics.empty());
+        COMPILER_EXPECT_TRUE(werrRes.diagnostics[0].severity == compiler::DiagnosticSeverity::Error);
+
+        // Discarded [[nodiscard]] call succeeds by default and fails under -Werror.
+        const char* ndSrc = "[[nodiscard]] int mustCheck() { return 1; }\nint caller() { mustCheck(); return 0; }\n";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(ndSrc, hosted).success);
+        COMPILER_EXPECT_FALSE(compiler::CompilerDriver::compileSource(ndSrc, werror).success);
+
+        // Verify documented Annex B translation limits.
+        COMPILER_EXPECT_EQ(compiler::TranslationLimits::kMaxIncludeDepth, 64u);
+        COMPILER_EXPECT_EQ(compiler::TranslationLimits::kMaxMacroExpansionDepth, 64u);
+        COMPILER_EXPECT_EQ(compiler::TranslationLimits::kMaxParserNestingDepth, 256u);
+        COMPILER_EXPECT_EQ(compiler::TranslationLimits::kMaxTemplateInstantiationDepth, 64u);
+        COMPILER_EXPECT_EQ(compiler::TranslationLimits::kMaxConstEvalDepth, 256u);
+        COMPILER_EXPECT_EQ(compiler::TranslationLimits::kMaxConstEvalSteps, 100000u);
+
+        // Deeply nested compound statements fail cleanly at kMaxParserNestingDepth.
+        std::string deepBlocks = "int f() ";
+        for (uint32_t i = 0u; i < 300u; ++i) {
+            deepBlocks.append("{ ");
+        }
+        deepBlocks.append("return 0; ");
+        for (uint32_t i = 0u; i < 300u; ++i) {
+            deepBlocks.append("} ");
+        }
+        COMPILER_EXPECT_FALSE(compiler::CompilerDriver::compileSource(deepBlocks, hosted).success);
+
+        // Deeply nested parenthesized expressions fail cleanly at kMaxParserNestingDepth.
+        std::string deepParens = "int f() { return ";
+        for (uint32_t i = 0u; i < 300u; ++i) {
+            deepParens.push_back('(');
+        }
+        deepParens.push_back('1');
+        for (uint32_t i = 0u; i < 300u; ++i) {
+            deepParens.push_back(')');
+        }
+        deepParens.append("; }");
+        COMPILER_EXPECT_FALSE(compiler::CompilerDriver::compileSource(deepParens, hosted).success);
+
+        // Infinite recursive class template fails cleanly at kMaxTemplateInstantiationDepth.
+        const auto recRes = compiler::CompilerDriver::compileSource(
+            "template <int N> struct Rec { Rec<N + 1> next; };\nint f() { Rec<0> r; (void)r; return 0; }\n",
+            hosted);
+        COMPILER_EXPECT_FALSE(recRes.success);
+
+        // Recursive #include self-inclusion fails cleanly at kMaxIncludeDepth.
+        const auto selfInc = std::filesystem::temp_directory_path() / "cc23_self_inc_limit.hpp";
+        {
+            std::ofstream f(selfInc);
+            f << "#include \"" << selfInc.string() << "\"\n";
+        }
+        const auto incRes = compiler::CompilerDriver::compileSource(
+            "#include \"" + selfInc.string() + "\"\nint f() { return 0; }\n",
+            hosted);
+        std::error_code ec;
+        std::filesystem::remove(selfInc, ec);
+        COMPILER_EXPECT_FALSE(incRes.success);
+        COMPILER_EXPECT_TRUE(!incRes.diagnostics.empty());
+        COMPILER_EXPECT_TRUE(incRes.diagnostics[0].id == compiler::DiagnosticId::IncludeNotFound);
     }
 
     return 0;

@@ -895,17 +895,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp234101 {
-        doc /* Traces REQ-CPP23-4.1-01 to planned Phase 6 compliance modes and diagnostics checks. */
+        doc /* Traces REQ-CPP23-4.1-01 to verified hosted/freestanding conformance modes, -Werror diagnostics, and Annex B translation limits. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-4.1-01";
             subsystem = "Compliance";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp, src/diag/Diagnostics.cpp";
+            component = "include/compiler/diag/Diagnostics.hpp, src/diag/Diagnostics.cpp, include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp, src/driver/main.cpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, include/compiler/sema/Sema.hpp, src/sema/SemaTemplate.cpp, src/lex/Preprocessor.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/driver_options_bmc.cpp";
             tlaModel = "";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_driver.cpp";
         }
         objective {
             verify requirement req : ImplementationComplianceAndDiagnostics;

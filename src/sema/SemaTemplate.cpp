@@ -2827,6 +2827,23 @@ std::string Sema::instantiateStructTemplate(
     const std::vector<Type>& rawArgs,
     const std::vector<std::string>& scopeNamespaces)
 {
+    if (templateInstantiationDepth_ >= TranslationLimits::kMaxTemplateInstantiationDepth) {
+        // [ISO/IEC 14882:2024 Annex B] Enforce maximum recursive class template instantiation depth.
+        diagnostics_.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "translation limit exceeded: template instantiation depth");
+        return "";
+    }
+    struct InstDepthGuard {
+        uint32_t& depth;
+        explicit InstDepthGuard(uint32_t& d)
+            : depth(d)
+        {
+            ++depth;
+        }
+        ~InstDepthGuard()
+        {
+            --depth;
+        }
+    } instDepthGuard(templateInstantiationDepth_);
     std::vector<Type> args = rawArgs;
     for (Type& a : args) {
         if (a.nonTypeExpr != nullptr || a.base != BaseTypeKind::TemplateParam) {
@@ -4686,6 +4703,23 @@ std::string Sema::instantiateFunctionTemplate(
     const std::vector<std::string>& scopeNamespaces,
     size_t expectedArgCount)
 {
+    if (templateInstantiationDepth_ >= TranslationLimits::kMaxTemplateInstantiationDepth) {
+        // [ISO/IEC 14882:2024 Annex B] Enforce maximum recursive function template instantiation depth.
+        diagnostics_.emitError(DiagnosticId::VerifierFailure, SourceLocation { }, "translation limit exceeded: template instantiation depth");
+        return "";
+    }
+    struct FnInstDepthGuard {
+        uint32_t& depth;
+        explicit FnInstDepthGuard(uint32_t& d)
+            : depth(d)
+        {
+            ++depth;
+        }
+        ~FnInstDepthGuard()
+        {
+            --depth;
+        }
+    } fnInstDepthGuard(templateInstantiationDepth_);
     std::vector<Type> args = rawArgs;
     for (Type& a : args) {
         a = resolveType(a, scopeNamespaces);

@@ -642,6 +642,7 @@ private:
     LinkageKind currentFunctionLinkage_ { LinkageKind::CPlusPlus }; ///< Active function language linkage for ISO §9.11/4 block-scope externs.
     uint32_t anonRecordCounter_ { 0 }; ///< Monotonic counter for unnamed struct and union names.
     uint64_t localClassCounter_ { 0 }; ///< Monotonic counter for unique local class scopes.
+    uint32_t nestingDepth_ { 0u }; ///< Current block and parenthesized expression nesting depth.
     std::vector<std::unordered_map<std::string, std::string>> localTypeScopes_; ///< Block-scoped local type aliases.
 };
 

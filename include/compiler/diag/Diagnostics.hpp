@@ -74,6 +74,19 @@ struct Diagnostic {
 };
 
 /**
+ * @brief Documented ISO/IEC 14882:2024 Annex B translation limits.
+ * @satisfies REQ-CPP23-4.1-01
+ */
+struct TranslationLimits {
+    static constexpr uint32_t kMaxIncludeDepth = 64u; ///< Maximum nested include file depth.
+    static constexpr uint32_t kMaxMacroExpansionDepth = 64u; ///< Maximum nested macro expansion depth.
+    static constexpr uint32_t kMaxParserNestingDepth = 256u; ///< Maximum nested block and expression depth.
+    static constexpr uint32_t kMaxTemplateInstantiationDepth = 64u; ///< Maximum recursive template instantiation depth.
+    static constexpr uint32_t kMaxConstEvalDepth = 256u; ///< Maximum constexpr call stack depth.
+    static constexpr uint64_t kMaxConstEvalSteps = 100000u; ///< Maximum constexpr evaluation steps.
+};
+
+/**
  * @brief Collects and formats compiler diagnostics.
  * @satisfies REQ-ARCH-DIAG-01
  */
@@ -104,6 +117,20 @@ public:
      * @satisfies REQ-ARCH-DIAG-01
      */
     uint32_t errorCount() const;
+
+    /**
+     * @brief Promote warning diagnostics to fatal errors when enabled.
+     * @param enable True to treat warnings as errors.
+     * @satisfies REQ-CPP23-4.1-01
+     */
+    void setWarningsAsErrors(bool enable);
+
+    /**
+     * @brief Return active warnings-as-errors state.
+     * @return True when warnings promote to errors.
+     * @satisfies REQ-CPP23-4.1-01
+     */
+    bool warningsAsErrors() const;
 
     /**
      * @brief Check if at least one error was recorded.
@@ -144,6 +171,7 @@ public:
 private:
     std::vector<Diagnostic> diagnostics_; ///< Recorded diagnostics.
     uint32_t errorCount_ { 0 }; ///< Total error count.
+    bool warningsAsErrors_ { false }; ///< True when warnings promote to errors.
 };
 
 } // namespace compiler

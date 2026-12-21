@@ -15,6 +15,10 @@ void DiagnosticsEngine::emit(DiagnosticId id, DiagnosticSeverity severity, Sourc
         text.push_back('.');
     }
 
+    if (warningsAsErrors_ && severity == DiagnosticSeverity::Warning) {
+        severity = DiagnosticSeverity::Error;
+    }
+
     if (severity == DiagnosticSeverity::Error) {
         ++errorCount_;
     }
@@ -30,6 +34,16 @@ void DiagnosticsEngine::emitError(DiagnosticId id, SourceLocation loc, std::stri
 uint32_t DiagnosticsEngine::errorCount() const
 {
     return errorCount_;
+}
+
+void DiagnosticsEngine::setWarningsAsErrors(bool enable)
+{
+    warningsAsErrors_ = enable;
+}
+
+bool DiagnosticsEngine::warningsAsErrors() const
+{
+    return warningsAsErrors_;
 }
 
 bool DiagnosticsEngine::hasErrors() const
