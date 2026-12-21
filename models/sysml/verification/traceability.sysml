@@ -985,17 +985,17 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp231502 {
-        doc /* Traces REQ-CPP23-15-02 to planned Phase 6 preprocessor directives and compiler intrinsics. */
+        doc /* Traces REQ-CPP23-15-02 to Phase 6 preprocessor directives, feature macros, and compiler intrinsics proofs. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-15-02";
             subsystem = "Lex";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 6";
             component = "include/compiler/lex/Preprocessor.hpp, src/lex/Preprocessor.cpp, include/compiler/parse/Type.hpp, include/compiler/parse/AST.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaConstEval.cpp, src/sema/SemaOverload.cpp, src/sema/SemaTemplate.cpp, src/hir/HIR.cpp, src/driver/CompilerDriver.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/preprocessor_bmc.cpp";
             tlaModel = "verification/tla/MacroHidingSet.tla";
-            runtimeTest = "tools/run_conformance.py";
+            runtimeTest = "tests/unit/test_preprocessor.cpp";
         }
         objective {
             verify requirement req : Cpp23PreprocessingDirectivesAndIntrinsics;

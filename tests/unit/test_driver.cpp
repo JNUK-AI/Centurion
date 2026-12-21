@@ -92,5 +92,38 @@ int main()
         COMPILER_EXPECT_TRUE(res.success);
     }
 
+    {
+        // Verify __cpp_exceptions and __cpp_rtti synchronize with target flags.
+        compiler::CompileOptions opts;
+        opts.mode = compiler::TargetMode::HostedUserspace;
+        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        opts.inputPath = "flag_macros.cpp";
+
+        const char* bothOn = "#if defined(__cpp_exceptions) && defined(__cpp_rtti)\n"
+                             "extern \"C\" int flag_ok() { return 1; }\n"
+                             "#else\n"
+                             "#error missing_eh_or_rtti_macro\n"
+                             "#endif\n";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(bothOn, opts).success);
+
+        compiler::CompileOptions noEh = opts;
+        noEh.noExceptions = true;
+        const char* ehOff = "#if !defined(__cpp_exceptions) && defined(__cpp_rtti)\n"
+                            "extern \"C\" int flag_ok() { return 1; }\n"
+                            "#else\n"
+                            "#error bad_eh_macro_state\n"
+                            "#endif\n";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(ehOff, noEh).success);
+
+        compiler::CompileOptions noRtti = opts;
+        noRtti.noRtti = true;
+        const char* rttiOff = "#if defined(__cpp_exceptions) && !defined(__cpp_rtti)\n"
+                              "extern \"C\" int flag_ok() { return 1; }\n"
+                              "#else\n"
+                              "#error bad_rtti_macro_state\n"
+                              "#endif\n";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(rttiOff, noRtti).success);
+    }
+
     return 0;
 }

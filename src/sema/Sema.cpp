@@ -3255,7 +3255,9 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
             return false;
         }
         if (const auto* call = dynamic_cast<const CallExpr*>(exprStmt->expr);
-            call != nullptr && call->resolvedDecl != nullptr && call->resolvedDecl->isNoReturn) {
+            call != nullptr
+            && ((call->resolvedDecl != nullptr && call->resolvedDecl->isNoReturn)
+                || call->resolvedCallee == "__builtin_unreachable")) {
             outAlwaysReturns = true;
         }
         return true;

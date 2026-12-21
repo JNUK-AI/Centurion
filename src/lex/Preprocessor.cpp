@@ -718,6 +718,42 @@ Preprocessor::Preprocessor(DiagnosticsEngine& diagnostics, bool isFreestanding)
     defineMacro("__UINTMAX_TYPE__", "unsigned long");
     defineMacro("__WCHAR_TYPE__", "int");
     defineMacro("__CHAR_BIT__", "8");
+    // [ISO/IEC 14882:2024 §15.11] Truthful core language feature-test macros.
+    defineMacro("__cpp_alias_templates", "200704L");
+    defineMacro("__cpp_attributes", "200809L");
+    defineMacro("__cpp_binary_literals", "201304L");
+    defineMacro("__cpp_char8_t", "201811L");
+    defineMacro("__cpp_concepts", "202002L");
+    defineMacro("__cpp_consteval", "201811L");
+    defineMacro("__cpp_constexpr", "201304L");
+    defineMacro("__cpp_constinit", "201907L");
+    defineMacro("__cpp_decltype", "200707L");
+    defineMacro("__cpp_deduction_guides", "201703L");
+    defineMacro("__cpp_delegating_constructors", "200604L");
+    defineMacro("__cpp_fold_expressions", "201603L");
+    defineMacro("__cpp_if_constexpr", "201606L");
+    defineMacro("__cpp_if_consteval", "202106L");
+    defineMacro("__cpp_impl_coroutine", "201902L");
+    defineMacro("__cpp_initializer_lists", "200806L");
+    defineMacro("__cpp_inline_variables", "201606L");
+    defineMacro("__cpp_lambdas", "200907L");
+    defineMacro("__cpp_modules", "201907L");
+    defineMacro("__cpp_nested_namespace_definitions", "201411L");
+    defineMacro("__cpp_nsdmi", "200809L");
+    defineMacro("__cpp_range_based_for", "201603L");
+    defineMacro("__cpp_raw_strings", "200710L");
+    defineMacro("__cpp_return_type_deduction", "201304L");
+    defineMacro("__cpp_rvalue_references", "200610L");
+    defineMacro("__cpp_size_t_suffix", "202011L");
+    defineMacro("__cpp_static_assert", "201411L");
+    defineMacro("__cpp_structured_bindings", "201606L");
+    defineMacro("__cpp_using_enum", "201907L");
+    defineMacro("__cpp_variable_templates", "201304L");
+    defineMacro("__cpp_variadic_templates", "200704L");
+    if (!isFreestanding) {
+        defineMacro("__cpp_exceptions", "199711L");
+        defineMacro("__cpp_rtti", "199711L");
+    }
 }
 
 void Preprocessor::addIncludeDir(std::string path)
@@ -736,6 +772,11 @@ void Preprocessor::defineMacro(std::string name, std::string value)
     def.isFunctionLike = false;
     def.body = std::move(value);
     macros_[std::move(name)] = std::move(def);
+}
+
+void Preprocessor::undefineMacro(std::string_view name)
+{
+    macros_.erase(std::string(name));
 }
 
 std::string Preprocessor::preprocess(std::string_view inputPath, std::string_view source)
@@ -1352,6 +1393,36 @@ bool Preprocessor::evaluateCondition(std::string_view expr, std::string_view cur
                         i = j;
                         continue;
                     }
+                    // [ISO/IEC 14882:2024 §15.2] Expand macro argument inside __has_include(...).
+                    const size_t argStart = j;
+                    int pDepth = 1;
+                    while (j < expr.size() && pDepth > 0) {
+                        if (expr[j] == '(') {
+                            ++pDepth;
+                        } else if (expr[j] == ')') {
+                            --pDepth;
+                            if (pDepth == 0) {
+                                break;
+                            }
+                        }
+                        ++j;
+                    }
+                    const std::string expandedArg = expandMacros(expr.substr(argStart, j - argStart));
+                    if (j < expr.size() && expr[j] == ')') {
+                        ++j;
+                    }
+                    const std::string_view incView = trimSpaces(expandedArg);
+                    bool exists = false;
+                    if (incView.size() >= 2
+                        && ((incView.front() == '<' && incView.back() == '>')
+                            || (incView.front() == '"' && incView.back() == '"'))) {
+                        const bool expSys = (incView.front() == '<');
+                        const std::string_view headerName = incView.substr(1, incView.size() - 2);
+                        exists = !headerName.empty() && hasInclude(currentFile, headerName, expSys, isNext);
+                    }
+                    withDefined.push_back(exists ? '1' : '0');
+                    i = j;
+                    continue;
                 }
             }
         }
@@ -1366,14 +1437,23 @@ bool Preprocessor::evaluateCondition(std::string_view expr, std::string_view cur
             if (j < expr.size() && expr[j] == '(') {
                 ++j;
                 const size_t aStart = j;
-                while (j < expr.size() && expr[j] != ')') {
+                int pDepth = 1;
+                while (j < expr.size() && pDepth > 0) {
+                    if (expr[j] == '(') {
+                        ++pDepth;
+                    } else if (expr[j] == ')') {
+                        --pDepth;
+                        if (pDepth == 0) {
+                            break;
+                        }
+                    }
                     ++j;
                 }
-                const std::string_view attrName = expr.substr(aStart, j - aStart);
+                const std::string expandedAttr = expandMacros(expr.substr(aStart, j - aStart));
                 if (j < expr.size() && expr[j] == ')') {
                     ++j;
                 }
-                withDefined.append(std::to_string(evalCppAttribute(attrName)));
+                withDefined.append(std::to_string(evalCppAttribute(expandedAttr)));
                 i = j;
                 continue;
             }

@@ -253,6 +253,7 @@ private:
      * @param extraArgs Additional resolved operands for variadic traits.
      * @return True when the trait predicate holds.
      * @satisfies REQ-CPP23-11-01
+     * @satisfies REQ-CPP23-15-02
      */
     bool evaluateTypeTrait(
         TypeTraitKind kind,

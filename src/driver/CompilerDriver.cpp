@@ -672,6 +672,17 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
 
     // Stage 0: Translation phase 4 preprocessing.
     Preprocessor preprocessor(diagnostics, target.isFreestanding);
+    // [ISO/IEC 14882:2024 §15.11] Synchronize exception and RTTI feature-test macros with target flags.
+    if (target.noExceptions) {
+        preprocessor.undefineMacro("__cpp_exceptions");
+    } else {
+        preprocessor.defineMacro("__cpp_exceptions", "199711L");
+    }
+    if (target.noRtti) {
+        preprocessor.undefineMacro("__cpp_rtti");
+    } else {
+        preprocessor.defineMacro("__cpp_rtti", "199711L");
+    }
     preprocessor.defineMacro("__CENTURION__", "1");
     preprocessor.defineMacro("__ATOMIC_RELAXED", "0");
     preprocessor.defineMacro("__ATOMIC_CONSUME", "1");

@@ -18,6 +18,7 @@ namespace compiler {
 /**
  * @brief Expands include directives, conditional blocks, and object-like macros.
  * @satisfies REQ-CPP23-15-01
+ * @satisfies REQ-CPP23-15-02
  */
 class Preprocessor {
 public:
@@ -26,6 +27,7 @@ public:
      * @param diagnostics Diagnostic sink for missing includes and directive errors.
      * @param isFreestanding True when targeting freestanding kernel mode.
      * @satisfies REQ-CPP23-15-01
+     * @satisfies REQ-CPP23-15-02
      */
     Preprocessor(DiagnosticsEngine& diagnostics, bool isFreestanding);
 
@@ -50,6 +52,13 @@ public:
      * @satisfies REQ-CPP23-15-01
      */
     void defineMacro(std::string name, std::string value = "1");
+
+    /**
+     * @brief Remove a macro definition if present.
+     * @param name Macro identifier.
+     * @satisfies REQ-CPP23-15-02
+     */
+    void undefineMacro(std::string_view name);
 
     /**
      * @brief Preprocess a source buffer and return normalized C++23 text.
@@ -89,6 +98,7 @@ private:
      * @param outText Output buffer receiving expanded source.
      * @param depth Current include nesting depth.
      * @satisfies REQ-CPP23-15-01
+     * @satisfies REQ-CPP23-15-02
      */
     void processBuffer(std::string_view filePath, std::string_view text, std::string& outText, int depth);
 
@@ -97,6 +107,7 @@ private:
      * @param name Macro or operator identifier.
      * @return True if defined.
      * @satisfies REQ-CPP23-15-01
+     * @satisfies REQ-CPP23-15-02
      */
     bool isMacroDefined(std::string_view name) const;
 
@@ -127,6 +138,7 @@ private:
      * @param isIncludeNext True to search only directories after the current file.
      * @return True if the header exists on disk.
      * @satisfies REQ-CPP23-15-01
+     * @satisfies REQ-CPP23-15-02
      */
     bool hasInclude(
         std::string_view currentFile,
@@ -158,6 +170,7 @@ private:
      * @param attrName Attribute token name inside parentheses.
      * @return Standard C++23 attribute date value or 0 when unknown.
      * @satisfies REQ-CPP23-15-01
+     * @satisfies REQ-CPP23-15-02
      */
     static int64_t evalCppAttribute(std::string_view attrName);
 
@@ -166,6 +179,7 @@ private:
      * @param builtinName Intrinsic identifier inside parentheses.
      * @return One when supported, zero otherwise.
      * @satisfies REQ-CPP23-15-01
+     * @satisfies REQ-CPP23-15-02
      */
     static int64_t evalBuiltinProbe(std::string_view builtinName);
 
@@ -175,6 +189,7 @@ private:
      * @param currentFile Path of the file containing the directive.
      * @return True when condition evaluates non-zero.
      * @satisfies REQ-CPP23-15-01
+     * @satisfies REQ-CPP23-15-02
      */
     bool evaluateCondition(std::string_view expr, std::string_view currentFile = "") const;
 

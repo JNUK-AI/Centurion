@@ -2,6 +2,7 @@
  * @file test_sema_consteval.cpp
  * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.4 ConstEvalVM.
  * @verifies REQ-CPP23-7.7-01
+ * @verifies REQ-CPP23-15-02
  */
 
 #include "TestHarness.hpp"
@@ -514,6 +515,22 @@ constexpr unsigned int constLine() {
 }
 static_assert(constLine() > 0u);
 
+int pickReachable(int k) {
+    switch (k) {
+    case 1:
+        return 0;
+    default:
+        __builtin_unreachable();
+    }
+}
+
+int pickStdReachable(int k) {
+    if (k == 1) {
+        return 0;
+    }
+    std::unreachable();
+}
+
 int main() {
     int rt = pickConst(); // 3
     NoAddr a { 5 };
@@ -521,8 +538,9 @@ int main() {
     int under = static_cast<int>(std::to_underlying(SmallEnum::Nine)); // 9
     auto loc = std::source_location::current();
     int locOk = (loc.line() > 0u && loc.file_name()[0] != '\0' && loc.function_name()[0] != '\0') ? 10 : 0;
-    // 3 + 5 + 9 + 10 = 27.
-    return rt + p->v + under + locOk;
+    int unreachOk = pickReachable(1) + pickStdReachable(1);
+    // 3 + 5 + 9 + 10 + 0 = 27.
+    return rt + p->v + under + locOk + unreachOk;
 }
 )";
         const auto res = compileHosted(intrinsicsSrc);

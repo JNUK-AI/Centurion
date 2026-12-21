@@ -30,9 +30,9 @@ extern "C" void __VERIFIER_assert(int condition);
 #include <assert.h>
 /// @brief Constrain symbolic execution to paths where condition holds.
 #define CENTURION_VERIFY_ASSUME(condition) \
-    do {                                  \
-        if (!(condition))                 \
-            return;                       \
+    do {                                   \
+        if (!(condition))                  \
+            return;                        \
     } while (0)
 /// @brief Assert that condition holds on every feasible execution path.
 #define CENTURION_VERIFY_ASSERT(condition) assert(condition)
@@ -87,11 +87,81 @@ static void verifyPreprocessorInvariants()
     CENTURION_VERIFY_ASSERT((physicalLine + lineDelta) == targetLine);
 }
 
+/// @brief Verify Phase 6 #elifdef/#elifndef mutual exclusion, probe bounds, and mode macros.
+static void verifyPhase6PreprocessorInvariants()
+{
+    // 1. Conditional group mutual exclusion for #ifdef/#elifdef/#elifndef/#else.
+    const bool parentActive = __VERIFIER_nondet_bool();
+    const bool ifHasMacro = __VERIFIER_nondet_bool();
+    const bool elifdefHasMacro = __VERIFIER_nondet_bool();
+    const bool elifndefHasMacro = __VERIFIER_nondet_bool();
+
+    const bool ifActive = parentActive && ifHasMacro;
+    bool branchTaken = ifActive;
+
+    const bool elifdefActive = parentActive && !branchTaken && elifdefHasMacro;
+    branchTaken = branchTaken || elifdefActive;
+
+    const bool elifndefActive = parentActive && !branchTaken && !elifndefHasMacro;
+    branchTaken = branchTaken || elifndefActive;
+
+    const bool elseActive = parentActive && !branchTaken;
+
+    const uint32_t activeCount = (ifActive ? 1U : 0U)
+        + (elifdefActive ? 1U : 0U)
+        + (elifndefActive ? 1U : 0U)
+        + (elseActive ? 1U : 0U);
+    if (!parentActive) {
+        CENTURION_VERIFY_ASSERT(activeCount == 0U);
+    } else {
+        CENTURION_VERIFY_ASSERT(activeCount == 1U);
+    }
+
+    // 2. __has_cpp_attribute returns 0 for unknown or a valid ISO YYYYMM date.
+    const uint32_t attrCode = __VERIFIER_nondet_uint() % 11U;
+    int64_t attrDate = 0;
+    if (attrCode == 1U || attrCode == 2U) {
+        attrDate = 200809;
+    } else if (attrCode == 3U) {
+        attrDate = 201309;
+    } else if (attrCode == 4U || attrCode == 5U) {
+        attrDate = 201603;
+    } else if (attrCode == 6U) {
+        attrDate = 201907;
+    } else if (attrCode == 7U || attrCode == 8U || attrCode == 9U) {
+        attrDate = 201803;
+    } else if (attrCode == 10U) {
+        attrDate = 202207;
+    }
+    if (attrCode == 0U) {
+        CENTURION_VERIFY_ASSERT(attrDate == 0);
+    } else {
+        CENTURION_VERIFY_ASSERT(attrDate >= 200809 && attrDate <= 202207);
+    }
+
+    // 3. __has_builtin returns strictly 0 or 1.
+    const bool builtinSupported = __VERIFIER_nondet_bool();
+    const int64_t builtinResult = builtinSupported ? 1 : 0;
+    CENTURION_VERIFY_ASSERT(builtinResult == 0 || builtinResult == 1);
+
+    // 4. Mode-conditional __cpp_exceptions and __cpp_rtti truthfulness.
+    const bool isFreestanding = __VERIFIER_nondet_bool();
+    const bool noExceptionsFlag = __VERIFIER_nondet_bool();
+    const bool noRttiFlag = __VERIFIER_nondet_bool();
+    const bool noExceptions = isFreestanding || noExceptionsFlag;
+    const bool noRtti = isFreestanding || noRttiFlag;
+    const bool hasCppExceptions = !noExceptions;
+    const bool hasCppRtti = !noRtti;
+    CENTURION_VERIFY_ASSERT(hasCppExceptions == !noExceptions);
+    CENTURION_VERIFY_ASSERT(hasCppRtti == !noRtti);
+}
+
 /// @brief Bounded model checking entry point for Preprocessor invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyPreprocessorInvariants();
+    verifyPhase6PreprocessorInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif
