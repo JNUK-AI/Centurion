@@ -1201,6 +1201,12 @@ bool Sema::analyze(TranslationUnit* tu)
             diagnostics_.emitError(DiagnosticId::TypeMismatch, gv->location, gv->qualifiedName);
             return false;
         }
+        if ((gv->type.isReference || gv->type.isRvalueRef)
+            && !gv->isExtern && !gv->hasBraceInit && gv->initializer == nullptr && gv->initValues.empty()) {
+            // [ISO/IEC 14882:2024 §9.4.4/3] Reference variable definition requires an initializer.
+            diagnostics_.emitError(DiagnosticId::NonConstLValueBind, gv->location, gv->qualifiedName);
+            return false;
+        }
         if (gv->initializer != nullptr) {
             const auto savedNs = activeNamespaces_;
             activeNamespaces_ = gvNamespaces;
@@ -3233,6 +3239,29 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                 }
             }
         }
+        if (varDecl->hasBraceInit && varDecl->initValues.size() == 1
+            && !varDecl->richType.isPointer() && !varDecl->richType.isReference
+            && !varDecl->richType.isArray() && varDecl->richType.isIntegral()) {
+            // [ISO/IEC 14882:2024 §9.4.5] Reject narrowing conversions in list-initialization.
+            Expr* initExpr = varDecl->initValues[0];
+            if (initExpr != nullptr) {
+                const Type& initT = initExpr->richType;
+                if (initT.isFloatingPoint()) {
+                    diagnostics_.emitError(DiagnosticId::NarrowingConversion, initExpr->location, varDecl->name);
+                    return false;
+                }
+                if (varDecl->richType.isUnsigned() && initT.isIntegral() && !initT.isUnsigned()) {
+                    int64_t constVal = 0;
+                    const bool isConstInt = initExpr->hasConstValue
+                        ? (constVal = initExpr->constValue, true)
+                        : evalConstExpr(initExpr, constVal);
+                    if (isConstInt && constVal < 0) {
+                        diagnostics_.emitError(DiagnosticId::NarrowingConversion, initExpr->location, varDecl->name);
+                        return false;
+                    }
+                }
+            }
+        }
         if (!varDecl->initValues.empty() && !varDecl->richType.isPointer() && !varDecl->richType.isReference) {
             // [ISO/IEC 14882:2024 §9.4.2] Copy-initialize aggregate and array elements, propagating target types to nested braced-init-lists.
             std::function<bool(Expr*&, const Type&)> coerceAggregateElem;
@@ -4238,6 +4267,10 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
             return true;
         }
         diagnostics_.emitError(DiagnosticId::TypeMismatch, sb->location, "structured binding initializer");
+        return false;
+    }
+
+    if (dynamic_cast<ErrorStmt*>(stmt) != nullptr) {
         return false;
     }
 
@@ -5597,6 +5630,12 @@ bool Sema::analyzeExpr(Expr* expr)
             }
         }
         diagnostics_.emitError(DiagnosticId::TypeMismatch, sub->location, "subscript base");
+        return false;
+    }
+
+    if (auto* errExpr = dynamic_cast<ErrorExpr*>(expr)) {
+        errExpr->isLValue = false;
+        errExpr->hasConstValue = false;
         return false;
     }
 

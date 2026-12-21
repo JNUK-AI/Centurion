@@ -1448,6 +1448,11 @@ bool Sema::layoutStruct(StructDecl* sd)
     bool inBitfieldUnit = false;
 
     for (StructField& field : ownFields) {
+        if (field.alignAsBytes != 0 && (field.alignAsBytes & (field.alignAsBytes - 1u)) != 0) {
+            // [ISO/IEC 14882:2024 §9.12.2] alignas operand must be a power of two.
+            diagnostics_.emitError(DiagnosticId::TypeMismatch, sd->location, "alignas not power of two");
+            return false;
+        }
         auto [sz, al] = typeSizeAndAlign(field.type);
         sz = std::max<uint64_t>(1, sz);
         if (field.alignAsBytes > al) {

@@ -632,6 +632,47 @@ private:
      */
     TemplateDecl* tryBuildAbbreviatedTemplate(FunctionDecl* fn);
 
+    /**
+     * @brief Skip tokens to the next statement synchronization boundary.
+     * @satisfies REQ-CPP23-7-03
+     */
+    void synchronizeToStatementBoundary();
+
+    /**
+     * @brief Skip tokens to the next top-level declaration synchronization boundary.
+     * @satisfies REQ-CPP23-7-03
+     */
+    void synchronizeToDeclBoundary();
+
+    /**
+     * @brief Parse a braced-init-list supporting nested braces and designated initializers.
+     * @param startLoc Opening brace source location.
+     * @return Parsed InitListExpr, or nullptr on syntax error.
+     * @satisfies REQ-CPP23-7-03
+     */
+    InitListExpr* parseBracedInitList(const SourceLocation& startLoc);
+
+    /**
+     * @brief Evaluate a constant enumerator initializer expression to int64_t.
+     * @param expr Parsed constant initializer expression.
+     * @param priorEnumerators Enumerators already declared in the current enum.
+     * @param outValue Evaluated signed 64-bit integer value.
+     * @return True when expr evaluates cleanly to a constant integer.
+     * @satisfies REQ-CPP23-9-03
+     */
+    bool evaluateEnumInitExpr(
+        const Expr* expr,
+        const std::vector<std::pair<std::string, int64_t>>& priorEnumerators,
+        int64_t& outValue) const;
+
+    /**
+     * @brief Check if a token after ')' can start a C-style cast operand.
+     * @param kind TokenKind immediately following a candidate cast closing parenthesis.
+     * @return True when kind can begin a unary cast operand expression.
+     * @satisfies REQ-CPP23-7-03
+     */
+    static bool canStartUnaryExprAfterCast(TokenKind kind);
+
     const std::vector<Token>& tokens_; ///< Input token stream.
     ASTContext& context_; ///< AST arena allocator.
     DiagnosticsEngine& diagnostics_; ///< Diagnostic engine.

@@ -7206,6 +7206,15 @@ namespace {
                     return node;
                 }
 
+                if (!varDecl->richType.isArray() && !varDecl->richType.isReference
+                    && (varDecl->richType.isPointer() || varDecl->richType.base != BaseTypeKind::Struct)
+                    && varDecl->initValues.size() == 1u && varDecl->initValues[0] != nullptr) {
+                    // [ISO/IEC 14882:2024 §9.4.5] Lower single-element scalar brace-initialization.
+                    node->initializer = wrapImplicitCast(lowerExpr(varDecl->initValues[0]), varDecl->richType);
+                    trackDestructor();
+                    return node;
+                }
+
                 auto block = std::make_unique<HIRBlockStmt>();
                 block->stmts.push_back(std::move(node));
 

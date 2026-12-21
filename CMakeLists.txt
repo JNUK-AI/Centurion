@@ -46,6 +46,10 @@ add_library(compiler_parse STATIC
     src/parse/AST.cpp
     src/parse/TypeSystem.cpp
     src/parse/Parser.cpp
+    src/parse/ParserDecl.cpp
+    src/parse/ParserStmt.cpp
+    src/parse/ParserExpr.cpp
+    src/parse/ParserInit.cpp
     src/parse/ASTVerifier.cpp
 )
 target_link_libraries(compiler_parse PUBLIC compiler_options compiler_lex compiler_diag)

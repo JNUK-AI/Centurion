@@ -9,6 +9,50 @@ package CenturionCompilerIr {
         attribute Error : Integer = 2;
     }
 
+    part def DiagnosticIdValues {
+        doc /* Enumerator ordinals for compiler::DiagnosticId. */
+        attribute None : Integer = 0;
+        attribute UnexpectedCharacter : Integer = 1;
+        attribute UnterminatedBlockComment : Integer = 2;
+        attribute ExpectedToken : Integer = 3;
+        attribute ExpectedExpression : Integer = 4;
+        attribute ExpectedType : Integer = 5;
+        attribute UndeclaredIdentifier : Integer = 6;
+        attribute DuplicateDeclaration : Integer = 7;
+        attribute ArgumentCountMismatch : Integer = 8;
+        attribute TypeMismatch : Integer = 9;
+        attribute MissingReturnStatement : Integer = 10;
+        attribute InvalidRedZoneAccess : Integer = 11;
+        attribute InvalidKernelRelocation : Integer = 12;
+        attribute IncludeNotFound : Integer = 13;
+        attribute PreprocessorError : Integer = 14;
+        attribute PreprocessorWarning : Integer = 15;
+        attribute StaticAssertFailed : Integer = 16;
+        attribute InvalidInlineAsm : Integer = 17;
+        attribute ConstraintNotSatisfied : Integer = 18;
+        attribute AmbiguousOverload : Integer = 19;
+        attribute DeletedFunctionCall : Integer = 20;
+        attribute ConstEvalRequired : Integer = 21;
+        attribute ExceptionsDisabled : Integer = 22;
+        attribute RttiDisabled : Integer = 23;
+        attribute OverrideError : Integer = 24;
+        attribute AbstractClassInstantiation : Integer = 25;
+        attribute ModuleNotFound : Integer = 26;
+        attribute ModulePrivateAccess : Integer = 27;
+        attribute InvalidCoroutine : Integer = 28;
+        attribute AccessViolation : Integer = 29;
+        attribute AmbiguousMember : Integer = 30;
+        attribute VerifierFailure : Integer = 31;
+        attribute NarrowingConversion : Integer = 32;
+        attribute IncompleteType : Integer = 33;
+        attribute InvalidCast : Integer = 34;
+        attribute NonConstLValueBind : Integer = 35;
+        attribute ConstEvalFailure : Integer = 36;
+        attribute DeductionFailure : Integer = 37;
+        attribute OdrRedefinition : Integer = 38;
+        attribute PackArityMismatch : Integer = 39;
+    }
+
     part def ScopeKindValues {
         doc /* Enumerator ordinals for compiler::ScopeKind. */
         attribute Global : Integer = 0;
@@ -93,6 +137,7 @@ package CenturionCompilerIr {
     }
 
     part diagnosticSeverityValues : DiagnosticSeverityValues;
+    part diagnosticIdValues : DiagnosticIdValues;
     part scopeKindValues : ScopeKindValues;
     part conversionRankValues : ConversionRankValues;
     part apValueKindValues : APValueKindValues;

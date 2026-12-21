@@ -428,6 +428,14 @@ struct SubscriptExpr : Expr {
 };
 
 /**
+ * @brief Recovery expression node emitted after a syntax error.
+ * @satisfies REQ-CPP23-7-03
+ */
+struct ErrorExpr : Expr {
+    std::string detail; ///< Brief parser failure context.
+};
+
+/**
  * @brief C++23 auto(x) or auto{x} decay-copy prvalue expression.
  * @satisfies REQ-CPP23-7-01
  */
@@ -651,6 +659,14 @@ struct StructuredBindingStmt : Stmt {
     Expr* initializer { nullptr }; ///< Decomposed aggregate or array initializer expression.
     bool isStatic { false }; ///< True for static structured binding.
     bool isThreadLocal { false }; ///< True for thread_local structured binding.
+};
+
+/**
+ * @brief Recovery statement node emitted after synchronizing past a syntax error.
+ * @satisfies REQ-CPP23-7-03
+ */
+struct ErrorStmt : Stmt {
+    std::string detail; ///< Brief parser failure context.
 };
 
 /**
@@ -1144,6 +1160,7 @@ struct GlobalVarDecl : ASTNode {
     Expr* initializer { nullptr }; ///< Optional scalar initializer.
     std::vector<Expr*> initValues; ///< Optional brace initializer elements.
     std::vector<std::string> initDesignators; ///< Optional per-element designated field names.
+    bool hasBraceInit { false }; ///< True when declared with a brace-initializer list.
     bool isStatic { false }; ///< True if internal linkage.
     bool isInline { false }; ///< True if declared inline.
     bool isWeak { false }; ///< True if declared with __attribute__((weak)).

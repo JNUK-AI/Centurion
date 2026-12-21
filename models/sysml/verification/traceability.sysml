@@ -1631,4 +1631,58 @@ package CenturionTraceability {
             verify requirement req : HostedPosixSysrootSearchOrder;
         }
     }
+
+    verification def TraceCpp23503 {
+        doc /* Traces REQ-CPP23-5-03 to lexer edge-case handling and preprocessor hardening. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-5-03";
+            subsystem = "Lex";
+            status = "verified";
+            targetPhase = "Phase 12";
+            component = "src/lex/Lexer.cpp, src/lex/Preprocessor.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/lexer_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_lexer_parser.cpp";
+        }
+        objective {
+            verify requirement req : LexerEdgeCasesAndPreprocessorHardening;
+        }
+    }
+
+    verification def TraceCpp23703 {
+        doc /* Traces REQ-CPP23-7-03 to parser error recovery nodes and modern initialization parsing. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7-03";
+            subsystem = "Parse";
+            status = "verified";
+            targetPhase = "Phase 12";
+            component = "src/parse/Parser.cpp, src/parse/ParserInternal.hpp, src/parse/ParserExpr.cpp, src/parse/ParserStmt.cpp, src/parse/ParserInit.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_parser_cpp23.cpp";
+        }
+        objective {
+            verify requirement req : ParserErrorRecoveryAndModernInitialization;
+        }
+    }
+
+    verification def TraceCpp23903 {
+        doc /* Traces REQ-CPP23-9-03 to declarators, attributes, GNU sysroot grammar, and refined DiagnosticId codes. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-9-03";
+            subsystem = "Parse";
+            status = "verified";
+            targetPhase = "Phase 12";
+            component = "include/compiler/diag/Diagnostics.hpp, src/diag/Diagnostics.cpp, src/parse/ParserDecl.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_parser_cpp23.cpp";
+        }
+        objective {
+            verify requirement req : Cpp23DeclaratorsAttributesAndGranularDiagnostics;
+        }
+    }
 }

@@ -148,6 +148,22 @@ std::string_view DiagnosticsEngine::templateFor(DiagnosticId id)
         return "Member or base class lookup is ambiguous.";
     case DiagnosticId::VerifierFailure:
         return "Internal verifier detected an invalid invariant.";
+    case DiagnosticId::NarrowingConversion:
+        return "Braced initializer causes a narrowing conversion.";
+    case DiagnosticId::IncompleteType:
+        return "Declaration or expression uses an incomplete type.";
+    case DiagnosticId::InvalidCast:
+        return "Cast operator cannot convert between the specified types.";
+    case DiagnosticId::NonConstLValueBind:
+        return "Non-const lvalue reference cannot bind to this operand.";
+    case DiagnosticId::ConstEvalFailure:
+        return "Constant expression evaluation failed.";
+    case DiagnosticId::DeductionFailure:
+        return "Template argument deduction failed for this call.";
+    case DiagnosticId::OdrRedefinition:
+        return "Symbol has conflicting definitions in this translation unit.";
+    case DiagnosticId::PackArityMismatch:
+        return "Parameter pack expansion has mismatched pack lengths.";
     }
     return "Unknown diagnostic condition.";
 }

@@ -79,4 +79,19 @@ package CenturionCpp23LexPpRequirements {
          */
         subject lex : LexModule;
     }
+
+    requirement def <'REQ-CPP23-5-03'> LexerEdgeCasesAndPreprocessorHardening {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "5 / 15";
+            normType = "shall";
+        }
+        doc /*
+         * Lexer and Preprocessor shall handle C++23 UCNs, raw strings in macro
+         * arguments, #elifdef/#elifndef, __VA_OPT__, digraph/trigraph rules, and
+         * extended floating-point suffixes reliably.
+         */
+        subject lex : LexModule;
+    }
 }

@@ -94,4 +94,34 @@ package CenturionCpp23ParseTypeRequirements {
          */
         subject sema : SemaModule;
     }
+
+    requirement def <'REQ-CPP23-7-03'> ParserErrorRecoveryAndModernInitialization {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7";
+            normType = "shall";
+        }
+        doc /*
+         * Parser shall construct ErrorExpr and ErrorStmt recovery nodes at
+         * synchronization boundaries and parse nested braced-init-lists,
+         * designated initializers, and C++23 auto(x) and auto{x} expressions.
+         */
+        subject parse : ParseModule;
+    }
+
+    requirement def <'REQ-CPP23-9-03'> Cpp23DeclaratorsAttributesAndGranularDiagnostics {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "9";
+            normType = "shall";
+        }
+        doc /*
+         * Parser and DiagnosticsEngine shall parse constant enumerator expressions,
+         * parenthesized requires clauses, complex declarators, and GNU C sysroot
+         * extensions while emitting refined ASD-STE100 DiagnosticId codes.
+         */
+        subject parse : ParseModule;
+    }
 }

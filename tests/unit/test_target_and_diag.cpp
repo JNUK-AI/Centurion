@@ -104,6 +104,14 @@ int main()
             compiler::DiagnosticId::AmbiguousOverload,
             compiler::DiagnosticId::DeletedFunctionCall,
             compiler::DiagnosticId::VerifierFailure,
+            compiler::DiagnosticId::NarrowingConversion,
+            compiler::DiagnosticId::IncompleteType,
+            compiler::DiagnosticId::InvalidCast,
+            compiler::DiagnosticId::NonConstLValueBind,
+            compiler::DiagnosticId::ConstEvalFailure,
+            compiler::DiagnosticId::DeductionFailure,
+            compiler::DiagnosticId::OdrRedefinition,
+            compiler::DiagnosticId::PackArityMismatch,
         };
         for (const auto id : allIds) {
             COMPILER_EXPECT_FALSE(compiler::DiagnosticsEngine::templateFor(id).empty());

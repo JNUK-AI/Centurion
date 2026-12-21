@@ -4,6 +4,8 @@
  * @verifies REQ-CPP23-7-01
  * @verifies REQ-CPP23-7-02
  * @verifies REQ-CPP23-8-01
+ * @verifies REQ-CPP23-7-03
+ * @verifies REQ-CPP23-9-03
  */
 
 #include "TestHarness.hpp"
@@ -1120,6 +1122,80 @@ int main() {
         COMPILER_EXPECT_TRUE(res.success);
         // 1 + 6 + 9 + 2 + 6 = 24.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "pack_expansions_attrs"), 24);
+    }
+
+    // 14. REQ-CPP23-7-03 & REQ-CPP23-9-03: Enum constant expressions, parenthesized requires,
+    // inline named struct members, __typeof, and recovery past bad statements.
+    {
+        const std::string p12Src = R"(
+enum class Flags : unsigned {
+    None = 0u,
+    A = 1u << 0,
+    B = 1u << 2,
+    Both = A | B
+};
+
+struct Holder {
+    struct {
+        int lo;
+        int hi;
+    } pair;
+};
+
+template <typename T>
+struct IsInt {
+    static constexpr bool value = false;
+};
+template <>
+struct IsInt<int> {
+    static constexpr bool value = true;
+};
+
+template <typename T>
+    requires(IsInt<T>::value)
+constexpr T passthrough(T x) {
+    return x;
+}
+
+int main() {
+    Holder h;
+    h.pair.lo = 3;
+    h.pair.hi = 4;
+    __typeof(h.pair.lo) sum = h.pair.lo + h.pair.hi;
+    return passthrough(static_cast<int>(sum)) + static_cast<int>(Flags::Both);
+}
+)";
+        const compiler::CompileResult res = compileHosted(p12Src);
+        COMPILER_EXPECT_TRUE(res.success);
+        // 7 + (1 | 4) = 12.
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "phase12_part1"), 12);
+
+        // Error recovery must report both statement errors without crashing.
+        const std::string badSrc = R"(
+int f() {
+    int a = ;
+    int b = ;
+    return 0;
+}
+)";
+        const compiler::CompileResult badRes = compileHosted(badSrc);
+        COMPILER_EXPECT_FALSE(badRes.success);
+        COMPILER_EXPECT_TRUE(badRes.diagnostics.size() >= 2u);
+
+        // [ISO/IEC 14882:2024 §9.4.5] List-initialization rejects narrowing conversions.
+        const compiler::CompileResult okBrace = compileHosted("int main() { int ok { 7 }; return ok; }\n");
+        COMPILER_EXPECT_TRUE(okBrace.success);
+        COMPILER_EXPECT_EQ(runElf(okBrace.elfBytes, "phase12_brace_ok"), 7);
+
+        const compiler::CompileResult narrowFloat = compileHosted("int main() { int x { 2.5 }; return x; }\n");
+        COMPILER_EXPECT_FALSE(narrowFloat.success);
+        COMPILER_EXPECT_TRUE(!narrowFloat.diagnostics.empty());
+        COMPILER_EXPECT_TRUE(narrowFloat.diagnostics.front().id == compiler::DiagnosticId::NarrowingConversion);
+
+        const compiler::CompileResult narrowNeg = compileHosted("int main() { unsigned u { -1 }; return static_cast<int>(u); }\n");
+        COMPILER_EXPECT_FALSE(narrowNeg.success);
+        COMPILER_EXPECT_TRUE(!narrowNeg.diagnostics.empty());
+        COMPILER_EXPECT_TRUE(narrowNeg.diagnostics.front().id == compiler::DiagnosticId::NarrowingConversion);
     }
 
     return 0;

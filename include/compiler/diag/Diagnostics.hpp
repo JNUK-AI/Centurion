@@ -49,7 +49,15 @@ enum class DiagnosticId {
     InvalidCoroutine, ///< Coroutine function lacks valid promise_type contract.
     AccessViolation, ///< Member access breaks class access control.
     AmbiguousMember, ///< Member or base class lookup is ambiguous.
-    VerifierFailure ///< Internal IR or binary verifier failure.
+    VerifierFailure, ///< Internal IR or binary verifier failure.
+    NarrowingConversion, ///< Braced initializer causes a narrowing conversion.
+    IncompleteType, ///< Declaration or expression uses an incomplete type.
+    InvalidCast, ///< Cast operator cannot convert between the specified types.
+    NonConstLValueBind, ///< Non-const lvalue reference cannot bind to this operand.
+    ConstEvalFailure, ///< Constant expression evaluation failed.
+    DeductionFailure, ///< Template argument deduction failed for this call.
+    OdrRedefinition, ///< Symbol has conflicting definitions in this translation unit.
+    PackArityMismatch ///< Parameter pack expansion has mismatched pack lengths.
 };
 
 /**

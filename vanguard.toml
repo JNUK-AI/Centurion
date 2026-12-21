@@ -149,6 +149,15 @@ cpp_enum = "DiagnosticSeverity"
 ordinal_fallback = true
 
 [[abi.enums]]
+label = "DiagnosticId"
+group = "enum_values"
+sysml_file = "models/sysml/ir/compiler_ir.sysml"
+sysml_part = "DiagnosticIdValues"
+cpp_file = "include/compiler/diag/Diagnostics.hpp"
+cpp_enum = "DiagnosticId"
+ordinal_fallback = true
+
+[[abi.enums]]
 label = "ScopeKind"
 group = "enum_values"
 sysml_file = "models/sysml/ir/compiler_ir.sysml"
@@ -257,6 +266,10 @@ flags = [
     "src/parse/AST.cpp",
     "src/parse/TypeSystem.cpp",
     "src/parse/Parser.cpp",
+    "src/parse/ParserDecl.cpp",
+    "src/parse/ParserStmt.cpp",
+    "src/parse/ParserExpr.cpp",
+    "src/parse/ParserInit.cpp",
     "src/parse/ASTVerifier.cpp",
 ]
 run_args = ["-runs=2000", "-max_len=512", "-close_fd_mask=3"]
@@ -286,6 +299,10 @@ sources = [
     "src/parse/AST.cpp",
     "src/parse/TypeSystem.cpp",
     "src/parse/Parser.cpp",
+    "src/parse/ParserDecl.cpp",
+    "src/parse/ParserStmt.cpp",
+    "src/parse/ParserExpr.cpp",
+    "src/parse/ParserInit.cpp",
     "src/parse/ASTVerifier.cpp",
 ]
 libs = []

@@ -189,6 +189,9 @@ namespace {
             }
             return true;
         }
+        if (dynamic_cast<const ErrorExpr*>(expr) != nullptr) {
+            return true;
+        }
         if (const auto* ad = dynamic_cast<const AutoDecayExpr*>(expr)) {
             return verifyExpr(ad->operand, diag);
         }
@@ -360,6 +363,9 @@ namespace {
                 return false;
             }
             return verifyExpr(sb->initializer, diag);
+        }
+        if (dynamic_cast<const ErrorStmt*>(stmt) != nullptr) {
+            return true;
         }
         if (const auto* as = dynamic_cast<const AssumeStmt*>(stmt)) {
             return verifyExpr(as->condition, diag);
