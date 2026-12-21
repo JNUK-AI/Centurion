@@ -7,7 +7,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def LexerUnit {
-        doc /* Lexer component implementing ISO C++23 Phases 1-3 tokenization. */
+        doc /* Lexer component implementing ISO C++23 Phases 1-3 tokenization, UAX #31 XID_Start/XID_Continue Unicode identifiers, \u/\U/\N{...} UCNs, delimited \o{...}/\x{...} escapes, z/uz size suffixes, extended float suffixes (f16/f32/f64/f128/bf16), UTF prefixes, and UDL tokens. */
         action tokenize : TokenizeTranslationUnit;
     }
 
