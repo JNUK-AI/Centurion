@@ -191,4 +191,18 @@ constexpr T rotr(T x, int s)
     return static_cast<T>(((val >> r) | (val << (kBits - r))) & mask);
 }
 
+/**
+ * @brief Reinterpret the object representation of src as type To [ISO/IEC 14882:2024 §22.15.3].
+ * @tparam To Target trivially copyable type.
+ * @tparam From Source trivially copyable type of equal size.
+ * @param src Source value.
+ * @return Bit-reinterpreted value of type To.
+ */
+template <typename To, typename From>
+    requires(sizeof(To) == sizeof(From) && __is_trivially_copyable(To) && __is_trivially_copyable(From))
+constexpr To bit_cast(const From& src) noexcept
+{
+    return __builtin_bit_cast(To, src);
+}
+
 } // namespace std

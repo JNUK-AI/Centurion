@@ -19,6 +19,9 @@ namespace std {
 
 template <typename Key, typename T, typename Hash = hash<Key>, typename KeyEqual = equal_to<Key>, typename Allocator = allocator<pair<const Key, T>>>
 class unordered_map {
+    static_assert(is_same_v<pair<const Key, T>, typename Allocator::value_type>, "std::unordered_map allocator value_type mismatch");
+    static_assert(is_copy_constructible_v<Hash>, "std::unordered_map Hash must be copy constructible");
+    static_assert(is_copy_constructible_v<KeyEqual>, "std::unordered_map KeyEqual must be copy constructible");
     struct __node {
         pair<const Key, T> value;
         __node* next = nullptr;
@@ -228,7 +231,7 @@ public:
         __size = 0;
     }
 
-    bool empty() const noexcept { return __size == 0; }
+    [[nodiscard]] bool empty() const noexcept { return __size == 0; }
     size_type size() const noexcept { return __size; }
     size_type bucket_count() const noexcept { return __buckets.size(); }
     float load_factor() const noexcept { return __buckets.empty() ? 0.0f : static_cast<float>(__size) / static_cast<float>(__buckets.size()); }
@@ -383,6 +386,41 @@ public:
         }
         return 0;
     }
+
+    iterator erase(const_iterator pos)
+    {
+        if (pos.__cur == nullptr || __buckets.empty()) {
+            return end();
+        }
+        const size_t b = pos.__bucket;
+        if (b >= __buckets.size()) {
+            return end();
+        }
+        __node* prev = nullptr;
+        for (__node* cur = __buckets[b]; cur; prev = cur, cur = cur->next) {
+            if (cur == pos.__cur) {
+                __node* nextNode = cur->next;
+                if (prev) {
+                    prev->next = nextNode;
+                } else {
+                    __buckets[b] = nextNode;
+                }
+                delete cur;
+                --__size;
+                iterator res(this, b, nextNode);
+                if (!res.__cur) {
+                    res.__advance_bucket();
+                }
+                return res;
+            }
+        }
+        return end();
+    }
+
+    iterator erase(iterator pos)
+    {
+        return erase(const_iterator(pos));
+    }
 };
 
 template <typename Key, typename T, typename Hash = hash<Key>, typename KeyEqual = equal_to<Key>>
@@ -396,7 +434,7 @@ public:
     using value_type = pair<Key, T>;
     using size_type = size_t;
 
-    bool empty() const noexcept { return __items.empty(); }
+    [[nodiscard]] bool empty() const noexcept { return __items.empty(); }
     size_type size() const noexcept { return __items.size(); }
     void clear() noexcept { __items.clear(); }
     void insert(const value_type& v) { __items.push_back(v); }

@@ -63,14 +63,59 @@ namespace {
     }
 
     /**
+     * @brief Return the character length of an operator name prefix including punctuation.
+     * @param s Unqualified function or template-id name.
+     * @return Number of leading characters forming the operator name, or zero.
+     */
+    size_t operatorPrefixLen(std::string_view s)
+    {
+        if (!s.starts_with("operator")) {
+            return 0u;
+        }
+        const std::string_view rest = s.substr(8u);
+        if (rest.starts_with("<=>") || rest.starts_with("<<=") || rest.starts_with(">>=")) {
+            return 11u;
+        }
+        if (rest.starts_with("<<") || rest.starts_with(">>") || rest.starts_with("<=")
+            || rest.starts_with(">=") || rest.starts_with("==") || rest.starts_with("!=")) {
+            return 10u;
+        }
+        if (rest.starts_with("<") || rest.starts_with(">")) {
+            return 9u;
+        }
+        return 8u;
+    }
+
+    /**
      * @brief Extract the terminal unqualified identifier from a qualified name.
      * @param qname Qualified symbol or class name.
      * @return Terminal identifier slice.
      */
     std::string leafName(const std::string& qname)
     {
-        const size_t sep = qname.rfind("::");
-        return (sep == std::string::npos) ? qname : qname.substr(sep + 2);
+        int angleDepth = 0;
+        size_t lastTopSep = std::string::npos;
+        for (size_t i = 0; i + 1 < qname.size(); ++i) {
+            if (angleDepth == 0 && qname[i] == ':' && qname[i + 1] == ':') {
+                lastTopSep = i;
+                ++i;
+                continue;
+            }
+            if (qname[i] == '<') {
+                if (angleDepth == 0) {
+                    const size_t start = (lastTopSep == std::string::npos) ? 0u : (lastTopSep + 2u);
+                    const size_t opLen = operatorPrefixLen(std::string_view(qname).substr(start));
+                    if (opLen > 8u && i >= start + 8u && i < start + opLen) {
+                        i = start + opLen - 1u;
+                        continue;
+                    }
+                }
+                ++angleDepth;
+            } else if (qname[i] == '>' && angleDepth > 0) {
+                --angleDepth;
+            }
+        }
+        return (lastTopSep == std::string::npos) ? qname : qname.substr(lastTopSep + 2);
     }
 
     /**
@@ -414,7 +459,32 @@ bool Sema::evaluateTypeTrait(
         const StructDecl* sd = findRecord(lhs);
         return sd != nullptr && sd->isPodForLayout && !sd->isPolymorphic && !sd->hasUserDeclaredCtor;
     }
-    case TypeTraitKind::IsTriviallyCopyable:
+    case TypeTraitKind::IsTriviallyCopyable: {
+        // [ISO/IEC 14882:2024 §11.2/6] Trivially copyable classes disallow non-trivial copy, move, or destructor operations.
+        if (isScalarLike(lhs)) {
+            return true;
+        }
+        const StructDecl* sd = findRecord(lhs);
+        if (sd == nullptr || sd->isForwardDecl || !sd->isPodForLayout || sd->isPolymorphic) {
+            return false;
+        }
+        if (sd->destructor != nullptr && !sd->destructor->isDefaulted) {
+            return false;
+        }
+        for (const FunctionDecl* m : sd->methods) {
+            if (m == nullptr || m->isDefaulted || m->isDeleted) {
+                continue;
+            }
+            bool isMove = false;
+            if (m->isConstructor && isCopyOrMoveCtor(m, sd->qualifiedName, isMove)) {
+                return false;
+            }
+            if (m->name == "operator=" && isCopyOrMoveAssign(m, sd->qualifiedName, isMove)) {
+                return false;
+            }
+        }
+        return true;
+    }
     case TypeTraitKind::IsPod: {
         if (isScalarLike(lhs)) {
             return true;
@@ -446,11 +516,26 @@ bool Sema::evaluateTypeTrait(
         return sd != nullptr && sd->isFinal;
     }
     case TypeTraitKind::IsAggregate: {
-        if (lhs.isArray()) {
+        // [ISO/IEC 14882:2024 §9.4.2/1] Aggregates permit public non-virtual base classes.
+        if (lhs.isArray() && !lhs.isPointer()) {
             return true;
         }
         const StructDecl* sd = findRecord(lhs);
-        return sd != nullptr && sd->bases.empty() && !sd->isPolymorphic && !sd->hasUserDeclaredCtor;
+        if (sd == nullptr || sd->isForwardDecl || sd->isPolymorphic || sd->hasUserDeclaredCtor
+            || !sd->virtualBases.empty()) {
+            return false;
+        }
+        for (const BaseClassSpec& base : sd->bases) {
+            if (base.isVirtual || base.access != AccessSpecifier::Public) {
+                return false;
+            }
+        }
+        for (const StructField& field : sd->fields) {
+            if (field.access != AccessSpecifier::Public) {
+                return false;
+            }
+        }
+        return true;
     }
     case TypeTraitKind::HasVirtualDestructor: {
         const StructDecl* sd = findRecord(lhs);
@@ -575,7 +660,8 @@ bool Sema::evaluateTypeTrait(
             && (sd->bases.empty() || sd->isPodForLayout);
     }
     case TypeTraitKind::ReferenceConstructsFromTemporary:
-    case TypeTraitKind::ReferenceConvertsFromTemporary: {
+    case TypeTraitKind::ReferenceConvertsFromTemporary:
+    case TypeTraitKind::ReferenceBindsToTemporary: {
         if (!lhs.isReference || (!lhs.isPointeeConst && !lhs.isRvalueRef)) {
             return false;
         }
@@ -599,6 +685,356 @@ bool Sema::evaluateTypeTrait(
     }
     case TypeTraitKind::IsFunction:
         return lhs.base == BaseTypeKind::Function && !lhs.isPointer() && !lhs.isReference && !lhs.isArray();
+    case TypeTraitKind::IsSame:
+        return lhs == rhs;
+    case TypeTraitKind::IsConvertible:
+    case TypeTraitKind::IsNothrowConvertible: {
+        const bool needNothrow = (kind == TypeTraitKind::IsNothrowConvertible);
+        const bool fromVoid = (lhs.base == BaseTypeKind::Void && !lhs.isPointer() && !lhs.isReference);
+        const bool toVoid = (rhs.base == BaseTypeKind::Void && !rhs.isPointer() && !rhs.isReference);
+        if (toVoid) {
+            return true;
+        }
+        if (fromVoid) {
+            return false;
+        }
+        if ((rhs.isArray() || rhs.base == BaseTypeKind::Function) && !rhs.isPointer() && !rhs.isReference) {
+            return false;
+        }
+        if (lhs == rhs) {
+            return true;
+        }
+        const Type fromPlain = stripCvRef(lhs);
+        const Type toPlain = stripCvRef(rhs);
+        if (rhs.isReference) {
+            if (fromPlain == toPlain) {
+                if (!rhs.isRvalueRef && !rhs.isPointeeConst && lhs.isPointeeConst) {
+                    return false;
+                }
+                if (!rhs.isRvalueRef && !rhs.isPointeeConst && !lhs.isReference) {
+                    return false;
+                }
+                if (rhs.isRvalueRef && lhs.isReference && !lhs.isRvalueRef) {
+                    return false;
+                }
+                return true;
+            }
+            if (fromPlain.base == BaseTypeKind::Struct && toPlain.base == BaseTypeKind::Struct
+                && !fromPlain.isPointer() && !toPlain.isPointer()
+                && isDerivedFrom(fromPlain.structName, toPlain.structName)) {
+                return rhs.isPointeeConst || rhs.isRvalueRef || (lhs.isReference && !lhs.isRvalueRef);
+            }
+            if (rhs.isPointeeConst || rhs.isRvalueRef) {
+                return evaluateTypeTrait(
+                    needNothrow ? TypeTraitKind::IsNothrowConvertible : TypeTraitKind::IsConvertible,
+                    lhs, toPlain, { });
+            }
+            return false;
+        }
+        if (fromPlain == toPlain && !toPlain.isPointer()) {
+            const StructDecl* sd = findRecord(toPlain);
+            if (sd == nullptr) {
+                return true;
+            }
+            const bool isMove = lhs.isRvalueRef || !lhs.isReference;
+            if (isMove && !sd->moveCtorDeleted) {
+                for (const FunctionDecl* c : sd->methods) {
+                    if (c != nullptr && c->isConstructor && c->params.size() == 1 && c->params[0].richType.isRvalueRef
+                        && !c->isExplicit && !c->isDeleted) {
+                        return !needNothrow || c->isNoexcept;
+                    }
+                }
+                return true;
+            }
+            if (!sd->copyCtorDeleted) {
+                for (const FunctionDecl* c : sd->methods) {
+                    if (c != nullptr && c->isConstructor && c->params.size() == 1 && c->params[0].richType.isReference
+                        && !c->params[0].richType.isRvalueRef && !c->isExplicit && !c->isDeleted) {
+                        return !needNothrow || c->isNoexcept;
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
+        if (toPlain.isArithmetic() && fromPlain.isArithmetic()) {
+            return true;
+        }
+        if (toPlain.isArithmetic() && fromPlain.base == BaseTypeKind::Enum && !fromPlain.isPointer()) {
+            const EnumDecl* ed = findEnum(fromPlain);
+            return ed != nullptr && !ed->isScoped;
+        }
+        if (toPlain.base == BaseTypeKind::Bool && !toPlain.isPointer()
+            && (fromPlain.isPointer() || fromPlain.base == BaseTypeKind::NullPtr)) {
+            return true;
+        }
+        if (toPlain.isPointer()) {
+            if (fromPlain.base == BaseTypeKind::NullPtr) {
+                return true;
+            }
+            if (fromPlain.isArray() && !fromPlain.isPointer()) {
+                Type decayed = fromPlain;
+                decayed.arrayLength = 0;
+                decayed.isUnboundedArray = false;
+                ++decayed.pointerDepth;
+                return evaluateTypeTrait(kind, decayed, rhs, { });
+            }
+            if (fromPlain.isPointer()) {
+                if (toPlain.base == BaseTypeKind::Void && toPlain.pointerDepth == 1) {
+                    return true;
+                }
+                if (fromPlain.base == BaseTypeKind::Struct && toPlain.base == BaseTypeKind::Struct
+                    && fromPlain.pointerDepth == toPlain.pointerDepth
+                    && isDerivedFrom(fromPlain.structName, toPlain.structName)) {
+                    return true;
+                }
+                return fromPlain.base == toPlain.base && fromPlain.structName == toPlain.structName
+                    && fromPlain.pointerDepth == toPlain.pointerDepth;
+            }
+        }
+        if (const StructDecl* toSd = findRecord(toPlain)) {
+            if (fromPlain.base == BaseTypeKind::Struct && !fromPlain.isPointer()
+                && isDerivedFrom(fromPlain.structName, toSd->qualifiedName)) {
+                return !toSd->copyCtorDeleted || !toSd->moveCtorDeleted;
+            }
+            for (const FunctionDecl* c : toSd->methods) {
+                if (c == nullptr || !c->isConstructor || c->isExplicit || c->isDeleted || c->params.size() != 1) {
+                    continue;
+                }
+                if (evaluateTypeTrait(kind, lhs, c->params[0].richType, { })) {
+                    return !needNothrow || c->isNoexcept;
+                }
+            }
+        }
+        if (const StructDecl* fromSd = findRecord(fromPlain)) {
+            for (const FunctionDecl* m : fromSd->methods) {
+                if (m == nullptr || m->isExplicit || m->isDeleted || !m->params.empty()) {
+                    continue;
+                }
+                if (m->name.starts_with("operator ") && evaluateTypeTrait(kind, m->returnRichType, rhs, { })) {
+                    return !needNothrow || m->isNoexcept;
+                }
+            }
+        }
+        return false;
+    }
+    case TypeTraitKind::IsConstructible:
+    case TypeTraitKind::IsNothrowConstructible: {
+        const bool needNothrow = (kind == TypeTraitKind::IsNothrowConstructible);
+        if ((lhs.base == BaseTypeKind::Void || lhs.base == BaseTypeKind::Function)
+            && !lhs.isPointer() && !lhs.isReference) {
+            return false;
+        }
+        if (lhs.isUnboundedArray && !lhs.isPointer() && !lhs.isReference) {
+            return false;
+        }
+        const Type target = stripCvRef(lhs);
+        if (const StructDecl* sd = findRecord(target); sd != nullptr && (sd->isForwardDecl || sd->isAbstract)) {
+            if (!lhs.isReference) {
+                return false;
+            }
+        }
+        if (extraArgs.empty()) {
+            if (lhs.isReference) {
+                return false;
+            }
+            if (lhs.isArray() && !lhs.isPointer()) {
+                Type elem = lhs;
+                elem.arrayLength = 0;
+                return evaluateTypeTrait(kind, elem, { }, { });
+            }
+            if (isScalarLike(lhs)) {
+                return true;
+            }
+            const StructDecl* sd = findRecord(lhs);
+            if (sd == nullptr || sd->isForwardDecl || sd->isAbstract || sd->defaultCtorDeleted) {
+                return false;
+            }
+            if (sd->hasUserDeclaredCtor) {
+                for (const FunctionDecl* c : sd->methods) {
+                    if (c == nullptr || !c->isConstructor || c->isDeleted) {
+                        continue;
+                    }
+                    const bool zeroCallable = c->params.empty()
+                        || (c->params[0].defaultValue != nullptr);
+                    if (zeroCallable) {
+                        return !needNothrow || c->isNoexcept;
+                    }
+                }
+                return false;
+            }
+            return true;
+        }
+        if (extraArgs.size() == 1) {
+            const Type rawArg = extraArgs[0];
+            const Type argPlain = stripCvRef(rawArg);
+            if (lhs.isReference) {
+                return evaluateTypeTrait(
+                    needNothrow ? TypeTraitKind::IsNothrowConvertible : TypeTraitKind::IsConvertible,
+                    rawArg, lhs, { });
+            }
+            if (isScalarLike(target)) {
+                if (evaluateTypeTrait(
+                        needNothrow ? TypeTraitKind::IsNothrowConvertible : TypeTraitKind::IsConvertible,
+                        rawArg, target, { })) {
+                    return true;
+                }
+                if (target.isArithmetic() && argPlain.base == BaseTypeKind::Enum && !argPlain.isPointer()) {
+                    return true;
+                }
+                if (target.base == BaseTypeKind::Enum && argPlain.isArithmetic()) {
+                    return true;
+                }
+                return false;
+            }
+            const StructDecl* sd = findRecord(target);
+            if (sd == nullptr) {
+                return false;
+            }
+            if (argPlain == target && !argPlain.isPointer()) {
+                const bool isMove = rawArg.isRvalueRef || !rawArg.isReference;
+                if (isMove ? sd->moveCtorDeleted : sd->copyCtorDeleted) {
+                    return false;
+                }
+                if (!needNothrow) {
+                    return true;
+                }
+                for (const FunctionDecl* c : sd->methods) {
+                    if (c != nullptr && c->isConstructor && c->params.size() == 1 && !c->isDeleted) {
+                        const bool pIsRval = c->params[0].richType.isRvalueRef;
+                        const bool pIsLval = c->params[0].richType.isReference && !pIsRval;
+                        if ((isMove && pIsRval) || (!isMove && pIsLval)) {
+                            return c->isNoexcept;
+                        }
+                    }
+                }
+                return true;
+            }
+            for (const FunctionDecl* c : sd->methods) {
+                if (c == nullptr || !c->isConstructor || c->isDeleted || c->params.empty()) {
+                    continue;
+                }
+                if (c->params.size() == 1 || (c->params.size() > 1 && c->params[1].defaultValue != nullptr)) {
+                    if (evaluateTypeTrait(
+                            needNothrow ? TypeTraitKind::IsNothrowConvertible : TypeTraitKind::IsConvertible,
+                            rawArg, c->params[0].richType, { })) {
+                        return !needNothrow || c->isNoexcept;
+                    }
+                }
+            }
+            return false;
+        }
+        const StructDecl* sd = findRecord(target);
+        if (sd == nullptr || sd->isForwardDecl || sd->isAbstract) {
+            return false;
+        }
+        for (const FunctionDecl* c : sd->methods) {
+            if (c == nullptr || !c->isConstructor || c->isDeleted) {
+                continue;
+            }
+            if (extraArgs.size() > c->params.size()) {
+                continue;
+            }
+            bool ok = true;
+            for (size_t i = 0; i < extraArgs.size(); ++i) {
+                if (!evaluateTypeTrait(
+                        needNothrow ? TypeTraitKind::IsNothrowConvertible : TypeTraitKind::IsConvertible,
+                        extraArgs[i], c->params[i].richType, { })) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok && (extraArgs.size() == c->params.size() || c->params[extraArgs.size()].defaultValue != nullptr)) {
+                return !needNothrow || c->isNoexcept;
+            }
+        }
+        return false;
+    }
+    case TypeTraitKind::IsAssignable:
+    case TypeTraitKind::IsNothrowAssignable: {
+        const bool needNothrow = (kind == TypeTraitKind::IsNothrowAssignable);
+        const Type target = stripCvRef(lhs);
+        const Type src = stripCvRef(rhs);
+        if (target.base == BaseTypeKind::Void || target.base == BaseTypeKind::Function || target.isArray()) {
+            if (!target.isPointer()) {
+                return false;
+            }
+        }
+        if (lhs.isPointeeConst || (lhs.isConst && !lhs.isReference)) {
+            return false;
+        }
+        if (isScalarLike(target)) {
+            if (!lhs.isReference || lhs.isRvalueRef) {
+                return false;
+            }
+            return evaluateTypeTrait(
+                needNothrow ? TypeTraitKind::IsNothrowConvertible : TypeTraitKind::IsConvertible,
+                rhs, target, { });
+        }
+        const StructDecl* sd = findRecord(target);
+        if (sd == nullptr || sd->isForwardDecl) {
+            return false;
+        }
+        if (target == src && !src.isPointer()) {
+            const bool isMove = rhs.isRvalueRef || !rhs.isReference;
+            if (isMove ? sd->moveAssignDeleted : sd->copyAssignDeleted) {
+                return false;
+            }
+            for (const FunctionDecl* m : sd->methods) {
+                if (m != nullptr && m->name == "operator=" && m->params.size() == 1 && !m->isDeleted) {
+                    const bool pIsRval = m->params[0].richType.isRvalueRef;
+                    const bool pIsLval = m->params[0].richType.isReference && !pIsRval;
+                    if ((isMove && pIsRval) || (!isMove && pIsLval)) {
+                        return !needNothrow || m->isNoexcept;
+                    }
+                }
+            }
+            return true;
+        }
+        for (const FunctionDecl* m : sd->methods) {
+            if (m == nullptr || m->name != "operator=" || m->params.size() != 1 || m->isDeleted) {
+                continue;
+            }
+            if (evaluateTypeTrait(
+                    needNothrow ? TypeTraitKind::IsNothrowConvertible : TypeTraitKind::IsConvertible,
+                    rhs, m->params[0].richType, { })) {
+                return !needNothrow || m->isNoexcept;
+            }
+        }
+        return false;
+    }
+    case TypeTraitKind::IsDestructible:
+    case TypeTraitKind::IsNothrowDestructible: {
+        const bool needNothrow = (kind == TypeTraitKind::IsNothrowDestructible);
+        if (lhs.isReference) {
+            return true;
+        }
+        if ((lhs.base == BaseTypeKind::Void || lhs.base == BaseTypeKind::Function || lhs.isUnboundedArray)
+            && !lhs.isPointer()) {
+            return false;
+        }
+        if (lhs.isArray() && !lhs.isPointer()) {
+            Type elem = lhs;
+            elem.arrayLength = 0;
+            return evaluateTypeTrait(kind, elem, { }, { });
+        }
+        if (isScalarLike(lhs)) {
+            return true;
+        }
+        const StructDecl* sd = findRecord(lhs);
+        if (sd == nullptr || sd->isForwardDecl) {
+            return false;
+        }
+        if (sd->destructor != nullptr) {
+            if (sd->destructor->isDeleted || sd->destructor->access == AccessSpecifier::Private) {
+                return false;
+            }
+            if (needNothrow && !sd->destructor->isDefaulted && !sd->destructor->isNoexcept) {
+                return false;
+            }
+        }
+        return true;
+    }
     }
     return false;
 }
@@ -833,6 +1269,13 @@ bool Sema::isFriendOf(const std::string& ownerStruct) const
         && std::find(activeNamespaces_.begin(), activeNamespaces_.end(), ownerStruct) != activeNamespaces_.end()) {
         return true;
     }
+    // [ISO/IEC 14882:2024 §11.8/2] A local class declared in a member function has access to that class's members.
+    if ((activeStruct_.starts_with("__local_") || activeStruct_.find("::__local_") != std::string::npos)
+        && (std::find(activeNamespaces_.begin(), activeNamespaces_.end(), ownerStruct) != activeNamespaces_.end()
+            || activeStruct_.starts_with(ownerStruct + "::")
+            || activeFunction_.starts_with(ownerStruct + "::"))) {
+        return true;
+    }
     const auto it = structs_.find(ownerStruct);
     if (it == structs_.end() || it->second == nullptr) {
         return false;
@@ -840,7 +1283,8 @@ bool Sema::isFriendOf(const std::string& ownerStruct) const
     const StructDecl* sd = it->second;
     const std::string fnLeaf = leafName(activeFunction_);
     auto stripTmplArgs = [](const std::string& s) -> std::string_view {
-        const size_t pos = s.find('<');
+        const size_t searchFrom = operatorPrefixLen(s);
+        const size_t pos = s.find('<', searchFrom);
         return (pos == std::string::npos) ? std::string_view(s) : std::string_view(s).substr(0u, pos);
     };
     const std::string_view fnBase = stripTmplArgs(fnLeaf);
@@ -867,7 +1311,9 @@ bool Sema::isFriendOf(const std::string& ownerStruct) const
         if (ffn == nullptr || activeFunction_.empty()) {
             continue;
         }
-        if (ffn->qualifiedName == activeFunction_ || ffn->name == activeFunction_) {
+        const std::string_view ffnBase = stripTmplArgs(leafName(ffn->name));
+        if (ffn->qualifiedName == activeFunction_ || ffn->name == activeFunction_
+            || ffn->name == fnLeaf || ffnBase == fnBase) {
             return true;
         }
     }
@@ -911,33 +1357,35 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
     }
 
     auto resolveBaseStruct = [&](std::string& ioName) -> StructDecl* {
-        if (ioName.starts_with("::")) {
-            const std::string globalName = ioName.substr(2);
-            const auto bit = structs_.find(globalName);
-            if (bit != structs_.end() && bit->second != nullptr) {
+        auto tryLookup = [&](const std::string& cand) -> StructDecl* {
+            if (const auto bit = structs_.find(cand); bit != structs_.end() && bit->second != nullptr) {
                 ioName = bit->second->qualifiedName;
                 return bit->second;
             }
+            if (const auto ait = aliases_.find(cand); ait != aliases_.end()
+                && ait->second.base == BaseTypeKind::Struct && !ait->second.isPointer()
+                && !ait->second.isReference && !ait->second.structName.empty()) {
+                if (const auto bit = structs_.find(ait->second.structName); bit != structs_.end() && bit->second != nullptr) {
+                    ioName = bit->second->qualifiedName;
+                    return bit->second;
+                }
+            }
             return nullptr;
+        };
+        if (ioName.starts_with("::")) {
+            return tryLookup(ioName.substr(2));
         }
         // [ISO/IEC 14882:2024 §6.5.2] Search enclosing scopes from innermost to outermost before global fallback.
         const size_t tmplPos = sd->qualifiedName.find('<');
         const std::string outerName = (tmplPos == std::string::npos) ? sd->qualifiedName : sd->qualifiedName.substr(0, tmplPos);
         size_t nsSep = outerName.rfind("::");
         while (nsSep != std::string::npos) {
-            const auto bit = structs_.find(outerName.substr(0, nsSep + 2) + ioName);
-            if (bit != structs_.end() && bit->second != nullptr) {
-                ioName = bit->second->qualifiedName;
-                return bit->second;
+            if (StructDecl* hit = tryLookup(outerName.substr(0, nsSep + 2) + ioName)) {
+                return hit;
             }
             nsSep = (nsSep == 0) ? std::string::npos : outerName.rfind("::", nsSep - 1);
         }
-        const auto bit = structs_.find(ioName);
-        if (bit == structs_.end() || bit->second == nullptr) {
-            return nullptr;
-        }
-        ioName = bit->second->qualifiedName;
-        return bit->second;
+        return tryLookup(ioName);
     };
 
     std::vector<StructDecl*> directBases;
@@ -964,6 +1412,9 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
         if (baseSd->isFinal || baseSd->isUnion) {
             diagnostics_.emitError(DiagnosticId::OverrideError, sd->location, baseSd->qualifiedName);
             return false;
+        }
+        if (instantiatingStructs_.contains(baseSd)) {
+            deferredRelayoutDependents_[baseSd].push_back(sd);
         }
         if (!layoutStruct(baseSd)) {
             return false;
@@ -1002,7 +1453,9 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
     bool ownNonZeroFields = false;
     bool allPublicOwn = true;
     bool hasDefaultMemberInit = false;
-    for (const StructField& f : sd->fields) {
+    const auto ownIt = declaredOwnFields_.find(sd);
+    const std::vector<StructField>& checkOwnFields = (ownIt != declaredOwnFields_.end()) ? ownIt->second : sd->fields;
+    for (const StructField& f : checkOwnFields) {
         if (f.access != AccessSpecifier::Public) {
             allPublicOwn = false;
         }
@@ -1039,6 +1492,61 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
         sd->vtableMethods = directBases[static_cast<size_t>(primaryBaseIdx)]->vtableMethods;
     }
 
+    auto paramsMatchResolved = [&](const std::vector<ParamDecl>& lhs, const std::vector<ParamDecl>& rhs) -> bool {
+        if (lhs.size() != rhs.size()) {
+            return false;
+        }
+        if (classParamsMatch(lhs, rhs)) {
+            return true;
+        }
+        const auto savedNs = activeNamespaces_;
+        const std::string savedStruct = activeStruct_;
+        const size_t tmplPos = sd->qualifiedName.find('<');
+        const std::string outerName = (tmplPos == std::string::npos) ? sd->qualifiedName : sd->qualifiedName.substr(0, tmplPos);
+        std::vector<std::string> nsStack;
+        if (const size_t sep = outerName.rfind("::"); sep != std::string::npos) {
+            size_t pos = 0;
+            const std::string prefix = outerName.substr(0, sep);
+            while (pos < prefix.size()) {
+                const size_t next = prefix.find("::", pos);
+                if (next == std::string::npos) {
+                    nsStack.push_back(prefix.substr(pos));
+                    break;
+                }
+                nsStack.push_back(prefix.substr(pos, next - pos));
+                pos = next + 2;
+            }
+        }
+        activeNamespaces_ = std::move(nsStack);
+        activeStruct_ = sd->qualifiedName;
+        auto resolveWithBases = [&](const Type& rawT) -> Type {
+            if (rawT.base == BaseTypeKind::Struct && !rawT.isPointer() && !structs_.contains(rawT.structName)
+                && rawT.structName.find("::") == std::string::npos) {
+                for (const StructDecl* bSd : directBases) {
+                    if (bSd == nullptr) {
+                        continue;
+                    }
+                    if (const auto ait = aliases_.find(bSd->qualifiedName + "::" + rawT.structName); ait != aliases_.end()) {
+                        return ait->second;
+                    }
+                }
+            }
+            return resolveType(rawT, activeNamespaces_);
+        };
+        bool ok = true;
+        for (size_t i = 0; i < lhs.size(); ++i) {
+            const Type lt = resolveWithBases(lhs[i].richType);
+            const Type rt = resolveWithBases(rhs[i].richType);
+            if (!(lt == rt)) {
+                ok = false;
+                break;
+            }
+        }
+        activeNamespaces_ = savedNs;
+        activeStruct_ = savedStruct;
+        return ok;
+    };
+
     auto matchesAnyBaseVirtual = [&](const FunctionDecl* method) -> bool {
         if (method == nullptr) {
             return false;
@@ -1049,7 +1557,7 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
                     continue;
                 }
                 const bool bothDtors = bvm->isDestructor && method->isDestructor;
-                if (bothDtors || (bvm->name == method->name && classParamsMatch(bvm->params, method->params))) {
+                if (bothDtors || (bvm->name == method->name && paramsMatchResolved(bvm->params, method->params))) {
                     return true;
                 }
             }
@@ -1059,7 +1567,7 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
                         continue;
                     }
                     const bool bothDtors = bvm->isDestructor && method->isDestructor;
-                    if (bothDtors || (bvm->name == method->name && classParamsMatch(bvm->params, method->params))) {
+                    if (bothDtors || (bvm->name == method->name && paramsMatchResolved(bvm->params, method->params))) {
                         return true;
                     }
                 }
@@ -1072,7 +1580,7 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
                     continue;
                 }
                 const bool bothDtors = bvm->isDestructor && method->isDestructor;
-                if (bothDtors || (bvm->name == method->name && classParamsMatch(bvm->params, method->params))) {
+                if (bothDtors || (bvm->name == method->name && paramsMatchResolved(bvm->params, method->params))) {
                     return true;
                 }
             }
@@ -1082,7 +1590,7 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
                         continue;
                     }
                     const bool bothDtors = bvm->isDestructor && method->isDestructor;
-                    if (bothDtors || (bvm->name == method->name && classParamsMatch(bvm->params, method->params))) {
+                    if (bothDtors || (bvm->name == method->name && paramsMatchResolved(bvm->params, method->params))) {
                         return true;
                     }
                 }
@@ -1095,7 +1603,7 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
         int32_t matchedSlot = -1;
         for (size_t i = 0; i < sd->vtableMethods.size(); ++i) {
             const bool bothDtors = sd->vtableMethods[i]->isDestructor && m->isDestructor;
-            if (bothDtors || (sd->vtableMethods[i]->name == m->name && classParamsMatch(sd->vtableMethods[i]->params, m->params))) {
+            if (bothDtors || (sd->vtableMethods[i]->name == m->name && paramsMatchResolved(sd->vtableMethods[i]->params, m->params))) {
                 matchedSlot = static_cast<int32_t>(i);
                 break;
             }
@@ -1167,6 +1675,12 @@ bool Sema::layoutStruct(StructDecl* sd)
     std::vector<std::string> vbaseOrder;
     std::unordered_set<std::string> vbaseSeen;
     collectVirtualBasesPreOrder(sd, structs_, vbaseSeen, vbaseOrder);
+    for (const std::string& vbName : vbaseOrder) {
+        if (const auto vbit = structs_.find(vbName); vbit != structs_.end() && vbit->second != nullptr
+            && instantiatingStructs_.contains(vbit->second)) {
+            deferredRelayoutDependents_[vbit->second].push_back(sd);
+        }
+    }
 
     const bool hasVptr = sd->isPolymorphic || !vbaseOrder.empty();
     int64_t primaryBaseIdx = -1;
@@ -1183,7 +1697,15 @@ bool Sema::layoutStruct(StructDecl* sd)
     }
 
     // Separate user-declared own fields before merging inherited fields.
-    std::vector<StructField> ownFields = sd->fields;
+    std::vector<StructField> ownFields;
+    if (const auto dit = declaredOwnFields_.find(sd); dit != declaredOwnFields_.end()) {
+        ownFields = dit->second;
+    } else {
+        ownFields = sd->fields;
+        if (!instantiatingStructs_.contains(sd)) {
+            declaredOwnFields_[sd] = ownFields;
+        }
+    }
     std::vector<std::string> fieldScopeHints;
     if (!sd->qualifiedName.empty()) {
         size_t pos = 0;
@@ -1195,6 +1717,21 @@ bool Sema::layoutStruct(StructDecl* sd)
             }
             fieldScopeHints.push_back(sd->qualifiedName.substr(pos, sep - pos));
             pos = sep + 2;
+        }
+    }
+    // [ISO/IEC 14882:2024 §11.4.2] Register class-scope type aliases before resolving member field types.
+    if (!sd->isTemplateInstantiation) {
+        for (VarDeclStmt* sc : sd->staticConstants) {
+            if (sc != nullptr && sc->name.starts_with("__type_alias__:")) {
+                const std::string aliasShort = sc->name.substr(15);
+                const std::string aliasKey = sd->qualifiedName + "::" + aliasShort;
+                if (!aliases_.contains(aliasKey)) {
+                    const Type resolvedAlias = resolveType(sc->richType, fieldScopeHints);
+                    if (resolvedAlias.base != BaseTypeKind::TemplateParam) {
+                        aliases_[aliasKey] = resolvedAlias;
+                    }
+                }
+            }
         }
     }
     for (StructField& field : ownFields) {
@@ -1281,6 +1818,9 @@ bool Sema::layoutStruct(StructDecl* sd)
                 layoutStruct(fit->second);
             }
         }
+    }
+    if (!instantiatingStructs_.contains(sd)) {
+        declaredOwnFields_[sd] = ownFields;
     }
 
     // [Itanium C++ ABI §2.4] Step 1: Allocate vptr or primary base subobject at offset 0.
@@ -1992,7 +2532,10 @@ bool Sema::layoutStruct(StructDecl* sd)
     for (VarDeclStmt* sc : sd->staticConstants) {
         if (sc->name.starts_with("__type_alias__:")) {
             const std::string aliasShort = sc->name.substr(15);
-            aliases_[sd->qualifiedName + "::" + aliasShort] = resolveType(sc->richType, activeNamespaces_);
+            const std::string aliasKey = sd->qualifiedName + "::" + aliasShort;
+            if (!sd->isTemplateInstantiation || !aliases_.contains(aliasKey)) {
+                aliases_[aliasKey] = resolveType(sc->richType, activeNamespaces_);
+            }
             continue;
         }
         sc->richType = resolveType(sc->richType, activeNamespaces_);

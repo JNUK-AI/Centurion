@@ -156,6 +156,7 @@ namespace __detail {
 template <typename T>
 class optional : public __detail::optional_base<T, is_trivially_destructible_v<T>> {
     static_assert(!is_reference_v<T>, "std::optional of a reference type is ill-formed");
+    static_assert(!is_same_v<remove_cv_t<T>, in_place_t> && !is_same_v<remove_cv_t<T>, nullopt_t>, "std::optional cannot hold in_place_t or nullopt_t");
 
     using base = __detail::optional_base<T, is_trivially_destructible_v<T>>;
 

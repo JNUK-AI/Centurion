@@ -760,7 +760,7 @@ Expr* Parser::parseUnary()
         if ((isBuiltinTypeToken(current().kind)
                 || check(TokenKind::KwStruct) || check(TokenKind::KwClass) || check(TokenKind::KwUnion)
                 || (check(TokenKind::Identifier)
-                    && (std::find(knownTypeNames_.begin(), knownTypeNames_.end(), current().lexeme) != knownTypeNames_.end()
+                    && (isKnownTypeName(current().lexeme)
                         || peekToken(1).kind == TokenKind::ColonColon)))
             && parseTypeId(queryType)) {
             if (check(TokenKind::LBrace)) {
@@ -905,8 +905,36 @@ Expr* Parser::parseUnary()
         } else if (tname == "__reference_converts_from_temporary") {
             traitKind = TypeTraitKind::ReferenceConvertsFromTemporary;
             isBinary = true;
+        } else if (tname == "__reference_binds_to_temporary") {
+            traitKind = TypeTraitKind::ReferenceBindsToTemporary;
+            isBinary = true;
         } else if (tname == "__is_function") {
             traitKind = TypeTraitKind::IsFunction;
+        } else if (tname == "__is_same") {
+            traitKind = TypeTraitKind::IsSame;
+            isBinary = true;
+        } else if (tname == "__is_convertible" || tname == "__is_convertible_to") {
+            traitKind = TypeTraitKind::IsConvertible;
+            isBinary = true;
+        } else if (tname == "__is_nothrow_convertible") {
+            traitKind = TypeTraitKind::IsNothrowConvertible;
+            isBinary = true;
+        } else if (tname == "__is_constructible") {
+            traitKind = TypeTraitKind::IsConstructible;
+            isVariadic = true;
+        } else if (tname == "__is_nothrow_constructible") {
+            traitKind = TypeTraitKind::IsNothrowConstructible;
+            isVariadic = true;
+        } else if (tname == "__is_assignable") {
+            traitKind = TypeTraitKind::IsAssignable;
+            isBinary = true;
+        } else if (tname == "__is_nothrow_assignable") {
+            traitKind = TypeTraitKind::IsNothrowAssignable;
+            isBinary = true;
+        } else if (tname == "__is_destructible") {
+            traitKind = TypeTraitKind::IsDestructible;
+        } else if (tname == "__is_nothrow_destructible") {
+            traitKind = TypeTraitKind::IsNothrowDestructible;
         } else {
             isTrait = false;
         }
@@ -1039,7 +1067,7 @@ Expr* Parser::parseUnary()
         advance(); // '('
         const bool maybeType = isBuiltinTypeToken(current().kind)
             || (check(TokenKind::Identifier)
-                && (std::find(knownTypeNames_.begin(), knownTypeNames_.end(), current().lexeme) != knownTypeNames_.end()
+                && (isKnownTypeName(current().lexeme)
                     || peekToken(1).kind == TokenKind::ColonColon));
         if (maybeType) {
             const bool oldProbe = silentProbe_;
@@ -1509,8 +1537,7 @@ Expr* Parser::parsePrimary()
             }
         }
 
-        const bool isTypeInit = std::find(knownTypeNames_.begin(), knownTypeNames_.end(), name) != knownTypeNames_.end()
-            || std::find(knownTypeNames_.begin(), knownTypeNames_.end(), fullName) != knownTypeNames_.end();
+        const bool isTypeInit = isKnownTypeName(name) || isKnownTypeName(fullName);
         if (check(TokenKind::LBrace) && isTypeInit) {
             advance();
             auto* init = context_.create<InitListExpr>();
@@ -1742,7 +1769,7 @@ Expr* Parser::parsePrimary()
                 lam->templateRequiresClause = parseLogicalOr();
                 if (lam->templateRequiresClause == nullptr) {
                     for (size_t i = 0; i < localLambdaTypes.size(); ++i) {
-                        knownTypeNames_.pop_back();
+                        popKnownTypeName();
                     }
                     return nullptr;
                 }
@@ -1756,7 +1783,7 @@ Expr* Parser::parsePrimary()
             lam->hasExplicitParams = true;
             if (!parseParamList(lam->params, true, true)) {
                 for (size_t i = 0; i < localLambdaTypes.size(); ++i) {
-                    knownTypeNames_.pop_back();
+                    popKnownTypeName();
                 }
                 return nullptr;
             }
@@ -1776,7 +1803,7 @@ Expr* Parser::parsePrimary()
             } else if (check(TokenKind::KwNoexcept)) {
                 if (!parseNoexceptSpecifier(lam->isNoexcept)) {
                     for (size_t i = 0; i < localLambdaTypes.size(); ++i) {
-                        knownTypeNames_.pop_back();
+                        popKnownTypeName();
                     }
                     return nullptr;
                 }
@@ -1789,7 +1816,7 @@ Expr* Parser::parsePrimary()
             lam->hasExplicitReturnType = true;
             if (!parseTypeId(lam->returnType)) {
                 for (size_t i = 0; i < localLambdaTypes.size(); ++i) {
-                    knownTypeNames_.pop_back();
+                    popKnownTypeName();
                 }
                 return nullptr;
             }
@@ -1798,16 +1825,14 @@ Expr* Parser::parsePrimary()
             lam->trailingRequiresClause = parseLogicalOr();
             if (lam->trailingRequiresClause == nullptr) {
                 for (size_t i = 0; i < localLambdaTypes.size(); ++i) {
-                    knownTypeNames_.pop_back();
+                    popKnownTypeName();
                 }
                 return nullptr;
             }
         }
         lam->body = parseCompoundStmt();
         for (size_t i = 0; i < localLambdaTypes.size(); ++i) {
-            if (!knownTypeNames_.empty()) {
-                knownTypeNames_.pop_back();
-            }
+            popKnownTypeName();
         }
         if (lam->body == nullptr) {
             return nullptr;

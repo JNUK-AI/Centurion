@@ -1311,7 +1311,14 @@ int64_t Preprocessor::evalBuiltinProbe(std::string_view builtinName)
         || clean == "__has_unique_object_representations" || clean == "__is_layout_compatible"
         || clean == "__is_pointer_interconvertible_base_of" || clean == "__builtin_is_implicit_lifetime"
         || clean == "__reference_constructs_from_temporary" || clean == "__reference_converts_from_temporary"
-        || clean == "__is_function") {
+        || clean == "__reference_binds_to_temporary" || clean == "__is_function"
+        || clean == "__is_same" || clean == "__is_convertible" || clean == "__is_convertible_to"
+        || clean == "__is_nothrow_convertible" || clean == "__is_constructible"
+        || clean == "__is_nothrow_constructible" || clean == "__is_assignable"
+        || clean == "__is_nothrow_assignable" || clean == "__is_destructible"
+        || clean == "__is_nothrow_destructible" || clean == "__builtin_bit_cast"
+        || clean == "__builtin_launder" || clean == "__builtin_constant_p"
+        || clean == "__builtin_assume" || clean == "__builtin_source_location") {
         return 1;
     }
     return 0;

@@ -21,6 +21,7 @@
 #include "compiler/x64/X64Encoder.hpp"
 #include "compiler/x64/X64Machine.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>

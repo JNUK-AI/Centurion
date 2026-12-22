@@ -577,7 +577,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "src/sema/SemaTemplate.cpp";
+            component = "src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp";
             smtProof = "verification/smt/concept_subsumption_proof.py";
             bmcProof = "verification/bmc/sema_template_bmc.cpp";
             tlaModel = "verification/tla/TemplateDepth.tla";
@@ -901,7 +901,7 @@ package CenturionTraceability {
             subsystem = "Compliance";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/diag/Diagnostics.hpp, src/diag/Diagnostics.cpp, include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp, src/driver/main.cpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, include/compiler/sema/Sema.hpp, src/sema/SemaTemplate.cpp, src/lex/Preprocessor.cpp";
+            component = "include/compiler/diag/Diagnostics.hpp, src/diag/Diagnostics.cpp, include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp, src/driver/main.cpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, include/compiler/sema/Sema.hpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp, src/lex/Preprocessor.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/driver_options_bmc.cpp";
             tlaModel = "";
@@ -991,7 +991,7 @@ package CenturionTraceability {
             subsystem = "Lex";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/lex/Preprocessor.hpp, src/lex/Preprocessor.cpp, include/compiler/parse/Type.hpp, include/compiler/parse/AST.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaConstEval.cpp, src/sema/SemaOverload.cpp, src/sema/SemaTemplate.cpp, src/hir/HIR.cpp, src/driver/CompilerDriver.cpp";
+            component = "include/compiler/lex/Preprocessor.hpp, src/lex/Preprocessor.cpp, include/compiler/parse/Type.hpp, include/compiler/parse/AST.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaConstEval.cpp, src/sema/SemaOverload.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp, src/hir/HIR.cpp, src/driver/CompilerDriver.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/preprocessor_bmc.cpp";
             tlaModel = "verification/tla/MacroHidingSet.tla";
@@ -1009,7 +1009,7 @@ package CenturionTraceability {
             subsystem = "Parse";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, src/parse/ASTVerifier.cpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaTemplate.cpp, src/sema/SemaConstEval.cpp, src/hir/HIR.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, src/parse/ASTVerifier.cpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp, src/sema/SemaConstEval.cpp, src/hir/HIR.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/parser_bmc.cpp";
             tlaModel = "";
@@ -1027,7 +1027,7 @@ package CenturionTraceability {
             subsystem = "Parse";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, include/compiler/sema/Sema.hpp, src/sema/Sema.cpp, src/sema/SemaTemplate.cpp, src/hir/HIR.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, include/compiler/sema/Sema.hpp, src/sema/Sema.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp, src/hir/HIR.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/parser_bmc.cpp";
             tlaModel = "";
@@ -1045,7 +1045,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaTemplate.cpp, src/hir/HIR.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp, src/hir/HIR.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/sema_core_bmc.cpp";
             tlaModel = "";
@@ -1063,7 +1063,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaLookup.cpp, src/sema/SemaClass.cpp, src/sema/SemaTemplate.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaLookup.cpp, src/sema/SemaClass.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/scope_graph_bmc.cpp";
             tlaModel = "";
@@ -1081,7 +1081,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/Type.hpp, include/compiler/parse/AST.hpp, src/parse/Parser.cpp, include/compiler/sema/ScopeGraph.hpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaConstEval.cpp, src/sema/SemaLookup.cpp, src/sema/SemaTemplate.cpp";
+            component = "include/compiler/parse/Type.hpp, include/compiler/parse/AST.hpp, src/parse/Parser.cpp, include/compiler/sema/ScopeGraph.hpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaConstEval.cpp, src/sema/SemaLookup.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/scope_graph_bmc.cpp";
             tlaModel = "";
@@ -1153,7 +1153,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "src/parse/Parser.cpp, src/sema/SemaClass.cpp, src/sema/Sema.cpp, src/sema/SemaTemplate.cpp, src/hir/HIR.cpp";
+            component = "src/parse/Parser.cpp, src/sema/SemaClass.cpp, src/sema/Sema.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp, src/hir/HIR.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/sema_class_bmc.cpp";
             tlaModel = "";
@@ -1189,7 +1189,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/parse/Type.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaTemplate.cpp";
+            component = "include/compiler/parse/Type.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp";
             smtProof = "verification/smt/concept_subsumption_proof.py";
             bmcProof = "verification/bmc/sema_template_bmc.cpp";
             tlaModel = "verification/tla/TemplateDepth.tla";
@@ -1207,7 +1207,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "src/sema/SemaTemplate.cpp, src/sema/SemaLookup.cpp";
+            component = "src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp, src/sema/SemaLookup.cpp";
             smtProof = "verification/smt/concept_subsumption_proof.py";
             bmcProof = "verification/bmc/sema_template_bmc.cpp";
             tlaModel = "verification/tla/TemplateDepth.tla";
@@ -1737,6 +1737,60 @@ package CenturionTraceability {
         }
         objective {
             verify requirement req : OverloadStrictWeakOrderArrowChainingAndTemplateOps;
+        }
+    }
+
+    verification def TraceCpp231303 {
+        doc /* Traces REQ-CPP23-13-03 to decomposed template deduction, instantiation, and SFINAE modules. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13-03";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 14";
+            component = "src/sema/SemaTemplateInternal.hpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "verification/tla/TemplateDepth.tla";
+            runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
+        }
+        objective {
+            verify requirement req : TemplateOverloadSetsDeductionAndSfinae;
+        }
+    }
+
+    verification def TraceCpp2313703 {
+        doc /* Traces REQ-CPP23-13.7-03 to normalized constraint subsumption with parameter mapping and depth bounds. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.7-03";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 14";
+            component = "src/sema/SemaConcepts.cpp";
+            smtProof = "verification/smt/concept_subsumption_proof.py";
+            bmcProof = "";
+            tlaModel = "verification/tla/TemplateDepth.tla";
+            runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
+        }
+        objective {
+            verify requirement req : ConceptNormalizationParameterMappingAndDepth;
+        }
+    }
+
+    verification def TraceCpp2321301 {
+        doc /* Traces REQ-CPP23-21.3-01 to compiler type-trait intrinsics and core builtin operators. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-21.3-01";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 14";
+            component = "include/compiler/parse/AST.hpp, src/lex/Preprocessor.cpp, src/parse/ParserExpr.cpp, src/sema/SemaClass.cpp, src/sema/Sema.cpp, src/sema/SemaConstEval.cpp, src/hir/HIR.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_stage5_metaprog.cpp";
+        }
+        objective {
+            verify requirement req : CompilerTypeTraitIntrinsicsAndCoreBuiltins;
         }
     }
 }

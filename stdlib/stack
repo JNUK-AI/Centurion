@@ -15,6 +15,7 @@ namespace std {
 
 template <typename T, typename Container = deque<T>>
 class stack {
+    static_assert(is_same_v<T, typename Container::value_type>, "std::stack Container::value_type must match T");
 protected:
     Container c {};
 
@@ -40,7 +41,7 @@ public:
         push_range(static_cast<R&&>(rg));
     }
 
-    bool empty() const { return c.empty(); }
+    [[nodiscard]] bool empty() const { return c.empty(); }
     size_type size() const { return c.size(); }
     reference top() { return c.back(); }
     const_reference top() const { return c.back(); }

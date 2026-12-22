@@ -18,6 +18,7 @@ namespace std {
 
 template <typename T, typename Allocator = allocator<T>>
 class forward_list {
+    static_assert(is_same_v<T, typename Allocator::value_type>, "std::forward_list allocator value_type mismatch");
     struct __node_base {
         __node_base* next = nullptr;
     };
@@ -171,7 +172,7 @@ public:
     const_iterator end() const noexcept { return const_iterator(nullptr); }
     const_iterator cend() const noexcept { return end(); }
 
-    bool empty() const noexcept { return __before_head.next == nullptr; }
+    [[nodiscard]] bool empty() const noexcept { return __before_head.next == nullptr; }
     reference front() { return static_cast<__node*>(__before_head.next)->value; }
     const_reference front() const { return static_cast<const __node*>(__before_head.next)->value; }
 

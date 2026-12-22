@@ -167,6 +167,13 @@ public:
     {
         open(s, mode);
     }
+    template <typename PathT>
+        requires requires(const PathT& p) { p.c_str(); }
+    explicit basic_ifstream(const PathT& p, ios_base::openmode mode = ios_base::in)
+        : basic_istream<CharT, Traits>(&__fb)
+    {
+        open(p.c_str(), mode);
+    }
 
     basic_filebuf<CharT, Traits>* rdbuf() const noexcept { return const_cast<basic_filebuf<CharT, Traits>*>(&__fb); }
     bool is_open() const noexcept { return __fb.is_open(); }
@@ -179,6 +186,9 @@ public:
         }
     }
     void open(const string& s, ios_base::openmode mode = ios_base::in) { open(s.c_str(), mode); }
+    template <typename PathT>
+        requires requires(const PathT& p) { p.c_str(); }
+    void open(const PathT& p, ios_base::openmode mode = ios_base::in) { open(p.c_str(), mode); }
     void close()
     {
         if (!__fb.close()) {
@@ -207,6 +217,13 @@ public:
     {
         open(s, mode);
     }
+    template <typename PathT>
+        requires requires(const PathT& p) { p.c_str(); }
+    explicit basic_ofstream(const PathT& p, ios_base::openmode mode = ios_base::out)
+        : basic_ostream<CharT, Traits>(&__fb)
+    {
+        open(p.c_str(), mode);
+    }
 
     basic_filebuf<CharT, Traits>* rdbuf() const noexcept { return const_cast<basic_filebuf<CharT, Traits>*>(&__fb); }
     bool is_open() const noexcept { return __fb.is_open(); }
@@ -219,6 +236,9 @@ public:
         }
     }
     void open(const string& s, ios_base::openmode mode = ios_base::out) { open(s.c_str(), mode); }
+    template <typename PathT>
+        requires requires(const PathT& p) { p.c_str(); }
+    void open(const PathT& p, ios_base::openmode mode = ios_base::out) { open(p.c_str(), mode); }
     void close()
     {
         if (!__fb.close()) {
@@ -247,6 +267,13 @@ public:
     {
         open(s, mode);
     }
+    template <typename PathT>
+        requires requires(const PathT& p) { p.c_str(); }
+    explicit basic_fstream(const PathT& p, ios_base::openmode mode = ios_base::in | ios_base::out)
+        : basic_iostream<CharT, Traits>(&__fb)
+    {
+        open(p.c_str(), mode);
+    }
 
     basic_filebuf<CharT, Traits>* rdbuf() const noexcept { return const_cast<basic_filebuf<CharT, Traits>*>(&__fb); }
     bool is_open() const noexcept { return __fb.is_open(); }
@@ -259,6 +286,9 @@ public:
         }
     }
     void open(const string& s, ios_base::openmode mode = ios_base::in | ios_base::out) { open(s.c_str(), mode); }
+    template <typename PathT>
+        requires requires(const PathT& p) { p.c_str(); }
+    void open(const PathT& p, ios_base::openmode mode = ios_base::in | ios_base::out) { open(p.c_str(), mode); }
     void close()
     {
         if (!__fb.close()) {

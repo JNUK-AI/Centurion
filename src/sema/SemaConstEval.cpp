@@ -5,6 +5,7 @@
 
 #include "compiler/sema/Sema.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -727,31 +728,51 @@ private:
             return true;
         }
         if (bits == 32) {
-            const int32_t l32 = static_cast<int32_t>(lhs);
-            const int32_t r32 = static_cast<int32_t>(rhs);
-            int32_t out32 = 0;
-            bool ov = false;
+            const int64_t l64 = static_cast<int32_t>(lhs);
+            const int64_t r64 = static_cast<int32_t>(rhs);
+            int64_t wide = 0;
             if (op == BinaryOp::Add) {
-                ov = __builtin_add_overflow(l32, r32, &out32);
+                wide = l64 + r64;
             } else if (op == BinaryOp::Sub) {
-                ov = __builtin_sub_overflow(l32, r32, &out32);
+                wide = l64 - r64;
             } else {
-                ov = __builtin_mul_overflow(l32, r32, &out32);
+                wide = l64 * r64;
             }
-            if (ov) {
+            if (wide < std::numeric_limits<int32_t>::min() || wide > std::numeric_limits<int32_t>::max()) {
                 return false;
             }
-            outValue = APValue::makeInt(static_cast<int64_t>(out32), false, 32, resType);
+            outValue = APValue::makeInt(wide, false, 32, resType);
             return true;
         }
         int64_t out64 = 0;
         bool ov = false;
         if (op == BinaryOp::Add) {
-            ov = __builtin_add_overflow(lhs, rhs, &out64);
+            ov = (rhs > 0 && lhs > std::numeric_limits<int64_t>::max() - rhs)
+                || (rhs < 0 && lhs < std::numeric_limits<int64_t>::min() - rhs);
+            if (!ov) {
+                out64 = lhs + rhs;
+            }
         } else if (op == BinaryOp::Sub) {
-            ov = __builtin_sub_overflow(lhs, rhs, &out64);
+            ov = (rhs < 0 && lhs > std::numeric_limits<int64_t>::max() + rhs)
+                || (rhs > 0 && lhs < std::numeric_limits<int64_t>::min() + rhs);
+            if (!ov) {
+                out64 = lhs - rhs;
+            }
         } else {
-            ov = __builtin_mul_overflow(lhs, rhs, &out64);
+            if (lhs == 0 || rhs == 0) {
+                out64 = 0;
+            } else if (lhs > 0) {
+                ov = (rhs > 0)
+                    ? (lhs > std::numeric_limits<int64_t>::max() / rhs)
+                    : (rhs < std::numeric_limits<int64_t>::min() / lhs);
+            } else {
+                ov = (rhs > 0)
+                    ? (lhs < std::numeric_limits<int64_t>::min() / rhs)
+                    : (lhs < std::numeric_limits<int64_t>::max() / rhs);
+            }
+            if (!ov) {
+                out64 = lhs * rhs;
+            }
         }
         if (ov) {
             return false;
@@ -895,10 +916,11 @@ private:
         }
         const int64_t curIdx = static_cast<int64_t>(basePtr.path.back().index);
         const int64_t arrSize = static_cast<int64_t>(container->elements.size());
-        int64_t nextIdx = 0;
-        if (__builtin_add_overflow(curIdx, delta, &nextIdx)) {
+        if ((delta > 0 && curIdx > std::numeric_limits<int64_t>::max() - delta)
+            || (delta < 0 && curIdx < std::numeric_limits<int64_t>::min() - delta)) {
             return false;
         }
+        const int64_t nextIdx = curIdx + delta;
         // [ISO/IEC 14882:2024 §7.6.6] Pointer arithmetic permits elements 0..N (one-past-the-end).
         if (nextIdx < 0 || nextIdx > arrSize) {
             return false;
@@ -1005,15 +1027,18 @@ private:
             }
             return true;
         }
-        if (elems.size() > sd->fields.size()) {
-            return false;
-        }
-        for (size_t i = 0; i < elems.size(); ++i) {
-            if (sd->fields[i].type.isArray()) {
-                if (const auto* subIl = dynamic_cast<const InitListExpr*>(elems[i])) {
-                    APValue arr = initDefaultValue(sd->fields[i].type, true);
-                    Type elemT = sd->fields[i].type;
-                    elemT.arrayLength = 0;
+        size_t elemIdx = 0;
+        size_t fieldIdx = 0;
+        for (; fieldIdx < sd->fields.size() && elemIdx < elems.size(); ++fieldIdx) {
+            const StructField& field = sd->fields[fieldIdx];
+            if (field.type.isArray() && !field.type.isPointer()) {
+                APValue arr = initDefaultValue(field.type, true);
+                Type elemT = field.type;
+                elemT.arrayLength = 0;
+                elemT.arrayLengthParam.clear();
+                elemT.arrayLengthExpr = nullptr;
+                elemT.canonicalType = QualType { };
+                if (const auto* subIl = dynamic_cast<const InitListExpr*>(elems[elemIdx])) {
                     for (size_t ai = 0; ai < subIl->elements.size() && ai < arr.elements.size(); ++ai) {
                         APValue ev;
                         if (!evalExpr(subIl->elements[ai], frame, ev) || !convertAPValue(ev, elemT, ev)) {
@@ -1021,26 +1046,40 @@ private:
                         }
                         arr.elements[ai] = std::move(ev);
                     }
-                    outStruct.fields[sd->fields[i].name] = std::move(arr);
-                    continue;
+                    ++elemIdx;
+                } else {
+                    // [ISO/IEC 14882:2024 §9.4.2/14] Support aggregate brace elision for array subobjects.
+                    for (size_t ai = 0; ai < arr.elements.size() && elemIdx < elems.size(); ++ai, ++elemIdx) {
+                        APValue ev;
+                        if (!evalExpr(elems[elemIdx], frame, ev) || !convertAPValue(ev, elemT, ev)) {
+                            return false;
+                        }
+                        arr.elements[ai] = std::move(ev);
+                    }
                 }
+                outStruct.fields[field.name] = std::move(arr);
+                continue;
             }
             APValue fv;
-            if (!evalExpr(elems[i], frame, fv)) {
+            if (!evalExpr(elems[elemIdx], frame, fv)) {
                 return false;
             }
-            if ((sd->fields[i].type.isReference || sd->fields[i].type.isRvalueRef) && fv.kind != APValueKind::Pointer) {
+            if ((field.type.isReference || field.type.isRvalueRef) && fv.kind != APValueKind::Pointer) {
                 ConstEvalLValue lv;
-                if (!evalLValue(elems[i], frame, lv)) {
+                if (!evalLValue(elems[elemIdx], frame, lv)) {
                     return false;
                 }
-                fv = APValue::makePointer(lv.objectId, lv.path, sd->fields[i].type);
-            } else if (!convertAPValue(fv, sd->fields[i].type, fv)) {
+                fv = APValue::makePointer(lv.objectId, lv.path, field.type);
+            } else if (!convertAPValue(fv, field.type, fv)) {
                 return false;
             }
-            outStruct.fields[sd->fields[i].name] = std::move(fv);
+            outStruct.fields[field.name] = std::move(fv);
+            ++elemIdx;
         }
-        return applyDefaultMemberInits(structType, outStruct, frame, elems.size());
+        if (elemIdx < elems.size()) {
+            return false;
+        }
+        return applyDefaultMemberInits(structType, outStruct, frame, fieldIdx);
     }
 
     /**
@@ -2479,10 +2518,10 @@ private:
                 return offsetPointer(rhs, lhs.intVal, outValue);
             }
             if (op == BinaryOp::Sub && lhs.kind == APValueKind::Pointer && rhs.kind == APValueKind::Int) {
-                int64_t negDelta = 0;
-                if (__builtin_sub_overflow(int64_t { 0 }, rhs.intVal, &negDelta)) {
+                if (rhs.intVal == std::numeric_limits<int64_t>::min()) {
                     return false;
                 }
+                const int64_t negDelta = -rhs.intVal;
                 return offsetPointer(lhs, negDelta, outValue);
             }
             if (op == BinaryOp::Sub && lhs.kind == APValueKind::Pointer && rhs.kind == APValueKind::Pointer) {
@@ -2830,6 +2869,27 @@ private:
         if (call->resolvedCallee == "__builtin_is_constant_evaluated"
             || (call->callee == "__builtin_is_constant_evaluated" && call->args.empty())) {
             outRet = APValue::makeBool(true);
+            return true;
+        }
+        if ((call->resolvedCallee == "__builtin_launder" || call->callee == "__builtin_launder")
+            && call->args.size() == 1) {
+            return evalExpr(call->args[0], frame, outRet);
+        }
+        if ((call->resolvedCallee == "__builtin_constant_p" || call->callee == "__builtin_constant_p")
+            && call->args.size() == 1) {
+            APValue probe;
+            const bool isConst = evalExpr(call->args[0], frame, probe);
+            outRet = APValue::makeInt(isConst ? 1 : 0, true, 32, call->richType);
+            return true;
+        }
+        if ((call->resolvedCallee == "__builtin_assume" || call->callee == "__builtin_assume")
+            && call->args.size() == 1) {
+            outRet = APValue { };
+            return true;
+        }
+        if ((call->resolvedCallee == "__builtin_source_location" || call->callee == "__builtin_source_location")
+            && call->args.empty()) {
+            outRet = APValue::makeNullPtr(call->richType);
             return true;
         }
         if ((call->resolvedCallee == "__builtin_addressof" || call->callee == "__builtin_addressof")

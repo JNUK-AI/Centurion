@@ -18,8 +18,8 @@ Parser::Parser(const std::vector<Token>& tokens, ASTContext& context, Diagnostic
     , context_(context)
     , diagnostics_(diagnostics)
 {
-    knownTypeNames_.emplace_back("__builtin_va_list");
-    knownTypeNames_.emplace_back("__underlying_type");
+    pushKnownTypeName("__builtin_va_list");
+    pushKnownTypeName("__underlying_type");
 }
 
 TranslationUnit* Parser::parseTranslationUnit()
@@ -323,7 +323,7 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
     // [ISO/IEC 14882:2024 §13.7.2.3] Non-template explicit deduction guide: [explicit] Name(Params) -> TargetType;
     if ((check(TokenKind::KwExplicit) && peekToken(1).kind == TokenKind::Identifier && peekToken(2).kind == TokenKind::LParen)
         || (check(TokenKind::Identifier) && peekToken(1).kind == TokenKind::LParen
-            && std::find(knownTypeNames_.begin(), knownTypeNames_.end(), current().lexeme) != knownTypeNames_.end())) {
+            && isKnownTypeName(current().lexeme))) {
         const size_t savedGuide = cursor_;
         const bool oldProbe = silentProbe_;
         silentProbe_ = true;

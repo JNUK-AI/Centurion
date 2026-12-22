@@ -370,7 +370,17 @@ enum class TypeTraitKind {
     IsImplicitLifetime, ///< __builtin_is_implicit_lifetime(T) query.
     ReferenceConstructsFromTemporary, ///< __reference_constructs_from_temporary(T, U) query.
     ReferenceConvertsFromTemporary, ///< __reference_converts_from_temporary(T, U) query.
-    IsFunction ///< __is_function(T) query.
+    ReferenceBindsToTemporary, ///< __reference_binds_to_temporary(T, U) query.
+    IsFunction, ///< __is_function(T) query.
+    IsSame, ///< __is_same(T, U) query.
+    IsConvertible, ///< __is_convertible(From, To) / __is_convertible_to(From, To) query.
+    IsNothrowConvertible, ///< __is_nothrow_convertible(From, To) query.
+    IsConstructible, ///< __is_constructible(T, Args...) query.
+    IsNothrowConstructible, ///< __is_nothrow_constructible(T, Args...) query.
+    IsAssignable, ///< __is_assignable(T, U) query.
+    IsNothrowAssignable, ///< __is_nothrow_assignable(T, U) query.
+    IsDestructible, ///< __is_destructible(T) query.
+    IsNothrowDestructible ///< __is_nothrow_destructible(T) query.
 };
 
 /**
@@ -644,9 +654,18 @@ struct RangeForStmt : Stmt {
     bool hasBeginEnd { false }; ///< True when range uses begin()/end() methods.
     std::string beginCallee; ///< Resolved begin() member symbol.
     std::string endCallee; ///< Resolved end() member symbol.
+    bool beginEndAreFree { false }; ///< True when begin()/end() resolve as free functions by ADL.
+    FunctionDecl* beginDecl { nullptr }; ///< Resolved free begin() function declaration.
+    FunctionDecl* endDecl { nullptr }; ///< Resolved free end() function declaration.
     bool hasDataSize { false }; ///< True when range uses data()/size() methods.
     std::string dataCallee; ///< Resolved data() member symbol.
     std::string sizeCallee; ///< Resolved size() member symbol.
+    bool hasClassIterator { false }; ///< True when begin()/end() return a class iterator type.
+    Type iteratorType; ///< Resolved class iterator type returned by begin()/end().
+    std::string iterDerefCallee; ///< Resolved operator*() member symbol on iteratorType.
+    std::string iterIncCallee; ///< Resolved prefix operator++() member symbol on iteratorType.
+    std::string iterNeCallee; ///< Resolved operator!= or operator== symbol on iteratorType.
+    bool iterNeNegated { false }; ///< True when iterNeCallee is operator== and must be negated.
 };
 
 /**
@@ -1021,6 +1040,8 @@ struct FunctionDecl : ASTNode {
     Expr* requiresClause { nullptr }; ///< Optional trailing requires constraint expression.
     bool isExported { false }; ///< True when declaration is exported from a C++23 module.
     bool isExplicitInstantiation { false }; ///< True when explicitly instantiated in this translation unit.
+    bool isOdrUsed { false }; ///< True when referenced in an evaluated context requiring definition.
+    bool isAnalyzed { false }; ///< True after Sema analyzes the function body.
     uint32_t templateDefFileId { 0 }; ///< Source file identifier of originating template definition.
     uint32_t templateDefOffset { 0 }; ///< Byte offset of originating template definition for two-phase lookup.
     bool isCoroutine { false }; ///< True when body uses co_await, co_yield, or co_return.

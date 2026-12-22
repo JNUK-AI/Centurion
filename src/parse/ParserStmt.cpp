@@ -132,7 +132,7 @@ bool Parser::looksLikeDeclaration()
     const bool parsedType = parseType(dummy);
     bool isDeclFollow = false;
     if (parsedType) {
-        const bool isKnownT = std::find(knownTypeNames_.begin(), knownTypeNames_.end(), dummy.structName) != knownTypeNames_.end();
+        const bool isKnownT = isKnownTypeName(dummy.structName);
         if (check(TokenKind::Identifier)) {
             isDeclFollow = true;
         } else if (isKnownT && (check(TokenKind::Star) || check(TokenKind::Amp) || check(TokenKind::AmpAmp))) {
@@ -492,11 +492,20 @@ Stmt* Parser::parseStatement()
 
     struct KnownTypeScopeGuard {
         std::vector<std::string>& names; ///< Active parser type-name list.
+        std::unordered_map<std::string, uint32_t>& counts; ///< Reference-counted index for names.
         size_t savedSize; ///< Entry size restored on scope exit.
         ~KnownTypeScopeGuard()
         {
-            if (names.size() > savedSize) {
-                names.resize(savedSize);
+            while (names.size() > savedSize) {
+                const std::string back = std::move(names.back());
+                names.pop_back();
+                if (const auto it = counts.find(back); it != counts.end()) {
+                    if (it->second <= 1u) {
+                        counts.erase(back);
+                    } else {
+                        --it->second;
+                    }
+                }
             }
         }
     };
@@ -653,7 +662,7 @@ Stmt* Parser::parseStatement()
             }
             return ic;
         }
-        KnownTypeScopeGuard ifTypeGuard { knownTypeNames_, knownTypeNames_.size() };
+        KnownTypeScopeGuard ifTypeGuard { knownTypeNames_, knownTypeNameCounts_, knownTypeNames_.size() };
         auto* ifStmt = context_.create<IfStmt>();
         ifStmt->location = ifLoc;
         ifStmt->isConstexpr = match(TokenKind::KwConstexpr);
@@ -697,7 +706,7 @@ Stmt* Parser::parseStatement()
 
     // [ISO/IEC 14882:2024 §8.5.2] Switch selection statement with optional init-statement.
     if (match(TokenKind::KwSwitch)) {
-        KnownTypeScopeGuard switchTypeGuard { knownTypeNames_, knownTypeNames_.size() };
+        KnownTypeScopeGuard switchTypeGuard { knownTypeNames_, knownTypeNameCounts_, knownTypeNames_.size() };
         auto* sw = context_.create<SwitchStmt>();
         sw->location = tokens_[cursor_ - 1].location;
         if (!expect(TokenKind::LParen, "(")) {
@@ -862,7 +871,7 @@ Stmt* Parser::parseStatement()
 
     // [ISO/IEC 14882:2024 §8.6.4, §8.6.5] Classic and range-based for loop statements with init-statement.
     if (match(TokenKind::KwFor)) {
-        KnownTypeScopeGuard forTypeGuard { knownTypeNames_, knownTypeNames_.size() };
+        KnownTypeScopeGuard forTypeGuard { knownTypeNames_, knownTypeNameCounts_, knownTypeNames_.size() };
         const SourceLocation forLoc = tokens_[cursor_ - 1].location;
         if (!expect(TokenKind::LParen, "(")) {
             return nullptr;
@@ -1153,12 +1162,29 @@ Stmt* Parser::parseVarDeclStmt(
         advance(); // '('
         bool looksLikeProto = isBuiltinTypeToken(current().kind) || check(TokenKind::KwAuto);
         if (!looksLikeProto && check(TokenKind::Identifier)) {
-            looksLikeProto = std::find(knownTypeNames_.begin(), knownTypeNames_.end(), current().lexeme) != knownTypeNames_.end();
+            looksLikeProto = isKnownTypeName(current().lexeme);
         }
         std::vector<ParamDecl> protoParams;
         bool protoVariadic = false;
-        const bool okProto = looksLikeProto && parseParamList(protoParams, false, true, &protoVariadic)
+        bool okProto = looksLikeProto && parseParamList(protoParams, false, true, &protoVariadic)
             && check(TokenKind::Semicolon);
+        if (okProto) {
+            // [ISO/IEC 14882:2024 §8.9] Reject unresolved qualified non-type names in block-scope prototype probe.
+            for (const ParamDecl& p : protoParams) {
+                if (p.name.rfind("__anon_param_", 0) == 0
+                    && p.richType.base == BaseTypeKind::Struct
+                    && !p.richType.hasTemplateArgs) {
+                    const size_t sep = p.richType.structName.rfind("::");
+                    const std::string leaf = (sep == std::string::npos)
+                        ? p.richType.structName
+                        : p.richType.structName.substr(sep + 2);
+                    if (!isKnownTypeName(p.richType.structName) && !isKnownTypeName(leaf)) {
+                        okProto = false;
+                        break;
+                    }
+                }
+            }
+        }
         silentProbe_ = oldProbe;
         if (okProto) {
             auto* proto = context_.create<FunctionDecl>();

@@ -177,6 +177,19 @@ static_assert(std::compare_strong_order_fallback(1, 2) == strong_ordering::less)
 
 // --- version -------------------------------------------------------------------
 
+struct PubDerivedAgg : Base {
+    int y;
+};
+static_assert(std::is_aggregate_v<PubDerivedAgg>);
+static_assert(std::is_same_v<int, int>);
+static_assert(!std::is_same_v<int, long>);
+static_assert(std::is_convertible_v<Derived*, Base*>);
+static_assert(!std::is_convertible_v<Base*, Derived*>);
+static_assert(std::is_constructible_v<Derived>);
+static_assert(std::is_assignable_v<int&, int>);
+static_assert(!std::is_assignable_v<const int&, int>);
+static_assert(std::is_destructible_v<PubDerivedAgg>);
+
 #ifndef __cpp_lib_concepts
 #error missing __cpp_lib_concepts
 #endif

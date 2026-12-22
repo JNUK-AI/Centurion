@@ -54,6 +54,11 @@ namespace chrono {
         template <typename Rep, typename Period>
         struct is_duration<duration<Rep, Period>> : true_type { };
 
+        template <typename T>
+        struct is_ratio : false_type { };
+        template <intmax_t N, intmax_t D>
+        struct is_ratio<ratio<N, D>> : true_type { };
+
         template <intmax_t A, intmax_t B>
         struct gcd_pos {
             static constexpr intmax_t value = gcd_pos<B, A % B>::value;
@@ -115,6 +120,9 @@ namespace chrono {
      */
     template <typename Rep, typename Period>
     class duration {
+        static_assert(!__detail::is_duration<Rep>::value, "duration Rep cannot be a duration");
+        static_assert(__detail::is_ratio<Period>::value, "duration Period must be a std::ratio");
+        static_assert(Period::num > 0, "duration Period must be positive");
     public:
         using rep = Rep;
         using period = typename Period::type;
@@ -246,7 +254,7 @@ template <typename Rep1, typename Period1, typename Rep2, typename Period2>
 struct common_type<chrono::duration<Rep1, Period1>, chrono::duration<Rep2, Period2>> {
     using type = chrono::duration<
         common_type_t<Rep1, Rep2>,
-        typename chrono::__detail::common_ratio<typename Period1::type, typename Period2::type>::type>;
+        typename chrono::__detail::common_ratio<Period1, Period2>::type>;
 };
 
 namespace chrono {
@@ -346,6 +354,7 @@ namespace chrono {
      */
     template <typename Clock, typename Duration>
     class time_point {
+        static_assert(__detail::is_duration<Duration>::value, "time_point Duration must be a chrono::duration");
     public:
         using clock = Clock;
         using duration = Duration;
@@ -1264,6 +1273,7 @@ namespace chrono {
 
     template <typename Duration, typename TimeZonePtr = const time_zone*>
     class zoned_time {
+        static_assert(__detail::is_duration<Duration>::value, "zoned_time Duration must be a chrono::duration");
     public:
         using duration = common_type_t<Duration, seconds>;
 

@@ -9,8 +9,10 @@
 #include "compiler/parse/AST.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace compiler {
@@ -673,6 +675,92 @@ private:
      */
     static bool canStartUnaryExprAfterCast(TokenKind kind);
 
+    /**
+     * @brief Register a type name in the parser scope stack and lookup index.
+     * @param name Unqualified or qualified type name to push.
+     * @satisfies REQ-CPP23-7-01
+     */
+    void pushKnownTypeName(const std::string& name)
+    {
+        knownTypeNames_.push_back(name);
+        ++knownTypeNameCounts_[name];
+    }
+
+    /**
+     * @brief Remove the most recently pushed type name from the parser scope stack.
+     * @satisfies REQ-CPP23-7-01
+     */
+    void popKnownTypeName()
+    {
+        if (knownTypeNames_.empty()) {
+            return;
+        }
+        const std::string name = std::move(knownTypeNames_.back());
+        knownTypeNames_.pop_back();
+        if (const auto it = knownTypeNameCounts_.find(name); it != knownTypeNameCounts_.end()) {
+            if (it->second <= 1u) {
+                knownTypeNameCounts_.erase(name);
+            } else {
+                --it->second;
+            }
+        }
+    }
+
+    /**
+     * @brief Check if a name is a known type in O(1) average time.
+     * @param name Candidate identifier or qualified type name.
+     * @return True when @p name is present on the known type stack.
+     * @satisfies REQ-CPP23-7-01
+     */
+    bool isKnownTypeName(const std::string& name) const
+    {
+        return knownTypeNameCounts_.contains(name);
+    }
+
+    /**
+     * @brief Register a function template name for expression template-id disambiguation.
+     * @param name Function template name to record.
+     * @satisfies REQ-CPP23-7-01
+     */
+    void addKnownFuncTemplateName(const std::string& name)
+    {
+        knownFuncTemplateNames_.push_back(name);
+        knownFuncTemplateNameSet_.insert(name);
+    }
+
+    /**
+     * @brief Check if a name is registered as a function template.
+     * @param name Candidate identifier.
+     * @return True when @p name is a known function template.
+     * @satisfies REQ-CPP23-7-01
+     */
+    bool isKnownFuncTemplateName(const std::string& name) const
+    {
+        return knownFuncTemplateNameSet_.contains(name);
+    }
+
+    /**
+     * @brief Register a concept name for shorthand constraint disambiguation.
+     * @param name Unqualified or qualified concept name to record.
+     * @satisfies REQ-CPP23-7-01
+     */
+    void addKnownConceptName(const std::string& name)
+    {
+        knownConceptNames_.push_back(name);
+        knownConceptNameSet_.insert(name);
+    }
+
+    /**
+     * @brief Check if a name is registered as a concept.
+     * @param name Candidate identifier or qualified concept name.
+     * @return True when @p name is a known concept.
+     * @satisfies REQ-CPP23-7-01
+     */
+    bool isKnownConceptName(const std::string& name) const
+    {
+        return knownConceptNameSet_.contains(name);
+    }
+
     const std::vector<Token>& tokens_; ///< Input token stream.
     ASTContext& context_; ///< AST arena allocator.
     DiagnosticsEngine& diagnostics_; ///< Diagnostic engine.
@@ -681,8 +769,11 @@ private:
     Token pendingGreaterToken_ { }; ///< Synthetic Greater token for split ShiftRight.
     std::vector<std::string> namespaceStack_; ///< Active enclosing namespaces.
     std::vector<std::string> knownTypeNames_; ///< Declared struct, enum, alias, and template names.
+    std::unordered_map<std::string, uint32_t> knownTypeNameCounts_; ///< Reference-counted O(1) index for knownTypeNames_.
     std::vector<std::string> knownFuncTemplateNames_; ///< Declared function template names for expression template-ids.
+    std::unordered_set<std::string> knownFuncTemplateNameSet_; ///< O(1) index for knownFuncTemplateNames_.
     std::vector<std::string> knownConceptNames_; ///< Declared concept names for shorthand constraints.
+    std::unordered_set<std::string> knownConceptNameSet_; ///< O(1) index for knownConceptNames_.
     std::vector<TemplateDecl*> pendingTemplates_; ///< Member templates queued inside struct definitions.
     std::vector<StructDecl*> pendingStructs_; ///< Nested structs queued inside struct definitions.
     std::vector<EnumDecl*> pendingEnums_; ///< Nested enums queued inside struct definitions.

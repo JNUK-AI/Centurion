@@ -23,6 +23,11 @@
 #include <unistd.h>
 #include <vector>
 
+#if defined(__CENTURION__) && !defined(__realpath_declared)
+#define __realpath_declared 1
+extern "C" char* realpath(const char* path, char* resolved_path);
+#endif
+
 // [ISO/IEC 14882:2024 §31.12] Filesystem library.
 
 namespace std {
@@ -213,7 +218,7 @@ namespace filesystem {
         }
 
         void clear() noexcept { __p.clear(); }
-        bool empty() const noexcept { return __p.empty(); }
+        [[nodiscard]] bool empty() const noexcept { return __p.empty(); }
         const value_type* c_str() const noexcept { return __p.c_str(); }
         const string_type& native() const noexcept { return __p; }
         operator string_type() const { return __p; }
@@ -604,6 +609,80 @@ namespace filesystem {
         return res;
     }
 
+    inline path weakly_canonical(const path& p, error_code& ec)
+    {
+        ec.clear();
+        if (p.empty()) {
+            return path();
+        }
+        if (exists(p, ec)) {
+            return canonical(p, ec);
+        }
+        ec.clear();
+        path base = p;
+        vector<path> tail;
+        while (!base.empty() && !exists(base, ec)) {
+            ec.clear();
+            const path fn = base.filename();
+            const path par = base.parent_path();
+            if (par == base) {
+                break;
+            }
+            tail.push_back(fn);
+            base = par;
+        }
+        path res = (!base.empty() && exists(base, ec)) ? canonical(base, ec) : base;
+        for (size_t i = tail.size(); i > 0; --i) {
+            res /= tail[i - 1];
+        }
+        return res.lexically_normal();
+    }
+
+    inline path weakly_canonical(const path& p)
+    {
+        error_code ec;
+        const path res = weakly_canonical(p, ec);
+        if (ec) {
+            throw filesystem_error("weakly_canonical", p, ec);
+        }
+        return res;
+    }
+
+    inline void permissions(const path& p, perms prms, perm_options opts, error_code& ec) noexcept
+    {
+        perms target = prms;
+        if ((static_cast<unsigned>(opts) & static_cast<unsigned>(perm_options::replace)) == 0u) {
+            const file_status s = status(p, ec);
+            if (ec) {
+                return;
+            }
+            if ((static_cast<unsigned>(opts) & static_cast<unsigned>(perm_options::add)) != 0u) {
+                target = s.permissions() | prms;
+            } else if ((static_cast<unsigned>(opts) & static_cast<unsigned>(perm_options::remove)) != 0u) {
+                target = s.permissions() & static_cast<perms>(~static_cast<unsigned>(prms));
+            }
+        }
+        if (::chmod(p.c_str(), static_cast<mode_t>(target) & 07777u) == 0) {
+            ec.clear();
+        } else {
+            ec = __detail::last_errno();
+        }
+    }
+
+    inline void permissions(const path& p, perms prms, perm_options opts = perm_options::replace)
+    {
+        error_code ec;
+        permissions(p, prms, opts, ec);
+        if (ec) {
+            throw filesystem_error("permissions", p, ec);
+        }
+    }
+
+    inline void permissions(const path& p, perms prms, error_code& ec) noexcept
+    {
+        permissions(p, prms, perm_options::replace, ec);
+    }
+
     inline bool create_directory(const path& p, error_code& ec) noexcept
     {
         if (::mkdir(p.c_str(), 0777) == 0) {
@@ -857,12 +936,19 @@ namespace filesystem {
         const filesystem::path& path() const noexcept { return __p; }
         operator const filesystem::path&() const noexcept { return __p; }
         bool exists() const { return filesystem::exists(__p); }
+        bool exists(error_code& ec) const noexcept { return filesystem::exists(__p, ec); }
         bool is_directory() const { return filesystem::is_directory(__p); }
+        bool is_directory(error_code& ec) const noexcept { return filesystem::is_directory(__p, ec); }
         bool is_regular_file() const { return filesystem::is_regular_file(__p); }
+        bool is_regular_file(error_code& ec) const noexcept { return filesystem::is_regular_file(__p, ec); }
         bool is_symlink() const { return filesystem::is_symlink(__p); }
+        bool is_symlink(error_code& ec) const noexcept { return filesystem::is_symlink(__p, ec); }
         uintmax_t file_size() const { return filesystem::file_size(__p); }
+        uintmax_t file_size(error_code& ec) const noexcept { return filesystem::file_size(__p, ec); }
         file_status status() const { return filesystem::status(__p); }
+        file_status status(error_code& ec) const noexcept { return filesystem::status(__p, ec); }
         file_status symlink_status() const { return filesystem::symlink_status(__p); }
+        file_status symlink_status(error_code& ec) const noexcept { return filesystem::symlink_status(__p, ec); }
 
     private:
         filesystem::path __p;
@@ -1041,8 +1127,10 @@ namespace filesystem {
         uintmax_t count = 0;
         if (s.type() == file_type::directory) {
             vector<path> children;
-            for (const directory_entry& e : directory_iterator(p, ec)) {
-                children.push_back(e.path());
+            directory_iterator it(p, ec);
+            directory_iterator end_it;
+            for (; it != end_it; ++it) {
+                children.push_back((*it).path());
             }
             for (const path& c : children) {
                 count += remove_all(c, ec);

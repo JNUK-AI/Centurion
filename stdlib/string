@@ -767,6 +767,23 @@ public:
     constexpr basic_string& append(const basic_string& other) { return append(other.buf(), other.size_); }
 
     /**
+     * @brief Append a substring of other starting at pos for up to count characters.
+     * @param other Source string.
+     * @param pos Starting offset in other.
+     * @param count Maximum characters to append.
+     * @return This string.
+     */
+    constexpr basic_string& append(const basic_string& other, size_type pos, size_type count = npos)
+    {
+        if (pos > other.size_) {
+            throw out_of_range("basic_string::append");
+        }
+        const size_type avail = other.size_ - pos;
+        const size_type n = (count < avail) ? count : avail;
+        return append(other.buf() + pos, n);
+    }
+
+    /**
      * @brief Append a view.
      * @param v Source view.
      * @return This string.
@@ -926,6 +943,32 @@ public:
         Traits::move(this->ptr_ + pos, this->ptr_ + pos + n, this->size_ - pos - n);
         this->set_size(this->size_ - n);
         return *this;
+    }
+
+    /**
+     * @brief Erase the single character at iterator pos.
+     * @param pos Position of character to erase.
+     * @return Iterator following the erased character.
+     */
+    constexpr iterator erase(const_iterator pos)
+    {
+        const size_type idx = static_cast<size_type>(pos - this->buf());
+        erase(idx, 1UL);
+        return this->buf() + idx;
+    }
+
+    /**
+     * @brief Erase characters in range [first, last).
+     * @param first Start iterator.
+     * @param last End iterator.
+     * @return Iterator following the last erased character.
+     */
+    constexpr iterator erase(const_iterator first, const_iterator last)
+    {
+        const size_type idx = static_cast<size_type>(first - this->buf());
+        const size_type count = static_cast<size_type>(last - first);
+        erase(idx, count);
+        return this->buf() + idx;
     }
 
     /**
@@ -1365,6 +1408,34 @@ public:
     {
         return this->size_ == other.size_ && Traits::compare(this->buf(), other.buf(), this->size_) == 0;
     }
+
+    /**
+     * @brief Compare two strings lexicographically for less-than ordering.
+     * @param other Other string.
+     * @return True when *this precedes other.
+     */
+    constexpr bool operator<(const basic_string& other) const noexcept { return this->compare(other) < 0; }
+
+    /**
+     * @brief Compare two strings lexicographically for less-or-equal ordering.
+     * @param other Other string.
+     * @return True when *this does not follow other.
+     */
+    constexpr bool operator<=(const basic_string& other) const noexcept { return this->compare(other) <= 0; }
+
+    /**
+     * @brief Compare two strings lexicographically for greater-than ordering.
+     * @param other Other string.
+     * @return True when *this follows other.
+     */
+    constexpr bool operator>(const basic_string& other) const noexcept { return this->compare(other) > 0; }
+
+    /**
+     * @brief Compare two strings lexicographically for greater-or-equal ordering.
+     * @param other Other string.
+     * @return True when *this does not precede other.
+     */
+    constexpr bool operator>=(const basic_string& other) const noexcept { return this->compare(other) >= 0; }
 
 #if !defined(__CENTURION__)
     /**
@@ -1908,49 +1979,49 @@ constexpr wstring to_wstring(double v)
 // [gap G5-042] Centurion does not parse user-defined literal operator declarations.
 #if !defined(__CENTURION__)
 inline namespace literals {
-inline namespace string_literals {
+    inline namespace string_literals {
 
-    /**
-     * @brief Create a narrow string from a literal.
-     * @param str Literal characters.
-     * @param len Character count.
-     * @return The string.
-     */
-    constexpr string operator""s(const char* str, size_t len) { return string(str, len); }
+        /**
+         * @brief Create a narrow string from a literal.
+         * @param str Literal characters.
+         * @param len Character count.
+         * @return The string.
+         */
+        constexpr string operator""s(const char* str, size_t len) { return string(str, len); }
 
-    /**
-     * @brief Create a wide string from a literal.
-     * @param str Literal characters.
-     * @param len Character count.
-     * @return The string.
-     */
-    constexpr wstring operator""s(const wchar_t* str, size_t len) { return wstring(str, len); }
+        /**
+         * @brief Create a wide string from a literal.
+         * @param str Literal characters.
+         * @param len Character count.
+         * @return The string.
+         */
+        constexpr wstring operator""s(const wchar_t* str, size_t len) { return wstring(str, len); }
 
-    /**
-     * @brief Create a UTF-8 string from a literal.
-     * @param str Literal characters.
-     * @param len Character count.
-     * @return The string.
-     */
-    constexpr u8string operator""s(const char8_t* str, size_t len) { return u8string(str, len); }
+        /**
+         * @brief Create a UTF-8 string from a literal.
+         * @param str Literal characters.
+         * @param len Character count.
+         * @return The string.
+         */
+        constexpr u8string operator""s(const char8_t* str, size_t len) { return u8string(str, len); }
 
-    /**
-     * @brief Create a UTF-16 string from a literal.
-     * @param str Literal characters.
-     * @param len Character count.
-     * @return The string.
-     */
-    constexpr u16string operator""s(const char16_t* str, size_t len) { return u16string(str, len); }
+        /**
+         * @brief Create a UTF-16 string from a literal.
+         * @param str Literal characters.
+         * @param len Character count.
+         * @return The string.
+         */
+        constexpr u16string operator""s(const char16_t* str, size_t len) { return u16string(str, len); }
 
-    /**
-     * @brief Create a UTF-32 string from a literal.
-     * @param str Literal characters.
-     * @param len Character count.
-     * @return The string.
-     */
-    constexpr u32string operator""s(const char32_t* str, size_t len) { return u32string(str, len); }
+        /**
+         * @brief Create a UTF-32 string from a literal.
+         * @param str Literal characters.
+         * @param len Character count.
+         * @return The string.
+         */
+        constexpr u32string operator""s(const char32_t* str, size_t len) { return u32string(str, len); }
 
-} // namespace string_literals
+    } // namespace string_literals
 } // namespace literals
 #endif
 
@@ -1974,6 +2045,5 @@ struct hash<string> {
         return h;
     }
 };
-
 
 } // namespace std

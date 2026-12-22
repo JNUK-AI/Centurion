@@ -7,6 +7,7 @@
 #include "__detail/__from_range.hpp"
 #include <cstddef>
 #include <initializer_list>
+#include <iterator>
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
@@ -388,6 +389,37 @@ public:
     constexpr const T* end() const noexcept { return this->data_ + this->size_; }
 
     /**
+     * @brief Reverse begin iterator.
+     * @return Reverse iterator pointing to last element.
+     */
+    constexpr reverse_iterator<T*> rbegin() noexcept { return reverse_iterator<T*>(this->data_ + this->size_); }
+    /**
+     * @brief Reverse begin iterator, const.
+     * @return Const reverse iterator pointing to last element.
+     */
+    constexpr reverse_iterator<const T*> rbegin() const noexcept { return reverse_iterator<const T*>(this->data_ + this->size_); }
+    /**
+     * @brief Reverse begin iterator, const.
+     * @return Const reverse iterator pointing to last element.
+     */
+    constexpr reverse_iterator<const T*> crbegin() const noexcept { return reverse_iterator<const T*>(this->data_ + this->size_); }
+    /**
+     * @brief Reverse end iterator.
+     * @return Reverse iterator pointing before first element.
+     */
+    constexpr reverse_iterator<T*> rend() noexcept { return reverse_iterator<T*>(this->data_); }
+    /**
+     * @brief Reverse end iterator, const.
+     * @return Const reverse iterator pointing before first element.
+     */
+    constexpr reverse_iterator<const T*> rend() const noexcept { return reverse_iterator<const T*>(this->data_); }
+    /**
+     * @brief Reverse end iterator, const.
+     * @return Const reverse iterator pointing before first element.
+     */
+    constexpr reverse_iterator<const T*> crend() const noexcept { return reverse_iterator<const T*>(this->data_); }
+
+    /**
      * @brief Ensure capacity for at least new_cap elements.
      * @param new_cap Requested capacity.
      */
@@ -489,7 +521,7 @@ public:
      * @param val Value to insert.
      * @return Iterator to the inserted element.
      */
-    constexpr iterator insert(iterator pos, const T& val)
+    constexpr iterator insert(const_iterator pos, const T& val)
     {
         size_t idx = static_cast<size_t>(pos - this->data_);
         this->push_back(val);
@@ -498,6 +530,53 @@ public:
         }
         this->data_[idx] = val;
         return this->data_ + idx;
+    }
+
+    /**
+     * @brief Insert a moved value before position pos.
+     * @param pos Insertion point.
+     * @param val Value to move-insert.
+     * @return Iterator to the inserted element.
+     */
+    constexpr iterator insert(const_iterator pos, T&& val)
+    {
+        const size_t idx = static_cast<size_t>(pos - this->data_);
+        this->push_back(std::move(val));
+        for (size_t i = this->size_ - 1UL; i > idx; --i) {
+            std::swap(this->data_[i], this->data_[i - 1UL]);
+        }
+        return this->data_ + idx;
+    }
+
+    /**
+     * @brief Insert elements from range [first, last) before pos.
+     * @tparam InIt Input iterator type.
+     * @param pos Insertion point.
+     * @param first Range start.
+     * @param last Range end.
+     * @return Iterator to the first inserted element.
+     */
+    template <typename InIt>
+    constexpr iterator insert(const_iterator pos, InIt first, InIt last)
+    {
+        const size_t idx = static_cast<size_t>(pos - this->data_);
+        size_t cur = idx;
+        for (; first != last; ++first) {
+            insert(this->data_ + cur, *first);
+            ++cur;
+        }
+        return this->data_ + idx;
+    }
+
+    /**
+     * @brief Insert elements from an initializer list before pos.
+     * @param pos Insertion point.
+     * @param il Elements to insert.
+     * @return Iterator to the first inserted element.
+     */
+    constexpr iterator insert(const_iterator pos, initializer_list<T> il)
+    {
+        return insert(pos, il.begin(), il.end());
     }
 
     /**
@@ -731,6 +810,93 @@ public:
     using const_reference = bool; ///< Const bit reference.
 
     /**
+     * @brief Forward iterator over mutable bits of vector<bool>.
+     */
+    class iterator {
+        vector* vec_ { nullptr }; ///< Owning vector<bool>.
+        size_t idx_ { 0UL }; ///< Current bit index.
+
+    public:
+        /** @brief Default-construct an empty iterator. */
+        iterator() = default;
+        /** @brief Construct at index idx in vector v. @param v Owning vector. @param idx Bit index. */
+        iterator(vector* v, size_t idx)
+            : vec_(v)
+            , idx_(idx)
+        {
+        }
+        /** @brief Dereference to a bit proxy reference. @return Proxy reference. */
+        reference operator*() const { return (*vec_)[idx_]; }
+        /** @brief Pre-increment bit index. @return Updated iterator. */
+        iterator& operator++()
+        {
+            ++idx_;
+            return *this;
+        }
+        /** @brief Post-increment bit index. @return Prior iterator. */
+        iterator operator++(int)
+        {
+            iterator tmp = *this;
+            ++idx_;
+            return tmp;
+        }
+        /** @brief Compare equal. @param o Other iterator. @return True if same position. */
+        bool operator==(const iterator& o) const { return vec_ == o.vec_ && idx_ == o.idx_; }
+        /** @brief Compare not equal. @param o Other iterator. @return True if different position. */
+        bool operator!=(const iterator& o) const { return !(*this == o); }
+    };
+
+    /**
+     * @brief Forward iterator over immutable bits of vector<bool>.
+     */
+    class const_iterator {
+        const vector* vec_ { nullptr }; ///< Owning const vector<bool>.
+        size_t idx_ { 0UL }; ///< Current bit index.
+
+    public:
+        /** @brief Default-construct an empty const_iterator. */
+        const_iterator() = default;
+        /** @brief Construct at index idx in const vector v. @param v Owning vector. @param idx Bit index. */
+        const_iterator(const vector* v, size_t idx)
+            : vec_(v)
+            , idx_(idx)
+        {
+        }
+        /** @brief Dereference to bit value. @return Bit value. */
+        bool operator*() const { return (*vec_)[idx_]; }
+        /** @brief Pre-increment bit index. @return Updated iterator. */
+        const_iterator& operator++()
+        {
+            ++idx_;
+            return *this;
+        }
+        /** @brief Post-increment bit index. @return Prior iterator. */
+        const_iterator operator++(int)
+        {
+            const_iterator tmp = *this;
+            ++idx_;
+            return tmp;
+        }
+        /** @brief Compare equal. @param o Other iterator. @return True if same position. */
+        bool operator==(const const_iterator& o) const { return vec_ == o.vec_ && idx_ == o.idx_; }
+        /** @brief Compare not equal. @param o Other iterator. @return True if different position. */
+        bool operator!=(const const_iterator& o) const { return !(*this == o); }
+    };
+
+    /** @brief Return iterator to first bit. @return Begin iterator. */
+    iterator begin() noexcept { return iterator(this, 0UL); }
+    /** @brief Return const_iterator to first bit. @return Begin const_iterator. */
+    const_iterator begin() const noexcept { return const_iterator(this, 0UL); }
+    /** @brief Return const_iterator to first bit. @return Begin const_iterator. */
+    const_iterator cbegin() const noexcept { return const_iterator(this, 0UL); }
+    /** @brief Return past-the-end iterator. @return End iterator. */
+    iterator end() noexcept { return iterator(this, this->size_); }
+    /** @brief Return past-the-end const_iterator. @return End const_iterator. */
+    const_iterator end() const noexcept { return const_iterator(this, this->size_); }
+    /** @brief Return past-the-end const_iterator. @return End const_iterator. */
+    const_iterator cend() const noexcept { return const_iterator(this, this->size_); }
+
+    /**
      * @brief Construct an empty vector<bool>.
      */
     constexpr vector() noexcept
@@ -814,6 +980,52 @@ public:
     }
 
     /**
+     * @brief Reserve storage for at least new_cap bits.
+     * @param new_cap Minimum bit capacity.
+     */
+    constexpr void reserve(size_t new_cap)
+    {
+        size_t need_words = (new_cap + 63UL) / 64UL;
+        if (need_words <= this->words_cap_) {
+            return;
+        }
+        unsigned long* nd = new unsigned long[need_words];
+        for (size_t i = 0UL; i < need_words; ++i) {
+            nd[i] = (i < this->words_cap_) ? this->words_[i] : 0UL;
+        }
+        delete[] this->words_;
+        this->words_ = nd;
+        this->words_cap_ = need_words;
+    }
+
+    /**
+     * @brief Replace contents with count copies of value.
+     * @param count Number of bits.
+     * @param value Bit value.
+     */
+    constexpr void assign(size_t count, bool value)
+    {
+        this->reserve(count);
+        this->size_ = count;
+        size_t nw = (count + 63UL) / 64UL;
+        unsigned long fill = value ? ~0UL : 0UL;
+        for (size_t i = 0UL; i < nw; ++i) {
+            this->words_[i] = fill;
+        }
+    }
+
+    /**
+     * @brief Access last bit.
+     * @return Bit proxy for the last element.
+     */
+    constexpr reference back() { return (*this)[this->size_ - 1UL]; }
+    /**
+     * @brief Access last bit, const.
+     * @return Last bit value.
+     */
+    constexpr bool back() const { return (*this)[this->size_ - 1UL]; }
+
+    /**
      * @brief Append a bit.
      * @param v Bit value.
      */
@@ -839,6 +1051,27 @@ public:
         }
         this->words_[wi] = w;
         this->size_ += 1; // [gap G5-032] Centurion rejects ++ on dependent members
+    }
+
+    /**
+     * @brief Remove all bits without releasing storage.
+     */
+    constexpr void clear() noexcept { this->size_ = 0UL; }
+
+    /**
+     * @brief Resize bit count, filling added elements with @p val.
+     * @param new_size Target element count.
+     * @param val Fill value for newly added bits.
+     */
+    constexpr void resize(size_t new_size, bool val = false)
+    {
+        if (new_size < this->size_) {
+            this->size_ = new_size;
+            return;
+        }
+        while (this->size_ < new_size) {
+            this->push_back(val);
+        }
     }
 
     /**

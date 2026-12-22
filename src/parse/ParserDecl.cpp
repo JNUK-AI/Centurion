@@ -155,7 +155,7 @@ bool Parser::parseTemplateParamList(
             if (check(TokenKind::Identifier)) {
                 param.name = advance().lexeme;
                 outLocalTypeNames.push_back(param.name);
-                knownTypeNames_.push_back(param.name);
+                pushKnownTypeName(param.name);
                 return true;
             }
             if (check(TokenKind::Comma) || check(TokenKind::Greater) || check(TokenKind::ShiftRight) || check(TokenKind::Equal)) {
@@ -176,9 +176,7 @@ bool Parser::parseTemplateParamList(
                 return false;
             }
             for (size_t i = 0; i < innerNames.size(); ++i) {
-                if (!knownTypeNames_.empty()) {
-                    knownTypeNames_.pop_back();
-                }
+                popKnownTypeName();
             }
             insideTemplateHeader_ = true;
             if (!match(TokenKind::KwClass) && !match(TokenKind::KwTypename)) {
@@ -233,7 +231,7 @@ bool Parser::parseTemplateParamList(
                 }
             }
         } else if (check(TokenKind::Identifier)
-            && (std::find(knownConceptNames_.begin(), knownConceptNames_.end(), current().lexeme) != knownConceptNames_.end()
+            && (isKnownConceptName(current().lexeme)
                 || peekToken(1).kind == TokenKind::ColonColon)) {
             std::vector<std::string> cScopes;
             std::vector<std::vector<Type>> cScopeArgs;
@@ -244,7 +242,7 @@ bool Parser::parseTemplateParamList(
             const SourceLocation qLoc = current().location;
             if (parseQualifiedName(cScopes, cScopeArgs, cName, cArgs)
                 && (check(TokenKind::Identifier) || check(TokenKind::Ellipsis) || check(TokenKind::KwAuto)
-                    || (std::find(knownConceptNames_.begin(), knownConceptNames_.end(), cName) != knownConceptNames_.end()
+                    || (isKnownConceptName(cName)
                         && (check(TokenKind::Comma) || check(TokenKind::Greater) || check(TokenKind::ShiftRight) || check(TokenKind::Equal))))) {
                 if (match(TokenKind::KwAuto)) {
                     param.isTypeParam = false;
@@ -384,9 +382,7 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
 
     auto restoreLocalTypes = [&]() {
         for (size_t i = 0; i < localTypeNames.size(); ++i) {
-            if (!knownTypeNames_.empty()) {
-                knownTypeNames_.pop_back();
-            }
+            popKnownTypeName();
         }
     };
 
@@ -454,8 +450,8 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
             return false;
         }
         cd->isExported = parsingExport_;
-        knownConceptNames_.push_back(cd->name);
-        knownConceptNames_.push_back(cd->qualifiedName);
+        addKnownConceptName(cd->name);
+        addKnownConceptName(cd->qualifiedName);
         tu->concepts.push_back(cd);
         return true;
     }
@@ -547,8 +543,8 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
             tmpl->isPartialSpecialization = true;
         }
         tu->templates.push_back(tmpl);
-        knownTypeNames_.push_back(tmpl->name);
-        knownTypeNames_.push_back(tmpl->qualifiedName);
+        pushKnownTypeName(tmpl->name);
+        pushKnownTypeName(tmpl->qualifiedName);
         return true;
     }
 
@@ -560,15 +556,15 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
         }
         restoreLocalTypes();
         if (!alias->name.empty()) {
-            knownTypeNames_.push_back(alias->name);
-            knownTypeNames_.push_back(alias->qualifiedName);
+            pushKnownTypeName(alias->name);
+            pushKnownTypeName(alias->qualifiedName);
         }
         tmpl->name = alias->name;
         tmpl->qualifiedName = alias->qualifiedName;
         tmpl->templatedAlias = alias;
         tu->templates.push_back(tmpl);
-        knownTypeNames_.push_back(tmpl->name);
-        knownTypeNames_.push_back(tmpl->qualifiedName);
+        pushKnownTypeName(tmpl->name);
+        pushKnownTypeName(tmpl->qualifiedName);
         return true;
     }
 
@@ -576,7 +572,7 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
     if (enclosingStructName.empty()
         && ((check(TokenKind::KwExplicit) && peekToken(1).kind == TokenKind::Identifier && peekToken(2).kind == TokenKind::LParen)
             || (check(TokenKind::Identifier) && peekToken(1).kind == TokenKind::LParen
-                && std::find(knownTypeNames_.begin(), knownTypeNames_.end(), current().lexeme) != knownTypeNames_.end()))) {
+                && isKnownTypeName(current().lexeme)))) {
         const size_t savedGuide = cursor_;
         const bool oldProbe = silentProbe_;
         silentProbe_ = true;
@@ -795,7 +791,7 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
         fn->isDeprecated = fn->isDeprecated || tmplIsDeprecated;
         tmpl->templatedFunction = fn;
         tu->templates.push_back(tmpl);
-        knownFuncTemplateNames_.push_back(fn->name);
+        addKnownFuncTemplateName(fn->name);
         return true;
     }
     if (!scratch.globals.empty()) {
@@ -807,8 +803,8 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
         tmpl->isPartialSpecialization = !tmpl->isExplicitSpecialization && !tmpl->specializationArgs.empty();
         tmpl->templatedVar = gv;
         tu->templates.push_back(tmpl);
-        knownTypeNames_.push_back(tmpl->name);
-        knownTypeNames_.push_back(tmpl->qualifiedName);
+        pushKnownTypeName(tmpl->name);
+        pushKnownTypeName(tmpl->qualifiedName);
         return true;
     }
     return false;
@@ -975,8 +971,8 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
 
     const std::string baseName = sd->name;
     sd->qualifiedName = qualifyName(baseName);
-    knownTypeNames_.push_back(baseName);
-    knownTypeNames_.push_back(sd->qualifiedName);
+    pushKnownTypeName(baseName);
+    pushKnownTypeName(sd->qualifiedName);
 
     if (match(TokenKind::Semicolon)) {
         sd->isForwardDecl = true;
@@ -1025,17 +1021,27 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
     // [ISO/IEC 14882:2024 §11.4.1] Pre-register nested type names for complete-class visibility.
     std::vector<std::string> forwardNestedTypes;
     struct ScopedNestedTypes {
-        std::vector<std::string>& target;
+        std::vector<std::string>& names;
+        std::unordered_map<std::string, uint32_t>& counts;
         const std::vector<std::string>& added;
         ~ScopedNestedTypes()
         {
             for (size_t i = 0; i < added.size(); ++i) {
-                if (!target.empty()) {
-                    target.pop_back();
+                if (names.empty()) {
+                    break;
+                }
+                const std::string back = std::move(names.back());
+                names.pop_back();
+                if (const auto it = counts.find(back); it != counts.end()) {
+                    if (it->second <= 1u) {
+                        counts.erase(back);
+                    } else {
+                        --it->second;
+                    }
                 }
             }
         }
-    } nestedTypeGuard { knownTypeNames_, forwardNestedTypes };
+    } nestedTypeGuard { knownTypeNames_, knownTypeNameCounts_, forwardNestedTypes };
     {
         int braceDepth = 0;
         size_t scan = cursor_;
@@ -1100,7 +1106,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                     const std::string& tname = tokens_[nameIdx].lexeme;
                     if (std::find(forwardNestedTypes.begin(), forwardNestedTypes.end(), tname) == forwardNestedTypes.end()) {
                         forwardNestedTypes.push_back(tname);
-                        knownTypeNames_.push_back(tname);
+                        pushKnownTypeName(tname);
                     }
                 }
             } else if (braceDepth == 0 && tk == TokenKind::KwUsing
@@ -1110,7 +1116,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                 const std::string& tname = tokens_[scan + 1].lexeme;
                 if (std::find(forwardNestedTypes.begin(), forwardNestedTypes.end(), tname) == forwardNestedTypes.end()) {
                     forwardNestedTypes.push_back(tname);
-                    knownTypeNames_.push_back(tname);
+                    pushKnownTypeName(tname);
                 }
             }
             ++scan;
@@ -1371,6 +1377,11 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                 TranslationUnit scratchTu;
                 if (!parseTemplateDecl(&scratchTu, baseName)) {
                     return nullptr;
+                }
+                for (TemplateDecl* td : scratchTu.templates) {
+                    if (td != nullptr) {
+                        sd->friendDecls.push_back(td->name);
+                    }
                 }
                 continue;
             }
@@ -1910,8 +1921,8 @@ EnumDecl* Parser::parseEnumDecl(bool expectTrailingSemicolon)
         } else {
             ed->name = advance().lexeme;
             ed->qualifiedName = qualifyName(ed->name);
-            knownTypeNames_.push_back(ed->name);
-            knownTypeNames_.push_back(ed->qualifiedName);
+            pushKnownTypeName(ed->name);
+            pushKnownTypeName(ed->qualifiedName);
         }
     }
 
@@ -2042,8 +2053,8 @@ bool Parser::parseUsingDeclOrAlias(
         if (!expect(TokenKind::Semicolon, ";")) {
             return false;
         }
-        knownTypeNames_.push_back(alias->name);
-        knownTypeNames_.push_back(alias->qualifiedName);
+        pushKnownTypeName(alias->name);
+        pushKnownTypeName(alias->qualifiedName);
         if (outAlias != nullptr) {
             *outAlias = alias;
         }
@@ -2163,8 +2174,8 @@ TypeAliasDecl* Parser::parseTypedefDecl(TranslationUnit* tu)
         if (ed->name.empty()) {
             ed->name = "__anon_enum_" + std::to_string(anonRecordCounter_++);
             ed->qualifiedName = qualifyName(ed->name);
-            knownTypeNames_.push_back(ed->name);
-            knownTypeNames_.push_back(ed->qualifiedName);
+            pushKnownTypeName(ed->name);
+            pushKnownTypeName(ed->qualifiedName);
         }
         if (tu != nullptr) {
             tu->enums.push_back(ed);
@@ -2190,8 +2201,8 @@ TypeAliasDecl* Parser::parseTypedefDecl(TranslationUnit* tu)
     if (!expect(TokenKind::Semicolon, ";")) {
         return nullptr;
     }
-    knownTypeNames_.push_back(alias->name);
-    knownTypeNames_.push_back(alias->qualifiedName);
+    pushKnownTypeName(alias->name);
+    pushKnownTypeName(alias->qualifiedName);
     return alias;
 }
 
@@ -2361,29 +2372,76 @@ bool Parser::parseFunctionOrGlobal(
                 fn->qualifiedName = owner->qualifiedName + "::" + memName;
                 fn->isMemberMethod = true;
                 fn->isConstMethod = fnChunk.quals.isConst;
-                for (FunctionDecl* existing : owner->methods) {
-                    if (existing != nullptr && existing->name == memName
-                        && existing->params.size() == fn->params.size()
-                        && existing->isConstMethod == fn->isConstMethod) {
-                        existing->body = fn->body;
-                        // [ISO/IEC 14882:2024 §9.3.4.7] Preserve in-class default arguments on out-of-line definitions.
-                        for (size_t pi = 0; pi < existing->params.size() && pi < fn->params.size(); ++pi) {
-                            if (fn->params[pi].defaultValue == nullptr && existing->params[pi].defaultValue != nullptr) {
-                                fn->params[pi].defaultValue = existing->params[pi].defaultValue;
-                            }
-                        }
-                        existing->params = fn->params;
-                        existing->isDeclarationOnly = false;
-                        existing->isDefaulted = existing->isDefaulted || fn->isDefaulted;
-                        if (fn->isDefaulted) {
-                            existing->isOutOfLineDefaulted = true;
-                        }
-                        existing->isNoexcept = existing->isNoexcept || fn->isNoexcept;
-                        existing->isInline = existing->isInline || fn->isInline;
-                        existing->isStatic = existing->isStatic || fn->isStatic;
-                        existing->location = fn->location;
-                        return true;
+                auto paramsCompatible = [](const Type& lhs, const Type& rhs) -> bool {
+                    if (lhs.base != rhs.base || lhs.pointerDepth != rhs.pointerDepth
+                        || lhs.isReference != rhs.isReference || lhs.isRvalueRef != rhs.isRvalueRef
+                        || lhs.isPointeeConst != rhs.isPointeeConst) {
+                        return false;
                     }
+                    if (lhs.base == BaseTypeKind::Struct || lhs.base == BaseTypeKind::Enum
+                        || lhs.base == BaseTypeKind::TemplateParam) {
+                        if (lhs.structName == rhs.structName) {
+                            return true;
+                        }
+                        const size_t lsep = lhs.structName.rfind("::");
+                        const size_t rsep = rhs.structName.rfind("::");
+                        const std::string lLeaf = (lsep == std::string::npos) ? lhs.structName : lhs.structName.substr(lsep + 2);
+                        const std::string rLeaf = (rsep == std::string::npos) ? rhs.structName : rhs.structName.substr(rsep + 2);
+                        return !lLeaf.empty() && lLeaf == rLeaf;
+                    }
+                    return true;
+                };
+                FunctionDecl* matchedExisting = nullptr;
+                FunctionDecl* uniqueDeclFallback = nullptr;
+                size_t declFallbackCount = 0u;
+                for (FunctionDecl* existing : owner->methods) {
+                    if (existing == nullptr || existing->name != memName
+                        || existing->params.size() != fn->params.size()
+                        || existing->isConstMethod != fn->isConstMethod
+                        || existing->refQualifier != fn->refQualifier) {
+                        continue;
+                    }
+                    if (existing->isDeclarationOnly) {
+                        uniqueDeclFallback = existing;
+                        ++declFallbackCount;
+                    }
+                    bool exactMatch = true;
+                    for (size_t pi = 0; pi < existing->params.size(); ++pi) {
+                        if (!paramsCompatible(existing->params[pi].richType, fn->params[pi].richType)) {
+                            exactMatch = false;
+                            break;
+                        }
+                    }
+                    if (exactMatch && existing->isDeclarationOnly) {
+                        matchedExisting = existing;
+                        break;
+                    }
+                    if (exactMatch && matchedExisting == nullptr) {
+                        matchedExisting = existing;
+                    }
+                }
+                if (matchedExisting == nullptr && declFallbackCount == 1u) {
+                    matchedExisting = uniqueDeclFallback;
+                }
+                if (matchedExisting != nullptr) {
+                    matchedExisting->body = fn->body;
+                    // [ISO/IEC 14882:2024 §9.3.4.7] Preserve in-class default arguments on out-of-line definitions.
+                    for (size_t pi = 0; pi < matchedExisting->params.size() && pi < fn->params.size(); ++pi) {
+                        if (fn->params[pi].defaultValue == nullptr && matchedExisting->params[pi].defaultValue != nullptr) {
+                            fn->params[pi].defaultValue = matchedExisting->params[pi].defaultValue;
+                        }
+                    }
+                    matchedExisting->params = fn->params;
+                    matchedExisting->isDeclarationOnly = false;
+                    matchedExisting->isDefaulted = matchedExisting->isDefaulted || fn->isDefaulted;
+                    if (fn->isDefaulted) {
+                        matchedExisting->isOutOfLineDefaulted = true;
+                    }
+                    matchedExisting->isNoexcept = matchedExisting->isNoexcept || fn->isNoexcept;
+                    matchedExisting->isInline = matchedExisting->isInline || fn->isInline;
+                    matchedExisting->isStatic = matchedExisting->isStatic || fn->isStatic;
+                    matchedExisting->location = fn->location;
+                    return true;
                 }
                 if (fn->isDefaulted) {
                     fn->isOutOfLineDefaulted = true;
@@ -2961,7 +3019,9 @@ bool Parser::parseType(Type& outType, Expr** outPlaceholderConstraint)
             outType.base = BaseTypeKind::Auto;
             qt = context_.types().getAutoType(true);
         } else {
+            const bool startsWithParen = check(TokenKind::LParen);
             Expr* expr = parseExpression();
+            const bool endsWithParen = (cursor_ > 0 && tokens_[cursor_ - 1].kind == TokenKind::RParen);
             if (expr == nullptr || !expect(TokenKind::RParen, ")")) {
                 return false;
             }
@@ -2970,6 +3030,11 @@ bool Parser::parseType(Type& outType, Expr** outPlaceholderConstraint)
                 qt = context_.types().getBuiltin(BuiltinTypeKind::NullPtr);
             } else {
                 outType.base = BaseTypeKind::Int64;
+                outType.decltypeExpr = expr;
+                outType.isDecltypeParenthesized = startsWithParen && endsWithParen
+                    && (dynamic_cast<const DeclRefExpr*>(expr) != nullptr
+                        || dynamic_cast<const QualifiedRefExpr*>(expr) != nullptr
+                        || dynamic_cast<const MemberExpr*>(expr) != nullptr);
                 qt = context_.types().getDecltypeType("expr", context_.types().getBuiltin(BuiltinTypeKind::Long));
             }
         }
@@ -3134,8 +3199,7 @@ bool Parser::parseType(Type& outType, Expr** outPlaceholderConstraint)
                                cFull.append("::");
                            }
                            cFull.append(cName);
-                           if (std::find(knownConceptNames_.begin(), knownConceptNames_.end(), cName) != knownConceptNames_.end()
-                               || std::find(knownConceptNames_.begin(), knownConceptNames_.end(), cFull) != knownConceptNames_.end()) {
+                           if (isKnownConceptName(cName) || isKnownConceptName(cFull)) {
                                advance(); // 'auto'
                                matchedConceptAuto = true;
                                outType.base = BaseTypeKind::Auto;
@@ -3206,7 +3270,7 @@ bool Parser::parseType(Type& outType, Expr** outPlaceholderConstraint)
             qt = context_.types().getBuiltin(sawUnsigned ? BuiltinTypeKind::UInt : BuiltinTypeKind::Int);
         } else if ((check(TokenKind::Identifier)
                        && (sawTypename || insideTemplateHeader_ || peekToken(1).kind == TokenKind::ColonColon
-                           || std::find(knownTypeNames_.begin(), knownTypeNames_.end(), current().lexeme) != knownTypeNames_.end()))
+                           || isKnownTypeName(current().lexeme)))
             || (check(TokenKind::ColonColon) && peekToken(1).kind == TokenKind::Identifier)) {
             std::vector<std::string> scopes;
             std::vector<std::vector<Type>> scopeArgs;
@@ -3662,10 +3726,21 @@ void Parser::applyDeclaratorChunks(Type& baseType, const std::vector<DeclaratorC
                 QualType pqt = p.richType.canonicalType.isValid()
                     ? p.richType.canonicalType
                     : context_.types().internLegacyType(p.richType);
+                if ((p.isPackExpansion || p.richType.isPackExpansion)
+                    && context_.types().kindOf(pqt) != TypeNodeKind::PackExpansion) {
+                    pqt = context_.types().getPackExpansionType(pqt);
+                }
                 pQts.push_back(pqt);
             }
             qt = context_.types().getFunctionType(retQt, std::move(pQts), ch.isVariadic, ch.isNoexcept, ch.quals, ch.refQual);
             baseType.base = BaseTypeKind::Function;
+            baseType.pointerDepth = 0;
+            baseType.isReference = false;
+            baseType.isRvalueRef = false;
+            baseType.isPointeeConst = false;
+            baseType.isPointeeVolatile = false;
+            baseType.isConst = false;
+            baseType.isVolatile = false;
             break;
         }
         }
@@ -3820,9 +3895,9 @@ bool Parser::parseQualifiedName(
         bool candHadArgs = false;
         bool usedExprArg = false;
         const bool isKnownSeg = forceTemplate
-            || std::find(knownTypeNames_.begin(), knownTypeNames_.end(), name) != knownTypeNames_.end()
-            || std::find(knownConceptNames_.begin(), knownConceptNames_.end(), name) != knownConceptNames_.end()
-            || std::find(knownFuncTemplateNames_.begin(), knownFuncTemplateNames_.end(), name) != knownFuncTemplateNames_.end();
+            || isKnownTypeName(name)
+            || isKnownConceptName(name)
+            || isKnownFuncTemplateName(name);
         const bool okTemplateArgs = maybeParseTemplateArgs(candidateArgs, candHadArgs, usedExprArg);
         const bool hasLogicalTop = usedExprArg
             && std::any_of(candidateArgs.begin(), candidateArgs.end(), [&](const Type& a) {

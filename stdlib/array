@@ -93,7 +93,7 @@ struct array {
      * @brief Check if the array contains zero elements.
      * @return True when N == 0.
      */
-    constexpr bool empty() const noexcept
+    [[nodiscard]] constexpr bool empty() const noexcept
     {
         return N == 0UL;
     }

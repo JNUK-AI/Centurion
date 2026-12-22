@@ -315,6 +315,18 @@ public:
         this->del_ = std::move(other.del_);
     }
 
+    /**
+     * @brief Converting move-constructor transferring ownership from compatible unique_ptr<U, E>.
+     * @tparam U Derived or compatible pointee type.
+     * @tparam E Compatible deleter type.
+     * @param other Source unique_ptr left holding nullptr.
+     */
+    template <typename U, typename E>
+    unique_ptr(unique_ptr<U, E>&& other) noexcept
+        : ptr_(other.release())
+    {
+    }
+
     unique_ptr(const unique_ptr&) = delete;
     unique_ptr& operator=(const unique_ptr&) = delete;
 
@@ -556,6 +568,18 @@ public:
         : ptr_(std::exchange(other.ptr_, nullptr))
     {
         this->del_ = std::move(other.del_);
+    }
+
+    /**
+     * @brief Converting move-constructor transferring ownership from compatible unique_ptr<U, E>.
+     * @tparam U Derived or compatible pointee type.
+     * @tparam E Compatible deleter type.
+     * @param other Source unique_ptr left holding nullptr.
+     */
+    template <typename U, typename E>
+    unique_ptr(unique_ptr<U, E>&& other) noexcept
+        : ptr_(other.release())
+    {
     }
 
     unique_ptr(const unique_ptr&) = delete;

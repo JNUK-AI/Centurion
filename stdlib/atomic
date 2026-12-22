@@ -92,6 +92,7 @@ public:
 
 template <typename T>
 struct atomic {
+    static_assert(is_trivially_copyable_v<T>, "std::atomic requires trivially copyable T");
     using value_type = T;
     using difference_type = T;
 
@@ -263,6 +264,7 @@ private:
 
 template <typename T>
 class atomic_ref {
+    static_assert(is_trivially_copyable_v<T>, "std::atomic_ref requires trivially copyable T");
 public:
     using value_type = T;
     static constexpr size_t required_alignment = alignof(T);

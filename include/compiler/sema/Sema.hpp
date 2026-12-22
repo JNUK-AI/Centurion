@@ -604,6 +604,7 @@ private:
     std::unordered_map<std::string, std::vector<FunctionSignature>> overloads_; ///< Overload candidate lists keyed by qualified name.
     std::unordered_map<std::string, Type> globals_; ///< Global variable types.
     std::unordered_map<std::string, int64_t> constants_; ///< Constexpr and enum integer values.
+    std::unordered_map<std::string, std::string> unscopedEnumeratorOwners_; ///< Maps unscoped enumerator keys to owning enum qualified names.
     std::unordered_map<std::string, APValue> constValues_; ///< Global and static constexpr object values.
     std::unordered_map<std::string, APValue> nttpValues_; ///< Evaluated floating-point and structural class NTTP values.
     mutable std::unordered_map<std::string, bool> constraintSatisfactionCache_; ///< Memoized constraint satisfaction results.
@@ -613,6 +614,8 @@ private:
     std::unordered_map<std::string, EnumDecl*> enums_; ///< Enum definitions by qualified name.
     std::unordered_map<std::string, ConceptDecl*> concepts_; ///< Concept definitions by qualified name.
     std::vector<TemplateDecl*> templates_; ///< Registered template declarations.
+    size_t indexedFuncTemplateCount_ { 0u }; ///< Number of templates_ entries indexed in funcTemplatesByName_.
+    std::unordered_map<std::string, std::vector<TemplateDecl*>> funcTemplatesByName_; ///< Function templates indexed by name and qualifiedName.
     std::vector<std::unordered_map<std::string, Type>> scopes_; ///< Lexical variable scopes.
     std::vector<std::vector<const UsingDecl*>> blockUsings_; ///< Block-local using declarations per lexical block.
     ScopeGraph scopeGraph_; ///< Hierarchical namespace, inline, alias, using, and friend graph.
@@ -627,6 +630,9 @@ private:
     bool inConstEvalContext_ { false }; ///< True inside consteval or if-consteval blocks.
     bool inUnevaluatedContext_ { false }; ///< True inside unevaluated operands such as sizeof.
     std::unordered_map<const StructDecl*, bool> laidOutStructs_; ///< Struct layout completion cache.
+    std::unordered_map<const StructDecl*, std::vector<StructField>> declaredOwnFields_; ///< Declared non-inherited fields saved before flattening.
+    std::unordered_set<const StructDecl*> instantiatingStructs_; ///< Template instantiations whose fields are still being assembled.
+    std::unordered_map<const StructDecl*, std::vector<StructDecl*>> deferredRelayoutDependents_; ///< Derived classes awaiting base instantiation completion.
     uint64_t lambdaCounter_ { 0 }; ///< Monotonic counter for unique closure struct names.
     std::unordered_set<const FunctionDecl*> analyzedFunctions_; ///< Guard preventing duplicate function analysis.
     Type* activeDeducedReturn_ { nullptr }; ///< Active deduced return type sink for auto lambdas.

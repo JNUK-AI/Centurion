@@ -228,6 +228,57 @@ def main() -> int:
         "constraint_cache_determinism",
         z3.And(key1 == key2, sat_fn(key1) != sat_fn(key2)),
     )
+
+    # [ISO/IEC 14882:2024 §13.7.7.3] Atomic constraint identity pairs (expr_id, param_map_id).
+    def atomic_id(expr_id: z3.ExprRef, map_id: z3.ExprRef) -> z3.ExprRef:
+        return expr_id * 1000003 + map_id
+
+    e1, m1, e2, m2 = z3.Ints("e1 m1 e2 m2")
+    bound_map = z3.And(m1 >= 0, m1 < 1000003, m2 >= 0, m2 < 1000003)
+    id1 = atomic_id(e1, m1)
+    id2 = atomic_id(e2, m2)
+    prove_unsat(
+        "atomic_identity_requires_same_expr_and_mapping",
+        z3.And(
+            bound_map,
+            z3.Or(
+                z3.And(e1 == e2, m1 == m2, z3.Not(subsumes(atom(id1), atom(id2)))),
+                z3.And(z3.Or(e1 != e2, m1 != m2), subsumes(atom(id1), atom(id2))),
+            ),
+        ),
+    )
+
+    # Parameter-mapped depth-1 subsumption preserves reflexivity, transitivity, and asymmetry.
+    pe0, pm0, pe1, pm1 = z3.Ints("pe0 pm0 pe1 pm1")
+    qe0, qm0, qe1, qm1 = z3.Ints("qe0 qm0 qe1 qm1")
+    re0, rm0, re1, rm1 = z3.Ints("re0 rm0 re1 rm1")
+    pt = z3.Int("pm_pt")
+    qt = z3.Int("pm_qt")
+    rt = z3.Int("pm_rt")
+    pm_p = (pt, atomic_id(pe0, pm0), atomic_id(pe1, pm1))
+    pm_q = (qt, atomic_id(qe0, qm0), atomic_id(qe1, qm1))
+    pm_r = (rt, atomic_id(re0, rm0), atomic_id(re1, rm1))
+    pm_bounds = z3.And(
+        pm0 >= 0, pm0 < 1000003, pm1 >= 0, pm1 < 1000003,
+        qm0 >= 0, qm0 < 1000003, qm1 >= 0, qm1 < 1000003,
+        rm0 >= 0, rm0 < 1000003, rm1 >= 0, rm1 < 1000003,
+    )
+    pm_more_pq = z3.And(subsumes_d1(pm_p, pm_q), z3.Not(subsumes_d1(pm_q, pm_p)))
+    pm_more_qp = z3.And(subsumes_d1(pm_q, pm_p), z3.Not(subsumes_d1(pm_p, pm_q)))
+    prove_unsat(
+        "subsumption_parameter_mapping_sound",
+        z3.And(
+            pm_bounds,
+            depth1_valid(pm_p),
+            depth1_valid(pm_q),
+            depth1_valid(pm_r),
+            z3.Or(
+                z3.Not(subsumes_d1(pm_p, pm_p)),
+                z3.And(subsumes_d1(pm_p, pm_q), subsumes_d1(pm_q, pm_r), z3.Not(subsumes_d1(pm_p, pm_r))),
+                z3.And(pm_more_pq, pm_more_qp),
+            ),
+        ),
+    )
     return 0
 
 

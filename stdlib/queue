@@ -19,6 +19,7 @@ namespace std {
 
 template <typename T, typename Container = deque<T>>
 class queue {
+    static_assert(is_same_v<T, typename Container::value_type>, "std::queue Container::value_type must match T");
 protected:
     Container c {};
 
@@ -44,7 +45,7 @@ public:
         push_range(static_cast<R&&>(rg));
     }
 
-    bool empty() const { return c.empty(); }
+    [[nodiscard]] bool empty() const { return c.empty(); }
     size_type size() const { return c.size(); }
     reference front() { return c.front(); }
     const_reference front() const { return c.front(); }
@@ -126,7 +127,7 @@ public:
         push_range(static_cast<R&&>(rg));
     }
 
-    bool empty() const { return c.empty(); }
+    [[nodiscard]] bool empty() const { return c.empty(); }
     size_type size() const { return c.size(); }
     const_reference top() const { return c.front(); }
     void push(const value_type& v)

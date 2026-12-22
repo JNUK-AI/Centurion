@@ -229,6 +229,8 @@ struct Type {
     std::string arrayLengthParam; ///< Optional non-type template parameter name for array length.
     Expr* arrayLengthExpr { nullptr }; ///< Optional unevaluated constant-expression array bound.
     Expr* nonTypeExpr { nullptr }; ///< Optional non-type template argument expression AST node.
+    Expr* decltypeExpr { nullptr }; ///< Unevaluated operand expression for decltype(expr).
+    bool isDecltypeParenthesized { false }; ///< True when decltype operand was wrapped in extra parentheses.
     bool hasConstVal { false }; ///< True when carrying a constant integer non-type template argument.
     int64_t constVal { 0 }; ///< Constant integer value for non-type template arguments.
     bool isUnderlyingType { false }; ///< True when representing __underlying_type(T) before enum resolution.

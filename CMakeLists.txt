@@ -59,7 +59,9 @@ add_library(compiler_sema STATIC
     src/sema/SemaLookup.cpp
     src/sema/SemaOverload.cpp
     src/sema/SemaClass.cpp
-    src/sema/SemaTemplate.cpp
+    src/sema/SemaTemplateDeduct.cpp
+    src/sema/SemaTemplateInstantiate.cpp
+    src/sema/SemaConcepts.cpp
     src/sema/SemaConstEval.cpp
 )
 target_link_libraries(compiler_sema PUBLIC compiler_options compiler_parse compiler_target compiler_diag)

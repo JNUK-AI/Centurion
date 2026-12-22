@@ -91,7 +91,7 @@ public:
         __c.values = static_cast<mapped_container_type&&>(v);
     }
 
-    bool empty() const noexcept { return __c.keys.empty(); }
+    [[nodiscard]] bool empty() const noexcept { return __c.keys.empty(); }
     size_type size() const noexcept { return __c.keys.size(); }
     void clear() noexcept
     {
@@ -176,7 +176,7 @@ public:
     using mapped_type = T;
     using size_type = size_t;
 
-    bool empty() const noexcept { return __keys.empty(); }
+    [[nodiscard]] bool empty() const noexcept { return __keys.empty(); }
     size_type size() const noexcept { return __keys.size(); }
     void clear() noexcept
     {

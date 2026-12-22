@@ -297,4 +297,52 @@ package CenturionCpp23SemaRequirements {
          */
         subject sema : SemaModule;
     }
+
+    requirement def <'REQ-CPP23-13-03'> TemplateOverloadSetsDeductionAndSfinae {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.7 / 13.10";
+            normType = "shall";
+        }
+        doc /*
+         * SemaTemplateDeduct and SemaTemplateInstantiate shall instantiate full
+         * class template member overload sets, default arguments, and partial or
+         * explicit specializations. They shall support function template deduction,
+         * pack expansion, partial ordering, and SFINAE snapshot isolation.
+         */
+        subject sema : SemaModule;
+    }
+
+    requirement def <'REQ-CPP23-13.7-03'> ConceptNormalizationParameterMappingAndDepth {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.7.7.3";
+            normType = "shall";
+        }
+        doc /*
+         * SemaConcepts shall normalize constraints with parameter-mapping atomic
+         * identity. It shall compute subsumption partial ordering and enforce
+         * bounded instantiation and normalization depth.
+         */
+        subject sema : SemaModule;
+    }
+
+    requirement def <'REQ-CPP23-21.3-01'> CompilerTypeTraitIntrinsicsAndCoreBuiltins {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "21.3 / 15.2";
+            normType = "shall";
+        }
+        doc /*
+         * SemaClass, Sema, SemaConstEval, ParserExpr, Preprocessor, and HIR shall
+         * support compiler type-trait intrinsics and core builtins including
+         * __is_same, __is_convertible, __is_constructible, __is_assignable,
+         * __is_destructible, nothrow and trivial variants, __builtin_launder,
+         * __builtin_constant_p, __builtin_assume, and __builtin_source_location.
+         */
+        subject sema : SemaModule;
+    }
 }

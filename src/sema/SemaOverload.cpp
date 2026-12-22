@@ -107,18 +107,28 @@ int compareICS(const ImplicitConversionSequence& a, const ImplicitConversionSequ
         return static_cast<int>(a.rank) - static_cast<int>(b.rank);
     }
 
-    // [ISO/IEC 14882:2024 §12.2.4.3.3] Exact match & reference binding tie-breakers.
+    // [ISO/IEC 14882:2024 §12.2.4.3] Exact match & reference binding tie-breakers.
     if (a.rank == ConversionRank::ExactMatch) {
-        if (a.bindsRvalueToRvalueRef != b.bindsRvalueToRvalueRef) {
-            return a.bindsRvalueToRvalueRef ? -1 : 1;
+        // [ISO/IEC 14882:2024 §12.2.4.3/3.2.1] Identity beats ArrayToPointer and FunctionToPointer decay.
+        const bool aDecay = (a.primaryKind == ConversionKind::ArrayToPointer || a.primaryKind == ConversionKind::FunctionToPointer);
+        const bool bDecay = (b.primaryKind == ConversionKind::ArrayToPointer || b.primaryKind == ConversionKind::FunctionToPointer);
+        if (aDecay != bDecay) {
+            return aDecay ? 1 : -1;
         }
-        if (a.bindsLvalueToLvalueRef != b.bindsLvalueToLvalueRef) {
-            return a.bindsLvalueToLvalueRef ? -1 : 1;
+        if (a.isReferenceBinding && b.isReferenceBinding) {
+            if (a.bindsRvalueToRvalueRef != b.bindsRvalueToRvalueRef) {
+                return a.bindsRvalueToRvalueRef ? -1 : 1;
+            }
+            if (a.bindsLvalueToLvalueRef != b.bindsLvalueToLvalueRef) {
+                return a.bindsLvalueToLvalueRef ? -1 : 1;
+            }
         }
-        const int cvA = cvAddedScore(a);
-        const int cvB = cvAddedScore(b);
-        if (cvA != cvB) {
-            return cvA - cvB;
+        if (a.isReferenceBinding == b.isReferenceBinding) {
+            const int cvA = cvAddedScore(a);
+            const int cvB = cvAddedScore(b);
+            if (cvA != cvB) {
+                return cvA - cvB;
+            }
         }
         return 0;
     }
@@ -142,13 +152,22 @@ int compareICS(const ImplicitConversionSequence& a, const ImplicitConversionSequ
                 return -1;
             }
         }
+        // [ISO/IEC 14882:2024 §12.2.4.3.3] Prefer T&& over const T& when binding a materialized conversion result.
+        if (a.bindsRvalueToRvalueRef != b.bindsRvalueToRvalueRef) {
+            return a.bindsRvalueToRvalueRef ? -1 : 1;
+        }
         return 0;
     }
 
     // [ISO/IEC 14882:2024 §12.2.4.3.3] User-defined conversions compare only when using the same conversion function.
     if (a.rank == ConversionRank::UserDefined) {
-        if (a.userConvDecl != nullptr && a.userConvDecl == b.userConvDecl && a.secondKind != b.secondKind) {
-            return static_cast<int>(a.secondKind) - static_cast<int>(b.secondKind);
+        if (a.userConvDecl != nullptr && a.userConvDecl == b.userConvDecl) {
+            if (a.secondKind != b.secondKind) {
+                return static_cast<int>(a.secondKind) - static_cast<int>(b.secondKind);
+            }
+            if (a.bindsRvalueToRvalueRef != b.bindsRvalueToRvalueRef) {
+                return a.bindsRvalueToRvalueRef ? -1 : 1;
+            }
         }
         return 0;
     }
@@ -226,6 +245,22 @@ ImplicitConversionSequence Sema::buildICS(
     bool isTemplateInst)
 {
     ImplicitConversionSequence ics;
+    ics.isReferenceBinding = paramType.isReference;
+
+    // Bound recursive buildICS expansion (e.g., mutual converting constructors / UDC chains).
+    static thread_local int s_buildIcsDepth = 0;
+    if (s_buildIcsDepth >= 12) {
+        return ics;
+    }
+    struct BuildIcsDepthGuard {
+        int& depth;
+        explicit BuildIcsDepthGuard(int& d)
+            : depth(d)
+        {
+            ++depth;
+        }
+        ~BuildIcsDepthGuard() { --depth; }
+    } depthGuard(s_buildIcsDepth);
 
     // Preserve generic pattern matching for unresolved template parameters.
     if (argType.base == BaseTypeKind::TemplateParam || paramType.base == BaseTypeKind::TemplateParam) {
@@ -274,13 +309,40 @@ ImplicitConversionSequence Sema::buildICS(
                 }
             }
         }
-        if (paramType.base == BaseTypeKind::Struct && !paramType.isPointer() && !paramType.isReference) {
+        if (paramType.base == BaseTypeKind::Struct && !paramType.isPointer()
+            && (!paramType.isReference || paramType.isPointeeConst || paramIsRValueRef)) {
             const std::string ctorKey = paramType.structName + "::__ctor";
             const auto ovIt = overloads_.find(ctorKey);
             if (ovIt != overloads_.end()) {
                 for (const FunctionSignature& sig : ovIt->second) {
                     if (sig.decl != nullptr && !allowExplicit && isExplicitConstructorOrOp(sig.decl)) {
                         continue;
+                    }
+                    // [ISO/IEC 14882:2024 §12.2.4.1.5] Allow braced-init-list matching std::initializer_list<E> constructor.
+                    if (sig.paramTypes.size() >= 1 && isStdInitializerListType(sig.paramTypes[0])) {
+                        bool tailDefaults = true;
+                        for (size_t k = 1; k < sig.paramTypes.size(); ++k) {
+                            if (sig.decl == nullptr || k >= sig.decl->params.size() || sig.decl->params[k].defaultValue == nullptr) {
+                                tailDefaults = false;
+                                break;
+                            }
+                        }
+                        if (tailDefaults) {
+                            const ImplicitConversionSequence ilIcs = buildICS(argExpr, argType, sig.paramTypes[0], false, false, false);
+                            if (ilIcs.isValid()) {
+                                ics.rank = ConversionRank::UserDefined;
+                                ics.primaryKind = ConversionKind::UserDefinedCtor;
+                                ics.secondKind = ConversionKind::InitializerList;
+                                ics.userConvDecl = sig.decl;
+                                ics.isUserConvCtor = true;
+                                ics.isListInit = true;
+                                if (paramType.isReference) {
+                                    ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                                    ics.addsConst = paramType.isPointeeConst;
+                                }
+                                return ics;
+                            }
+                        }
                     }
                     if (sig.paramTypes.size() < il->elements.size()) {
                         continue;
@@ -308,6 +370,10 @@ ImplicitConversionSequence Sema::buildICS(
                         ics.primaryKind = ConversionKind::UserDefinedCtor;
                         ics.userConvDecl = sig.decl;
                         ics.isUserConvCtor = true;
+                        if (paramType.isReference) {
+                            ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                            ics.addsConst = paramType.isPointeeConst;
+                        }
                         return ics;
                     }
                 }
@@ -334,20 +400,30 @@ ImplicitConversionSequence Sema::buildICS(
                     if (ok) {
                         ics.rank = ConversionRank::ExactMatch;
                         ics.primaryKind = ConversionKind::Identity;
+                        if (paramType.isReference) {
+                            ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                            ics.addsConst = paramType.isPointeeConst;
+                        }
                         return ics;
                     }
                 }
             }
         }
-        if (!paramType.isReference && il->elements.size() == 1 && paramType.base != BaseTypeKind::Struct) {
+        if ((!paramType.isReference || paramType.isPointeeConst || paramIsRValueRef)
+            && il->elements.size() == 1 && paramType.base != BaseTypeKind::Struct) {
             ImplicitConversionSequence scalarIcs = buildICS(il->elements[0], il->elements[0]->richType, paramType, false, false, false);
             scalarIcs.isListInit = true;
             scalarIcs.initListSize = 1;
             return scalarIcs;
         }
-        if (!paramType.isReference && il->elements.empty() && paramType.base != BaseTypeKind::Struct) {
+        if ((!paramType.isReference || paramType.isPointeeConst || paramIsRValueRef)
+            && il->elements.empty() && paramType.base != BaseTypeKind::Struct) {
             ics.rank = ConversionRank::ExactMatch;
             ics.primaryKind = ConversionKind::Identity;
+            if (paramType.isReference) {
+                ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                ics.addsConst = paramType.isPointeeConst;
+            }
             return ics;
         }
         ics.rank = ConversionRank::Invalid;
@@ -412,14 +488,22 @@ ImplicitConversionSequence Sema::buildICS(
             ics.rank = ConversionRank::StandardConversion;
             ics.primaryKind = ConversionKind::PointerConversion;
             ics.isNullPtrConv = true;
+            if (paramType.isReference) {
+                ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                ics.addsConst = paramType.isPointeeConst;
+            }
             return ics;
         }
         if (argType.pointerDepth > 0 && paramType.base == BaseTypeKind::Bool && !paramType.isPointer()
-            && !paramType.isReference) {
+            && (!paramType.isReference || paramType.isPointeeConst || paramIsRValueRef)) {
             // [ISO/IEC 14882:2024 §7.3.15] Pointer-to-bool standard conversion ranks lower than pointer-to-void*.
             ics.rank = ConversionRank::StandardConversion;
             ics.primaryKind = ConversionKind::BooleanConversion;
             ics.isPointerToBool = true;
+            if (paramType.isReference) {
+                ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                ics.addsConst = paramType.isPointeeConst;
+            }
             return ics;
         }
         if (argType.pointerDepth == 0 || paramType.pointerDepth == 0) {
@@ -444,6 +528,9 @@ ImplicitConversionSequence Sema::buildICS(
             ics.rank = ConversionRank::StandardConversion;
             ics.primaryKind = ConversionKind::PointerConversion;
             ics.addsConst = (argType.pointerDepth == 1 && !argType.isPointeeConst && paramType.isPointeeConst);
+            if (paramType.isReference) {
+                ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+            }
             return ics;
         }
         if (argType.pointerDepth == paramType.pointerDepth) {
@@ -518,6 +605,12 @@ ImplicitConversionSequence Sema::buildICS(
                     ics.isDerivedToBase = true;
                     ics.inheritanceDepth = depth;
                     ics.addsConst = (!argType.isPointeeConst && paramType.isPointeeConst);
+                    if (paramType.isReference) {
+                        if (!paramIsRValueRef && !paramType.isPointeeConst && !paramType.isConst) {
+                            return ImplicitConversionSequence { };
+                        }
+                        ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                    }
                     return ics;
                 }
             }
@@ -525,15 +618,22 @@ ImplicitConversionSequence Sema::buildICS(
         return ics;
     }
 
-    // Reference binding qualification rules before matching same/convertible object types.
-    if (paramIsLValueRef && !paramType.isPointeeConst && !paramType.isConst) {
-        if (argIsRValue || argType.isConst || argType.isPointeeConst) {
+    // [ISO/IEC 14882:2024 §9.4.4] lvalues cannot bind to non-const lvalue-ref after a converting temporary is created.
+    {
+        const bool sameBaseObj = (argType.base == paramType.base && argType.structName == paramType.structName
+            && argType.isLongLong == paramType.isLongLong);
+        const bool isDerivedStructRef = (argType.base == BaseTypeKind::Struct
+            && paramType.base == BaseTypeKind::Struct
+            && inheritanceDepth(argType.structName, paramType.structName) > 0);
+        if (paramIsLValueRef && !paramType.isPointeeConst && !paramType.isConst) {
+            if ((!sameBaseObj && !isDerivedStructRef) || argIsRValue || argType.isConst || argType.isPointeeConst) {
+                return ics;
+            }
+        }
+        if (paramIsRValueRef && sameBaseObj && !argIsRValue && !isTemplateInst) {
+            // Non-template rvalue reference cannot bind an lvalue of the exact same type.
             return ics;
         }
-    }
-    if (paramIsRValueRef && !argIsRValue && !isTemplateInst) {
-        // Non-template rvalue reference cannot bind an lvalue.
-        return ics;
     }
 
     // Struct types: identity, derived-to-base, or user-defined conversions.
@@ -586,8 +686,9 @@ ImplicitConversionSequence Sema::buildICS(
         return ics;
     }
 
-    // Same scalar base type.
-    if (argType.base == paramType.base && argType.isLongLong == paramType.isLongLong) {
+    // Same scalar base type (enums must share exact enum type identity).
+    if (argType.base == paramType.base && argType.isLongLong == paramType.isLongLong
+        && (argType.base != BaseTypeKind::Enum || argType.structName == paramType.structName)) {
         ics.rank = ConversionRank::ExactMatch;
         ics.primaryKind = ConversionKind::Identity;
         if (paramType.isReference) {
@@ -602,49 +703,74 @@ ImplicitConversionSequence Sema::buildICS(
         return ics;
     }
 
-    // Enums convert implicitly to integral types only if unscoped (or legacy phase Enum behavior).
-    if (argType.base == BaseTypeKind::Enum && paramType.isArithmetic()) {
-        const auto eit = enums_.find(argType.structName);
-        if (eit != enums_.end() && eit->second != nullptr && eit->second->isScoped) {
+    {
+        Type argPlain = argType;
+        argPlain.isReference = false;
+        argPlain.isRvalueRef = false;
+        Type paramPlain = paramType;
+        paramPlain.isReference = false;
+        paramPlain.isRvalueRef = false;
+
+        // Enums convert implicitly to integral types only if unscoped (or legacy phase Enum behavior).
+        if (argPlain.base == BaseTypeKind::Enum && paramPlain.isArithmetic()) {
+            const auto eit = enums_.find(argPlain.structName);
+            if (eit != enums_.end() && eit->second != nullptr && eit->second->isScoped) {
+                return ics;
+            }
+            ics.rank = (paramPlain.base == BaseTypeKind::Int32) ? ConversionRank::Promotion : ConversionRank::StandardConversion;
+            ics.primaryKind = (ics.rank == ConversionRank::Promotion)
+                ? ConversionKind::IntegralPromotion
+                : ConversionKind::IntegralConversion;
+            if (paramType.isReference) {
+                ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                ics.addsConst = paramType.isPointeeConst;
+            }
             return ics;
         }
-        ics.rank = (paramType.base == BaseTypeKind::Int32) ? ConversionRank::Promotion : ConversionRank::StandardConversion;
-        ics.primaryKind = (ics.rank == ConversionRank::Promotion)
-            ? ConversionKind::IntegralPromotion
-            : ConversionKind::IntegralConversion;
-        return ics;
-    }
 
-    // [ISO/IEC 14882:2024 §7.3.7] Integral promotions.
-    if ((argType.base == BaseTypeKind::Bool || argType.base == BaseTypeKind::Int8 || argType.base == BaseTypeKind::UInt8
-            || argType.base == BaseTypeKind::Int16 || argType.base == BaseTypeKind::UInt16
-            || argType.base == BaseTypeKind::Char8 || argType.base == BaseTypeKind::Char16)
-        && paramType.base == BaseTypeKind::Int32) {
-        ics.rank = ConversionRank::Promotion;
-        ics.primaryKind = ConversionKind::IntegralPromotion;
-        return ics;
-    }
-
-    // [ISO/IEC 14882:2024 §7.3.8] Floating-point promotion.
-    if (argType.base == BaseTypeKind::Float32 && paramType.base == BaseTypeKind::Float64) {
-        ics.rank = ConversionRank::Promotion;
-        ics.primaryKind = ConversionKind::FloatingPromotion;
-        return ics;
-    }
-
-    // [ISO/IEC 14882:2024 §7.3.9–§7.3.15] Standard arithmetic and boolean conversions.
-    if (argType.isArithmetic() && paramType.isArithmetic()) {
-        ics.rank = ConversionRank::StandardConversion;
-        if (paramType.base == BaseTypeKind::Bool) {
-            ics.primaryKind = ConversionKind::BooleanConversion;
-        } else if (argType.isFloatingPoint() && paramType.isFloatingPoint()) {
-            ics.primaryKind = ConversionKind::FloatingConversion;
-        } else if (argType.isFloatingPoint() != paramType.isFloatingPoint()) {
-            ics.primaryKind = ConversionKind::FloatIntConversion;
-        } else {
-            ics.primaryKind = ConversionKind::IntegralConversion;
+        // [ISO/IEC 14882:2024 §7.3.7] Integral promotions.
+        if ((argPlain.base == BaseTypeKind::Bool || argPlain.base == BaseTypeKind::Int8 || argPlain.base == BaseTypeKind::UInt8
+                || argPlain.base == BaseTypeKind::Int16 || argPlain.base == BaseTypeKind::UInt16
+                || argPlain.base == BaseTypeKind::Char8 || argPlain.base == BaseTypeKind::Char16)
+            && paramPlain.base == BaseTypeKind::Int32) {
+            ics.rank = ConversionRank::Promotion;
+            ics.primaryKind = ConversionKind::IntegralPromotion;
+            if (paramType.isReference) {
+                ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                ics.addsConst = paramType.isPointeeConst;
+            }
+            return ics;
         }
-        return ics;
+
+        // [ISO/IEC 14882:2024 §7.3.8] Floating-point promotion.
+        if (argPlain.base == BaseTypeKind::Float32 && paramPlain.base == BaseTypeKind::Float64) {
+            ics.rank = ConversionRank::Promotion;
+            ics.primaryKind = ConversionKind::FloatingPromotion;
+            if (paramType.isReference) {
+                ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                ics.addsConst = paramType.isPointeeConst;
+            }
+            return ics;
+        }
+
+        // [ISO/IEC 14882:2024 §7.3.9–§7.3.15] Standard arithmetic and boolean conversions.
+        if (argPlain.isArithmetic() && paramPlain.isArithmetic()) {
+            ics.rank = ConversionRank::StandardConversion;
+            if (paramPlain.base == BaseTypeKind::Bool) {
+                ics.primaryKind = ConversionKind::BooleanConversion;
+            } else if (argPlain.isFloatingPoint() && paramPlain.isFloatingPoint()) {
+                ics.primaryKind = ConversionKind::FloatingConversion;
+            } else if (argPlain.isFloatingPoint() != paramPlain.isFloatingPoint()) {
+                ics.primaryKind = ConversionKind::FloatIntConversion;
+            } else {
+                ics.primaryKind = ConversionKind::IntegralConversion;
+            }
+            if (paramType.isReference) {
+                ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                ics.addsConst = paramType.isPointeeConst;
+            }
+            return ics;
+        }
     }
 
     if (!allowUserDefined) {
@@ -696,10 +822,14 @@ try_udc:
                 ics.secondKind = bestInner.primaryKind;
                 ics.userConvDecl = bestCtor;
                 ics.isUserConvCtor = true;
+                if (paramType.isReference) {
+                    ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                    ics.addsConst = paramType.isPointeeConst;
+                }
                 return ics;
             }
         }
-        // Probe templated converting constructors (e.g. Span<T>(T (&arr)[N])).
+        // Probe templated converting constructors (e.g. Span<T>(T (&arr)[N]), unique_ptr<B>(unique_ptr<D>&&)).
         if (argExpr != nullptr) {
             const size_t savedDiags = diagnostics_.snapshot();
             std::string tmplKey = ctorKey;
@@ -715,6 +845,10 @@ try_udc:
                 ics.secondKind = ConversionKind::Identity;
                 ics.userConvDecl = tmplDecls[0];
                 ics.isUserConvCtor = true;
+                if (paramType.isReference) {
+                    ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                    ics.addsConst = paramType.isPointeeConst;
+                }
                 return ics;
             }
         }
@@ -1041,12 +1175,28 @@ bool Sema::applyDefaultArgsAndConversions(CallExpr* call, const OverloadCandidat
             targetT.isRvalueRef = false;
             targetT.isConst = false;
             targetT.isPointeeConst = false;
+            if (const auto sit = structs_.find(targetT.structName);
+                sit != structs_.end() && sit->second != nullptr && sit->second->isAbstract) {
+                // [ISO/IEC 14882:2024 §11.7.4] Reject materializing an abstract class via converting constructor.
+                diagnostics_.emitError(DiagnosticId::AbstractClassInstantiation, call->args[i]->location, targetT.structName);
+                return false;
+            }
 
             auto ctorCall = std::make_unique<CallExpr>();
             ctorCall->location = call->args[i]->location;
             ctorCall->callee = targetT.structName;
-            ctorCall->args.push_back(call->args[i]);
-            for (size_t k = 1; k < ics.userConvDecl->params.size(); ++k) {
+            size_t filledArgs = 1u;
+            if (auto* ilArg = dynamic_cast<InitListExpr*>(call->args[i]);
+                ilArg != nullptr && ilArg->typeName.empty() && ics.secondKind != ConversionKind::InitializerList) {
+                // [ISO/IEC 14882:2024 §12.2.4.1.5] Unpack braced-init-list elements into multi-argument converting constructor.
+                for (Expr* el : ilArg->elements) {
+                    ctorCall->args.push_back(el);
+                }
+                filledArgs = ilArg->elements.size();
+            } else {
+                ctorCall->args.push_back(call->args[i]);
+            }
+            for (size_t k = filledArgs; k < ics.userConvDecl->params.size(); ++k) {
                 Expr* defCopy = cloneDefaultArgExpr(ics.userConvDecl->params[k].defaultValue);
                 const auto savedDefNs = activeNamespaces_;
                 if (!ics.userConvDecl->scopeNamespaces.empty()) {
@@ -1143,45 +1293,65 @@ int Sema::resolveBinaryComparison(BinaryExpr* binary)
         const Expr* effLExpr = isReversed ? binary->rhs : binary->lhs;
         const Expr* effRExpr = isReversed ? binary->lhs : binary->rhs;
 
-        // 1. Member operator candidates on effective LHS struct.
+        // 1. Member operator candidates on effective LHS struct and its base classes.
         if (effL.base == BaseTypeKind::Struct && !effL.isPointer()) {
-            const std::string memKey = effL.structName + "::" + opName;
-            const auto ovIt = overloads_.find(memKey);
-            if (ovIt != overloads_.end()) {
-                for (const FunctionSignature& sig : ovIt->second) {
-                    if (sig.decl == nullptr || sig.paramTypes.size() != 1) {
-                        continue;
+            std::queue<std::string> classQueue;
+            std::unordered_set<std::string> visitedClasses;
+            classQueue.push(effL.structName);
+            visitedClasses.insert(effL.structName);
+            while (!classQueue.empty()) {
+                const std::string curStruct = classQueue.front();
+                classQueue.pop();
+                const std::string memKey = curStruct + "::" + opName;
+                const auto ovIt = overloads_.find(memKey);
+                if (ovIt != overloads_.end()) {
+                    for (const FunctionSignature& sig : ovIt->second) {
+                        if (sig.decl == nullptr || sig.paramTypes.size() != 1) {
+                            continue;
+                        }
+                        OverloadCandidate c;
+                        c.decl = sig.decl;
+                        c.isMemberMethod = sig.isMemberMethod;
+                        c.isConstMethod = sig.isConstMethod;
+                        c.isTemplateInstantiation = sig.decl->isTemplateInstantiation;
+                        c.isRewritten = isRewritten;
+                        c.isReversed = isReversed;
+                        c.synthesizedCompareOp = synthOp;
+                        c.resolvedKey = memKey;
+                        const bool recConst = effL.isConst || effL.isPointeeConst;
+                        if (c.isMemberMethod && recConst && !c.isConstMethod) {
+                            c.viable = false;
+                        }
+                        // [ISO/IEC 14882:2024 §12.2.2.3 / §12.2.4] Include implicit object parameter ICS in original (lhs, rhs) order.
+                        Type selfParam;
+                        selfParam.base = BaseTypeKind::Struct;
+                        selfParam.structName = curStruct;
+                        selfParam.isReference = true;
+                        selfParam.isConst = c.isConstMethod;
+                        selfParam.isPointeeConst = c.isConstMethod;
+                        const ImplicitConversionSequence selfIcs = buildICS(effLExpr, effL, selfParam, true, false, c.isTemplateInstantiation);
+                        const ImplicitConversionSequence rhsIcs = buildICS(effRExpr, effR, sig.paramTypes[0], true, false, c.isTemplateInstantiation);
+                        if (isReversed) {
+                            c.icsList.push_back(rhsIcs);
+                            c.icsList.push_back(selfIcs);
+                        } else {
+                            c.icsList.push_back(selfIcs);
+                            c.icsList.push_back(rhsIcs);
+                        }
+                        candidates.push_back(std::move(c));
                     }
-                    OverloadCandidate c;
-                    c.decl = sig.decl;
-                    c.isMemberMethod = sig.isMemberMethod;
-                    c.isConstMethod = sig.isConstMethod;
-                    c.isTemplateInstantiation = sig.decl->isTemplateInstantiation;
-                    c.isRewritten = isRewritten;
-                    c.isReversed = isReversed;
-                    c.synthesizedCompareOp = synthOp;
-                    c.resolvedKey = memKey;
-                    const bool recConst = effL.isConst || effL.isPointeeConst;
-                    if (c.isMemberMethod && recConst && !c.isConstMethod) {
-                        c.viable = false;
+                }
+                const auto sit = structs_.find(curStruct);
+                if (sit != structs_.end() && sit->second != nullptr) {
+                    const StructDecl* sd = sit->second;
+                    if (!sd->baseStructName.empty() && visitedClasses.insert(sd->baseStructName).second) {
+                        classQueue.push(sd->baseStructName);
                     }
-                    // [ISO/IEC 14882:2024 §12.2.2.3 / §12.2.4] Include implicit object parameter ICS in original (lhs, rhs) order.
-                    Type selfParam;
-                    selfParam.base = BaseTypeKind::Struct;
-                    selfParam.structName = effL.structName;
-                    selfParam.isReference = true;
-                    selfParam.isConst = c.isConstMethod;
-                    selfParam.isPointeeConst = c.isConstMethod;
-                    const ImplicitConversionSequence selfIcs = buildICS(effLExpr, effL, selfParam, true, false, c.isTemplateInstantiation);
-                    const ImplicitConversionSequence rhsIcs = buildICS(effRExpr, effR, sig.paramTypes[0], true, false, c.isTemplateInstantiation);
-                    if (isReversed) {
-                        c.icsList.push_back(rhsIcs);
-                        c.icsList.push_back(selfIcs);
-                    } else {
-                        c.icsList.push_back(selfIcs);
-                        c.icsList.push_back(rhsIcs);
+                    for (const BaseClassSpec& bs : sd->bases) {
+                        if (!bs.baseName.empty() && visitedClasses.insert(bs.baseName).second) {
+                            classQueue.push(bs.baseName);
+                        }
                     }
-                    candidates.push_back(std::move(c));
                 }
             }
         }
@@ -1459,8 +1629,43 @@ int Sema::resolveBinaryComparison(BinaryExpr* binary)
     }
 
     auto isOperatorBase = [](const std::string& full, const std::string_view op) -> bool {
-        const size_t sep = full.rfind("::");
-        const std::string_view leaf = (sep == std::string::npos) ? std::string_view(full) : std::string_view(full).substr(sep + 2);
+        int angleDepth = 0;
+        size_t lastTopSep = std::string::npos;
+        for (size_t i = 0; i + 1 < full.size(); ++i) {
+            if (angleDepth == 0 && full[i] == ':' && full[i + 1] == ':') {
+                lastTopSep = i;
+                ++i;
+                continue;
+            }
+            if (full[i] == '<') {
+                if (angleDepth == 0) {
+                    const size_t start = (lastTopSep == std::string::npos) ? 0u : (lastTopSep + 2u);
+                    const std::string_view tail = std::string_view(full).substr(start);
+                    if (tail.starts_with("operator")) {
+                        const std::string_view rest = tail.substr(8u);
+                        size_t opLen = 8u;
+                        if (rest.starts_with("<=>") || rest.starts_with("<<=") || rest.starts_with(">>=")) {
+                            opLen = 11u;
+                        } else if (rest.starts_with("<<") || rest.starts_with(">>") || rest.starts_with("<=")
+                            || rest.starts_with(">=") || rest.starts_with("==") || rest.starts_with("!=")) {
+                            opLen = 10u;
+                        } else if (rest.starts_with("<") || rest.starts_with(">")) {
+                            opLen = 9u;
+                        }
+                        if (opLen > 8u && i >= start + 8u && i < start + opLen) {
+                            i = start + opLen - 1u;
+                            continue;
+                        }
+                    }
+                }
+                ++angleDepth;
+            } else if (full[i] == '>' && angleDepth > 0) {
+                --angleDepth;
+            }
+        }
+        const std::string_view leaf = (lastTopSep == std::string::npos)
+            ? std::string_view(full)
+            : std::string_view(full).substr(lastTopSep + 2u);
         return leaf == op || (leaf.size() > op.size() && leaf.starts_with(op) && leaf[op.size()] == '<');
     };
     binary->resolvedDecl = winner->decl;
@@ -1472,6 +1677,31 @@ int Sema::resolveBinaryComparison(BinaryExpr* binary)
     binary->synthesizedRelDecl = nullptr;
 
     if (binary->usesSynthesizedCompare && winner->decl != nullptr) {
+        if (winner->decl->returnRichType.base == BaseTypeKind::Auto
+            && winner->decl->body != nullptr && !winner->decl->isAnalyzed) {
+            // [ISO/IEC 14882:2024 §9.2.9.6] Deduce auto return type on lazy operator<=> without clobbering caller scopes.
+            const auto savedScopes = scopes_;
+            const auto savedBlockUsings = blockUsings_;
+            const auto savedLocalConsts = localConstValues_;
+            const auto savedActiveNs = activeNamespaces_;
+            const auto savedActiveStruct = activeStruct_;
+            const auto savedActiveFn = activeFunction_;
+            FunctionDecl* savedActiveFnDecl = activeFuncDecl_;
+            Type* savedDedRet = activeDeducedReturn_;
+            const int savedLoop = loopDepth_;
+            const int savedSwitch = switchDepth_;
+            analyzeFunction(winner->decl);
+            scopes_ = savedScopes;
+            blockUsings_ = savedBlockUsings;
+            localConstValues_ = savedLocalConsts;
+            activeNamespaces_ = savedActiveNs;
+            activeStruct_ = savedActiveStruct;
+            activeFunction_ = savedActiveFn;
+            activeFuncDecl_ = savedActiveFnDecl;
+            activeDeducedReturn_ = savedDedRet;
+            loopDepth_ = savedLoop;
+            switchDepth_ = savedSwitch;
+        }
         const Type& ordRet = winner->decl->returnRichType;
         if (ordRet.base == BaseTypeKind::Struct && !ordRet.isPointer()) {
             const std::string relOpName = cmpOpName(binary->synthesizedCompareOp);
@@ -1596,14 +1826,16 @@ bool Sema::synthesizeDefaultedComparison(FunctionDecl* fn, const std::string& ow
         return false;
     }
     const StructDecl* sd = sit->second;
-    const std::string& rhsName = fn->params[0].name;
+    const bool isBinaryFriend = fn->isFriend && fn->params.size() >= 2;
+    const std::string& lhsName = isBinaryFriend ? fn->params[0].name : fn->params[0].name;
+    const std::string& rhsName = isBinaryFriend ? fn->params[1].name : fn->params[0].name;
 
     auto makeFieldAccess = [&](bool onRhs, const std::string& fname, const Type& ftype) -> Expr* {
         auto* baseExpr = [&]() -> Expr* {
-            if (onRhs) {
+            if (onRhs || isBinaryFriend) {
                 auto ref = std::make_unique<DeclRefExpr>();
                 ref->location = fn->location;
-                ref->name = rhsName;
+                ref->name = onRhs ? rhsName : lhsName;
                 Expr* raw = ref.get();
                 tu_->synthesizedNodes.push_back(std::move(ref));
                 return raw;
@@ -1618,7 +1850,7 @@ bool Sema::synthesizeDefaultedComparison(FunctionDecl* fn, const std::string& ow
         mem->location = fn->location;
         mem->base = baseExpr;
         mem->memberName = fname;
-        mem->isArrow = !onRhs;
+        mem->isArrow = !(onRhs || isBinaryFriend);
         mem->richType = ftype;
         mem->inferredType = ftype.toTypeKind();
         mem->isLValue = true;
@@ -1775,7 +2007,7 @@ const Sema::FunctionSignature* Sema::resolveOverload(
         c.resolvedKey = key;
         const size_t checkArgs = std::min(argTypes.size(), totalParams);
         for (size_t i = 0; i < checkArgs; ++i) {
-            c.icsList.push_back(mutableThis->buildICS(nullptr, argTypes[i], sig.paramTypes[i + offset], false, false, c.isTemplateInstantiation));
+            c.icsList.push_back(mutableThis->buildICS(nullptr, argTypes[i], sig.paramTypes[i + offset], true, false, c.isTemplateInstantiation));
         }
         if (isVariadic && argTypes.size() > totalParams) {
             for (size_t i = totalParams; i < argTypes.size(); ++i) {

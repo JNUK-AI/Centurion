@@ -18,14 +18,86 @@ namespace std {
 
 template <typename Key, typename Hash = hash<Key>, typename KeyEqual = equal_to<Key>, typename Allocator = allocator<Key>>
 class unordered_set {
+    static_assert(is_same_v<Key, typename Allocator::value_type>, "std::unordered_set allocator value_type mismatch");
+    static_assert(is_copy_constructible_v<Hash>, "std::unordered_set Hash must be copy constructible");
+    static_assert(is_copy_constructible_v<KeyEqual>, "std::unordered_set KeyEqual must be copy constructible");
     struct __empty { };
-    unordered_map<Key, __empty, Hash, KeyEqual> __map {};
+    unordered_map<Key, __empty, Hash, KeyEqual> __map { };
 
 public:
     using key_type = Key;
     using value_type = Key;
     using size_type = size_t;
-    using iterator = typename unordered_map<Key, __empty, Hash, KeyEqual>::iterator;
+    /// Iterator yielding immutable keys.
+    class iterator {
+        using map_iter = typename unordered_map<Key, __empty, Hash, KeyEqual>::iterator;
+        map_iter __it { };
+
+    public:
+        /** @brief Default-construct an empty iterator. */
+        iterator() = default;
+        /** @brief Wrap an underlying unordered_map iterator. @param it Map iterator. */
+        explicit iterator(map_iter it)
+            : __it(it)
+        {
+        }
+        /** @brief Dereference to immutable key. @return Key reference. */
+        const Key& operator*() const { return (*__it).first; }
+        /** @brief Member access to immutable key. @return Key pointer. */
+        const Key* operator->() const { return &((*__it).first); }
+        /** @brief Pre-increment iterator. @return Updated iterator. */
+        iterator& operator++()
+        {
+            ++__it;
+            return *this;
+        }
+        /** @brief Post-increment iterator. @return Prior iterator. */
+        iterator operator++(int)
+        {
+            iterator tmp = *this;
+            ++__it;
+            return tmp;
+        }
+        /** @brief Compare equal. @param o Other iterator. @return True if same slot. */
+        bool operator==(const iterator& o) const { return __it == o.__it; }
+        /** @brief Compare not equal. @param o Other iterator. @return True if different slot. */
+        bool operator!=(const iterator& o) const { return __it != o.__it; }
+    };
+    /// Const iterator yielding immutable keys.
+    class const_iterator {
+        using map_iter = typename unordered_map<Key, __empty, Hash, KeyEqual>::const_iterator;
+        map_iter __it { };
+
+    public:
+        /** @brief Default-construct an empty const_iterator. */
+        const_iterator() = default;
+        /** @brief Wrap an underlying unordered_map const_iterator. @param it Map const_iterator. */
+        explicit const_iterator(map_iter it)
+            : __it(it)
+        {
+        }
+        /** @brief Dereference to immutable key. @return Key reference. */
+        const Key& operator*() const { return (*__it).first; }
+        /** @brief Member access to immutable key. @return Key pointer. */
+        const Key* operator->() const { return &((*__it).first); }
+        /** @brief Pre-increment iterator. @return Updated iterator. */
+        const_iterator& operator++()
+        {
+            ++__it;
+            return *this;
+        }
+        /** @brief Post-increment iterator. @return Prior iterator. */
+        const_iterator operator++(int)
+        {
+            const_iterator tmp = *this;
+            ++__it;
+            return tmp;
+        }
+        /** @brief Compare equal. @param o Other iterator. @return True if same slot. */
+        bool operator==(const const_iterator& o) const { return __it == o.__it; }
+        /** @brief Compare not equal. @param o Other iterator. @return True if different slot. */
+        bool operator!=(const const_iterator& o) const { return __it != o.__it; }
+    };
     using hasher = Hash;
     using key_equal = KeyEqual;
     using allocator_type = Allocator;
@@ -37,13 +109,26 @@ public:
             insert(v);
         }
     }
+    /**
+     * @brief Construct an unordered_set from iterator range [first, last).
+     * @tparam InIt Input iterator type.
+     * @param first Range start iterator.
+     * @param last Range end iterator.
+     */
+    template <typename InIt>
+    unordered_set(InIt first, InIt last)
+    {
+        for (; first != last; ++first) {
+            insert(*first);
+        }
+    }
     template <typename R>
     unordered_set(from_range_t, R&& rg)
     {
         insert_range(static_cast<R&&>(rg));
     }
 
-    bool empty() const noexcept { return __map.empty(); }
+    [[nodiscard]] bool empty() const noexcept { return __map.empty(); }
     size_type size() const noexcept { return __map.size(); }
     size_type bucket_count() const noexcept { return __map.bucket_count(); }
     float load_factor() const noexcept { return __map.load_factor(); }
@@ -52,8 +137,16 @@ public:
     void clear() noexcept { __map.clear(); }
     void swap(unordered_set& other) noexcept { __map.swap(other.__map); }
 
-    pair<iterator, bool> insert(const Key& k) { return __map.emplace(k, __empty {}); }
-    pair<iterator, bool> insert(Key&& k) { return __map.emplace(static_cast<Key&&>(k), __empty {}); }
+    pair<iterator, bool> insert(const Key& k)
+    {
+        auto r = __map.emplace(k, __empty { });
+        return { iterator(r.first), r.second };
+    }
+    pair<iterator, bool> insert(Key&& k)
+    {
+        auto r = __map.emplace(static_cast<Key&&>(k), __empty { });
+        return { iterator(r.first), r.second };
+    }
     template <typename R>
     void insert_range(R&& rg)
     {
@@ -64,18 +157,30 @@ public:
     size_type erase(const Key& k) { return __map.erase(k); }
     bool contains(const Key& k) const { return __map.contains(k); }
     size_type count(const Key& k) const { return __map.count(k); }
+    /** @brief Return iterator to first element. @return Begin iterator. */
+    iterator begin() noexcept { return iterator(__map.begin()); }
+    /** @brief Return const_iterator to first element. @return Begin const_iterator. */
+    const_iterator begin() const noexcept { return const_iterator(__map.begin()); }
+    /** @brief Return const_iterator to first element. @return Begin const_iterator. */
+    const_iterator cbegin() const noexcept { return const_iterator(__map.begin()); }
+    /** @brief Return past-the-end iterator. @return End iterator. */
+    iterator end() noexcept { return iterator(__map.end()); }
+    /** @brief Return past-the-end const_iterator. @return End const_iterator. */
+    const_iterator end() const noexcept { return const_iterator(__map.end()); }
+    /** @brief Return past-the-end const_iterator. @return End const_iterator. */
+    const_iterator cend() const noexcept { return const_iterator(__map.end()); }
 };
 
 template <typename Key, typename Hash = hash<Key>, typename KeyEqual = equal_to<Key>>
 class unordered_multiset {
-    unordered_multimap<Key, char, Hash, KeyEqual> __map {};
+    unordered_multimap<Key, char, Hash, KeyEqual> __map { };
 
 public:
     using key_type = Key;
     using value_type = Key;
     using size_type = size_t;
 
-    bool empty() const noexcept { return __map.empty(); }
+    [[nodiscard]] bool empty() const noexcept { return __map.empty(); }
     size_type size() const noexcept { return __map.size(); }
     void clear() noexcept { __map.clear(); }
     void insert(const Key& k) { __map.insert({ k, 0 }); }

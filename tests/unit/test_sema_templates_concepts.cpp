@@ -1060,5 +1060,291 @@ int main() {
         COMPILER_EXPECT_EQ(runElf(depRes.elfBytes, "dep_ops_and_ordering"), 15);
     }
 
+    // Group 14A: Compiler magic type-trait intrinsics, __has_builtin, and core builtins.
+    {
+        const std::string traitsSrc = R"(
+#include <source_location>
+struct Base {
+    int x;
+};
+struct DerivedAgg : Base {
+    int y;
+};
+struct NonAgg {
+    NonAgg() noexcept {}
+    NonAgg(int v) noexcept : x(v) {}
+    int x;
+};
+struct ThrowDtor {
+    ~ThrowDtor() noexcept(false) {}
+};
+struct DelAssign {
+    DelAssign& operator=(const DelAssign&) = delete;
+};
+
+#if !__has_builtin(__is_same) || !__has_builtin(__is_convertible) || !__has_builtin(__is_constructible) || !__has_builtin(__is_assignable) || !__has_builtin(__is_destructible) || !__has_builtin(__builtin_launder) || !__has_builtin(__builtin_constant_p) || !__has_builtin(__builtin_assume) || !__has_builtin(__builtin_source_location)
+#error missing builtin
+#endif
+
+static_assert(__is_same(int, int));
+static_assert(!__is_same(int, const int));
+static_assert(!__is_same(int, long));
+
+static_assert(__is_aggregate(DerivedAgg));
+static_assert(!__is_aggregate(NonAgg));
+
+static_assert(__is_convertible(int, double));
+static_assert(__is_convertible(DerivedAgg*, Base*));
+static_assert(!__is_convertible(Base*, DerivedAgg*));
+static_assert(__is_convertible(void, void));
+static_assert(!__is_convertible(void, int));
+static_assert(__is_nothrow_convertible(int, double));
+
+static_assert(__is_constructible(NonAgg));
+static_assert(__is_constructible(NonAgg, int));
+static_assert(__is_nothrow_constructible(NonAgg, int));
+static_assert(!__is_constructible(void));
+
+static_assert(__is_assignable(int&, int));
+static_assert(!__is_assignable(const int&, int));
+static_assert(!__is_assignable(int, int));
+static_assert(__is_nothrow_assignable(int&, double));
+static_assert(!__is_assignable(DelAssign&, const DelAssign&));
+
+static_assert(__is_destructible(int));
+static_assert(__is_destructible(DerivedAgg));
+static_assert(!__is_destructible(void));
+static_assert(__is_nothrow_destructible(int));
+static_assert(!__is_nothrow_destructible(ThrowDtor));
+
+static_assert(__reference_binds_to_temporary(const double&, int));
+static_assert(!__reference_binds_to_temporary(const int&, int));
+
+constexpr int testBuiltins(int x) {
+    int v = 42;
+    int* p = __builtin_launder(&v);
+    __builtin_assume(x >= 0);
+    const int c = __builtin_constant_p(1 + 2);
+    const void* loc = __builtin_source_location();
+    return *p + c + (loc == nullptr ? 0 : 1);
+}
+
+static_assert(testBuiltins(5) == 43);
+
+int main() {
+    return testBuiltins(1);
+}
+)";
+        const auto trRes = compileHosted(traitsSrc);
+        COMPILER_EXPECT_TRUE(trRes.success);
+        COMPILER_EXPECT_EQ(runElf(trRes.elfBytes, "p14a_traits_builtins"), 43);
+    }
+
+    // Group 14B: Wave 14B self-host conformance regressions.
+    {
+        auto compileObj = [](const std::string& src) {
+            compiler::CompileOptions opts;
+            opts.mode = compiler::TargetMode::HostedUserspace;
+            opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+            opts.targetTriple = "x86_64-unknown-linux-gnu";
+            opts.optLevel = compiler::OptLevel::O1;
+            opts.includeDirs.push_back(std::filesystem::path(COMPILER_TEST_STDLIB_DIR).string());
+            return compiler::CompilerDriver::compileSource(src, opts);
+        };
+
+        // 1. Void return of void expression, enum ADL operators, unscoped enum type,
+        //    most-vexing-parse disambiguation, switch on reference, and implicit copy cast.
+        const std::string core14bSrc = R"(
+namespace flags_ns {
+enum class Perm : unsigned {
+    none = 0u,
+    read = 1u,
+    write = 2u
+};
+constexpr Perm operator|(Perm a, Perm b) noexcept
+{
+    return static_cast<Perm>(static_cast<unsigned>(a) | static_cast<unsigned>(b));
+}
+constexpr Perm operator~(Perm a) noexcept
+{
+    return static_cast<Perm>(~static_cast<unsigned>(a));
+}
+constexpr Perm& operator|=(Perm& a, Perm b) noexcept
+{
+    a = a | b;
+    return a;
+}
+}
+
+enum UnscopedFmt { fmt_a = 1, fmt_b = 2 };
+constexpr int takeFmt(UnscopedFmt f) { return static_cast<int>(f); }
+
+struct PathLike {
+    int code;
+    constexpr PathLike(int c, UnscopedFmt f = fmt_a) : code(c + static_cast<int>(f)) {}
+};
+
+struct Agg {
+    int x;
+    int y;
+};
+
+struct ios_tag {
+    static constexpr int bin = 7;
+};
+
+struct Reader {
+    int v;
+    Reader(const PathLike& p, int mode) : v(p.code + mode) {}
+};
+
+void sinkVoid(int& out, int v) { out = v; }
+void forwardVoid(int& out, int v) { return sinkVoid(out, v); }
+
+const char& refChar(const char* s) { return s[0]; }
+int switchOnRef(const char* s) {
+    switch (refChar(s)) {
+    case 'n':
+        return 10;
+    default:
+        return 20;
+    }
+}
+
+namespace adl_rng {
+struct Range { int n; };
+struct Iter {
+    int cur;
+    int operator*() const { return cur; }
+    Iter& operator++() { ++cur; return *this; }
+    bool operator!=(const Iter& other) const { return cur != other.cur; }
+};
+inline Iter begin(Range r) { (void)r; return Iter { 1 }; }
+inline Iter end(Range r) { return Iter { r.n + 1 }; }
+}
+
+template <typename T>
+struct AliasBox {
+    int val;
+};
+template <typename T>
+using IntBoxAlias = AliasBox<T>;
+template <typename T>
+int unwrapAlias(const IntBoxAlias<T>& b) { return b.val; }
+
+namespace rel_outer {
+namespace inner {
+template <typename A, typename B>
+struct PairWrap {};
+}
+template <typename T, typename U>
+struct MatchTrait { static constexpr int value = 0; };
+template <typename A, typename B, typename C, typename D>
+struct MatchTrait<inner::PairWrap<A, B>, inner::PairWrap<C, D>> { static constexpr int value = 42; };
+}
+static_assert(rel_outer::MatchTrait<rel_outer::inner::PairWrap<int, char>, rel_outer::inner::PairWrap<long, bool>>::value == 42);
+
+struct S {};
+template <typename T>
+int constRefPtr(const T& x) { return x == nullptr ? 0 : 1; }
+
+struct MultiArg {
+    int sum;
+    MultiArg(int a, int b) : sum(a + b) {}
+};
+int acceptMulti(const MultiArg& m) { return m.sum; }
+
+int main() {
+    int out = 0;
+    forwardVoid(out, 5);
+
+    flags_ns::Perm p = flags_ns::Perm::read | flags_ns::Perm::write;
+    p |= flags_ns::Perm::none;
+    const flags_ns::Perm inv = ~p;
+    (void)inv;
+
+    auto pl = PathLike(10);
+    const int fmtVal = takeFmt(fmt_b);
+
+    const PathLike path(3);
+    Reader r(path, ios_tag::bin);
+
+    int rngSum = 0;
+    adl_rng::Range rg { 4 };
+    for (int x : rg) {
+        rngSum += x;
+    }
+
+    const int sw = switchOnRef("n");
+    const S* sp = nullptr;
+    const int cp = constRefPtr(sp);
+    const int al = unwrapAlias(AliasBox<int> { 7 });
+    const int ma = acceptMulti({ 8, 9 });
+    const Agg a1 { 2, 3 };
+    const Agg a2 = Agg(a1);
+
+    return out + static_cast<int>(p) + pl.code + fmtVal + r.v + rngSum + sw + cp + al + ma + a2.x + a2.y;
+}
+)";
+        const auto core14bRes = compileHosted(core14bSrc);
+        COMPILER_EXPECT_TRUE(core14bRes.success);
+        COMPILER_EXPECT_EQ(runElf(core14bRes.elfBytes, "p14b_core"), 5 + 3 + 11 + 2 + 11 + 10 + 10 + 0 + 7 + 17 + 2 + 3);
+
+        // 2. Stdlib integration: <chrono>, <functional>, <queue>, <vector>, <algorithm>, <sstream>, <charconv>, <type_traits>.
+        const std::string stdlib14bSrc = R"(
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <functional>
+#include <queue>
+#include <sstream>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+
+static_assert(std::ratio<1, 1>::num == 1);
+static_assert(std::is_same_v<std::common_type_t<int, double>, double>);
+
+template <typename F>
+int takeVec(const std::vector<int>& v, F&& fn) { return fn(static_cast<int>(v.size())); }
+
+int checkStdlib() {
+    auto d = std::chrono::seconds(1) + std::chrono::nanoseconds(2);
+    auto tp = std::chrono::system_clock::now();
+    (void)d;
+    (void)tp;
+
+    int captured = 0;
+    std::function<void(int)> fv = [&](int x) -> int {
+        captured = x;
+        return x;
+    };
+    fv(7);
+
+    std::queue<std::pair<std::string, int>> q;
+    q.push({ std::string("k"), 1 });
+
+    struct Item { int id; };
+    std::vector<Item*> ptrs;
+    const Item* target = nullptr;
+    ptrs.erase(std::remove(ptrs.begin(), ptrs.end(), target), ptrs.end());
+
+    std::vector<int> nums;
+    const int vs = takeVec(nums, [](int n) { return n; });
+
+    char buf[32] {};
+    auto tc = std::to_chars(buf, buf + 32, 42);
+    (void)tc;
+
+    std::ostringstream oss;
+    oss << captured;
+    return vs + static_cast<int>(oss.str().size());
+}
+)";
+        const auto stdlib14bRes = compileObj(stdlib14bSrc);
+        COMPILER_EXPECT_TRUE(stdlib14bRes.success);
+    }
+
     return 0;
 }

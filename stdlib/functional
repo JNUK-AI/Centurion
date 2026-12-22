@@ -515,6 +515,9 @@ public:
     template <typename... Args>
     constexpr decltype(auto) operator()(Args&&... args) const
     {
+        if constexpr (!is_function_v<T>) {
+            static_assert(sizeof(T) > 0, "std::reference_wrapper requires a complete type");
+        }
         // [gap G5-024] Centurion: inline the deref; sibling get() call avoided.
         // decltype(auto) keeps the call expression out of the declaration so
         // non-callable T does not break class instantiation.
@@ -1326,7 +1329,11 @@ namespace __detail {
     template <typename T, typename R, typename... Args>
     R __func_invoke(void* p, Args... args)
     {
-        return std::invoke(*static_cast<T*>(p), static_cast<Args>(args)...);
+        if constexpr (is_void_v<R>) {
+            std::invoke(*static_cast<T*>(p), static_cast<Args>(args)...);
+        } else {
+            return std::invoke(*static_cast<T*>(p), static_cast<Args>(args)...);
+        }
     }
 
     /**
@@ -1453,7 +1460,7 @@ public:
     template <typename F>
     function(F&& f)
     {
-        __detail::__func_assign(this->ptr_, this->invoker_, this->copier_, this->deleter_, static_cast<F&&>(f));
+        __detail::__func_assign<F, R, Args...>(this->ptr_, this->invoker_, this->copier_, this->deleter_, static_cast<F&&>(f));
     }
 
     /**
@@ -1581,7 +1588,7 @@ public:
         this->invoker_ = nullptr;
         this->copier_ = nullptr;
         this->deleter_ = nullptr;
-        __detail::__func_assign(this->ptr_, this->invoker_, this->copier_, this->deleter_, static_cast<F&&>(f));
+        __detail::__func_assign<F, R, Args...>(this->ptr_, this->invoker_, this->copier_, this->deleter_, static_cast<F&&>(f));
         return *this;
     }
 
@@ -1664,7 +1671,7 @@ public:
     template <typename F>
     move_only_function(F&& f)
     {
-        __detail::__func_assign_mo(this->ptr_, this->invoker_, this->deleter_, static_cast<F&&>(f));
+        __detail::__func_assign_mo<F, R, Args...>(this->ptr_, this->invoker_, this->deleter_, static_cast<F&&>(f));
     }
 
     move_only_function(const move_only_function&) = delete;

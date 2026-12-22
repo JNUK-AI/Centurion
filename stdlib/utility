@@ -87,6 +87,9 @@ constexpr __detail::__forward_like_t<T, U> forward_like(U&& val) noexcept
     return static_cast<__detail::__forward_like_t<T, U>>(val);
 }
 
+#if !defined(__CENTURION__)
+#if !defined(__CENTURION__)
+#if !defined(__CENTURION__)
 /**
  * @brief Obtain a pseudo-value of type T in unevaluated contexts.
  * @tparam T Target type.
@@ -94,6 +97,9 @@ constexpr __detail::__forward_like_t<T, U> forward_like(U&& val) noexcept
  */
 template <typename T>
 constexpr add_rvalue_reference_t<T> declval() noexcept;
+#endif
+#endif
+#endif
 
 /**
  * @brief Cast a value to rvalue when its move constructor is noexcept, else copy.

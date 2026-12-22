@@ -449,6 +449,7 @@ any make_any(Args&&... args)
 template <typename T>
 T any_cast(const any& operand)
 {
+    static_assert(!is_void_v<remove_cv_t<T>>, "any_cast target type cannot be void");
     if (operand.type() != typeid(T)) {
         throw bad_any_cast();
     }
@@ -465,6 +466,7 @@ T any_cast(const any& operand)
 template <typename T>
 T any_cast(any&& operand)
 {
+    static_assert(!is_void_v<remove_cv_t<T>>, "any_cast target type cannot be void");
     if (operand.type() != typeid(T)) {
         throw bad_any_cast();
     }
@@ -481,6 +483,7 @@ T any_cast(any&& operand)
 template <typename T>
 T& any_cast(any& operand)
 {
+    static_assert(!is_void_v<remove_cv_t<T>>, "any_cast target type cannot be void");
     if (operand.type() != typeid(T)) {
         throw bad_any_cast();
     }
@@ -497,6 +500,7 @@ T& any_cast(any& operand)
 template <typename T>
 const T& any_cast(const any& operand) noexcept(false)
 {
+    static_assert(!is_void_v<remove_cv_t<T>>, "any_cast target type cannot be void");
     if (operand.type() != typeid(T)) {
         throw bad_any_cast();
     }

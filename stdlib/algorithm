@@ -398,6 +398,34 @@ constexpr It lower_bound(It first, It last, const T& value)
 }
 
 /**
+ * @brief Find first iterator in sorted range [first, last) not less than value using comp.
+ * @tparam It Random-access iterator type.
+ * @tparam T Search key type.
+ * @tparam Comp Strict weak ordering comparator type.
+ * @param first Sorted range start.
+ * @param last Sorted range end.
+ * @param value Search value.
+ * @param comp Comparison predicate.
+ * @return Lower-bound iterator.
+ */
+template <typename It, typename T, typename Comp>
+constexpr It lower_bound(It first, It last, const T& value, Comp comp)
+{
+    ptrdiff_t len = last - first;
+    while (len > 0L) {
+        ptrdiff_t half = len / 2L;
+        It mid = first + half;
+        if (comp(*mid, value)) {
+            first = mid + 1L;
+            len = len - half - 1L;
+        } else {
+            len = half;
+        }
+    }
+    return first;
+}
+
+/**
  * @brief Find first iterator in sorted range [first, last) strictly greater than value.
  * @tparam It Random-access iterator type.
  * @tparam T Search key type.
@@ -414,6 +442,34 @@ constexpr It upper_bound(It first, It last, const T& value)
         ptrdiff_t half = len / 2L;
         It mid = first + half;
         if (value < *mid) {
+            len = half;
+        } else {
+            first = mid + 1L;
+            len = len - half - 1L;
+        }
+    }
+    return first;
+}
+
+/**
+ * @brief Find first iterator in sorted range [first, last) strictly greater than value using comp.
+ * @tparam It Random-access iterator type.
+ * @tparam T Search key type.
+ * @tparam Comp Strict weak ordering comparator type.
+ * @param first Sorted range start.
+ * @param last Sorted range end.
+ * @param value Search value.
+ * @param comp Comparison predicate.
+ * @return Upper-bound iterator.
+ */
+template <typename It, typename T, typename Comp>
+constexpr It upper_bound(It first, It last, const T& value, Comp comp)
+{
+    ptrdiff_t len = last - first;
+    while (len > 0L) {
+        ptrdiff_t half = len / 2L;
+        It mid = first + half;
+        if (comp(value, *mid)) {
             len = half;
         } else {
             first = mid + 1L;
@@ -1963,6 +2019,50 @@ constexpr void stable_sort(It first, It last)
     while (a != mid && b != last) {
         if (*b < *a) {
             // rotate [a, b] right by one to bring *b before a
+            std::iter_value_t<It> tmp = std::move(*b);
+            It dst = b;
+            while (dst != a) {
+                --dst;
+                *(dst + 1) = std::move(*dst);
+            }
+            *a = std::move(tmp);
+            ++a;
+            ++mid;
+            ++b;
+        } else {
+            ++a;
+        }
+    }
+}
+
+/**
+ * @brief Stable merge sort preserving relative order of equivalent elements using comp.
+ * @tparam It Random-access iterator type.
+ * @tparam Comp Strict weak ordering comparator type.
+ * @param first Range start.
+ * @param last Range end.
+ * @param comp Comparison predicate.
+ */
+template <typename It, typename Comp>
+constexpr void stable_sort(It first, It last, Comp comp)
+{
+    ptrdiff_t n = last - first;
+    if (n <= 1L) {
+        return;
+    }
+    if (n == 2L) {
+        if (comp(*(first + 1L), *first)) {
+            std::swap(*first, *(first + 1L));
+        }
+        return;
+    }
+    It mid = first + n / 2L;
+    std::stable_sort(first, mid, comp);
+    std::stable_sort(mid, last, comp);
+    It a = first;
+    It b = mid;
+    while (a != mid && b != last) {
+        if (comp(*b, *a)) {
             std::iter_value_t<It> tmp = std::move(*b);
             It dst = b;
             while (dst != a) {

@@ -62,6 +62,7 @@ struct ImplicitConversionSequence {
     bool addsVolatile { false }; ///< True when binding or pointer conversion adds volatile.
     bool bindsLvalueToLvalueRef { false }; ///< True when binding an lvalue to T&.
     bool bindsRvalueToRvalueRef { false }; ///< True when binding an rvalue to T&&.
+    bool isReferenceBinding { false }; ///< True when parameter type is a reference.
     bool isDerivedToBase { false }; ///< True when converting Derived to Base.
     int inheritanceDepth { 0 }; ///< Inheritance hop distance for derived-to-base tie breaking.
     bool isListInit { false }; ///< True when argument is an InitListExpr.
