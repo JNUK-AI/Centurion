@@ -17,7 +17,7 @@
 #define __EXC_NORETURN [[noreturn]]
 #endif
 
-#if !defined(__clang__) && !defined(__GNUC__)
+#if defined(__CENTURION__) || (!defined(__clang__) && !defined(__GNUC__))
 extern "C" {
 void __cxa_increment_exception_refcount(void* thrownObj);
 void __cxa_decrement_exception_refcount(void* thrownObj);
@@ -108,7 +108,7 @@ using terminate_handler = void*;
  */
 inline terminate_handler set_terminate(terminate_handler f) noexcept
 {
-#if !defined(__clang__) && !defined(__GNUC__)
+#if defined(__CENTURION__) || (!defined(__clang__) && !defined(__GNUC__))
     terminate_handler prev = __centurion_get_terminate();
     __centurion_set_terminate(f);
     return prev;
@@ -124,7 +124,7 @@ inline terminate_handler set_terminate(terminate_handler f) noexcept
  */
 inline terminate_handler get_terminate() noexcept
 {
-#if !defined(__clang__) && !defined(__GNUC__)
+#if defined(__CENTURION__) || (!defined(__clang__) && !defined(__GNUC__))
     return __centurion_get_terminate();
 #else
     return nullptr;
@@ -136,7 +136,7 @@ inline terminate_handler get_terminate() noexcept
  */
 inline void terminate() noexcept
 {
-#if !defined(__clang__) && !defined(__GNUC__)
+#if defined(__CENTURION__) || (!defined(__clang__) && !defined(__GNUC__))
     __centurion_terminate();
 #endif
     std::abort();
@@ -148,7 +148,7 @@ inline void terminate() noexcept
  */
 inline int uncaught_exceptions() noexcept
 {
-#if !defined(__clang__) && !defined(__GNUC__)
+#if defined(__CENTURION__) || (!defined(__clang__) && !defined(__GNUC__))
     return __cxa_uncaught_exceptions();
 #else
     return 0;
@@ -183,7 +183,7 @@ public:
     exception_ptr(const exception_ptr& other) noexcept
         : m_ptr(other.m_ptr)
     {
-#if !defined(__clang__) && !defined(__GNUC__)
+#if defined(__CENTURION__) || (!defined(__clang__) && !defined(__GNUC__))
         if (m_ptr != nullptr) {
             __cxa_increment_exception_refcount(m_ptr);
         }
@@ -205,7 +205,7 @@ public:
      */
     ~exception_ptr() noexcept
     {
-#if !defined(__clang__) && !defined(__GNUC__)
+#if defined(__CENTURION__) || (!defined(__clang__) && !defined(__GNUC__))
         if (m_ptr != nullptr) {
             __cxa_decrement_exception_refcount(m_ptr);
             m_ptr = nullptr;
@@ -223,7 +223,7 @@ public:
     exception_ptr& operator=(const exception_ptr& other) noexcept
     {
         if (this != &other) {
-#if !defined(__clang__) && !defined(__GNUC__)
+#if defined(__CENTURION__) || (!defined(__clang__) && !defined(__GNUC__))
             if (other.m_ptr != nullptr) {
                 __cxa_increment_exception_refcount(other.m_ptr);
             }
@@ -244,7 +244,7 @@ public:
     exception_ptr& operator=(exception_ptr&& other) noexcept
     {
         if (this != &other) {
-#if !defined(__clang__) && !defined(__GNUC__)
+#if defined(__CENTURION__) || (!defined(__clang__) && !defined(__GNUC__))
             if (m_ptr != nullptr) {
                 __cxa_decrement_exception_refcount(m_ptr);
             }
@@ -331,7 +331,7 @@ inline bool operator!=(const exception_ptr& lhs, const exception_ptr& rhs) noexc
  */
 inline exception_ptr current_exception() noexcept
 {
-#if !defined(__clang__) && !defined(__GNUC__)
+#if defined(__CENTURION__) || (!defined(__clang__) && !defined(__GNUC__))
     void* obj = __centurion_current_exception_object();
     if (obj != nullptr) {
         __cxa_increment_exception_refcount(obj);
@@ -350,7 +350,7 @@ inline exception_ptr current_exception() noexcept
  */
 inline void rethrow_exception(exception_ptr p)
 {
-#if !defined(__clang__) && !defined(__GNUC__)
+#if defined(__CENTURION__) || (!defined(__clang__) && !defined(__GNUC__))
     __centurion_rethrow_exception(p.__raw());
     std::abort();
 #else

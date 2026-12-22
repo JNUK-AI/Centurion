@@ -130,10 +130,10 @@ class bad_expected_access : public bad_expected_access<void> {
 public:
     /**
      * @brief Construct a bad_expected_access carrying err.
-     * @param err Error payload.
+     * @param err Error payload moved into storage.
      */
-    constexpr explicit bad_expected_access(const E& err)
-        : error_(err)
+    constexpr explicit bad_expected_access(E err)
+        : error_(std::move(err))
     {
     }
 
@@ -153,6 +153,24 @@ public:
     constexpr E& error() & noexcept
     {
         return this->error_;
+    }
+
+    /**
+     * @brief Access rvalue reference to the stored error.
+     * @return Rvalue reference to error_.
+     */
+    constexpr E&& error() && noexcept
+    {
+        return std::move(this->error_);
+    }
+
+    /**
+     * @brief Access const rvalue reference to the stored error.
+     * @return Const rvalue reference to error_.
+     */
+    constexpr const E&& error() const&& noexcept
+    {
+        return std::move(this->error_);
     }
 
     /**

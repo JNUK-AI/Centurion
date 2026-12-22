@@ -15,6 +15,7 @@
 #include <numeric>
 #include <random>
 #include <ranges>
+#include <string>
 #include <valarray>
 #include <vector>
 #include <version>
@@ -93,9 +94,50 @@ int main()
     if (vc.sum() != 110 || vc.min() != 11 || vc.max() != 44) {
         return 9;
     }
-    auto sl = vc[std::slice(1, 2, 2)];
+    std::valarray<int> sl = vc[std::slice(1, 2, 2)];
     if (sl.size() != 2 || sl[0] != 22 || sl[1] != 44) {
         return 10;
+    }
+
+    // Wave 17B: <random>, <valarray>, <ranges>, <algorithm>, <iterator>, <string>.
+    std::seed_seq sq { 1u, 2u, 3u };
+    if (sq.size() != 3) {
+        return 11;
+    }
+    std::ranlux24 rl24(7u);
+    if (rl24() > std::ranlux24::max()) {
+        return 12;
+    }
+    std::mt19937_64 rng64(99u);
+    std::lognormal_distribution<double> lnd(0.0, 1.0);
+    (void)lnd(rng64);
+
+    std::valarray<size_t> gl = { 2, 2 };
+    std::valarray<size_t> gs = { 2, 1 };
+    std::gslice gsl(0, gl, gs);
+    std::valarray<int> gv = vc[gsl];
+    if (gv.size() != 4 || gv[0] != 11 || gv[3] != 44) {
+        return 13;
+    }
+    std::slice_array<int> sa = vc[std::slice(0, 2, 1)];
+    sa = 5;
+    if (vc[0] != 5 || vc[1] != 5) {
+        return 14;
+    }
+
+    static_assert(std::ranges::enable_borrowed_range<std::ranges::empty_view<int>>);
+    std::ranges::in_fun_result<int*, int> ifr { nullptr, 42 };
+    if (ifr.fun != 42) {
+        return 15;
+    }
+    std::vector<int> iv = { 1, 2, 3 };
+    if (*std::cbegin(iv) != 1 || *std::rbegin(iv) != 3) {
+        return 16;
+    }
+    std::string s1 = "abcdef";
+    std::string s2 = "xxcdyy";
+    if (s1.compare(2, 2, s2, 2, 2) != 0) {
+        return 17;
     }
 
     return 0;

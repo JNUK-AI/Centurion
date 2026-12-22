@@ -35,6 +35,45 @@ namespace compiler {
 namespace {
 
     /**
+     * @brief Define target-specific predefined macros on a preprocessor instance.
+     * @param pp Preprocessor receiving target macro definitions.
+     * @param triple Target triple string selecting hosted Linux or VictoriOS macros.
+     */
+    void defineTargetPredefinedMacros(Preprocessor& pp, const std::string& triple)
+    {
+        pp.defineMacro("__CENTURION__", "1");
+        if (triple.find("linux") != std::string::npos) {
+            // [ISO/IEC 14882:2024 §15.11] Hosted Linux targets do not expose __victorios__.
+            pp.undefineMacro("__victorios__");
+            pp.defineMacro("__CENTURION_LINUX_HOST__", "1");
+            pp.defineMacro("__linux__", "1");
+            pp.defineMacro("__unix__", "1");
+            pp.defineMacro("__ELF__", "1");
+            pp.defineMacro("__SIZEOF_SHORT__", "2");
+            pp.defineMacro("__SIZEOF_INT__", "4");
+            pp.defineMacro("__SIZEOF_LONG__", "8");
+            pp.defineMacro("__SIZEOF_LONG_LONG__", "8");
+            pp.defineMacro("__SIZEOF_POINTER__", "8");
+            pp.defineMacro("__SIZEOF_FLOAT__", "4");
+            pp.defineMacro("__SIZEOF_DOUBLE__", "8");
+            pp.defineMacro("__SIZEOF_LONG_DOUBLE__", "16");
+            pp.defineMacro("__BYTE_ORDER__", "1234");
+            pp.defineMacro("__ORDER_LITTLE_ENDIAN__", "1234");
+            pp.defineMacro("__ORDER_BIG_ENDIAN__", "4321");
+            // [ISO/IEC 14882:2024 §15.11] glibc <features.h> and libc++ test macros require GNU version markers.
+            pp.defineMacro("__GNUC__", "4");
+            pp.defineMacro("__GNUC_MINOR__", "2");
+            pp.defineMacro("__GNUC_PATCHLEVEL__", "1");
+        }
+        pp.defineMacro("__ATOMIC_RELAXED", "0");
+        pp.defineMacro("__ATOMIC_CONSUME", "1");
+        pp.defineMacro("__ATOMIC_ACQUIRE", "2");
+        pp.defineMacro("__ATOMIC_RELEASE", "3");
+        pp.defineMacro("__ATOMIC_ACQ_REL", "4");
+        pp.defineMacro("__ATOMIC_SEQ_CST", "5");
+    }
+
+    /**
      * @brief Strip C++20/23 module/export/import syntax and extract imported module/header names.
      * @param source Preprocessed module or consumer source text.
      * @param outImportedModules Output list of imported module or header unit names.
@@ -353,16 +392,7 @@ namespace {
             } else {
                 pp.defineMacro("__cpp_rtti", "199711L");
             }
-            pp.defineMacro("__CENTURION__", "1");
-            if (options.targetTriple.find("linux") != std::string::npos) {
-                pp.defineMacro("__CENTURION_LINUX_HOST__", "1");
-            }
-            pp.defineMacro("__ATOMIC_RELAXED", "0");
-            pp.defineMacro("__ATOMIC_CONSUME", "1");
-            pp.defineMacro("__ATOMIC_ACQUIRE", "2");
-            pp.defineMacro("__ATOMIC_RELEASE", "3");
-            pp.defineMacro("__ATOMIC_ACQ_REL", "4");
-            pp.defineMacro("__ATOMIC_SEQ_CST", "5");
+            defineTargetPredefinedMacros(pp, options.targetTriple);
             for (const std::string& inc : options.includeDirs) {
                 pp.addIncludeDir(inc);
             }
@@ -837,16 +867,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
     } else {
         preprocessor.defineMacro("__cpp_rtti", "199711L");
     }
-    preprocessor.defineMacro("__CENTURION__", "1");
-    if (target.triple.find("linux") != std::string::npos) {
-        preprocessor.defineMacro("__CENTURION_LINUX_HOST__", "1");
-    }
-    preprocessor.defineMacro("__ATOMIC_RELAXED", "0");
-    preprocessor.defineMacro("__ATOMIC_CONSUME", "1");
-    preprocessor.defineMacro("__ATOMIC_ACQUIRE", "2");
-    preprocessor.defineMacro("__ATOMIC_RELEASE", "3");
-    preprocessor.defineMacro("__ATOMIC_ACQ_REL", "4");
-    preprocessor.defineMacro("__ATOMIC_SEQ_CST", "5");
+    defineTargetPredefinedMacros(preprocessor, target.triple);
     for (const std::string& dir : options.includeDirs) {
         preprocessor.addIncludeDir(dir);
     }

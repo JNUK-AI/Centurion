@@ -6,8 +6,8 @@
 
 #include <chrono>
 #include <compare>
-#include <cstdio>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <dirent.h>
@@ -15,6 +15,9 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <memory>
+#if !defined(__CENTURION__)
+#include <ranges>
+#endif
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
@@ -141,7 +144,9 @@ namespace filesystem {
         using string_type = std::string;
         static constexpr value_type preferred_separator = '/';
 
-        enum format { native_format, generic_format, auto_format };
+        enum format { native_format,
+            generic_format,
+            auto_format };
 
         path() noexcept = default;
         path(const path&) = default;
@@ -224,6 +229,105 @@ namespace filesystem {
         operator string_type() const { return __p; }
         std::string string() const { return __p; }
         std::string generic_string() const { return __p; }
+
+        /**
+         * @brief Return generic-format path string with custom character/traits/allocator types.
+         * @tparam CharT Target character type.
+         * @tparam Traits Character traits type.
+         * @tparam Alloc Allocator type.
+         * @param a Allocator instance.
+         * @return Converted string copy.
+         */
+        template <typename CharT, typename Traits = char_traits<CharT>, typename Alloc = allocator<CharT>>
+        basic_string<CharT, Traits, Alloc> generic_string(const Alloc& a = Alloc()) const
+        {
+            basic_string<CharT, Traits, Alloc> out(a);
+            out.reserve(__p.size());
+            for (char c : __p) {
+                out.push_back(static_cast<CharT>(c));
+            }
+            return out;
+        }
+
+        /**
+         * @brief Iterator over path lexical components [ISO/IEC 14882:2024 §31.12.6.5].
+         */
+        class iterator {
+            const string_type* __src = nullptr; ///< Source path string.
+            size_t __pos = 0; ///< Offset of current component.
+            size_t __len = 0; ///< Length of current component.
+
+            void __load()
+            {
+                if (__src == nullptr || __pos >= __src->size()) {
+                    __pos = __src ? __src->size() : 0;
+                    __len = 0;
+                    return;
+                }
+                if (__pos == 0 && (*__src)[0] == '/') {
+                    __len = 1;
+                    return;
+                }
+                while (__pos < __src->size() && (*__src)[__pos] == '/') {
+                    ++__pos;
+                }
+                if (__pos >= __src->size()) {
+                    __len = 0;
+                    return;
+                }
+                size_t end = __src->find('/', __pos);
+                __len = (end == string_type::npos) ? (__src->size() - __pos) : (end - __pos);
+            }
+
+        public:
+            using value_type = path; ///< Component value type.
+            using difference_type = ptrdiff_t; ///< Difference type.
+            using pointer = const path*; ///< Pointer type.
+            using reference = path; ///< Returned path component value.
+            using iterator_category = input_iterator_tag; ///< Iterator category.
+
+            iterator() = default;
+            iterator(const string_type* s, size_t p)
+                : __src(s)
+                , __pos(p)
+            {
+                __load();
+            }
+
+            path operator*() const { return path(__src->substr(__pos, __len)); }
+            iterator& operator++()
+            {
+                __pos += __len;
+                if (__pos < __src->size()) {
+                    while (__pos < __src->size() && (*__src)[__pos] == '/') {
+                        ++__pos;
+                    }
+                    __load();
+                } else {
+                    __len = 0;
+                }
+                return *this;
+            }
+            iterator operator++(int)
+            {
+                iterator tmp = *this;
+                ++*this;
+                return tmp;
+            }
+            friend bool operator==(const iterator& a, const iterator& b) noexcept
+            {
+                return a.__src == b.__src && a.__pos == b.__pos;
+            }
+            friend bool operator!=(const iterator& a, const iterator& b) noexcept
+            {
+                return !(a == b);
+            }
+        };
+
+        using const_iterator = iterator;
+
+        iterator begin() const noexcept { return iterator(&__p, 0); }
+        iterator end() const noexcept { return iterator(&__p, __p.size()); }
 
         bool is_absolute() const noexcept { return !__p.empty() && __p[0] == '/'; }
         bool is_relative() const noexcept { return !is_absolute(); }
@@ -458,7 +562,7 @@ namespace filesystem {
 
     inline file_status status(const path& p, error_code& ec) noexcept
     {
-        struct stat st {};
+        struct stat st { };
         if (::stat(p.c_str(), &st) != 0) {
             if (errno == ENOENT || errno == ENOTDIR) {
                 ec.clear();
@@ -483,7 +587,7 @@ namespace filesystem {
 
     inline file_status symlink_status(const path& p, error_code& ec) noexcept
     {
-        struct stat st {};
+        struct stat st { };
         if (::lstat(p.c_str(), &st) != 0) {
             if (errno == ENOENT || errno == ENOTDIR) {
                 ec.clear();
@@ -524,7 +628,7 @@ namespace filesystem {
 
     inline path current_path(error_code& ec)
     {
-        char buf[PATH_MAX] {};
+        char buf[PATH_MAX] { };
         if (!::getcwd(buf, sizeof(buf))) {
             ec = __detail::last_errno();
             return path();
@@ -590,7 +694,7 @@ namespace filesystem {
 
     inline path canonical(const path& p, error_code& ec)
     {
-        char buf[PATH_MAX] {};
+        char buf[PATH_MAX] { };
         if (!::realpath(p.c_str(), buf)) {
             ec = __detail::last_errno();
             return path();
@@ -735,7 +839,7 @@ namespace filesystem {
 
     inline uintmax_t file_size(const path& p, error_code& ec) noexcept
     {
-        struct stat st {};
+        struct stat st { };
         if (::stat(p.c_str(), &st) != 0) {
             ec = __detail::last_errno();
             return static_cast<uintmax_t>(-1);
@@ -774,7 +878,7 @@ namespace filesystem {
 
     inline path read_symlink(const path& p, error_code& ec)
     {
-        char buf[PATH_MAX] {};
+        char buf[PATH_MAX] { };
         const ssize_t n = ::readlink(p.c_str(), buf, sizeof(buf) - 1);
         if (n < 0) {
             ec = __detail::last_errno();
@@ -903,10 +1007,10 @@ namespace filesystem {
 
     inline space_info space(const path& p, error_code& ec) noexcept
     {
-        struct statvfs sv {};
+        struct statvfs sv { };
         if (::statvfs(p.c_str(), &sv) != 0) {
             ec = __detail::last_errno();
-            return space_info {};
+            return space_info { };
         }
         ec.clear();
         return space_info {
@@ -1153,4 +1257,18 @@ namespace filesystem {
     }
 
 } // namespace filesystem
+
+#if !defined(__CENTURION__)
+namespace ranges {
+    template <>
+    inline constexpr bool enable_borrowed_range<filesystem::directory_iterator> = true;
+    template <>
+    inline constexpr bool enable_view<filesystem::directory_iterator> = true;
+    template <>
+    inline constexpr bool enable_borrowed_range<filesystem::recursive_directory_iterator> = true;
+    template <>
+    inline constexpr bool enable_view<filesystem::recursive_directory_iterator> = true;
+} // namespace ranges
+#endif
+
 } // namespace std

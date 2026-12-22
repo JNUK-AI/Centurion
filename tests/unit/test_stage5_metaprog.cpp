@@ -3,6 +3,8 @@
  * @brief Phase 5.1b compile-time unit tests for <type_traits>, <concepts>, <compare>, <version>, <stdfloat>.
  * @verifies REQ-CPP23-18-01
  * @verifies REQ-CPP23-21-01
+ * @verifies REQ-CPP23-STDLIB-17A
+ * @verifies REQ-CPP23-STDLIB-17B
  *
  * Compiled with -nostdinc++ against the sovereign stdlib only, so all checks
  * are static_asserts and no host header can collide with std:: definitions.
@@ -10,8 +12,14 @@
 
 #include <compare>
 #include <concepts>
+#include <functional>
+#include <initializer_list>
+#include <iterator>
+#include <memory>
+#include <ranges>
 #include <stdfloat>
 #include <type_traits>
+#include <utility>
 #include <version>
 
 namespace {
@@ -199,6 +207,30 @@ static_assert(std::is_destructible_v<PubDerivedAgg>);
 #if __cpp_lib_three_way_comparison != 201907L
 #error __cpp_lib_three_way_comparison wrong value
 #endif
+
+// --- Phase 17A/17B stdlib conformance checks ---
+
+static_assert(std::is_same_v<std::integral_constant<int, 7>::type, std::integral_constant<int, 7>>);
+#if !defined(__VICTORIOS_KERNEL__)
+static_assert(std::integral_constant<int, 7> { }() == 7);
+#endif
+static_assert(std::is_same_v<std::bool_constant<true>, std::true_type>);
+static_assert(std::is_same_v<std::true_type, std::integral_constant<bool, true>>);
+static_assert(std::is_same_v<std::false_type, std::integral_constant<bool, false>>);
+static_assert(sizeof(std::basic_common_reference<int, int, std::type_identity_t, std::type_identity_t>) >= 1);
+#if !defined(__CENTURION__)
+static_assert(std::is_same_v<std::common_reference_t<int*&&, int*&>, int* const&>);
+#endif
+static_assert(std::is_same_v<decltype(std::allocator_arg), const std::allocator_arg_t>);
+constexpr bool testExchangeNoexcept()
+{
+    int x = 0;
+    return noexcept(std::exchange(x, 1));
+}
+static_assert(testExchangeNoexcept());
+static_assert(std::divides<> { }(10, 2) == 5);
+static_assert(std::data(std::initializer_list<int> { 1, 2 }) != nullptr);
+static_assert(std::is_same_v<std::views::all_t<int (&)[3]>, std::ranges::ref_view<int[3]>>);
 
 } // namespace
 

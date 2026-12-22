@@ -726,6 +726,55 @@ struct min_max_result {
     T max; ///< Largest element.
 };
 
+/**
+ * @brief Result of a two-input, one-output algorithm.
+ * @tparam I1 First input iterator type.
+ * @tparam I2 Second input iterator type.
+ * @tparam O Output iterator type.
+ */
+template <typename I1, typename I2, typename O>
+struct in_in_out_result {
+    I1 in1; ///< First input result iterator.
+    I2 in2; ///< Second input result iterator.
+    O out; ///< Output result iterator.
+};
+
+/**
+ * @brief Result of a one-input, two-output algorithm.
+ * @tparam I Input iterator type.
+ * @tparam O1 First output iterator type.
+ * @tparam O2 Second output iterator type.
+ */
+template <typename I, typename O1, typename O2>
+struct in_out_out_result {
+    I in; ///< Input result iterator.
+    O1 out1; ///< First output result iterator.
+    O2 out2; ///< Second output result iterator.
+};
+
+/**
+ * @brief Result of an algorithm returning an iterator and found flag.
+ * @tparam I Input iterator type.
+ */
+template <typename I>
+struct in_found_result {
+    I in; ///< Result iterator.
+    bool found; ///< True when element matched.
+};
+
+// [ISO/IEC 14882:2024 §27.5] Expose algorithm result structs in std::ranges.
+namespace ranges {
+    using std::in_found_result;
+    using std::in_fun_result;
+    using std::in_in_out_result;
+    using std::in_in_result;
+    using std::in_out_fun_result;
+    using std::in_out_out_result;
+    using std::in_out_result;
+    using std::min_max_result;
+    using std::out_fun_result;
+} // namespace ranges
+
 // Forward declarations: heap operations are defined later in this header but
 // referenced by partial_sort / partial_sort_copy.
 template <typename It>

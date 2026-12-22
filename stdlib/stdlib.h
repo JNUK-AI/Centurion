@@ -66,6 +66,7 @@ void qsort(void* base, size_t nmemb, size_t size, __centurion_cmp_fn cmp);
 int rand();
 void* realloc(void* ptr, size_t size);
 void srand(unsigned int seed);
+int system(const char* command);
 double strtod(const char* s, char** endptr);
 float strtof(const char* s, char** endptr);
 long strtol(const char* s, char** endptr, int base);

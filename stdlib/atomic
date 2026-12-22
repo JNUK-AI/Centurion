@@ -65,12 +65,27 @@ public:
         return __atomic_load_n(&__val, static_cast<int>(order)) != 0;
     }
 
+    bool test(memory_order order = memory_order::seq_cst) const volatile noexcept
+    {
+        return __atomic_load_n(&__val, static_cast<int>(order)) != 0;
+    }
+
     bool test_and_set(memory_order order = memory_order::seq_cst) noexcept
     {
         return __atomic_exchange_n(&__val, static_cast<unsigned char>(1), static_cast<int>(order)) != 0;
     }
 
+    bool test_and_set(memory_order order = memory_order::seq_cst) volatile noexcept
+    {
+        return __atomic_exchange_n(&__val, static_cast<unsigned char>(1), static_cast<int>(order)) != 0;
+    }
+
     void clear(memory_order order = memory_order::seq_cst) noexcept
+    {
+        __atomic_store_n(&__val, static_cast<unsigned char>(0), static_cast<int>(order));
+    }
+
+    void clear(memory_order order = memory_order::seq_cst) volatile noexcept
     {
         __atomic_store_n(&__val, static_cast<unsigned char>(0), static_cast<int>(order));
     }
@@ -126,7 +141,7 @@ struct atomic {
 
     T load(memory_order order = memory_order::seq_cst) const noexcept
     {
-        T res {};
+        T res { };
         __atomic_load(&__val, &res, static_cast<int>(order));
         return res;
     }
@@ -141,7 +156,7 @@ struct atomic {
 
     T exchange(T desired, memory_order order = memory_order::seq_cst) noexcept
     {
-        T res {};
+        T res { };
         __atomic_exchange(&__val, &desired, &res, static_cast<int>(order));
         return res;
     }
@@ -259,12 +274,13 @@ struct atomic {
     void notify_all() noexcept { }
 
 private:
-    alignas(sizeof(T) <= 16 ? (sizeof(T) == 0 ? 1 : sizeof(T)) : alignof(T)) T __val {};
+    alignas(sizeof(T) <= 16 ? (sizeof(T) == 0 ? 1 : sizeof(T)) : alignof(T)) T __val { };
 };
 
 template <typename T>
 class atomic_ref {
     static_assert(is_trivially_copyable_v<T>, "std::atomic_ref requires trivially copyable T");
+
 public:
     using value_type = T;
     static constexpr size_t required_alignment = alignof(T);
@@ -288,7 +304,7 @@ public:
 
     T load(memory_order order = memory_order::seq_cst) const noexcept
     {
-        T res {};
+        T res { };
         __atomic_load(__ptr, &res, static_cast<int>(order));
         return res;
     }
@@ -297,7 +313,7 @@ public:
 
     T exchange(T desired, memory_order order = memory_order::seq_cst) const noexcept
     {
-        T res {};
+        T res { };
         __atomic_exchange(__ptr, &desired, &res, static_cast<int>(order));
         return res;
     }
@@ -362,5 +378,75 @@ using atomic_int32_t = atomic<int32_t>;
 using atomic_uint32_t = atomic<uint32_t>;
 using atomic_int64_t = atomic<int64_t>;
 using atomic_uint64_t = atomic<uint64_t>;
+
+// [ISO/IEC 14882:2024 §33.5.10] C-compatible atomic free functions.
+
+inline bool atomic_flag_test(const atomic_flag* obj) noexcept { return obj->test(); }
+inline bool atomic_flag_test(const volatile atomic_flag* obj) noexcept { return obj->test(); }
+inline bool atomic_flag_test_explicit(const atomic_flag* obj, memory_order order) noexcept { return obj->test(order); }
+inline bool atomic_flag_test_explicit(const volatile atomic_flag* obj, memory_order order) noexcept { return obj->test(order); }
+inline bool atomic_flag_test_and_set(atomic_flag* obj) noexcept { return obj->test_and_set(); }
+inline bool atomic_flag_test_and_set(volatile atomic_flag* obj) noexcept { return obj->test_and_set(); }
+inline bool atomic_flag_test_and_set_explicit(atomic_flag* obj, memory_order order) noexcept { return obj->test_and_set(order); }
+inline bool atomic_flag_test_and_set_explicit(volatile atomic_flag* obj, memory_order order) noexcept { return obj->test_and_set(order); }
+inline void atomic_flag_clear(atomic_flag* obj) noexcept { obj->clear(); }
+inline void atomic_flag_clear(volatile atomic_flag* obj) noexcept { obj->clear(); }
+inline void atomic_flag_clear_explicit(atomic_flag* obj, memory_order order) noexcept { obj->clear(order); }
+inline void atomic_flag_clear_explicit(volatile atomic_flag* obj, memory_order order) noexcept { obj->clear(order); }
+
+template <typename T>
+inline bool atomic_is_lock_free(const atomic<T>* obj) noexcept { return obj->is_lock_free(); }
+template <typename T>
+inline void atomic_store(atomic<T>* obj, type_identity_t<T> desired) noexcept { obj->store(desired); }
+template <typename T>
+inline void atomic_store_explicit(atomic<T>* obj, type_identity_t<T> desired, memory_order order) noexcept { obj->store(desired, order); }
+template <typename T>
+inline T atomic_load(const atomic<T>* obj) noexcept { return obj->load(); }
+template <typename T>
+inline T atomic_load_explicit(const atomic<T>* obj, memory_order order) noexcept { return obj->load(order); }
+template <typename T>
+inline T atomic_exchange(atomic<T>* obj, type_identity_t<T> desired) noexcept { return obj->exchange(desired); }
+template <typename T>
+inline T atomic_exchange_explicit(atomic<T>* obj, type_identity_t<T> desired, memory_order order) noexcept { return obj->exchange(desired, order); }
+template <typename T>
+inline bool atomic_compare_exchange_weak(atomic<T>* obj, type_identity_t<T>* expected, type_identity_t<T> desired) noexcept
+{
+    return obj->compare_exchange_weak(*expected, desired);
+}
+template <typename T>
+inline bool atomic_compare_exchange_weak_explicit(atomic<T>* obj, type_identity_t<T>* expected, type_identity_t<T> desired, memory_order success, memory_order failure) noexcept
+{
+    return obj->compare_exchange_weak(*expected, desired, success, failure);
+}
+template <typename T>
+inline bool atomic_compare_exchange_strong(atomic<T>* obj, type_identity_t<T>* expected, type_identity_t<T> desired) noexcept
+{
+    return obj->compare_exchange_strong(*expected, desired);
+}
+template <typename T>
+inline bool atomic_compare_exchange_strong_explicit(atomic<T>* obj, type_identity_t<T>* expected, type_identity_t<T> desired, memory_order success, memory_order failure) noexcept
+{
+    return obj->compare_exchange_strong(*expected, desired, success, failure);
+}
+template <typename T>
+inline T atomic_fetch_add(atomic<T>* obj, type_identity_t<T> arg) noexcept { return obj->fetch_add(arg); }
+template <typename T>
+inline T atomic_fetch_add_explicit(atomic<T>* obj, type_identity_t<T> arg, memory_order order) noexcept { return obj->fetch_add(arg, order); }
+template <typename T>
+inline T atomic_fetch_sub(atomic<T>* obj, type_identity_t<T> arg) noexcept { return obj->fetch_sub(arg); }
+template <typename T>
+inline T atomic_fetch_sub_explicit(atomic<T>* obj, type_identity_t<T> arg, memory_order order) noexcept { return obj->fetch_sub(arg, order); }
+template <typename T>
+inline T atomic_fetch_and(atomic<T>* obj, type_identity_t<T> arg) noexcept { return obj->fetch_and(arg); }
+template <typename T>
+inline T atomic_fetch_and_explicit(atomic<T>* obj, type_identity_t<T> arg, memory_order order) noexcept { return obj->fetch_and(arg, order); }
+template <typename T>
+inline T atomic_fetch_or(atomic<T>* obj, type_identity_t<T> arg) noexcept { return obj->fetch_or(arg); }
+template <typename T>
+inline T atomic_fetch_or_explicit(atomic<T>* obj, type_identity_t<T> arg, memory_order order) noexcept { return obj->fetch_or(arg, order); }
+template <typename T>
+inline T atomic_fetch_xor(atomic<T>* obj, type_identity_t<T> arg) noexcept { return obj->fetch_xor(arg); }
+template <typename T>
+inline T atomic_fetch_xor_explicit(atomic<T>* obj, type_identity_t<T> arg, memory_order order) noexcept { return obj->fetch_xor(arg, order); }
 
 } // namespace std

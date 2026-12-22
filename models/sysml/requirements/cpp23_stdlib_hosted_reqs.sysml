@@ -95,4 +95,19 @@ package CenturionCpp23StdlibHostedRequirements {
          */
         subject stdlib : StdlibModule;
     }
+
+    requirement def <'REQ-CPP23-STDLIB-17C'> StdlibNumericsTimeLocaleIoFsRegexConcurrencyConformance {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "27-33";
+            normType = "shall";
+        }
+        doc /*
+         * Sovereign stdlib shall satisfy Clauses 27-33 and Annex D conformance for
+         * <cmath>, <random>, <valarray>, <chrono>, <locale>, <iomanip>, <sstream>,
+         * <filesystem>, <regex>, <atomic>, concurrency primitives, and C headers.
+         */
+        subject stdlib : StdlibModule;
+    }
 }

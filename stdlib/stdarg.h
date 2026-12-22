@@ -6,7 +6,7 @@
 
 // [ISO/IEC 14882:2024 §17.13] Variable argument list compiler builtins.
 
-#if defined(__clang__) || defined(__GNUC__)
+#if (defined(__clang__) || defined(__GNUC__)) && !defined(__CENTURION__)
 
 typedef __builtin_va_list va_list;
 #define va_start(ap, param) __builtin_va_start(ap, param)

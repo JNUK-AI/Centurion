@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <ctime>
 #include <ios>
 #include <istream>
 #include <ostream>
@@ -148,6 +149,79 @@ basic_ostream<CharT, Traits>& operator<<(basic_ostream<CharT, Traits>& os, __det
         os.put(c);
     }
     os.put(q.delim);
+    return os;
+}
+
+namespace __detail {
+    template <typename MoneyT>
+    struct __get_money_t {
+        MoneyT& mon;
+        bool intl;
+    };
+    template <typename MoneyT>
+    struct __put_money_t {
+        const MoneyT& mon;
+        bool intl;
+    };
+    template <typename CharT>
+    struct __get_time_t {
+        tm* tmb;
+        const CharT* fmt;
+    };
+    template <typename CharT>
+    struct __put_time_t {
+        const tm* tmb;
+        const CharT* fmt;
+    };
+} // namespace __detail
+
+// [ISO/IEC 14882:2024 §31.7.6] Money and time stream manipulators.
+
+template <typename MoneyT>
+__detail::__get_money_t<MoneyT> get_money(MoneyT& mon, bool intl = false)
+{
+    return { mon, intl };
+}
+
+template <typename MoneyT>
+__detail::__put_money_t<MoneyT> put_money(const MoneyT& mon, bool intl = false)
+{
+    return { mon, intl };
+}
+
+template <typename CharT>
+__detail::__get_time_t<CharT> get_time(tm* tmb, const CharT* fmt)
+{
+    return { tmb, fmt };
+}
+
+template <typename CharT>
+__detail::__put_time_t<CharT> put_time(const tm* tmb, const CharT* fmt)
+{
+    return { tmb, fmt };
+}
+
+template <typename CharT, typename Traits, typename MoneyT>
+basic_istream<CharT, Traits>& operator>>(basic_istream<CharT, Traits>& is, __detail::__get_money_t<MoneyT>)
+{
+    return is;
+}
+
+template <typename CharT, typename Traits, typename MoneyT>
+basic_ostream<CharT, Traits>& operator<<(basic_ostream<CharT, Traits>& os, __detail::__put_money_t<MoneyT>)
+{
+    return os;
+}
+
+template <typename CharT, typename Traits>
+basic_istream<CharT, Traits>& operator>>(basic_istream<CharT, Traits>& is, __detail::__get_time_t<CharT>)
+{
+    return is;
+}
+
+template <typename CharT, typename Traits>
+basic_ostream<CharT, Traits>& operator<<(basic_ostream<CharT, Traits>& os, __detail::__put_time_t<CharT>)
+{
     return os;
 }
 

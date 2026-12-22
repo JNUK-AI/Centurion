@@ -3,6 +3,7 @@
  * @brief Phase 9 tests for Clause 31 (<iosfwd>, <ios>, <streambuf>, <istream>, <ostream>, <iostream>, <iomanip>, <sstream>, <fstream>, <spanstream>, <syncstream>, <print>, <cstdio>, <cinttypes>) and Annex D C headers.
  * @verifies REQ-CPP23-31-01
  * @verifies REQ-CPP23-D-02
+ * @verifies REQ-CPP23-STDLIB-17C
  */
 
 #include <assert.h>
@@ -147,6 +148,13 @@ int main()
     const std::imaxdiv_t d = std::imaxdiv(17, 5);
     if (d.quot != 3 || d.rem != 2) {
         return 13;
+    }
+
+    // 8. Wave 17B <iomanip> quoted manipulator.
+    std::ostringstream qss;
+    qss << std::quoted("a\"b");
+    if (qss.str() != "\"a\\\"b\"") {
+        return 14;
     }
     return 0;
 }

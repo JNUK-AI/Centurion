@@ -1187,7 +1187,7 @@ Expr* Parser::parsePostfix()
             mem->base = expr;
             mem->isArrow = (opTok.kind == TokenKind::Arrow);
 
-            match(TokenKind::KwTemplate);
+            const bool sawDotTemplate = match(TokenKind::KwTemplate);
             if (match(TokenKind::Tilde)) {
                 if (!check(TokenKind::Identifier)) {
                     reportError(DiagnosticId::ExpectedToken, current().location, "destructor identifier");
@@ -1197,6 +1197,58 @@ Expr* Parser::parsePostfix()
             } else if (check(TokenKind::Identifier) && current().lexeme == "operator") {
                 if (!parseOperatorName(mem->memberName)) {
                     return nullptr;
+                }
+                // [ISO/IEC 14882:2024 §13.3] Parse explicit template arguments on member operator calls.
+                if (check(TokenKind::Less)) {
+                    const size_t saved = cursor_;
+                    const bool savedPendingGreater = pendingRightAngle_;
+                    const bool oldProbe = silentProbe_;
+                    if (!sawDotTemplate) {
+                        silentProbe_ = true;
+                    }
+                    std::vector<Type> opArgs;
+                    bool ok = true;
+                    advance(); // '<'
+                    if (!matchTemplateGreater()) {
+                        while (ok) {
+                            Type arg;
+                            if (check(TokenKind::KwTrue) || check(TokenKind::KwFalse) || check(TokenKind::IntLiteral)) {
+                                const Token tok = advance();
+                                arg.base = BaseTypeKind::TemplateParam;
+                                arg.structName = (tok.kind == TokenKind::KwTrue)
+                                    ? "true"
+                                    : (tok.kind == TokenKind::KwFalse ? "false" : std::to_string(tok.intValue));
+                            } else if (!parseTypeId(arg)) {
+                                ok = false;
+                                break;
+                            }
+                            if (match(TokenKind::Ellipsis)) {
+                                arg.isPackExpansion = true;
+                            }
+                            opArgs.push_back(std::move(arg));
+                            if (!match(TokenKind::Comma)) {
+                                break;
+                            }
+                        }
+                        if (ok && !matchTemplateGreater()) {
+                            ok = false;
+                        }
+                    }
+                    if (!sawDotTemplate) {
+                        silentProbe_ = oldProbe;
+                        if (!ok || !check(TokenKind::LParen)) {
+                            cursor_ = saved;
+                            pendingRightAngle_ = savedPendingGreater;
+                            ok = false;
+                        }
+                    } else if (!ok) {
+                        reportError(DiagnosticId::ExpectedToken, current().location, ">");
+                        return nullptr;
+                    }
+                    if (ok) {
+                        mem->templateArgs = std::move(opArgs);
+                        mem->hasTemplateArgs = true;
+                    }
                 }
             } else if (check(TokenKind::Identifier) || check(TokenKind::ColonColon)) {
                 std::vector<std::string> scopes;

@@ -650,6 +650,42 @@ int main()
             COMPILER_EXPECT_TRUE(v2 != nullptr && v2->initializer->richType.base == compiler::BaseTypeKind::Char32);
             COMPILER_EXPECT_TRUE(v3 != nullptr && v3->initializer->richType.base == compiler::BaseTypeKind::Wchar);
         }
+
+        {
+            compiler::DiagnosticsEngine d;
+            const uint32_t fid = sm.addFile("phase17_template_syntax.cpp",
+                "template <class T> struct S { static bool flag; };\n"
+                "template <class T> bool S<T>::flag = false;\n"
+                "namespace std { template <class T> struct hash {}; }\n"
+                "template <> struct std::hash<int> {};\n"
+                "struct F { template <class T> int operator()() const { return 1; } };\n"
+                "template <class T> int call(F f) { return f.template operator()<T>(); }\n");
+            compiler::Lexer lex(sm, d, fid);
+            auto toks = lex.tokenize();
+            COMPILER_EXPECT_FALSE(d.hasErrors());
+            compiler::ASTContext ctx;
+            compiler::Parser parser(toks, ctx, d);
+            auto* tu = parser.parseTranslationUnit();
+            COMPILER_EXPECT_TRUE(tu != nullptr);
+            COMPILER_EXPECT_FALSE(d.hasErrors());
+        }
+
+        {
+            compiler::DiagnosticsEngine d;
+            const uint32_t fid = sm.addFile("phase17b_typedef_ctor_requires.cpp",
+                "typedef struct { int x; } AlignedT __attribute__((__aligned__));\n"
+                "typedef int RegT __attribute__((__mode__(__word__)));\n"
+                "struct Constrained { Constrained() requires true = default; };\n"
+                "int main() { AlignedT a{}; RegT r = 0; Constrained c{}; return a.x + r; }\n");
+            compiler::Lexer lex(sm, d, fid);
+            auto toks = lex.tokenize();
+            COMPILER_EXPECT_FALSE(d.hasErrors());
+            compiler::ASTContext ctx;
+            compiler::Parser parser(toks, ctx, d);
+            auto* tu = parser.parseTranslationUnit();
+            COMPILER_EXPECT_TRUE(tu != nullptr);
+            COMPILER_EXPECT_FALSE(d.hasErrors());
+        }
     }
 
     return 0;

@@ -1388,19 +1388,46 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
         return tryLookup(ioName);
     };
 
+    auto buildBaseNsHints = [&]() -> std::vector<std::string> {
+        std::vector<std::string> baseNsHints;
+        const size_t tmplPos = sd->qualifiedName.find('<');
+        const std::string outerName = (tmplPos == std::string::npos) ? sd->qualifiedName : sd->qualifiedName.substr(0, tmplPos);
+        const size_t nsSep = outerName.rfind("::");
+        if (nsSep == std::string::npos) {
+            return baseNsHints;
+        }
+        const std::string prefix = outerName.substr(0, nsSep);
+        size_t pos = 0;
+        while (pos < prefix.size()) {
+            const size_t next = prefix.find("::", pos);
+            if (next == std::string::npos) {
+                baseNsHints.push_back(prefix.substr(pos));
+                break;
+            }
+            if (next > pos) {
+                baseNsHints.push_back(prefix.substr(pos, next - pos));
+            }
+            pos = next + 2;
+        }
+        return baseNsHints;
+    };
+
     std::vector<StructDecl*> directBases;
     directBases.reserve(sd->bases.size());
     for (BaseClassSpec& bs : sd->bases) {
         if (bs.baseType.hasTemplateArgs || !bs.baseType.templateArgs.empty()) {
-            std::vector<std::string> baseNsHints;
-            const size_t nsSep = sd->qualifiedName.rfind("::");
-            if (nsSep != std::string::npos) {
-                baseNsHints.push_back(sd->qualifiedName.substr(0, nsSep));
-            }
-            const Type resolvedBase = resolveType(bs.baseType, baseNsHints);
+            const Type resolvedBase = resolveType(bs.baseType, buildBaseNsHints());
             bs.baseName = resolvedBase.structName;
         }
         StructDecl* baseSd = resolveBaseStruct(bs.baseName);
+        if (baseSd == nullptr) {
+            // [ISO/IEC 14882:2024 §11.7.1] Resolve type-alias base specifiers (e.g. true_type/false_type).
+            const Type resolvedBase = resolveType(bs.baseType, buildBaseNsHints());
+            if (resolvedBase.base == BaseTypeKind::Struct && !resolvedBase.structName.empty()) {
+                bs.baseName = resolvedBase.structName;
+                baseSd = resolveBaseStruct(bs.baseName);
+            }
+        }
         if (baseSd == nullptr) {
             diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, sd->location, bs.baseName);
             return false;

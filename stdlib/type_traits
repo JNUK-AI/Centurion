@@ -1390,8 +1390,8 @@ using decay_t = typename decay<T>::type;
  * @tparam T Candidate type.
  */
 template <typename T>
-struct is_signed : __detail::__trait<is_arithmetic_v<T> && __detail::is_signed_enum<remove_cv_t<T>>::value> {
-    static constexpr bool value = is_arithmetic_v<T> && __detail::is_signed_enum<remove_cv_t<T>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
+struct is_signed : __detail::is_signed_enum<remove_cv_t<T>> {
+    static constexpr bool value = __detail::is_signed_enum<remove_cv_t<T>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_signed.
@@ -1403,8 +1403,8 @@ inline constexpr bool is_signed_v = is_signed<T>::value;
  * @tparam T Candidate type.
  */
 template <typename T>
-struct is_unsigned : __detail::__trait<is_arithmetic_v<T> && __detail::is_unsigned_enum<remove_cv_t<T>>::value> {
-    static constexpr bool value = is_arithmetic_v<T> && __detail::is_unsigned_enum<remove_cv_t<T>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
+struct is_unsigned : __detail::is_unsigned_enum<remove_cv_t<T>> {
+    static constexpr bool value = __detail::is_unsigned_enum<remove_cv_t<T>>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /// Inline variable helper for is_unsigned.
@@ -3212,7 +3212,175 @@ namespace __detail {
 } // namespace __detail
 
 /**
- * @brief Compute a common reference type of T and U.
+ * @brief Customization point for user-defined common reference types [ISO/IEC 14882:2024 §21.3.8.7].
+ * @tparam T First cvref-removed type.
+ * @tparam U Second cvref-removed type.
+ * @tparam TQual Qualifier transfer template for T.
+ * @tparam UQual Qualifier transfer template for U.
+ */
+template <typename T, typename U, template <typename> class TQual, template <typename> class UQual>
+struct basic_common_reference {
+};
+
+#if !defined(__CENTURION__)
+namespace __detail {
+
+    /**
+     * @brief Copy const and volatile qualifiers from From onto To.
+     * @tparam From Source cv-qualified type.
+     * @tparam To Target type.
+     */
+    template <typename From, typename To>
+    struct __copy_cv {
+        using type = To; ///< Unqualified target type.
+    };
+    template <typename From, typename To>
+    struct __copy_cv<const From, To> {
+        using type = const To; ///< Const-qualified target type.
+    };
+    template <typename From, typename To>
+    struct __copy_cv<volatile From, To> {
+        using type = volatile To; ///< Volatile-qualified target type.
+    };
+    template <typename From, typename To>
+    struct __copy_cv<const volatile From, To> {
+        using type = const volatile To; ///< Const-volatile target type.
+    };
+    template <typename From, typename To>
+    using __copy_cv_t = typename __copy_cv<From, To>::type;
+
+    /**
+     * @brief Capture cv and ref qualifiers of T as a unary alias template.
+     * @tparam T Source type whose qualifiers are captured.
+     */
+    template <typename T>
+    struct __xref {
+        template <typename U>
+        using __apply = __copy_cv_t<T, U>; ///< Apply T qualifiers to U.
+    };
+    template <typename T>
+    struct __xref<T&> {
+        template <typename U>
+        using __apply = __copy_cv_t<T, U>&; ///< Apply T& qualifiers to U.
+    };
+    template <typename T>
+    struct __xref<T&&> {
+        template <typename U>
+        using __apply = __copy_cv_t<T, U>&&; ///< Apply T&& qualifiers to U.
+    };
+
+    /**
+     * @brief Conditional expression result type for COND-RES(X, Y).
+     * @tparam X First candidate type.
+     * @tparam Y Second candidate type.
+     */
+    template <typename X, typename Y>
+    using __cond_res = decltype(false ? declval<X (&)()>()() : declval<Y (&)()>()());
+
+    /**
+     * @brief Compute SIMPLE-COMMON-REF(A, B) for reference types [ISO/IEC 14882:2024 §21.3.8.7].
+     * @tparam A First type.
+     * @tparam B Second type.
+     */
+    template <typename A, typename B, typename = void>
+    struct __simple_common_ref {
+    };
+
+    template <typename X, typename Y>
+    struct __simple_common_ref<X&, Y&, enable_if_t<is_reference_v<__cond_res<__copy_cv_t<X, Y>&, __copy_cv_t<Y, X>&>>>> {
+        using type = __cond_res<__copy_cv_t<X, Y>&, __copy_cv_t<Y, X>&>; ///< Lvalue common reference.
+    };
+
+    template <typename X, typename Y, typename C = remove_reference_t<typename __simple_common_ref<X&, Y&>::type>&&>
+    using __rref_common_t = enable_if_t<is_convertible_v<X&&, C> && is_convertible_v<Y&&, C>, C>;
+
+    template <typename X, typename Y>
+    struct __simple_common_ref<X&&, Y&&, void_t<__rref_common_t<X, Y>>> {
+        using type = __rref_common_t<X, Y>; ///< Rvalue common reference.
+    };
+
+    template <typename X, typename Y, typename C = typename __simple_common_ref<const X&, Y&>::type>
+    using __rl_common_t = enable_if_t<is_convertible_v<X&&, C>, C>;
+
+    template <typename X, typename Y>
+    struct __simple_common_ref<X&&, Y&, void_t<__rl_common_t<X, Y>>> {
+        using type = __rl_common_t<X, Y>; ///< Mixed rvalue/lvalue common reference.
+    };
+
+    template <typename X, typename Y>
+    struct __simple_common_ref<X&, Y&&, void_t<typename __simple_common_ref<Y&&, X&>::type>> {
+        using type = typename __simple_common_ref<Y&&, X&>::type; ///< Mixed lvalue/rvalue common reference.
+    };
+
+    template <typename T, typename U, typename = void>
+    struct __common_ref_step4 : common_type<T, U> {
+    };
+
+    template <typename T, typename U, typename = void>
+    struct __common_ref_step3 : __common_ref_step4<T, U> {
+    };
+    template <typename T, typename U>
+    struct __common_ref_step3<T, U, void_t<__cond_res<T, U>>> {
+        using type = __cond_res<T, U>; ///< COND-RES(T, U) fallback.
+    };
+
+    template <typename T, typename U, typename = void>
+    struct __common_ref_step2 : __common_ref_step3<T, U> {
+    };
+    template <typename T, typename U>
+    struct __common_ref_step2<T, U, void_t<typename basic_common_reference<remove_cvref_t<T>, remove_cvref_t<U>, __xref<T>::template __apply, __xref<U>::template __apply>::type>> {
+        using type = typename basic_common_reference<remove_cvref_t<T>, remove_cvref_t<U>, __xref<T>::template __apply, __xref<U>::template __apply>::type; ///< Customization point result.
+    };
+
+    template <typename T, typename U, typename = void>
+    struct __common_ref_step1 : __common_ref_step2<T, U> {
+    };
+    template <typename T, typename U>
+    struct __common_ref_step1<T, U, void_t<typename __simple_common_ref<T, U>::type>> {
+        using type = typename __simple_common_ref<T, U>::type; ///< Simple reference result.
+    };
+
+} // namespace __detail
+
+/**
+ * @brief Variadic common reference trait [ISO/IEC 14882:2024 §21.3.8.7].
+ * @tparam Ts Input types.
+ */
+template <typename... Ts>
+struct common_reference {
+};
+
+/**
+ * @brief Single-type common_reference identity specialization.
+ * @tparam T Input type.
+ */
+template <typename T>
+struct common_reference<T> {
+    using type = T; ///< Identity type.
+};
+
+/**
+ * @brief Two-type common_reference specialization.
+ * @tparam T First type.
+ * @tparam U Second type.
+ */
+template <typename T, typename U>
+struct common_reference<T, U> : __detail::__common_ref_step1<T, U> {
+};
+
+/**
+ * @brief Recursive multi-type common_reference fold.
+ * @tparam T First type.
+ * @tparam U Second type.
+ * @tparam Rest Remaining types.
+ */
+template <typename T, typename U, typename... Rest>
+    requires requires { typename common_reference<T, U>::type; }
+struct common_reference<T, U, Rest...> : common_reference<typename common_reference<T, U>::type, Rest...> {
+};
+#else
+/**
+ * @brief Compute a common reference type of T and U (Centurion fallback).
  * @tparam T First type.
  * @tparam U Second type.
  */
@@ -3222,42 +3390,12 @@ struct common_reference {
 };
 
 /**
- * @brief Common reference of two lvalue references.
+ * @brief Common reference of two lvalue references (Centurion fallback).
  * @tparam T First referenced type.
  * @tparam U Second referenced type.
  */
 template <typename T, typename U>
 struct common_reference<T&, U&> : __detail::__common_ref_lvalue<T, U> {
-};
-
-#if !defined(__CENTURION__)
-// [gap G5-023] the rvalue and mixed reference specializations rely on the
-// conditional-operator probe, which Centurion cannot evaluate.
-/**
- * @brief Common reference of two rvalue references.
- * @tparam T First referenced type.
- * @tparam U Second referenced type.
- */
-template <typename T, typename U>
-struct common_reference<T&&, U&&> : __detail::__common_ref_rvalue<T, U> {
-};
-
-/**
- * @brief Mixed lvalue/rvalue references reduce to the lvalue/lvalue case.
- * @tparam T First referenced type.
- * @tparam U Second referenced type.
- */
-template <typename T, typename U>
-struct common_reference<T&, U&&> : common_reference<T&, U&> {
-};
-
-/**
- * @brief Mixed rvalue/lvalue references reduce to the lvalue/lvalue case.
- * @tparam T First referenced type.
- * @tparam U Second referenced type.
- */
-template <typename T, typename U>
-struct common_reference<T&&, U&> : common_reference<T&, U&> {
 };
 #endif
 

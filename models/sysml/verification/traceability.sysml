@@ -1865,4 +1865,58 @@ package CenturionTraceability {
             verify requirement req : ModularHirLoweringAndSsaO2Refinement;
         }
     }
+
+    verification def TraceCpp23Stdlib17A {
+        doc /* Traces REQ-CPP23-STDLIB-17A to language support, metaprogramming, and utility headers. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-STDLIB-17A";
+            subsystem = "Stdlib";
+            status = "verified";
+            targetPhase = "Phase 17";
+            component = "stdlib/version, stdlib/__detail/__allocator_arg.hpp, stdlib/__detail/__type_traits_core.hpp, stdlib/type_traits, stdlib/utility, stdlib/memory, stdlib/functional, stdlib/tuple, stdlib/expected, stdlib/cstdlib";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_phase17_stdlib_conformance.cpp";
+        }
+        objective {
+            verify requirement req : StdlibLanguageSupportMetaAndUtilitiesConformance;
+        }
+    }
+
+    verification def TraceCpp23Stdlib17B {
+        doc /* Traces REQ-CPP23-STDLIB-17B to strings, containers, iterators, ranges, and algorithms headers. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-STDLIB-17B";
+            subsystem = "Stdlib";
+            status = "verified";
+            targetPhase = "Phase 17";
+            component = "stdlib/string, stdlib/string_view, stdlib/iterator, stdlib/ranges, stdlib/algorithm, stdlib/numeric";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_phase17_stdlib_conformance.cpp";
+        }
+        objective {
+            verify requirement req : StdlibStringsContainersIteratorsRangesAlgorithmsConformance;
+        }
+    }
+
+    verification def TraceCpp23Stdlib17C {
+        doc /* Traces REQ-CPP23-STDLIB-17C to numerics, time, locale, I/O, filesystem, regex, and concurrency headers. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-STDLIB-17C";
+            subsystem = "Stdlib";
+            status = "verified";
+            targetPhase = "Phase 17";
+            component = "stdlib/cmath, stdlib/random, stdlib/valarray, stdlib/chrono, stdlib/locale, stdlib/iomanip, stdlib/sstream, stdlib/filesystem, stdlib/regex, stdlib/atomic";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_phase17_stdlib_conformance.cpp";
+        }
+        objective {
+            verify requirement req : StdlibNumericsTimeLocaleIoFsRegexConcurrencyConformance;
+        }
+    }
 }

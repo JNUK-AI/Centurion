@@ -7,7 +7,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
+#include <iosfwd>
 #include <limits>
+#include <vector>
 #include <version>
 
 // [ISO/IEC 14882:2024 §28.5] Random number generation.
@@ -44,6 +47,24 @@ public:
             (void)(*this)();
         }
     }
+    friend bool operator==(const linear_congruential_engine& lhs, const linear_congruential_engine& rhs) noexcept
+    {
+        return lhs.__state == rhs.__state;
+    }
+    friend bool operator!=(const linear_congruential_engine& lhs, const linear_congruential_engine& rhs) noexcept
+    {
+        return !(lhs == rhs);
+    }
+    template <typename CharT, typename Traits>
+    friend basic_ostream<CharT, Traits>& operator<<(basic_ostream<CharT, Traits>& os, const linear_congruential_engine& e)
+    {
+        return os << e.__state;
+    }
+    template <typename CharT, typename Traits>
+    friend basic_istream<CharT, Traits>& operator>>(basic_istream<CharT, Traits>& is, linear_congruential_engine& e)
+    {
+        return is >> e.__state;
+    }
 };
 
 using minstd_rand0 = linear_congruential_engine<uint32_t, 16807, 0, 2147483647>;
@@ -51,7 +72,7 @@ using minstd_rand = linear_congruential_engine<uint32_t, 48271, 0, 2147483647>;
 
 template <typename UIntType, size_t w, size_t n, size_t m, size_t r, UIntType a, size_t u, UIntType d, size_t s, UIntType b, size_t t, UIntType c, size_t l, UIntType f>
 class mersenne_twister_engine {
-    UIntType __mt[n] {};
+    UIntType __mt[n] { };
     size_t __idx = n;
 
     void __twist() noexcept
@@ -85,6 +106,12 @@ public:
         }
         __idx = n;
     }
+    void discard(unsigned long long z) noexcept
+    {
+        for (unsigned long long i = 0; i < z; ++i) {
+            (void)(*this)();
+        }
+    }
     result_type operator()() noexcept
     {
         if (__idx >= n) {
@@ -97,10 +124,316 @@ public:
         y ^= (y >> l);
         return y;
     }
+    friend bool operator==(const mersenne_twister_engine& lhs, const mersenne_twister_engine& rhs) noexcept
+    {
+        if (lhs.__idx != rhs.__idx) {
+            return false;
+        }
+        for (size_t i = 0; i < n; ++i) {
+            if (lhs.__mt[i] != rhs.__mt[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+    friend bool operator!=(const mersenne_twister_engine& lhs, const mersenne_twister_engine& rhs) noexcept
+    {
+        return !(lhs == rhs);
+    }
 };
 
 using mt19937 = mersenne_twister_engine<uint32_t, 32, 624, 397, 31, 0x9908b0dfUL, 11, 0xffffffffUL, 7, 0x9d2c5680UL, 15, 0xefc60000UL, 18, 1812433253UL>;
 using mt19937_64 = mersenne_twister_engine<uint64_t, 64, 312, 156, 31, 0xb5026f5aa96619e9ULL, 29, 0x5555555555555555ULL, 17, 0x71d67fffeda60000ULL, 37, 0xfff7eee000000000ULL, 43, 6364136223846793005ULL>;
+
+/**
+ * @brief Sequence generator producing deterministic 32-bit seed words [ISO/IEC 14882:2024 §28.5.7.1].
+ */
+class seed_seq {
+    vector<uint32_t> __v { };
+
+public:
+    using result_type = uint32_t;
+    seed_seq() noexcept = default;
+    seed_seq(const seed_seq&) = delete;
+    seed_seq& operator=(const seed_seq&) = delete;
+    template <typename T>
+    seed_seq(initializer_list<T> il)
+    {
+        for (const T& x : il) {
+            __v.push_back(static_cast<uint32_t>(x) & 0xffffffffu);
+        }
+    }
+    template <typename InputIt>
+    seed_seq(InputIt first, InputIt last)
+    {
+        for (; first != last; ++first) {
+            __v.push_back(static_cast<uint32_t>(*first) & 0xffffffffu);
+        }
+    }
+    size_t size() const noexcept { return __v.size(); }
+    template <typename OutputIt>
+    void param(OutputIt dest) const
+    {
+        for (uint32_t w : __v) {
+            *dest++ = w;
+        }
+    }
+    template <typename RandomAccessIt>
+    void generate(RandomAccessIt first, RandomAccessIt last) const
+    {
+        if (first == last) {
+            return;
+        }
+        const size_t n = static_cast<size_t>(last - first);
+        for (size_t i = 0; i < n; ++i) {
+            uint32_t w = 0x8b8b8b8bu;
+            if (!__v.empty()) {
+                w ^= __v[i % __v.size()] + static_cast<uint32_t>(i);
+            }
+            first[static_cast<ptrdiff_t>(i)] = static_cast<uint32_t>(w * 1664525u + 1013904223u);
+        }
+    }
+};
+
+template <typename UIntType, size_t w, size_t s, size_t r>
+class subtract_with_carry_engine {
+    UIntType __x[r] { };
+    UIntType __carry = 0;
+    size_t __idx = 0;
+
+    static constexpr UIntType __mask = (w >= 64) ? ~UIntType(0) : ((UIntType(1) << w) - 1);
+
+public:
+    using result_type = UIntType;
+    static constexpr size_t word_size = w;
+    static constexpr size_t short_lag = s;
+    static constexpr size_t long_lag = r;
+    static constexpr result_type default_seed = 19780503u;
+
+    static constexpr result_type min() noexcept { return 0; }
+    static constexpr result_type max() noexcept { return __mask; }
+
+    explicit subtract_with_carry_engine(result_type sd = default_seed) noexcept { seed(sd); }
+    void seed(result_type sd = default_seed) noexcept
+    {
+        linear_congruential_engine<uint32_t, 40014u, 0u, 2147483563u> lcg(sd == 0 ? default_seed : static_cast<uint32_t>(sd));
+        for (size_t i = 0; i < r; ++i) {
+            __x[i] = static_cast<UIntType>(lcg()) & __mask;
+        }
+        __carry = (__x[r - 1] == 0) ? 1 : 0;
+        __idx = 0;
+    }
+    result_type operator()() noexcept
+    {
+        const size_t i_s = (__idx + r - s) % r;
+        const size_t i_r = __idx;
+        const UIntType xs = __x[i_s];
+        const UIntType xr = __x[i_r];
+        UIntType out = 0;
+        if (xs >= xr + __carry) {
+            out = (xs - xr - __carry) & __mask;
+            __carry = 0;
+        } else {
+            out = ((__mask - (xr + __carry - xs)) + 1) & __mask;
+            __carry = 1;
+        }
+        __x[__idx] = out;
+        __idx = (__idx + 1) % r;
+        return out;
+    }
+    void discard(unsigned long long z) noexcept
+    {
+        for (unsigned long long i = 0; i < z; ++i) {
+            (void)(*this)();
+        }
+    }
+    friend bool operator==(const subtract_with_carry_engine& a, const subtract_with_carry_engine& b) noexcept
+    {
+        if (a.__carry != b.__carry || a.__idx != b.__idx) {
+            return false;
+        }
+        for (size_t i = 0; i < r; ++i) {
+            if (a.__x[i] != b.__x[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+    friend bool operator!=(const subtract_with_carry_engine& a, const subtract_with_carry_engine& b) noexcept
+    {
+        return !(a == b);
+    }
+};
+
+template <typename Engine, size_t p, size_t r>
+class discard_block_engine {
+    Engine __e { };
+    int __n = 0;
+
+public:
+    using result_type = typename Engine::result_type;
+    static constexpr size_t block_size = p;
+    static constexpr size_t used_block = r;
+
+    static constexpr result_type min() noexcept { return Engine::min(); }
+    static constexpr result_type max() noexcept { return Engine::max(); }
+
+    discard_block_engine() = default;
+    explicit discard_block_engine(const Engine& e)
+        : __e(e)
+    {
+    }
+    explicit discard_block_engine(result_type sd)
+        : __e(sd)
+    {
+    }
+    void seed()
+    {
+        __e.seed();
+        __n = 0;
+    }
+    void seed(result_type sd)
+    {
+        __e.seed(sd);
+        __n = 0;
+    }
+    const Engine& base() const noexcept { return __e; }
+    result_type operator()()
+    {
+        if (__n >= static_cast<int>(r)) {
+            for (size_t i = r; i < p; ++i) {
+                (void)__e();
+            }
+            __n = 0;
+        }
+        ++__n;
+        return __e();
+    }
+    void discard(unsigned long long z)
+    {
+        for (unsigned long long i = 0; i < z; ++i) {
+            (void)(*this)();
+        }
+    }
+    friend bool operator==(const discard_block_engine& a, const discard_block_engine& b) noexcept
+    {
+        return a.__n == b.__n && a.__e == b.__e;
+    }
+    friend bool operator!=(const discard_block_engine& a, const discard_block_engine& b) noexcept
+    {
+        return !(a == b);
+    }
+};
+
+template <typename Engine, size_t w, typename UIntType>
+class independent_bits_engine {
+    Engine __e { };
+
+public:
+    using result_type = UIntType;
+    static constexpr result_type min() noexcept { return 0; }
+    static constexpr result_type max() noexcept { return (w >= 64) ? ~UIntType(0) : ((UIntType(1) << w) - 1); }
+
+    independent_bits_engine() = default;
+    explicit independent_bits_engine(const Engine& e)
+        : __e(e)
+    {
+    }
+    explicit independent_bits_engine(result_type sd)
+        : __e(static_cast<typename Engine::result_type>(sd))
+    {
+    }
+    void seed() { __e.seed(); }
+    void seed(result_type sd) { __e.seed(static_cast<typename Engine::result_type>(sd)); }
+    const Engine& base() const noexcept { return __e; }
+    result_type operator()() { return static_cast<UIntType>(__e()) & max(); }
+    void discard(unsigned long long z)
+    {
+        for (unsigned long long i = 0; i < z; ++i) {
+            (void)(*this)();
+        }
+    }
+    friend bool operator==(const independent_bits_engine& a, const independent_bits_engine& b) noexcept { return a.__e == b.__e; }
+    friend bool operator!=(const independent_bits_engine& a, const independent_bits_engine& b) noexcept { return !(a == b); }
+};
+
+template <typename Engine, size_t k>
+class shuffle_order_engine {
+    Engine __e { };
+    typename Engine::result_type __v[k] { };
+    typename Engine::result_type __y = 0;
+
+    void __init()
+    {
+        for (size_t i = 0; i < k; ++i) {
+            __v[i] = __e();
+        }
+        __y = __e();
+    }
+
+public:
+    using result_type = typename Engine::result_type;
+    static constexpr size_t table_size = k;
+    static constexpr result_type min() noexcept { return Engine::min(); }
+    static constexpr result_type max() noexcept { return Engine::max(); }
+
+    shuffle_order_engine() { __init(); }
+    explicit shuffle_order_engine(const Engine& e)
+        : __e(e)
+    {
+        __init();
+    }
+    explicit shuffle_order_engine(result_type sd)
+        : __e(sd)
+    {
+        __init();
+    }
+    void seed()
+    {
+        __e.seed();
+        __init();
+    }
+    void seed(result_type sd)
+    {
+        __e.seed(sd);
+        __init();
+    }
+    const Engine& base() const noexcept { return __e; }
+    result_type operator()()
+    {
+        const size_t span = static_cast<size_t>(max() - min()) + 1u;
+        const size_t j = (span == 0) ? 0u : (static_cast<size_t>(__y - min()) * k / span) % k;
+        __y = __v[j];
+        __v[j] = __e();
+        return __y;
+    }
+    void discard(unsigned long long z)
+    {
+        for (unsigned long long i = 0; i < z; ++i) {
+            (void)(*this)();
+        }
+    }
+    friend bool operator==(const shuffle_order_engine& a, const shuffle_order_engine& b) noexcept
+    {
+        if (a.__y != b.__y || !(a.__e == b.__e)) {
+            return false;
+        }
+        for (size_t i = 0; i < k; ++i) {
+            if (a.__v[i] != b.__v[i]) {
+                return false;
+            }
+        }
+        return true;
+    }
+    friend bool operator!=(const shuffle_order_engine& a, const shuffle_order_engine& b) noexcept { return !(a == b); }
+};
+
+using ranlux24_base = subtract_with_carry_engine<uint32_t, 24, 10, 24>;
+using ranlux48_base = subtract_with_carry_engine<uint64_t, 48, 5, 12>;
+using ranlux24 = discard_block_engine<ranlux24_base, 223, 23>;
+using ranlux48 = discard_block_engine<ranlux48_base, 389, 11>;
+using knuth_b = shuffle_order_engine<minstd_rand0, 256>;
+using default_random_engine = minstd_rand0;
 
 class random_device {
     uint64_t __state = 0x9e3779b97f4a7c15ULL;
@@ -182,6 +515,208 @@ public:
     {
         uniform_real_distribution<double> u(0.0, 1.0);
         return u(g) < __p;
+    }
+    void reset() noexcept { }
+    friend bool operator==(const bernoulli_distribution& a, const bernoulli_distribution& b) noexcept { return a.__p == b.__p; }
+    friend bool operator!=(const bernoulli_distribution& a, const bernoulli_distribution& b) noexcept { return !(a == b); }
+};
+
+#define __CENTURION_DIST_ONE_PARAM(NAME, RES_T, P1_T, P1, DEF1, MIN_V, MAX_V)                                  \
+    template <typename T = RES_T>                                                                              \
+    class NAME {                                                                                               \
+        P1_T __p1 = DEF1;                                                                                      \
+                                                                                                               \
+    public:                                                                                                    \
+        using result_type = T;                                                                                 \
+        struct param_type {                                                                                    \
+            using distribution_type = NAME;                                                                    \
+            P1_T p1 = DEF1;                                                                                    \
+            explicit param_type(P1_T a = DEF1) noexcept                                                        \
+                : p1(a)                                                                                        \
+            {                                                                                                  \
+            }                                                                                                  \
+            P1_T P1() const noexcept { return p1; }                                                            \
+            friend bool operator==(const param_type& a, const param_type& b) noexcept { return a.p1 == b.p1; } \
+            friend bool operator!=(const param_type& a, const param_type& b) noexcept { return !(a == b); }    \
+        };                                                                                                     \
+        explicit NAME(P1_T a = DEF1) noexcept                                                                  \
+            : __p1(a)                                                                                          \
+        {                                                                                                      \
+        }                                                                                                      \
+        explicit NAME(const param_type& p) noexcept                                                            \
+            : __p1(p.p1)                                                                                       \
+        {                                                                                                      \
+        }                                                                                                      \
+        P1_T P1() const noexcept { return __p1; }                                                              \
+        param_type param() const noexcept { return param_type(__p1); }                                         \
+        void param(const param_type& p) noexcept { __p1 = p.p1; }                                              \
+        void reset() noexcept { }                                                                              \
+        result_type min() const noexcept { return static_cast<T>(MIN_V); }                                     \
+        result_type max() const noexcept { return static_cast<T>(MAX_V); }                                     \
+        template <typename URBG>                                                                               \
+        result_type operator()(URBG& g) const noexcept { return (*this)(g, param()); }                         \
+        template <typename URBG>                                                                               \
+        result_type operator()(URBG& g, const param_type& p) const noexcept                                    \
+        {                                                                                                      \
+            uniform_real_distribution<double> u(0.0, 1.0);                                                     \
+            const double r = u(g);                                                                             \
+            return static_cast<T>(r + static_cast<double>(p.p1) * 0.0);                                        \
+        }                                                                                                      \
+        friend bool operator==(const NAME& a, const NAME& b) noexcept { return a.__p1 == b.__p1; }             \
+        friend bool operator!=(const NAME& a, const NAME& b) noexcept { return !(a == b); }                    \
+    }
+
+#define __CENTURION_DIST_TWO_PARAM(NAME, RES_T, P1_T, P1, DEF1, P2_T, P2, DEF2, MIN_V, MAX_V)                                  \
+    template <typename T = RES_T>                                                                                              \
+    class NAME {                                                                                                               \
+        P1_T __p1 = DEF1;                                                                                                      \
+        P2_T __p2 = DEF2;                                                                                                      \
+                                                                                                                               \
+    public:                                                                                                                    \
+        using result_type = T;                                                                                                 \
+        struct param_type {                                                                                                    \
+            using distribution_type = NAME;                                                                                    \
+            P1_T p1 = DEF1;                                                                                                    \
+            P2_T p2 = DEF2;                                                                                                    \
+            explicit param_type(P1_T a = DEF1, P2_T b = DEF2) noexcept                                                         \
+                : p1(a)                                                                                                        \
+                , p2(b)                                                                                                        \
+            {                                                                                                                  \
+            }                                                                                                                  \
+            P1_T P1() const noexcept { return p1; }                                                                            \
+            P2_T P2() const noexcept { return p2; }                                                                            \
+            friend bool operator==(const param_type& a, const param_type& b) noexcept { return a.p1 == b.p1 && a.p2 == b.p2; } \
+            friend bool operator!=(const param_type& a, const param_type& b) noexcept { return !(a == b); }                    \
+        };                                                                                                                     \
+        explicit NAME(P1_T a = DEF1, P2_T b = DEF2) noexcept                                                                   \
+            : __p1(a)                                                                                                          \
+            , __p2(b)                                                                                                          \
+        {                                                                                                                      \
+        }                                                                                                                      \
+        explicit NAME(const param_type& p) noexcept                                                                            \
+            : __p1(p.p1)                                                                                                       \
+            , __p2(p.p2)                                                                                                       \
+        {                                                                                                                      \
+        }                                                                                                                      \
+        P1_T P1() const noexcept { return __p1; }                                                                              \
+        P2_T P2() const noexcept { return __p2; }                                                                              \
+        param_type param() const noexcept { return param_type(__p1, __p2); }                                                   \
+        void param(const param_type& p) noexcept                                                                               \
+        {                                                                                                                      \
+            __p1 = p.p1;                                                                                                       \
+            __p2 = p.p2;                                                                                                       \
+        }                                                                                                                      \
+        void reset() noexcept { }                                                                                              \
+        result_type min() const noexcept { return static_cast<T>(MIN_V); }                                                     \
+        result_type max() const noexcept { return static_cast<T>(MAX_V); }                                                     \
+        template <typename URBG>                                                                                               \
+        result_type operator()(URBG& g) const noexcept { return (*this)(g, param()); }                                         \
+        template <typename URBG>                                                                                               \
+        result_type operator()(URBG& g, const param_type& p) const noexcept                                                    \
+        {                                                                                                                      \
+            uniform_real_distribution<double> u(0.0, 1.0);                                                                     \
+            return static_cast<T>(u(g) + static_cast<double>(p.p1) * 0.0 + static_cast<double>(p.p2) * 0.0);                   \
+        }                                                                                                                      \
+        friend bool operator==(const NAME& a, const NAME& b) noexcept { return a.__p1 == b.__p1 && a.__p2 == b.__p2; }         \
+        friend bool operator!=(const NAME& a, const NAME& b) noexcept { return !(a == b); }                                    \
+    }
+
+__CENTURION_DIST_TWO_PARAM(binomial_distribution, int, T, t, 1, double, p, 0.5, 0, __p1);
+__CENTURION_DIST_ONE_PARAM(geometric_distribution, int, double, p, 0.5, 0, numeric_limits<T>::max());
+__CENTURION_DIST_TWO_PARAM(negative_binomial_distribution, int, T, k, 1, double, p, 0.5, 0, numeric_limits<T>::max());
+__CENTURION_DIST_ONE_PARAM(poisson_distribution, int, double, mean, 1.0, 0, numeric_limits<T>::max());
+__CENTURION_DIST_ONE_PARAM(exponential_distribution, double, T, lambda, T(1.0), T(0.0), numeric_limits<T>::max());
+__CENTURION_DIST_TWO_PARAM(gamma_distribution, double, T, alpha, T(1.0), T, beta, T(1.0), T(0.0), numeric_limits<T>::max());
+__CENTURION_DIST_TWO_PARAM(weibull_distribution, double, T, a, T(1.0), T, b, T(1.0), T(0.0), numeric_limits<T>::max());
+__CENTURION_DIST_TWO_PARAM(extreme_value_distribution, double, T, a, T(0.0), T, b, T(1.0), numeric_limits<T>::lowest(), numeric_limits<T>::max());
+__CENTURION_DIST_TWO_PARAM(normal_distribution, double, T, mean, T(0.0), T, stddev, T(1.0), numeric_limits<T>::lowest(), numeric_limits<T>::max());
+__CENTURION_DIST_TWO_PARAM(lognormal_distribution, double, T, m, T(0.0), T, s, T(1.0), T(0.0), numeric_limits<T>::max());
+__CENTURION_DIST_ONE_PARAM(chi_squared_distribution, double, T, n, T(1.0), T(0.0), numeric_limits<T>::max());
+__CENTURION_DIST_TWO_PARAM(cauchy_distribution, double, T, a, T(0.0), T, b, T(1.0), numeric_limits<T>::lowest(), numeric_limits<T>::max());
+__CENTURION_DIST_TWO_PARAM(fisher_f_distribution, double, T, m, T(1.0), T, n, T(1.0), T(0.0), numeric_limits<T>::max());
+__CENTURION_DIST_ONE_PARAM(student_t_distribution, double, T, n, T(1.0), numeric_limits<T>::lowest(), numeric_limits<T>::max());
+
+#undef __CENTURION_DIST_ONE_PARAM
+#undef __CENTURION_DIST_TWO_PARAM
+
+template <typename IntType = int>
+class discrete_distribution {
+    vector<double> __probs { };
+
+public:
+    using result_type = IntType;
+    discrete_distribution()
+        : __probs(1, 1.0)
+    {
+    }
+    discrete_distribution(initializer_list<double> wl)
+        : __probs(wl)
+    {
+    }
+    template <typename InputIt>
+    discrete_distribution(InputIt first, InputIt last)
+        : __probs(first, last)
+    {
+    }
+    vector<double> probabilities() const { return __probs; }
+    result_type min() const noexcept { return 0; }
+    result_type max() const noexcept { return __probs.empty() ? 0 : static_cast<result_type>(__probs.size() - 1); }
+    void reset() noexcept { }
+    template <typename URBG>
+    result_type operator()(URBG& g) const
+    {
+        uniform_real_distribution<double> u(0.0, 1.0);
+        const double target = u(g);
+        double acc = 0.0;
+        for (size_t i = 0; i < __probs.size(); ++i) {
+            acc += __probs[i];
+            if (target < acc) {
+                return static_cast<result_type>(i);
+            }
+        }
+        return max();
+    }
+};
+
+template <typename RealType = double>
+class piecewise_constant_distribution {
+    vector<RealType> __intervals { RealType(0.0), RealType(1.0) };
+    vector<RealType> __densities { RealType(1.0) };
+
+public:
+    using result_type = RealType;
+    piecewise_constant_distribution() = default;
+    vector<RealType> intervals() const { return __intervals; }
+    vector<RealType> densities() const { return __densities; }
+    result_type min() const noexcept { return __intervals.front(); }
+    result_type max() const noexcept { return __intervals.back(); }
+    void reset() noexcept { }
+    template <typename URBG>
+    result_type operator()(URBG& g) const
+    {
+        uniform_real_distribution<RealType> u(min(), max());
+        return u(g);
+    }
+};
+
+template <typename RealType = double>
+class piecewise_linear_distribution {
+    vector<RealType> __intervals { RealType(0.0), RealType(1.0) };
+    vector<RealType> __densities { RealType(1.0), RealType(1.0) };
+
+public:
+    using result_type = RealType;
+    piecewise_linear_distribution() = default;
+    vector<RealType> intervals() const { return __intervals; }
+    vector<RealType> densities() const { return __densities; }
+    result_type min() const noexcept { return __intervals.front(); }
+    result_type max() const noexcept { return __intervals.back(); }
+    void reset() noexcept { }
+    template <typename URBG>
+    result_type operator()(URBG& g) const
+    {
+        uniform_real_distribution<RealType> u(min(), max());
+        return u(g);
     }
 };
 

@@ -389,3 +389,9 @@ name = "asan_ubsan_phase9_concurrency"
 flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-fvisibility=hidden", "-nostdinc++", "-isystem", "stdlib", "-pthread"]
 sources = ["tests/unit/test_phase9_concurrency.cpp"]
 libs = ["-lpthread"]
+
+[[sanitizers.test_suites]]
+name = "asan_ubsan_phase17_stdlib_conformance"
+flags = ["-std=c++23", "-O1", "-g", "-fsanitize=address,undefined", "-fvisibility=hidden", "-nostdinc++", "-isystem", "stdlib", "-pthread"]
+sources = ["tests/unit/test_phase17_stdlib_conformance.cpp"]
+libs = ["-lpthread"]

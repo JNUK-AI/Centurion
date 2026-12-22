@@ -13,7 +13,7 @@
 // GCC defines the __STDCPP_FLOAT*_T__ macros as the numeric constant 1 instead of
 // a type spelling, so on GCC the underlying _FloatN / __float128 types are used
 // directly; Clang expands the macros to the type.
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(__CENTURION__)
 #define __CENTURION_STDFLOAT_TYPE_16 _Float16
 #define __CENTURION_STDFLOAT_TYPE_32 _Float32
 #define __CENTURION_STDFLOAT_TYPE_64 _Float64

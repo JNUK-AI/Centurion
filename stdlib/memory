@@ -5,6 +5,7 @@
 #pragma once
 #define __SOVEREIGN_MEMORY_HPP
 
+#include "__detail/__allocator_arg.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -2491,7 +2492,7 @@ struct atomic;
 template <typename T>
 struct atomic<shared_ptr<T>> {
 private:
-    mutable shared_ptr<T> __ptr {};
+    mutable shared_ptr<T> __ptr { };
     mutable unsigned char __lock = 0;
 
     void __acquire() const noexcept

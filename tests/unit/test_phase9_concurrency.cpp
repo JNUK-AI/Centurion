@@ -152,5 +152,17 @@ int main()
     if (af.get() != 42) {
         return 10;
     }
+
+    // 7. Wave 17B C-compatible atomic free functions.
+    std::atomic_flag afg;
+    std::atomic_flag_clear(&afg);
+    if (std::atomic_flag_test(&afg)) {
+        return 11;
+    }
+    std::atomic<int> ai(0b1101);
+    const int prevAnd = std::atomic_fetch_and(&ai, 0b0111);
+    if (prevAnd != 0b1101 || std::atomic_load(&ai) != 0b0101) {
+        return 12;
+    }
     return 0;
 }

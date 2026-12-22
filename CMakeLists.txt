@@ -349,6 +349,11 @@ target_compile_options(test_phase9_concurrency PRIVATE -nostdinc++ -isystem ${CM
 target_link_options(test_phase9_concurrency PRIVATE -pthread)
 add_test(NAME unit.phase9_concurrency COMMAND test_phase9_concurrency)
 
+add_executable(test_phase17_stdlib_conformance tests/unit/test_phase17_stdlib_conformance.cpp)
+target_compile_options(test_phase17_stdlib_conformance PRIVATE -nostdinc++ -isystem ${CMAKE_CURRENT_SOURCE_DIR}/stdlib -fvisibility=hidden -pthread)
+target_link_options(test_phase17_stdlib_conformance PRIVATE -pthread)
+add_test(NAME unit.phase17_stdlib_conformance COMMAND test_phase17_stdlib_conformance)
+
 add_executable(test_phase10_selfhost_conformance tests/unit/test_phase10_selfhost_conformance.cpp)
 target_link_libraries(test_phase10_selfhost_conformance PRIVATE compiler_driver)
 add_test(NAME unit.phase10_selfhost_conformance COMMAND test_phase10_selfhost_conformance)

@@ -21,7 +21,7 @@ namespace std {
  * @brief Binary addition function object returning lhs + rhs.
  * @tparam T Operand type.
  */
-template <typename T>
+template <typename T = void>
 struct plus {
     /**
      * @brief Compute sum lhs + rhs.
@@ -39,7 +39,7 @@ struct plus {
  * @brief Binary subtraction function object returning lhs - rhs.
  * @tparam T Operand type.
  */
-template <typename T>
+template <typename T = void>
 struct minus {
     /**
      * @brief Compute difference lhs - rhs.
@@ -57,7 +57,7 @@ struct minus {
  * @brief Binary multiplication function object returning lhs * rhs.
  * @tparam T Operand type.
  */
-template <typename T>
+template <typename T = void>
 struct multiplies {
     /**
      * @brief Compute product lhs * rhs.
@@ -75,7 +75,7 @@ struct multiplies {
  * @brief Binary division function object returning lhs / rhs.
  * @tparam T Operand type.
  */
-template <typename T>
+template <typename T = void>
 struct divides {
     /**
      * @brief Compute quotient lhs / rhs.
@@ -93,7 +93,7 @@ struct divides {
  * @brief Binary remainder function object returning lhs % rhs.
  * @tparam T Integral operand type.
  */
-template <typename T>
+template <typename T = void>
 struct modulus {
     /**
      * @brief Compute remainder lhs % rhs.
@@ -111,7 +111,7 @@ struct modulus {
  * @brief Unary negation function object returning -val.
  * @tparam T Operand type.
  */
-template <typename T>
+template <typename T = void>
 struct negate {
     /**
      * @brief Return arithmetic negation of val.
@@ -130,7 +130,7 @@ struct negate {
  * @brief Equality predicate function object returning lhs == rhs.
  * @tparam T Operand type.
  */
-template <typename T>
+template <typename T = void>
 struct equal_to {
     /**
      * @brief Compare lhs and rhs for equality.
@@ -148,7 +148,7 @@ struct equal_to {
  * @brief Inequality predicate function object returning lhs != rhs.
  * @tparam T Operand type.
  */
-template <typename T>
+template <typename T = void>
 struct not_equal_to {
     /**
      * @brief Compare lhs and rhs for inequality.
@@ -184,7 +184,7 @@ struct less {
  * @brief Less-than-or-equal predicate returning lhs <= rhs.
  * @tparam T Operand type.
  */
-template <typename T>
+template <typename T = void>
 struct less_equal {
     /**
      * @brief Compare whether lhs is less than or equal to rhs.
@@ -202,7 +202,7 @@ struct less_equal {
  * @brief Strict weak greater-than predicate returning lhs > rhs.
  * @tparam T Operand type.
  */
-template <typename T>
+template <typename T = void>
 struct greater {
     /**
      * @brief Compare whether lhs is strictly greater than rhs.
@@ -220,7 +220,7 @@ struct greater {
  * @brief Greater-than-or-equal predicate returning lhs >= rhs.
  * @tparam T Operand type.
  */
-template <typename T>
+template <typename T = void>
 struct greater_equal {
     /**
      * @brief Compare whether lhs is greater than or equal to rhs.
@@ -240,7 +240,7 @@ struct greater_equal {
  * @brief Logical AND predicate returning lhs && rhs.
  * @tparam T Operand type.
  */
-template <typename T>
+template <typename T = void>
 struct logical_and {
     /**
      * @brief Return logical conjunction of lhs and rhs.
@@ -258,7 +258,7 @@ struct logical_and {
  * @brief Logical OR predicate returning lhs || rhs.
  * @tparam T Operand type.
  */
-template <typename T>
+template <typename T = void>
 struct logical_or {
     /**
      * @brief Return logical disjunction of lhs and rhs.
@@ -276,7 +276,7 @@ struct logical_or {
  * @brief Logical NOT predicate returning !val.
  * @tparam T Operand type.
  */
-template <typename T>
+template <typename T = void>
 struct logical_not {
     /**
      * @brief Return logical negation of val.
@@ -295,7 +295,7 @@ struct logical_not {
  * @brief Bitwise AND function object returning lhs & rhs.
  * @tparam T Integral operand type.
  */
-template <typename T>
+template <typename T = void>
 struct bit_and {
     /**
      * @brief Compute bitwise conjunction lhs & rhs.
@@ -313,7 +313,7 @@ struct bit_and {
  * @brief Bitwise OR function object returning lhs | rhs.
  * @tparam T Integral operand type.
  */
-template <typename T>
+template <typename T = void>
 struct bit_or {
     /**
      * @brief Compute bitwise disjunction lhs | rhs.
@@ -331,7 +331,7 @@ struct bit_or {
  * @brief Bitwise XOR function object returning lhs ^ rhs.
  * @tparam T Integral operand type.
  */
-template <typename T>
+template <typename T = void>
 struct bit_xor {
     /**
      * @brief Compute bitwise exclusive disjunction lhs ^ rhs.
@@ -349,7 +349,7 @@ struct bit_xor {
  * @brief Bitwise NOT function object returning ~val.
  * @tparam T Integral operand type.
  */
-template <typename T>
+template <typename T = void>
 struct bit_not {
     /**
      * @brief Return bitwise complement of val.
@@ -366,7 +366,7 @@ struct bit_not {
 // [gap G5-009] Centurion lacks noexcept(expr); the void specs omit noexcept probes.
 
 /// Stamp a transparent binary void specialization for a functor using operator OP.
-#define __CENTURION_TRANSPARENT_BINARY_VOID(FUNCTOR, OP)                                 \
+#define __CENTURION_TRANSPARENT_BINARY_VOID(FUNCTOR, OP)                               \
     template <>                                                                        \
     struct FUNCTOR<void> {                                                             \
         /**                                                                            \
@@ -387,7 +387,7 @@ struct bit_not {
     }
 
 /// Stamp a transparent unary void specialization for a functor using operator OP.
-#define __CENTURION_TRANSPARENT_UNARY_VOID(FUNCTOR, OP)                                  \
+#define __CENTURION_TRANSPARENT_UNARY_VOID(FUNCTOR, OP)                                \
     template <>                                                                        \
     struct FUNCTOR<void> {                                                             \
         /**                                                                            \

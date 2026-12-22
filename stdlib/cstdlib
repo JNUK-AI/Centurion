@@ -39,6 +39,9 @@ using ::qsort;
 using ::rand;
 using ::realloc;
 using ::srand;
+#if !defined(__VICTORIOS_KERNEL__)
+using ::system;
+#endif
 using ::strtod;
 using ::strtof;
 using ::strtol;
@@ -46,7 +49,7 @@ using ::strtoll;
 using ::strtoul;
 using ::strtoull;
 
-#if defined(__clang__) || defined(__GNUC__)
+#if (defined(__clang__) || defined(__GNUC__)) && !defined(__CENTURION__)
 /**
  * @brief Return absolute value of a signed long integer.
  * @param value Input long integer.

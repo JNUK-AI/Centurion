@@ -162,6 +162,16 @@ class DirectiveParserTests(unittest.TestCase):
             self.assertEqual(gcc_spec.expected_error_lines, (2, 5, 6))
             self.assertFalse(gcc_spec.allows_syntax_error)
 
+            gcc_old = tmp_dir / "gcc_old_target.C"
+            gcc_old.write_text(
+                "// { dg-do compile { target c++11 } }\n"
+                "constexpr int a = -42 << 1; // { dg-error \"negative\" \"\" { target c++17_down } }\n"
+                "static_assert(a == -84);\n",
+                encoding="utf-8",
+            )
+            gcc_old_spec = rc.parse_gcc_test(gcc_old, bucket="cpp2a")
+            self.assertEqual(gcc_old_spec.kind, "positive_compile")
+
             libcxx_v = tmp_dir / "anyline.verify.cpp"
             libcxx_v.write_text(
                 "// expected-error@*:* {{static assertion failed}}\n"

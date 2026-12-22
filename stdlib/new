@@ -95,7 +95,7 @@ constexpr T* launder(T* ptr) noexcept
 
 } // namespace std
 
-#if defined(__clang__) || defined(__GNUC__)
+#if (defined(__clang__) || defined(__GNUC__)) && !defined(__CENTURION__)
 #define __CENTURION_NODISCARD [[nodiscard]]
 #else
 #define __CENTURION_NODISCARD

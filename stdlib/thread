@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <cerrno>
 #include <chrono>
 #include <compare>
 #include <functional>
@@ -140,7 +141,8 @@ private:
         unique_ptr<Tuple> data(static_cast<Tuple*>(arg));
         apply([](auto&& fn, auto&&... as) {
             invoke(forward<decltype(fn)>(fn), forward<decltype(as)>(as)...);
-        }, *data);
+        },
+            *data);
         return nullptr;
     }
 
@@ -166,10 +168,10 @@ namespace this_thread {
         if (ns <= 0) {
             return;
         }
-        struct timespec req {};
+        struct timespec req { };
         req.tv_sec = static_cast<time_t>(ns / 1000000000LL);
         req.tv_nsec = static_cast<long>(ns % 1000000000LL);
-        struct timespec rem {};
+        struct timespec rem { };
         while (nanosleep(&req, &rem) == -1 && errno == EINTR) {
             req = rem;
         }

@@ -26,11 +26,17 @@ template <typename T, T v>
 struct integral_constant {
     static constexpr T value = v; ///< Stored compile-time constant value.
     using value_type = T; ///< Type of the stored constant.
-#if !defined(__CENTURION__)
-    // [gap G5-019] Centurion emits this conversion operator with an exception
-    // landing pad in freestanding mode, breaking kernel links; omit it there.
+    using type = integral_constant; ///< Self type alias per ISO §21.3.3.
+#if !defined(__VICTORIOS_KERNEL__)
+    // [ISO/IEC 14882:2024 §21.3.3] Omit runtime conversion/call operators only in kernel freestanding mode.
     /// Read the stored constant value.
-    constexpr operator T() const noexcept
+    constexpr operator value_type() const noexcept
+    {
+        return value;
+    }
+
+    /// Invoke integral_constant to return its stored value.
+    constexpr value_type operator()() const noexcept
     {
         return value;
     }
@@ -38,25 +44,17 @@ struct integral_constant {
 };
 
 /**
- * @brief Trait wrapper around a compile-time boolean constant B.
+ * @brief Trait alias around a compile-time boolean constant B.
  * @tparam B Compile-time boolean value.
- * @note value is redeclared directly (not only inherited) because Centurion
- *       cannot read static members inherited from a base [gap G5-007].
  */
 template <bool B>
-struct bool_constant : integral_constant<bool, B> {
-    static constexpr bool value = B; ///< Stored boolean constant value.
-};
+using bool_constant = integral_constant<bool, B>;
 
 /// Trait type whose value is true.
-struct true_type : bool_constant<true> {
-    static constexpr bool value = true; ///< True constant.
-};
+using true_type = integral_constant<bool, true>;
 
 /// Trait type whose value is false.
-struct false_type : bool_constant<false> {
-    static constexpr bool value = false; ///< False constant.
-};
+using false_type = integral_constant<bool, false>;
 
 /**
  * @brief Check whether two types T and U are identical.

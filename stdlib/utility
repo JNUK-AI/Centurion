@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include "__detail/__allocator_arg.hpp"
 #include "__detail/__swap.hpp"
 
 // [gap G5-039] Centurion emits exception-runtime refs for <compare> categories in freestanding TUs.
@@ -16,11 +17,7 @@
 
 // [ISO/IEC 14882:2024 §22.2] Utility components header.
 
-// allocator_arg_t is defined by <new> (Phase 5.1d); forward-declared here so the
-// allocator-extended pair constructors can be declared without an include cycle.
-namespace std {
-struct allocator_arg_t;
-}
+// allocator_arg_t and allocator_arg are defined in __detail/__allocator_arg.hpp.
 
 namespace std {
 
@@ -218,11 +215,11 @@ inline constexpr in_place_index_t<I> in_place_index = in_place_index_t<I>();
  * @param new_value Replacement value assigned to obj.
  * @return Previous value held by obj.
  */
-template <typename T, typename U>
-constexpr T exchange(T& obj, U new_value)
+template <typename T, typename U = T>
+constexpr T exchange(T& obj, U&& new_value) noexcept(is_nothrow_move_constructible_v<T> && is_nothrow_assignable_v<T&, U>)
 {
     T old_value = std::move(obj);
-    obj = std::move(new_value);
+    obj = std::forward<U>(new_value);
     return old_value;
 }
 

@@ -1210,6 +1210,55 @@ public:
     }
 
     /**
+     * @brief Compare a substring of this string against a substring of other.
+     * @param pos1 Starting offset in this string.
+     * @param count1 Number of characters from this string.
+     * @param other Other string to compare against.
+     * @param pos2 Starting offset in other.
+     * @param count2 Number of characters from other.
+     * @return Negative, zero, or positive ordering result.
+     */
+    constexpr int compare(size_type pos1, size_type count1, const basic_string& other, size_type pos2, size_type count2 = npos) const
+    {
+        return this->substr(pos1, count1).compare(other.substr(pos2, count2));
+    }
+
+    /**
+     * @brief Compare this string against a null-terminated C string.
+     * @param s Null-terminated C string.
+     * @return Negative, zero, or positive ordering result.
+     */
+    constexpr int compare(const CharT* s) const
+    {
+        return this->compare(basic_string_view<CharT, Traits>(s));
+    }
+
+    /**
+     * @brief Compare a substring of this string against a null-terminated C string.
+     * @param pos1 Starting offset in this string.
+     * @param count1 Number of characters from this string.
+     * @param s Null-terminated C string.
+     * @return Negative, zero, or positive ordering result.
+     */
+    constexpr int compare(size_type pos1, size_type count1, const CharT* s) const
+    {
+        return this->substr(pos1, count1).compare(basic_string_view<CharT, Traits>(s));
+    }
+
+    /**
+     * @brief Compare a substring of this string against a counted C string.
+     * @param pos1 Starting offset in this string.
+     * @param count1 Number of characters from this string.
+     * @param s Character array pointer.
+     * @param count2 Number of characters from s.
+     * @return Negative, zero, or positive ordering result.
+     */
+    constexpr int compare(size_type pos1, size_type count1, const CharT* s, size_type count2) const
+    {
+        return this->substr(pos1, count1).compare(basic_string_view<CharT, Traits>(s, count2));
+    }
+
+    /**
      * @brief Find the first occurrence of a view.
      * @param v Sequence to find.
      * @param pos Start position.

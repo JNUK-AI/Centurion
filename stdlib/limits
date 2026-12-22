@@ -107,7 +107,7 @@ struct numeric_limits {
  * @param DIGITS10 Radix-10 digits.
  * @param SIGNED Signedness flag.
  */
-#define __CENTURION_INT_LIMITS(T, MINV, MAXV, DIGITS, DIGITS10, SIGNED)             \
+#define __CENTURION_INT_LIMITS(T, MINV, MAXV, DIGITS, DIGITS10, SIGNED)           \
     template <>                                                                   \
     struct numeric_limits<T> {                                                    \
         static constexpr bool is_specialized = true;                              \
@@ -147,36 +147,36 @@ struct numeric_limits {
  * @brief Stamp a full floating-point numeric_limits specialization.
  */
 #define __CENTURION_FLOAT_LIMITS(T, DIGITS, DIGITS10, MAXD10, MINV, LOWV, MAXV, EPS, MINEXP, MINEXP10, MAXEXP, MAXEXP10) \
-    template <>                                                                                                        \
-    struct numeric_limits<T> {                                                                                         \
-        static constexpr bool is_specialized = true;                                                                   \
-        static constexpr bool is_signed = true;                                                                        \
-        static constexpr bool is_integer = false;                                                                      \
-        static constexpr bool is_exact = false;                                                                        \
-        static constexpr int radix = 2;                                                                                \
-        static constexpr int digits = DIGITS;                                                                          \
-        static constexpr int digits10 = DIGITS10;                                                                      \
-        static constexpr int max_digits10 = MAXD10;                                                                    \
-        static constexpr bool is_bounded = true;                                                                       \
-        static constexpr bool is_modulo = false;                                                                       \
-        static constexpr bool traps = true;                                                                            \
-        static constexpr bool tinyness_before = false;                                                                 \
-        static constexpr float_round_style round_style = round_to_nearest;                                             \
-        static constexpr float_denorm_style has_denorm = denorm_present;                                               \
-        static constexpr bool has_infinity = true;                                                                     \
-        static constexpr bool has_quiet_NaN = true;                                                                    \
-        static constexpr bool has_signaling_NaN = true;                                                                \
-        static constexpr bool is_iec559 = true;                                                                        \
-        static constexpr int min_exponent = MINEXP;                                                                    \
-        static constexpr int min_exponent10 = MINEXP10;                                                                \
-        static constexpr int max_exponent = MAXEXP;                                                                    \
-        static constexpr int max_exponent10 = MAXEXP10;                                                                \
-        static constexpr T min() noexcept { return MINV; }                                                             \
-        static constexpr T max() noexcept { return MAXV; }                                                             \
-        static constexpr T lowest() noexcept { return LOWV; }                                                          \
-        static constexpr T epsilon() noexcept { return EPS; }                                                          \
-        static constexpr T round_error() noexcept { return static_cast<T>(0.5L); }                                     \
-        static constexpr T denorm_min() noexcept { return MINV * EPS; }                                                \
+    template <>                                                                                                          \
+    struct numeric_limits<T> {                                                                                           \
+        static constexpr bool is_specialized = true;                                                                     \
+        static constexpr bool is_signed = true;                                                                          \
+        static constexpr bool is_integer = false;                                                                        \
+        static constexpr bool is_exact = false;                                                                          \
+        static constexpr int radix = 2;                                                                                  \
+        static constexpr int digits = DIGITS;                                                                            \
+        static constexpr int digits10 = DIGITS10;                                                                        \
+        static constexpr int max_digits10 = MAXD10;                                                                      \
+        static constexpr bool is_bounded = true;                                                                         \
+        static constexpr bool is_modulo = false;                                                                         \
+        static constexpr bool traps = true;                                                                              \
+        static constexpr bool tinyness_before = false;                                                                   \
+        static constexpr float_round_style round_style = round_to_nearest;                                               \
+        static constexpr float_denorm_style has_denorm = denorm_present;                                                 \
+        static constexpr bool has_infinity = true;                                                                       \
+        static constexpr bool has_quiet_NaN = true;                                                                      \
+        static constexpr bool has_signaling_NaN = true;                                                                  \
+        static constexpr bool is_iec559 = true;                                                                          \
+        static constexpr int min_exponent = MINEXP;                                                                      \
+        static constexpr int min_exponent10 = MINEXP10;                                                                  \
+        static constexpr int max_exponent = MAXEXP;                                                                      \
+        static constexpr int max_exponent10 = MAXEXP10;                                                                  \
+        static constexpr T min() noexcept { return MINV; }                                                               \
+        static constexpr T max() noexcept { return MAXV; }                                                               \
+        static constexpr T lowest() noexcept { return LOWV; }                                                            \
+        static constexpr T epsilon() noexcept { return EPS; }                                                            \
+        static constexpr T round_error() noexcept { return static_cast<T>(0.5L); }                                       \
+        static constexpr T denorm_min() noexcept { return MINV * EPS; }                                                  \
         static constexpr T infinity() noexcept { return __CENTURION_INFINITY(T); }                                       \
         static constexpr T quiet_NaN() noexcept { return __CENTURION_QUIET_NAN(T); }                                     \
         static constexpr T signaling_NaN() noexcept { return __CENTURION_SIGNALING_NAN(T); }                             \
@@ -203,35 +203,35 @@ __CENTURION_FLOAT_LIMITS(double, DBL_MANT_DIG, DBL_DIG, DBL_DECIMAL_DIG, DBL_MIN
 __CENTURION_FLOAT_LIMITS(long double, LDBL_MANT_DIG, LDBL_DIG, LDBL_DECIMAL_DIG, LDBL_MIN, -LDBL_MAX, LDBL_MAX, LDBL_EPSILON, LDBL_MIN_EXP, LDBL_MIN_10_EXP, LDBL_MAX_EXP, LDBL_MAX_10_EXP)
 
 #if defined(__STDCPP_FLOAT16_T__)
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(__CENTURION__)
 __CENTURION_FLOAT_LIMITS(_Float16, 11, 3, 5, static_cast<_Float16>(6.103515625e-5f), static_cast<_Float16>(-65504.0f), static_cast<_Float16>(65504.0f), static_cast<_Float16>(9.765625e-4f), -13, -4, 16, 4)
 #else
 __CENTURION_FLOAT_LIMITS(__STDCPP_FLOAT16_T__, 11, 3, 5, static_cast<__STDCPP_FLOAT16_T__>(6.103515625e-5f), static_cast<__STDCPP_FLOAT16_T__>(-65504.0f), static_cast<__STDCPP_FLOAT16_T__>(65504.0f), static_cast<__STDCPP_FLOAT16_T__>(9.765625e-4f), -13, -4, 16, 4)
 #endif
 #endif
 #if defined(__STDCPP_FLOAT32_T__)
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(__CENTURION__)
 __CENTURION_FLOAT_LIMITS(_Float32, FLT_MANT_DIG, FLT_DIG, FLT_DECIMAL_DIG, static_cast<_Float32>(FLT_MIN), static_cast<_Float32>(-FLT_MAX), static_cast<_Float32>(FLT_MAX), static_cast<_Float32>(FLT_EPSILON), FLT_MIN_EXP, FLT_MIN_10_EXP, FLT_MAX_EXP, FLT_MAX_10_EXP)
 #else
 __CENTURION_FLOAT_LIMITS(__STDCPP_FLOAT32_T__, FLT_MANT_DIG, FLT_DIG, FLT_DECIMAL_DIG, static_cast<__STDCPP_FLOAT32_T__>(FLT_MIN), static_cast<__STDCPP_FLOAT32_T__>(-FLT_MAX), static_cast<__STDCPP_FLOAT32_T__>(FLT_MAX), static_cast<__STDCPP_FLOAT32_T__>(FLT_EPSILON), FLT_MIN_EXP, FLT_MIN_10_EXP, FLT_MAX_EXP, FLT_MAX_10_EXP)
 #endif
 #endif
 #if defined(__STDCPP_FLOAT64_T__)
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(__CENTURION__)
 __CENTURION_FLOAT_LIMITS(_Float64, DBL_MANT_DIG, DBL_DIG, DBL_DECIMAL_DIG, static_cast<_Float64>(DBL_MIN), static_cast<_Float64>(-DBL_MAX), static_cast<_Float64>(DBL_MAX), static_cast<_Float64>(DBL_EPSILON), DBL_MIN_EXP, DBL_MIN_10_EXP, DBL_MAX_EXP, DBL_MAX_10_EXP)
 #else
 __CENTURION_FLOAT_LIMITS(__STDCPP_FLOAT64_T__, DBL_MANT_DIG, DBL_DIG, DBL_DECIMAL_DIG, static_cast<__STDCPP_FLOAT64_T__>(DBL_MIN), static_cast<__STDCPP_FLOAT64_T__>(-DBL_MAX), static_cast<__STDCPP_FLOAT64_T__>(DBL_MAX), static_cast<__STDCPP_FLOAT64_T__>(DBL_EPSILON), DBL_MIN_EXP, DBL_MIN_10_EXP, DBL_MAX_EXP, DBL_MAX_10_EXP)
 #endif
 #endif
 #if defined(__STDCPP_FLOAT128_T__)
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(__CENTURION__)
 __CENTURION_FLOAT_LIMITS(__float128, 113, 33, 36, static_cast<__float128>(3.36210314311209350626267781732175260e-4932L), static_cast<__float128>(-1.18973149535723176508575932662800702e+4932L), static_cast<__float128>(1.18973149535723176508575932662800702e+4932L), static_cast<__float128>(1.92592994438723585305597794258492732e-34L), -16381, -4931, 16384, 4932)
 #else
 __CENTURION_FLOAT_LIMITS(__STDCPP_FLOAT128_T__, 113, 33, 36, static_cast<__STDCPP_FLOAT128_T__>(3.36210314311209350626267781732175260e-4932L), static_cast<__STDCPP_FLOAT128_T__>(-1.18973149535723176508575932662800702e+4932L), static_cast<__STDCPP_FLOAT128_T__>(1.18973149535723176508575932662800702e+4932L), static_cast<__STDCPP_FLOAT128_T__>(1.92592994438723585305597794258492732e-34L), -16381, -4931, 16384, 4932)
 #endif
 #endif
 #if defined(__STDCPP_BFLOAT16_T__)
-#if defined(__GNUC__) && !defined(__clang__)
+#if defined(__GNUC__) && !defined(__clang__) && !defined(__CENTURION__)
 __CENTURION_FLOAT_LIMITS(__bf16, 8, 2, 4, static_cast<__bf16>(FLT_MIN), static_cast<__bf16>(-FLT_MAX), static_cast<__bf16>(FLT_MAX), static_cast<__bf16>(7.8125e-3f), -125, -37, 128, 38)
 #else
 __CENTURION_FLOAT_LIMITS(__STDCPP_BFLOAT16_T__, 8, 2, 4, static_cast<__STDCPP_BFLOAT16_T__>(FLT_MIN), static_cast<__STDCPP_BFLOAT16_T__>(-FLT_MAX), static_cast<__STDCPP_BFLOAT16_T__>(FLT_MAX), static_cast<__STDCPP_BFLOAT16_T__>(7.8125e-3f), -125, -37, 128, 38)

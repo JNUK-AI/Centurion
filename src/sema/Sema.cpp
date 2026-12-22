@@ -654,6 +654,7 @@ bool Sema::analyze(TranslationUnit* tu)
     constValues_.clear();
     localConstValues_.clear();
     aliases_.clear();
+    pendingAliases_.clear();
     structs_.clear();
     enums_.clear();
     concepts_.clear();
@@ -852,6 +853,13 @@ bool Sema::analyze(TranslationUnit* tu)
     // Pre-register constexpr free functions before Pass 4b so template aliases like std::milli can call them.
     std::unordered_map<std::string, Type> seenAliasDefs;
     auto registerAliasDecl = [&](TypeAliasDecl* alias) -> bool {
+        pendingAliases_.erase(alias->qualifiedName);
+        if (alias->name != alias->qualifiedName) {
+            if (const auto sit = pendingAliases_.find(alias->name);
+                sit != pendingAliases_.end() && sit->second == alias) {
+                pendingAliases_.erase(sit);
+            }
+        }
         const std::vector<std::string> aliasNs = extractEnclosingNs(alias->qualifiedName);
         const Type resolved = resolveType(alias->targetType, aliasNs);
         if (const auto prevIt = seenAliasDefs.find(alias->qualifiedName); prevIt != seenAliasDefs.end()) {
@@ -955,10 +963,28 @@ bool Sema::analyze(TranslationUnit* tu)
         overloads_[fn->qualifiedName].push_back(std::move(sig));
     }
     for (TypeAliasDecl* alias : deferredTmplAliases) {
+        if (alias == nullptr) {
+            continue;
+        }
+        pendingAliases_.emplace(alias->qualifiedName, alias);
+        if (alias->name != alias->qualifiedName) {
+            pendingAliases_.emplace(alias->name, alias);
+        }
+    }
+    for (TypeAliasDecl* alias : deferredTmplAliases) {
+        if (alias == nullptr) {
+            continue;
+        }
+        if (aliases_.contains(alias->qualifiedName) && !seenAliasDefs.contains(alias->qualifiedName)) {
+            seenAliasDefs.emplace(alias->qualifiedName, aliases_[alias->qualifiedName]);
+            continue;
+        }
         if (!registerAliasDecl(alias)) {
+            pendingAliases_.clear();
             return false;
         }
     }
+    pendingAliases_.clear();
     buildScopeGraph();
 
     // 5. Resolve enum underlying types after aliases are registered.
@@ -1112,9 +1138,13 @@ bool Sema::analyze(TranslationUnit* tu)
         const std::string funcKey = fn->isConstructor
             ? (fn->qualifiedName + "#" + std::to_string(paramTypes.size()))
             : fn->qualifiedName;
-        const std::string regKey = (!fn->isConstructor && fn->isConstMethod)
-            ? (funcKey + "#const")
-            : funcKey;
+        std::string regKey = funcKey;
+        if (!fn->isConstructor && fn->isConstMethod) {
+            regKey += "#const";
+        }
+        if (!fn->isConstructor && fn->isVolatileMethod) {
+            regKey += "#volatile";
+        }
 
         if (fn->isFriend) {
             FunctionSignature sig {
@@ -1139,8 +1169,11 @@ bool Sema::analyze(TranslationUnit* tu)
         auto& ovList = overloads_[fn->qualifiedName];
         bool matchedExisting = false;
         for (FunctionSignature& existing : ovList) {
+            // [ISO/IEC 14882:2024 §16.4.6.1] Distinguish const, volatile, and ref-qualified member overloads.
             if (existing.paramTypes == paramTypes && existing.isConstMethod == fn->isConstMethod
-                && (existing.decl == nullptr || existing.decl->refQualifier == fn->refQualifier)) {
+                && (existing.decl == nullptr
+                    || (existing.decl->isVolatileMethod == fn->isVolatileMethod
+                        && existing.decl->refQualifier == fn->refQualifier))) {
                 if (existing.decl == fn) {
                     matchedExisting = true;
                     break;
@@ -2795,6 +2828,41 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
         const auto it = aliases_.find(name);
         if (it != aliases_.end()) {
             outAliased = it->second;
+            return true;
+        }
+        // [ISO/IEC 14882:2024 §13.7.3] Resolve deferred template-id aliases on demand to avoid header-order failures.
+        if (const auto pit = pendingAliases_.find(name); pit != pendingAliases_.end() && pit->second != nullptr) {
+            TypeAliasDecl* pendingDecl = pit->second;
+            pendingAliases_.erase(pendingDecl->qualifiedName);
+            if (pendingDecl->name != pendingDecl->qualifiedName) {
+                if (const auto sit = pendingAliases_.find(pendingDecl->name);
+                    sit != pendingAliases_.end() && sit->second == pendingDecl) {
+                    pendingAliases_.erase(sit);
+                }
+            }
+            std::vector<std::string> aliasNs;
+            const size_t sep = pendingDecl->qualifiedName.rfind("::");
+            if (sep != std::string::npos) {
+                const std::string prefix = pendingDecl->qualifiedName.substr(0, sep);
+                size_t pos = 0;
+                while (pos < prefix.size()) {
+                    const size_t next = prefix.find("::", pos);
+                    if (next == std::string::npos) {
+                        aliasNs.push_back(prefix.substr(pos));
+                        break;
+                    }
+                    if (next > pos) {
+                        aliasNs.push_back(prefix.substr(pos, next - pos));
+                    }
+                    pos = next + 2;
+                }
+            }
+            const Type resolved = resolveType(pendingDecl->targetType, aliasNs);
+            aliases_[pendingDecl->qualifiedName] = resolved;
+            if (pendingDecl->name != pendingDecl->qualifiedName && !aliases_.contains(pendingDecl->name)) {
+                aliases_[pendingDecl->name] = resolved;
+            }
+            outAliased = resolved;
             return true;
         }
         return false;

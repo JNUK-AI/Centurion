@@ -7,6 +7,7 @@
 #include <concepts>
 #include <cstddef>
 #include <functional>
+#include <initializer_list>
 #include <type_traits>
 #include <utility>
 #include <version>
@@ -693,7 +694,7 @@ concept indirect_unary_predicate = indirectly_readable<I1> && indirectly_readabl
  * @tparam I1 First iterator type.
  * @tparam I2 Second iterator type.
  */
-template <typename F, typename I1, typename I2>
+template <typename F, typename I1, typename I2 = I1>
 concept indirect_binary_predicate = indirectly_readable<I1> && indirectly_readable<I2> && copy_constructible<F> && predicate<F&, iter_reference_t<I1>, iter_reference_t<I2>> && predicate<F&, iter_common_reference_t<I1>, iter_common_reference_t<I2>> && predicate<F&, iter_common_reference_t<I1>, iter_value_t<I2>&> && predicate<F&, iter_value_t<I1>&, iter_common_reference_t<I2>>;
 
 /**
@@ -702,7 +703,7 @@ concept indirect_binary_predicate = indirectly_readable<I1> && indirectly_readab
  * @tparam I1 First iterator type.
  * @tparam I2 Second iterator type.
  */
-template <typename F, typename I1, typename I2>
+template <typename F, typename I1, typename I2 = I1>
 concept indirect_equivalence_relation = indirect_binary_predicate<F, I1, I2>;
 
 /**
@@ -711,8 +712,25 @@ concept indirect_equivalence_relation = indirect_binary_predicate<F, I1, I2>;
  * @tparam I1 First iterator type.
  * @tparam I2 Second iterator type.
  */
-template <typename F, typename I1, typename I2>
+template <typename F, typename I1, typename I2 = I1>
 concept indirect_strict_weak_order = indirect_binary_predicate<F, I1, I2>;
+
+/**
+ * @brief Project an indirectly readable type through a unary invocable [ISO/IEC 14882:2024 §25.3.6.4].
+ * @tparam I Indirectly readable type.
+ * @tparam Proj Projection callable type.
+ */
+template <typename I, typename Proj>
+struct projected {
+    using value_type = remove_cvref_t<invoke_result_t<Proj&, iter_reference_t<I>>>; ///< Projected value type.
+    using difference_type = iter_difference_t<I>; ///< Difference type of underlying iterator.
+    invoke_result_t<Proj&, iter_reference_t<I>> operator*() const;
+};
+
+template <typename I, typename Proj>
+struct incrementable_traits<projected<I, Proj>> {
+    using difference_type = iter_difference_t<I>; ///< Difference type forwarded from I.
+};
 
 /**
  * @brief Movable from one iterator into another's element type.
@@ -1945,7 +1963,7 @@ constexpr const T* end(const T (&a)[N]) noexcept
  * @return Stored element count.
  */
 template <typename C>
-__ITER_NODISCARD constexpr auto size(const C& c)
+__ITER_NODISCARD constexpr auto size(const C& c) -> decltype(c.size())
 {
     return c.size();
 }
@@ -1992,7 +2010,7 @@ constexpr ptrdiff_t ssize(const T (&)[N]) noexcept
  * @return True when the container has no elements.
  */
 template <typename C>
-__ITER_NODISCARD constexpr bool empty(const C& c)
+__ITER_NODISCARD constexpr auto empty(const C& c) -> decltype(c.empty())
 {
     return c.empty();
 }
@@ -2012,15 +2030,137 @@ constexpr bool empty(const T (&)[N]) noexcept
  * @return Pointer to the first element.
  */
 template <typename C>
-__ITER_NODISCARD constexpr auto data(C& c)
+__ITER_NODISCARD constexpr auto data(C& c) -> decltype(c.data())
 {
     return c.data();
 }
 
 template <typename C>
-__ITER_NODISCARD constexpr auto data(const C& c)
+__ITER_NODISCARD constexpr auto data(const C& c) -> decltype(c.data())
 {
     return c.data();
+}
+
+/**
+ * @brief Return a const iterator to the beginning of a range [ISO/IEC 14882:2024 §25.7].
+ * @tparam C Container type.
+ * @param c Container reference.
+ * @return Const begin iterator.
+ */
+template <typename C>
+constexpr auto cbegin(const C& c) -> decltype(std::begin(c))
+{
+    return std::begin(c);
+}
+
+/**
+ * @brief Return a const iterator to the end of a range [ISO/IEC 14882:2024 §25.7].
+ * @tparam C Container type.
+ * @param c Container reference.
+ * @return Const end iterator.
+ */
+template <typename C>
+constexpr auto cend(const C& c) -> decltype(std::end(c))
+{
+    return std::end(c);
+}
+
+/**
+ * @brief Return a reverse iterator to the beginning of a container [ISO/IEC 14882:2024 §25.7].
+ * @tparam C Container type.
+ * @param c Container reference.
+ * @return Reverse begin iterator.
+ */
+template <typename C>
+constexpr auto rbegin(C& c) -> decltype(c.rbegin())
+{
+    return c.rbegin();
+}
+
+template <typename C>
+constexpr auto rbegin(const C& c) -> decltype(c.rbegin())
+{
+    return c.rbegin();
+}
+
+/**
+ * @brief Return a reverse iterator to the end of a container [ISO/IEC 14882:2024 §25.7].
+ * @tparam C Container type.
+ * @param c Container reference.
+ * @return Reverse end iterator.
+ */
+template <typename C>
+constexpr auto rend(C& c) -> decltype(c.rend())
+{
+    return c.rend();
+}
+
+template <typename C>
+constexpr auto rend(const C& c) -> decltype(c.rend())
+{
+    return c.rend();
+}
+
+template <typename C>
+constexpr auto crbegin(const C& c) -> decltype(std::rbegin(c))
+{
+    return std::rbegin(c);
+}
+
+template <typename C>
+constexpr auto crend(const C& c) -> decltype(std::rend(c))
+{
+    return std::rend(c);
+}
+
+template <typename E>
+constexpr reverse_iterator<const E*> rbegin(initializer_list<E> il) noexcept
+{
+    return reverse_iterator<const E*>(il.end());
+}
+
+template <typename E>
+constexpr reverse_iterator<const E*> rend(initializer_list<E> il) noexcept
+{
+    return reverse_iterator<const E*>(il.begin());
+}
+
+#if !defined(__CENTURION__)
+template <typename T, size_t N>
+constexpr reverse_iterator<T*> rbegin(T (&a)[N]) noexcept
+{
+    return reverse_iterator<T*>(a + N);
+}
+
+template <typename T, size_t N>
+constexpr reverse_iterator<T*> rend(T (&a)[N]) noexcept
+{
+    return reverse_iterator<T*>(a);
+}
+#endif
+
+/**
+ * @brief Return a pointer to the first element of an initializer_list [ISO/IEC 14882:2024 §25.7].
+ * @tparam E Element type.
+ * @param il Initializer list value.
+ * @return Pointer to the underlying element array.
+ */
+template <typename E>
+__ITER_NODISCARD constexpr const E* data(initializer_list<E> il) noexcept
+{
+    return il.begin();
+}
+
+/**
+ * @brief Check if an initializer_list is empty [ISO/IEC 14882:2024 §25.7].
+ * @tparam E Element type.
+ * @param il Initializer list value.
+ * @return True when il has zero elements.
+ */
+template <typename E>
+__ITER_NODISCARD constexpr bool empty(initializer_list<E> il) noexcept
+{
+    return il.size() == 0;
 }
 
 #if !defined(__CENTURION__)

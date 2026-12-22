@@ -4,12 +4,12 @@
  */
 #pragma once
 
-#if !defined(__GNUC_VA_LIST) && (defined(__clang__) || defined(__GNUC__))
+#if !defined(__GNUC_VA_LIST) && (defined(__clang__) || defined(__GNUC__)) && !defined(__CENTURION__)
 #define __GNUC_VA_LIST
 typedef __builtin_va_list __gnuc_va_list;
 #endif
-#include <wchar.h>
 #include <version>
+#include <wchar.h>
 
 // [ISO/IEC 14882:2024 §23.5.4] Wide character string utilities.
 

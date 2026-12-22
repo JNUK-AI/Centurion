@@ -961,6 +961,11 @@ const OverloadCandidate* Sema::resolveOverloadCandidates(
         if (!isConstObject && a.isMemberMethod && b.isMemberMethod && a.isConstMethod != b.isConstMethod) {
             return !a.isConstMethod;
         }
+        // Tie-breaker 4b: [ISO/IEC 14882:2024 §12.2.4.3] Prefer non-volatile member overload over volatile overload.
+        if (a.isMemberMethod && b.isMemberMethod && a.decl != nullptr && b.decl != nullptr
+            && a.decl->isVolatileMethod != b.decl->isVolatileMethod) {
+            return !a.decl->isVolatileMethod;
+        }
         // Tie-breaker 5: [ISO/IEC 14882:2024 §12.2.4.3] Rvalue ref-qualified method beats lvalue ref-qualified on rvalue receiver.
         if (a.isMemberMethod && b.isMemberMethod && a.decl != nullptr && b.decl != nullptr
             && a.decl->refQualifier != b.decl->refQualifier) {

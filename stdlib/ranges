@@ -18,6 +18,9 @@
 
 namespace std {
 
+template <typename CharT, typename Traits>
+class basic_istream;
+
 /**
  * @brief Placeholder type returned by CPOs when a range's iterators are not safe to return.
  * @note [ISO/IEC 14882:2024 §24.4.3]
@@ -826,13 +829,14 @@ namespace ranges {
     single_view(T) -> single_view<T>;
 
     /**
-     * @brief View generating an unbounded arithmetic sequence.
+     * @brief View generating a bounded or unbounded arithmetic sequence [ISO/IEC 14882:2024 §26.6.4.2].
      * @tparam T Value type.
+     * @tparam Bound Sentinel bound type (defaults to unreachable_sentinel_t).
      */
-    template <typename T>
-    struct iota_view : view_interface<iota_view<T>> {
+    template <typename T, typename Bound = unreachable_sentinel_t>
+    struct iota_view : view_interface<iota_view<T, Bound>> {
         T first_ = T(); ///< First value.
-        T last_ = T(); ///< Exclusive bound (or max for unbounded).
+        Bound last_ = Bound(); ///< Exclusive bound sentinel.
 
         /**
          * @brief Default constructor.
@@ -840,11 +844,20 @@ namespace ranges {
         constexpr iota_view() = default;
 
         /**
+         * @brief Construct an unbounded sequence starting at first.
+         * @param first First value.
+         */
+        constexpr explicit iota_view(T first)
+            : first_(std::move(first))
+        {
+        }
+
+        /**
          * @brief Construct a bounded sequence [first, last).
          * @param first First value.
-         * @param last Exclusive end.
+         * @param last Exclusive end sentinel.
          */
-        constexpr iota_view(T first, T last)
+        constexpr iota_view(T first, Bound last)
             : first_(std::move(first))
             , last_(std::move(last))
         {
@@ -902,22 +915,188 @@ namespace ranges {
          */
         constexpr iterator begin() const { return iterator { first_ }; }
         /**
-         * @brief Return iterator to the end.
-         * @return iterator at last_.
+         * @brief Return iterator or sentinel at the end.
+         * @return End iterator when Bound equals T, otherwise sentinel.
          */
-        constexpr iterator end() const { return iterator { last_ }; }
+        constexpr auto end() const
+        {
+            if constexpr (is_same_v<T, Bound>) {
+                return iterator { last_ };
+            } else {
+                return last_;
+            }
+        }
         /**
-         * @brief Return element count when bounded.
+         * @brief Return element count when bounded by same type.
          * @return last_ - first_.
          */
 #if !defined(__CENTURION__)
         // [gap G5-032] Centurion rejects binary - on dependent members
-        constexpr ptrdiff_t size() const { return static_cast<ptrdiff_t>(last_) - static_cast<ptrdiff_t>(first_); }
+        constexpr ptrdiff_t size() const
+            requires is_same_v<T, Bound>
+        {
+            return static_cast<ptrdiff_t>(last_) - static_cast<ptrdiff_t>(first_);
+        }
 #endif
     };
 
+    template <typename T, typename Bound>
+    iota_view(T, Bound) -> iota_view<T, Bound>;
+
     template <typename T>
-    iota_view(T, T) -> iota_view<T>;
+    iota_view(T) -> iota_view<T, unreachable_sentinel_t>;
+
+#if !defined(__CENTURION__)
+    // [ISO/IEC 14882:2024 §26.6] Mark standard borrowed views.
+    template <typename T>
+    inline constexpr bool enable_borrowed_range<empty_view<T>> = true;
+
+    template <typename R>
+    inline constexpr bool enable_borrowed_range<ref_view<R>> = true;
+
+    template <typename T, typename Bound>
+    inline constexpr bool enable_borrowed_range<iota_view<T, Bound>> = true;
+#endif
+
+    /**
+     * @brief Lazy splitting view adaptor [ISO/IEC 14882:2024 §26.7.16].
+     * @tparam V Base view type.
+     * @tparam Pattern Delimiter pattern view type.
+     */
+    template <typename V, typename Pattern>
+    class lazy_split_view : public view_interface<lazy_split_view<V, Pattern>> {
+        V base_ = V(); ///< Underlying sequence view.
+        Pattern pattern_ = Pattern(); ///< Delimiter pattern view.
+
+    public:
+        /**
+         * @brief Default-construct a lazy_split_view.
+         */
+        constexpr lazy_split_view() = default;
+
+        /**
+         * @brief Construct from base view and delimiter pattern.
+         * @param base Input view.
+         * @param pattern Delimiter pattern view.
+         */
+        constexpr lazy_split_view(V base, Pattern pattern)
+            : base_(std::move(base))
+            , pattern_(std::move(pattern))
+        {
+        }
+
+        /**
+         * @brief Return a copy of the base view.
+         * @return Base view copy.
+         */
+        constexpr V base() const { return base_; }
+    };
+
+    template <typename R, typename P>
+    lazy_split_view(R&&, P&&) -> lazy_split_view<remove_cvref_t<R>, remove_cvref_t<P>>;
+
+    /**
+     * @brief View reading values sequentially from an input stream [ISO/IEC 14882:2024 §26.6.5].
+     * @tparam Val Element value type extracted with operator>>.
+     * @tparam CharT Character type.
+     * @tparam Traits Character traits type.
+     */
+    template <typename Val, typename CharT, typename Traits = char_traits<CharT>>
+    class basic_istream_view : public view_interface<basic_istream_view<Val, CharT, Traits>> {
+        basic_istream<CharT, Traits>* stream_ = nullptr; ///< Borrowed input stream.
+        Val value_ = Val(); ///< Most recently extracted element.
+
+    public:
+        /**
+         * @brief Input iterator pulling elements from the associated stream.
+         */
+        class iterator {
+            basic_istream_view* parent_ = nullptr; ///< Owning view pointer.
+
+        public:
+            using iterator_concept = input_iterator_tag; ///< Input iterator concept tag.
+            using difference_type = ptrdiff_t; ///< Difference type.
+            using value_type = Val; ///< Extracted value type.
+
+            /**
+             * @brief Construct a singular iterator.
+             */
+            iterator() = default;
+
+            /**
+             * @brief Bind an iterator to parent.
+             * @param parent Owning istream view.
+             */
+            constexpr explicit iterator(basic_istream_view& parent) noexcept
+                : parent_(&parent)
+            {
+            }
+
+            /**
+             * @brief Advance by extracting the next element.
+             * @return Reference to this iterator.
+             */
+            iterator& operator++()
+            {
+                if (parent_ != nullptr && parent_->stream_ != nullptr) {
+                    *parent_->stream_ >> parent_->value_;
+                }
+                return *this;
+            }
+
+            /**
+             * @brief Post-increment wrapper.
+             */
+            void operator++(int) { ++*this; }
+
+            /**
+             * @brief Return reference to the current extracted element.
+             * @return Reference to stored value.
+             */
+            Val& operator*() const { return parent_->value_; }
+
+            /**
+             * @brief Compare against default_sentinel_t.
+             * @param it Iterator to test.
+             * @return True when stream is null or failed.
+             */
+            friend bool operator==(const iterator& it, default_sentinel_t)
+            {
+                return it.parent_ == nullptr || it.parent_->stream_ == nullptr || !(*it.parent_->stream_);
+            }
+        };
+
+        /**
+         * @brief Construct a view bound to stream.
+         * @param stream Input stream reference.
+         */
+        constexpr explicit basic_istream_view(basic_istream<CharT, Traits>& stream)
+            : stream_(&stream)
+        {
+        }
+
+        /**
+         * @brief Extract the first element and return an input iterator.
+         * @return Iterator pointing to the first extracted value.
+         */
+        iterator begin()
+        {
+            if (stream_ != nullptr) {
+                *stream_ >> value_;
+            }
+            return iterator { *this };
+        }
+
+        /**
+         * @brief Return the end sentinel.
+         * @return Default sentinel.
+         */
+        constexpr default_sentinel_t end() const noexcept { return default_sentinel; }
+    };
+
+    /// Narrow-character alias for basic_istream_view.
+    template <typename Val>
+    using istream_view = basic_istream_view<Val, char, char_traits<char>>;
 
     // views:: CPOs for the basic views.
 
@@ -966,15 +1145,39 @@ namespace ranges {
          * @brief CPO for views::iota.
          */
         struct __iota_fn {
-            template <typename T>
-            constexpr auto operator()(T first, T last) const
+            template <typename T, typename Bound>
+            constexpr auto operator()(T first, Bound last) const
             {
-                return iota_view<T>(std::move(first), std::move(last));
+                return iota_view<T, Bound>(std::move(first), std::move(last));
             }
             template <typename T>
             constexpr auto operator()(T first) const
             {
-                return iota_view<T>(std::move(first), T { });
+                return iota_view<T>(std::move(first));
+            }
+        };
+
+        /**
+         * @brief CPO helper for views::lazy_split.
+         */
+        struct __lazy_split_fn {
+            template <typename R, typename P>
+            constexpr auto operator()(R&& r, P&& p) const
+            {
+                return lazy_split_view(__all_fn { }(std::forward<R>(r)), __all_fn { }(std::forward<P>(p)));
+            }
+        };
+
+        /**
+         * @brief CPO helper for views::istream<Val>.
+         * @tparam Val Value type extracted from the stream.
+         */
+        template <typename Val>
+        struct __istream_fn {
+            template <typename CharT, typename Traits>
+            constexpr auto operator()(basic_istream<CharT, Traits>& is) const
+            {
+                return basic_istream_view<Val, CharT, Traits>(is);
             }
         };
 
@@ -982,9 +1185,16 @@ namespace ranges {
 
     namespace views {
         inline constexpr __detail::__all_fn all { };
+        /// Result type of views::all applied to R [ISO/IEC 14882:2024 §26.7.5].
+        template <typename R>
+        using all_t = decltype(all(std::declval<R>()));
         inline constexpr __detail::__single_fn single { };
         inline constexpr __detail::__empty_fn empty { };
         inline constexpr __detail::__iota_fn iota { };
+        inline constexpr __detail::__lazy_split_fn lazy_split { };
+        /// Variable template CPO for views::istream<Val>.
+        template <typename Val>
+        inline constexpr __detail::__istream_fn<Val> istream { };
     } // namespace views
 
     // [ISO/IEC 14882:2024 §24.7.2] range adaptor closures and operator|.
@@ -2191,7 +2401,7 @@ namespace ranges {
          */
         template <typename T>
         class __repeat_range {
-            T __val {};
+            T __val { };
             size_t __count = 0;
 
         public:
@@ -2246,7 +2456,7 @@ namespace ranges {
     template <typename C, typename R>
     constexpr C to(R&& r)
     {
-        C out {};
+        C out { };
         for (auto&& e : r) {
             out.push_back(static_cast<decltype(e)&&>(e));
         }
@@ -2268,12 +2478,15 @@ namespace ranges {
     template <typename C>
     constexpr __to_closure<C> to() noexcept
     {
-        return __to_closure<C> {};
+        return __to_closure<C> { };
     }
 
     // views::elements<N> as a variable template-style CPO is not possible; the
     // index is supplied via views::elements<N>(...) — a function template call.
 
 } // namespace ranges
+
+/// Namespace alias exposing range adaptors in std::views [ISO/IEC 14882:2024 §26.2].
+namespace views = ranges::views;
 
 } // namespace std

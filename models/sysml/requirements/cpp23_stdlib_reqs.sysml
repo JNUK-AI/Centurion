@@ -357,4 +357,37 @@ package CenturionCpp23StdlibRequirements {
          */
         subject stdlib : StdlibModule;
     }
+
+    requirement def <'REQ-CPP23-STDLIB-17A'> StdlibLanguageSupportMetaAndUtilitiesConformance {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "16-22";
+            normType = "shall";
+        }
+        doc /*
+         * Sovereign stdlib shall satisfy Clauses 16-22 conformance for <version>,
+         * <type_traits> (integral_constant, bool_constant, basic_common_reference,
+         * and variadic common_reference), <utility> (allocator_arg_t and conditional
+         * noexcept exchange), <memory>, <functional> (transparent operator functors),
+         * <tuple>, <expected>, and hosted <cstdlib> process functions.
+         */
+        subject stdlib : StdlibModule;
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17B'> StdlibStringsContainersIteratorsRangesAlgorithmsConformance {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "23-26";
+            normType = "shall";
+        }
+        doc /*
+         * Sovereign stdlib shall satisfy Clauses 23-26 conformance for <string>,
+         * <string_view>, containers, <iterator> (data and empty for initializer_list),
+         * <ranges> (std::views, views::all_t, two-argument iota_view, and istream_view),
+         * <algorithm>, and <numeric>.
+         */
+        subject stdlib : StdlibModule;
+    }
 }

@@ -646,6 +646,14 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
             restoreLocalTypes();
             return false;
         }
+        // [ISO/IEC 14882:2024 §11.4.5] Support trailing requires-clause on member template constructors.
+        if (match(TokenKind::KwRequires)) {
+            ctor->requiresClause = parseLogicalOr();
+            if (ctor->requiresClause == nullptr) {
+                restoreLocalTypes();
+                return false;
+            }
+        }
         if (match(TokenKind::Colon)) {
             while (true) {
                 if (!check(TokenKind::Identifier)) {
@@ -925,9 +933,16 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
     sd->alignAsExpr = alignExpr;
     sd->alignAsTypes = std::move(alignTypes);
 
+    const bool hasLeadingColons = match(TokenKind::ColonColon);
+    std::string qualPrefix;
+    while (check(TokenKind::Identifier) && peekToken(1).kind == TokenKind::ColonColon) {
+        qualPrefix.append(advance().lexeme);
+        qualPrefix.append("::");
+        advance(); // '::'
+    }
     if (check(TokenKind::Identifier)) {
         sd->name = advance().lexeme;
-    } else if (check(TokenKind::LBrace)) {
+    } else if (!hasLeadingColons && qualPrefix.empty() && check(TokenKind::LBrace)) {
         sd->name = "__anon_record_" + std::to_string(anonRecordCounter_++);
     } else {
         reportError(DiagnosticId::ExpectedToken, current().location, isUnion ? "union name" : (isClass ? "class name" : "struct name"));
@@ -972,7 +987,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
     }
 
     const std::string baseName = sd->name;
-    sd->qualifiedName = qualifyName(baseName);
+    sd->qualifiedName = (hasLeadingColons || !qualPrefix.empty()) ? (qualPrefix + baseName) : qualifyName(baseName);
     pushKnownTypeName(baseName);
     pushKnownTypeName(sd->qualifiedName);
 
@@ -1534,6 +1549,13 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
             if ((check(TokenKind::KwNoexcept) || check(TokenKind::KwThrow))
                 && !parseNoexceptSpecifier(ctor->isNoexcept, &ctor->noexceptExpr)) {
                 return nullptr;
+            }
+            // [ISO/IEC 14882:2024 §11.4.5] Support trailing requires-clause on constructors.
+            if (match(TokenKind::KwRequires)) {
+                ctor->requiresClause = parseLogicalOr();
+                if (ctor->requiresClause == nullptr) {
+                    return nullptr;
+                }
             }
             const bool isCtorTry = match(TokenKind::KwTry);
             if (match(TokenKind::Colon)) {
@@ -2201,6 +2223,11 @@ TypeAliasDecl* Parser::parseTypedefDecl(TranslationUnit* tu)
         uint64_t dummyAlign = 0;
         parseAlignas(dummyAlign);
         diagnostics_.emitError(DiagnosticId::TypeMismatch, alLoc, "alignas on typedef");
+    }
+    // Consume trailing GNU __attribute__((...)) or C++23 [[...]] attributes on typedef declarations.
+    {
+        bool ignoredPacked = false;
+        parseAttributes(ignoredPacked);
     }
     if (!expect(TokenKind::Semicolon, ";")) {
         return nullptr;
@@ -3562,6 +3589,43 @@ bool Parser::parseDeclarator(
         } else if (check(TokenKind::Identifier)) {
             const size_t savedQual = cursor_;
             std::string qualName = advance().lexeme;
+            auto consumeScopeTemplateArgs = [&]() -> bool {
+                if (!check(TokenKind::Less)) {
+                    return false;
+                }
+                const size_t savedArgs = cursor_;
+                std::string argText;
+                int depth = 0;
+                while (!check(TokenKind::EndOfFile)) {
+                    const Token tok = advance();
+                    argText.append(tok.lexeme);
+                    if (tok.kind == TokenKind::Less) {
+                        ++depth;
+                    } else if (tok.kind == TokenKind::Greater) {
+                        if (--depth <= 0) {
+                            if (check(TokenKind::ColonColon)) {
+                                qualName.append(argText);
+                                return true;
+                            }
+                            break;
+                        }
+                    } else if (tok.kind == TokenKind::ShiftRight) {
+                        depth -= 2;
+                        if (depth <= 0) {
+                            if (check(TokenKind::ColonColon)) {
+                                qualName.append(argText);
+                                return true;
+                            }
+                            break;
+                        }
+                    } else if (tok.kind == TokenKind::Semicolon || tok.kind == TokenKind::LBrace || tok.kind == TokenKind::RBrace) {
+                        break;
+                    }
+                }
+                cursor_ = savedArgs;
+                return false;
+            };
+            consumeScopeTemplateArgs();
             if (check(TokenKind::ColonColon) && (peekToken(1).kind == TokenKind::Identifier || peekToken(1).kind == TokenKind::Tilde)) {
                 bool sawTilde = false;
                 while (match(TokenKind::ColonColon)) {
@@ -3588,6 +3652,7 @@ bool Parser::parseDeclarator(
                         sawTilde = false;
                     }
                     qualName.append(advance().lexeme);
+                    consumeScopeTemplateArgs();
                 }
                 if (check(TokenKind::LParen) || check(TokenKind::Equal) || check(TokenKind::Semicolon)
                     || check(TokenKind::LBrace) || check(TokenKind::LBracket)) {

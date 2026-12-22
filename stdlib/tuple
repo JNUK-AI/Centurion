@@ -203,10 +203,10 @@ namespace __detail {
      * @return Const reference to element J.
      */
     template <size_t J, size_t I, typename T, typename... Rest>
-    constexpr const auto& __leaf_get(const __tuple_data<I, T, Rest...>& d)
+    constexpr decltype(auto) __leaf_get(const __tuple_data<I, T, Rest...>& d)
     {
         if constexpr (J == I) {
-            return d.__head.__value;
+            return static_cast<const T&>(d.__head.__value);
         } else {
             return __leaf_get<J, __next_index<I>::value, Rest...>(d.__tail);
         }
@@ -367,7 +367,7 @@ public:
     // [gap G5-021] Centurion cannot parse explicit(sizeof...) or a pack expansion
     // in a base-class initializer; element-wise constructors are host-only.
     template <typename... Us>
-        requires(sizeof...(Us) == sizeof...(Ts))
+        requires(sizeof...(Us) == sizeof...(Ts) && (is_constructible_v<Ts, Us &&> && ...))
     constexpr explicit(sizeof...(Us) != 1) tuple(Us&&... us)
         : __base(static_cast<Us&&>(us)...)
     {
@@ -381,7 +381,7 @@ public:
      */
 #if !defined(__CENTURION__)
     template <typename... Us>
-        requires(sizeof...(Us) == sizeof...(Ts))
+        requires(sizeof...(Us) == sizeof...(Ts) && (is_constructible_v<Ts, const Us&> && ...))
     constexpr tuple(const tuple<Us...>& rhs)
         : tuple(__detail::__tuple_convert_tag { }, rhs, make_index_sequence<sizeof...(Ts)> { })
     {
@@ -395,7 +395,7 @@ public:
      */
 #if !defined(__CENTURION__)
     template <typename... Us>
-        requires(sizeof...(Us) == sizeof...(Ts))
+        requires(sizeof...(Us) == sizeof...(Ts) && (is_constructible_v<Ts, Us &&> && ...))
     constexpr tuple(tuple<Us...>&& rhs)
         : tuple(__detail::__tuple_convert_tag { }, std::move(rhs), make_index_sequence<sizeof...(Ts)> { })
     {

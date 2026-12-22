@@ -612,6 +612,7 @@ private:
     mutable std::unordered_map<std::string, bool> constraintSatisfactionCache_; ///< Memoized constraint satisfaction results.
     std::vector<std::unordered_map<std::string, APValue>> localConstValues_; ///< Scoped local constexpr object values.
     std::unordered_map<std::string, Type> aliases_; ///< Type alias definitions.
+    std::unordered_map<std::string, TypeAliasDecl*> pendingAliases_; ///< Deferred template-id aliases eligible for on-demand resolution.
     std::unordered_map<std::string, StructDecl*> structs_; ///< Struct definitions by qualified name.
     std::unordered_map<std::string, EnumDecl*> enums_; ///< Enum definitions by qualified name.
     std::unordered_map<std::string, ConceptDecl*> concepts_; ///< Concept definitions by qualified name.
