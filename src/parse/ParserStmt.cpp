@@ -1098,10 +1098,19 @@ Stmt* Parser::parseVarDeclStmt(
     uint64_t alignAsBytes)
 {
     const SourceLocation startLoc = current().location;
+    bool leadingConst = false;
+    bool leadingVolatile = false;
     while (check(TokenKind::KwStatic) || check(TokenKind::KwConstexpr) || check(TokenKind::KwConstinit)
         || check(TokenKind::KwThreadLocal) || check(TokenKind::KwAlignas)
-        || (check(TokenKind::Identifier) && current().lexeme == "register")) {
-        if (match(TokenKind::KwStatic)) {
+        || (check(TokenKind::Identifier) && current().lexeme == "register")
+        || ((check(TokenKind::KwConst) || check(TokenKind::KwVolatile))
+            && (peekToken(1).kind == TokenKind::KwConstinit || peekToken(1).kind == TokenKind::KwConstexpr
+                || peekToken(1).kind == TokenKind::KwStatic || peekToken(1).kind == TokenKind::KwThreadLocal))) {
+        if (match(TokenKind::KwConst)) {
+            leadingConst = true;
+        } else if (match(TokenKind::KwVolatile)) {
+            leadingVolatile = true;
+        } else if (match(TokenKind::KwStatic)) {
             isStatic = true;
         } else if (match(TokenKind::KwConstexpr)) {
             isConstexpr = true;
@@ -1140,6 +1149,16 @@ Stmt* Parser::parseVarDeclStmt(
 
     if (!parseType(decl->richType)) {
         return nullptr;
+    }
+    if (leadingConst) {
+        if (decl->richType.isPointer() || decl->richType.isReference) {
+            decl->richType.isPointeeConst = true;
+        } else {
+            decl->richType.isConst = true;
+        }
+    }
+    if (leadingVolatile) {
+        decl->richType.isVolatile = true;
     }
 
     const Type baseVarType = decl->richType;

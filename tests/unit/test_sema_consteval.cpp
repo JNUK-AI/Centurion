@@ -4,6 +4,7 @@
  * @verifies REQ-CPP23-7.7-01
  * @verifies REQ-CPP23-15-02
  * @verifies REQ-CPP23-7.7-02
+ * @verifies REQ-CPP23-7.7-03
  */
 
 #include "TestHarness.hpp"
@@ -604,6 +605,193 @@ static_assert(badStatic() == 0);
 int main() { return 0; }
 )";
         COMPILER_EXPECT_TRUE(!compileHosted(badMutableStatic).success);
+    }
+
+    // Group 8 (REQ-CPP23-7.7-03): constinit, transient constexpr heap, explicit dtor + placement new,
+    // constexpr std::vector and std::string, dynamic_cast, typeid, and if consteval.
+    {
+        const std::string src = R"(
+#include <memory>
+#include <string>
+#include <typeinfo>
+#include <vector>
+
+constinit int gZeroInit;
+constinit int gMutableInit = 4;
+const constinit int gConstInit = 6;
+
+consteval int ceOnly(int x) {
+    return x * 2;
+}
+
+constexpr int pickConsteval(int x) {
+    if consteval {
+        return ceOnly(x);
+    } else {
+        return x + 1;
+    }
+}
+
+constexpr int testHeapAndContainers() {
+    int* p = static_cast<int*>(::operator new(sizeof(int) * 2));
+    p[0] = 3;
+    p[1] = 5;
+    int rawSum = p[0] + p[1];
+    ::operator delete(p);
+
+    std::vector<int> v;
+    v.push_back(4);
+    v.push_back(6);
+    int vecSum = v[0] + v[1];
+
+    std::string s("hi");
+    s.push_back('!');
+    return rawSum + vecSum + static_cast<int>(s.size());
+}
+
+struct P15BaseA {
+    virtual ~P15BaseA() = default;
+};
+struct P15BaseB {
+    virtual ~P15BaseB() = default;
+};
+struct P15Derived : P15BaseA, P15BaseB { };
+struct P15NonPoly {
+    int v;
+};
+
+constexpr bool testDynCastAndTypeid() {
+    P15Derived d;
+    P15BaseA* pa = &d;
+    P15BaseB* pb = dynamic_cast<P15BaseB*>(pa);
+    P15BaseA& ra = d;
+    P15BaseB& rb = dynamic_cast<P15BaseB&>(ra);
+    (void)rb;
+    bool ok = (pb != nullptr);
+    ok = ok && (&typeid(P15Derived) == &typeid(P15Derived));
+    ok = ok && (&typeid(P15BaseB) != &typeid(P15Derived));
+    P15NonPoly np { 1 };
+    (void)typeid(ok = true, np);
+    return ok;
+}
+
+struct P15Life {
+    int x;
+    constexpr P15Life(int v) : x(v) { }
+    constexpr ~P15Life() { }
+};
+
+constexpr int testExplicitDtorAndPlacement() {
+    P15Life obj(2);
+    obj.~P15Life();
+    ::new (&obj) P15Life(9);
+    return obj.x;
+}
+
+constexpr int testUnreachedAsm() {
+    if (!__builtin_is_constant_evaluated()) {
+        asm("");
+    }
+    return 4;
+}
+
+struct P15BaseTI {
+    const std::type_info& ti = typeid(*this);
+};
+struct P15DerTI : P15BaseTI { };
+
+constexpr P15BaseTI gTiB;
+constexpr P15DerTI gTiD;
+
+consteval int p15Id(int v) {
+    return v;
+}
+template <typename T>
+constexpr T p15Esc(T v) {
+    auto p = &p15Id;
+    (void)p;
+    return v;
+}
+
+static_assert(pickConsteval(5) == 10);
+static_assert(testHeapAndContainers() == 21);
+static_assert(testDynCastAndTypeid());
+static_assert(testExplicitDtorAndPlacement() == 9);
+static_assert(testUnreachedAsm() == 4);
+static_assert(&gTiB.ti == &typeid(P15BaseTI));
+static_assert(&gTiD.ti == &typeid(P15BaseTI));
+static_assert(p15Esc(7) == 7);
+
+int main() {
+    gZeroInit = 1;
+    gMutableInit += gZeroInit + gConstInit; // 11
+    int rt = pickConsteval(5); // 6
+    int h = testHeapAndContainers(); // 21
+    int l = testExplicitDtorAndPlacement(); // 9
+    // 11 + 6 + 21 + 9 = 47.
+    return gMutableInit + rt + h + l;
+}
+)";
+        const auto res = compileHosted(src);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "phase15_consteval"), 47);
+
+        const std::string badLeak = R"(
+constexpr int leak() {
+    int* p = static_cast<int*>(::operator new(sizeof(int)));
+    *p = 1;
+    return *p;
+}
+static_assert(leak() == 1);
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(badLeak).success);
+
+        const std::string badDoubleFree = R"(
+constexpr int dbl() {
+    int* p = static_cast<int*>(::operator new(sizeof(int)));
+    ::operator delete(p);
+    ::operator delete(p);
+    return 0;
+}
+static_assert(dbl() == 0);
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(badDoubleFree).success);
+
+        const std::string badConstinitDyn = R"(
+int dynFn() { return 1; }
+constinit int g = dynFn();
+int main() { return g; }
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(badConstinitDyn).success);
+
+        const std::string badConstinitAuto = R"(
+int main() {
+    constinit int x = 1;
+    return x;
+}
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(badConstinitAuto).success);
+
+        const std::string badEscRuntime = R"(
+consteval int p15Id(int v) {
+    return v;
+}
+template <typename T>
+constexpr T p15Esc(T v) {
+    auto p = &p15Id;
+    (void)p;
+    return v;
+}
+int badEsc(int x) {
+    return p15Esc(x);
+}
+int main() {
+    return badEsc(1);
+}
+)";
+        COMPILER_EXPECT_TRUE(!compileHosted(badEscRuntime).success);
     }
 
     return 0;

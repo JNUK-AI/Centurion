@@ -1699,7 +1699,7 @@ namespace {
         if (text == "explicit") {
             return TokenKind::KwExplicit;
         }
-        if (text == "constinit") {
+        if (text == "constinit" || text == "__constinit") {
             return TokenKind::KwConstinit;
         }
         if (text == "thread_local") {

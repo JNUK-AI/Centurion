@@ -485,15 +485,17 @@ private:
      * @param initValues Optional brace-initializer element expressions.
      * @param ctorDecl Optional resolved constructor declaration.
      * @param outValue Evaluated APValue representing the initialized variable.
+     * @param zeroInitDefault True to zero-initialize scalar or aggregate storage when no initializer is given.
      * @return True when constant initialization succeeds without undefined behavior.
-     * @satisfies REQ-CPP23-7.7-01
+     * @satisfies REQ-CPP23-7.7-03
      */
     bool evalConstVarInit(
         const Type& varType,
         Expr* initializer,
         const std::vector<Expr*>& initValues,
         FunctionDecl* ctorDecl,
-        APValue& outValue);
+        APValue& outValue,
+        bool zeroInitDefault = false);
 
     /**
      * @brief Analyze one function definition body.

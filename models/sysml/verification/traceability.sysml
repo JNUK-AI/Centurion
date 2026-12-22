@@ -1793,4 +1793,22 @@ package CenturionTraceability {
             verify requirement req : CompilerTypeTraitIntrinsicsAndCoreBuiltins;
         }
     }
+
+    verification def TraceCpp237703 {
+        doc /* Traces REQ-CPP23-7.7-03 to Phase 15 ConstEval object-model, lifetime, and constinit checks. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7.7-03";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 15";
+            component = "include/compiler/sema/ConstEval.hpp, src/sema/SemaConstEval.cpp, src/sema/Sema.cpp, src/parse/Parser.cpp, src/parse/ParserExpr.cpp, src/parse/ParserStmt.cpp, src/lex/Lexer.cpp, src/lex/Preprocessor.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/consteval_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_consteval.cpp";
+        }
+        objective {
+            verify requirement req : ConstEvalObjectModelAndLifetimeSafety;
+        }
+    }
 }

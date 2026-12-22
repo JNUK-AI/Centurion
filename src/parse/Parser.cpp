@@ -576,11 +576,22 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
     bool isConsteval = false;
     bool isConstinit = false;
     bool isThreadLocal = false;
+    bool leadingConst = false;
+    bool leadingVolatile = false;
     while (check(TokenKind::KwStatic) || check(TokenKind::KwInline) || check(TokenKind::KwExtern)
         || check(TokenKind::KwConstexpr) || check(TokenKind::KwConsteval) || check(TokenKind::KwConstinit)
         || check(TokenKind::KwThreadLocal) || check(TokenKind::KwAlignas) || check(TokenKind::KwAttribute)
-        || (check(TokenKind::LBracket) && peekToken(1).kind == TokenKind::LBracket)) {
-        if (match(TokenKind::KwStatic)) {
+        || (check(TokenKind::LBracket) && peekToken(1).kind == TokenKind::LBracket)
+        || ((check(TokenKind::KwConst) || check(TokenKind::KwVolatile))
+            && (peekToken(1).kind == TokenKind::KwConstinit || peekToken(1).kind == TokenKind::KwConstexpr
+                || peekToken(1).kind == TokenKind::KwConsteval || peekToken(1).kind == TokenKind::KwStatic
+                || peekToken(1).kind == TokenKind::KwInline || peekToken(1).kind == TokenKind::KwExtern
+                || peekToken(1).kind == TokenKind::KwThreadLocal))) {
+        if (match(TokenKind::KwConst)) {
+            leadingConst = true;
+        } else if (match(TokenKind::KwVolatile)) {
+            leadingVolatile = true;
+        } else if (match(TokenKind::KwStatic)) {
             isStatic = true;
         } else if (match(TokenKind::KwInline)) {
             isInline = true;
@@ -804,6 +815,16 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
         gv->isThreadLocal = isThreadLocal;
         gv->alignAsBytes = leadingAlign;
         gv->isWeak = gv->isWeak || isWeak;
+        if (leadingConst) {
+            if (gv->type.isPointer() || gv->type.isReference) {
+                gv->type.isPointeeConst = true;
+            } else {
+                gv->type.isConst = true;
+            }
+        }
+        if (leadingVolatile) {
+            gv->type.isVolatile = true;
+        }
         if (insideAnonNamespace_ && !gv->isExtern) {
             gv->isStatic = true;
         }

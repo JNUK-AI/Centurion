@@ -538,7 +538,8 @@ Expr* Parser::parseUnary()
         return ca;
     }
 
-    if (match(TokenKind::KwNew)) {
+    if (match(TokenKind::KwNew)
+        || (check(TokenKind::ColonColon) && peekToken(1).kind == TokenKind::KwNew && (advance(), advance(), true))) {
         auto* ne = context_.create<NewExpr>();
         ne->location = current().location;
         if (check(TokenKind::LParen)) {
@@ -653,7 +654,8 @@ Expr* Parser::parseUnary()
         return ne;
     }
 
-    if (match(TokenKind::KwDelete)) {
+    if (match(TokenKind::KwDelete)
+        || (check(TokenKind::ColonColon) && peekToken(1).kind == TokenKind::KwDelete && (advance(), advance(), true))) {
         auto* de = context_.create<DeleteExpr>();
         de->location = current().location;
         if (match(TokenKind::LBracket)) {
@@ -1502,6 +1504,28 @@ Expr* Parser::parsePrimary()
         castExpr->targetType = castType;
         castExpr->expr = inner;
         return castExpr;
+    }
+
+    if ((check(TokenKind::ColonColon) && peekToken(1).kind == TokenKind::Identifier
+            && peekToken(1).lexeme == "operator")
+        || (check(TokenKind::Identifier) && current().lexeme == "operator")) {
+        const SourceLocation loc = current().location;
+        const bool isGlobalQualified = match(TokenKind::ColonColon);
+        std::string opName;
+        if (!parseOperatorName(opName)) {
+            return nullptr;
+        }
+        if (isGlobalQualified) {
+            auto* qref = context_.create<QualifiedRefExpr>();
+            qref->location = loc;
+            qref->name = std::move(opName);
+            qref->isGlobalQualified = true;
+            return qref;
+        }
+        auto* ref = context_.create<DeclRefExpr>();
+        ref->location = loc;
+        ref->name = std::move(opName);
+        return ref;
     }
 
     if (check(TokenKind::Identifier) || (check(TokenKind::ColonColon) && peekToken(1).kind == TokenKind::Identifier)) {

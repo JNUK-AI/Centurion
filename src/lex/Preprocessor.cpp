@@ -720,6 +720,7 @@ Preprocessor::Preprocessor(DiagnosticsEngine& diagnostics, bool isFreestanding, 
     defineMacro("__UINTMAX_TYPE__", "unsigned long");
     defineMacro("__WCHAR_TYPE__", "int");
     defineMacro("__CHAR_BIT__", "8");
+    defineMacro("__STDCPP_DEFAULT_NEW_ALIGNMENT__", "16UL");
     // [ISO/IEC 14882:2024 §15.11] Truthful core language feature-test macros.
     defineMacro("__cpp_alias_templates", "200704L");
     defineMacro("__cpp_attributes", "200809L");

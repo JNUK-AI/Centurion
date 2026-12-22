@@ -1020,9 +1020,19 @@ bool Sema::analyze(TranslationUnit* tu)
         const Type resolvedGvT = resolveType(gv->type, activeNamespaces_);
         if (resolvedGvT.isIntegral() || resolvedGvT.base == BaseTypeKind::Enum) {
             const size_t savedDiags = diagnostics_.snapshot();
+            const auto savedAnalyzed = analyzedFunctions_;
             int64_t val = 0;
-            if (evalConstExpr(gv->initializer, val)) {
+            const bool evalOk = evalConstExpr(gv->initializer, val);
+            if (evalOk) {
                 constants_[gv->qualifiedName] = val;
+            } else {
+                // [ISO/IEC 14882:2024 §7.7] Roll back early analysis marks when speculative pre-registration fails.
+                for (const FunctionDecl* fn : analyzedFunctions_) {
+                    if (fn != nullptr && !savedAnalyzed.contains(fn)) {
+                        const_cast<FunctionDecl*>(fn)->isAnalyzed = false;
+                    }
+                }
+                analyzedFunctions_ = savedAnalyzed;
             }
             diagnostics_.restore(savedDiags);
         }
@@ -1319,6 +1329,36 @@ bool Sema::analyze(TranslationUnit* tu)
         StructDecl* sd = tu->structs[si];
         if (!sd->isTemplateInstantiation && !isDependentTemplateNestedStruct(sd)) {
             declareImplicitSpecialMembers(sd);
+        }
+    }
+
+    // Pre-analyze in-class default member initializers so Pass 6 global constexpr evaluation
+    // sees resolved types (such as typeid(*this) NSDMIs); defer failures to Pass 8.
+    std::unordered_set<const Expr*> analyzedDefaultInits;
+    for (StructDecl* sd : tu->structs) {
+        if (sd == nullptr || sd->isForwardDecl || isDependentTemplateNestedStruct(sd)) {
+            continue;
+        }
+        for (StructField& f : sd->fields) {
+            if (f.defaultInit != nullptr && !analyzedDefaultInits.contains(f.defaultInit)) {
+                const auto savedNs = activeNamespaces_;
+                const std::string savedStruct = activeStruct_;
+                const size_t snap = diagnostics_.snapshot();
+                activeNamespaces_ = extractEnclosingNs(sd->qualifiedName);
+                activeStruct_ = sd->qualifiedName;
+                const bool okDefault = analyzeExpr(f.defaultInit);
+                if (okDefault && diagnostics_.snapshot() == snap) {
+                    if (auto* il = dynamic_cast<InitListExpr*>(f.defaultInit); il != nullptr && il->typeName.empty()) {
+                        il->richType = f.type;
+                        il->inferredType = f.type.toTypeKind();
+                    }
+                    analyzedDefaultInits.insert(f.defaultInit);
+                } else {
+                    diagnostics_.restore(snap);
+                }
+                activeNamespaces_ = savedNs;
+                activeStruct_ = savedStruct;
+            }
         }
     }
 
@@ -1734,17 +1774,26 @@ bool Sema::analyze(TranslationUnit* tu)
             const auto savedNs = activeNamespaces_;
             activeNamespaces_ = gvNamespaces;
             APValue initAP;
-            const bool initOk = evalConstVarInit(gv->type, gv->initializer, gv->initValues, gvCtor, initAP);
+            const bool initOk = evalConstVarInit(
+                gv->type,
+                gv->initializer,
+                gv->initValues,
+                gvCtor,
+                initAP,
+                gv->isConstinit && !gv->isConstexpr);
             activeNamespaces_ = savedNs;
             if (!initOk) {
                 diagnostics_.emitError(DiagnosticId::ConstEvalRequired, gv->location, gv->qualifiedName);
                 hasGlobalConstError = true;
                 continue;
             }
-            constValues_[gv->qualifiedName] = initAP;
-            int64_t iv = 0;
-            if (initAP.toInt64(iv)) {
-                constants_[gv->qualifiedName] = iv;
+            if (gv->isConstexpr || (gv->type.isConst && (gv->type.isIntegral() || gv->type.base == BaseTypeKind::Enum))) {
+                // [ISO/IEC 14882:2024 §7.7 / §9.2.7] Mutable constinit variables are not constant expressions.
+                constValues_[gv->qualifiedName] = initAP;
+                int64_t iv = 0;
+                if (initAP.toInt64(iv)) {
+                    constants_[gv->qualifiedName] = iv;
+                }
             }
             if (!gv->type.isReference && gvTotalSz > 0 && gvTotalSz <= 65536u) {
                 std::vector<uint8_t> bytes(static_cast<size_t>(gvTotalSz), 0u);
@@ -1922,7 +1971,7 @@ bool Sema::analyze(TranslationUnit* tu)
             continue;
         }
         for (StructField& f : sd->fields) {
-            if (f.defaultInit != nullptr) {
+            if (f.defaultInit != nullptr && !analyzedDefaultInits.contains(f.defaultInit)) {
                 const auto savedNs = activeNamespaces_;
                 const std::string savedStruct = activeStruct_;
                 activeNamespaces_ = extractEnclosingNs(sd->qualifiedName);
@@ -4284,14 +4333,24 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
         }
         if (varDecl->isConstexpr || varDecl->isConstinit) {
             APValue initAP;
-            if (!evalConstVarInit(varDecl->richType, varDecl->initializer, varDecl->initValues, varDecl->resolvedDecl, initAP)) {
+            if (!evalConstVarInit(
+                    varDecl->richType,
+                    varDecl->initializer,
+                    varDecl->initValues,
+                    varDecl->resolvedDecl,
+                    initAP,
+                    varDecl->isConstinit && !varDecl->isConstexpr)) {
                 diagnostics_.emitError(DiagnosticId::ConstEvalRequired, varDecl->location, varDecl->name);
                 return false;
             }
-            if (localConstValues_.empty()) {
-                localConstValues_.emplace_back();
+            if (varDecl->isConstexpr
+                || (varDecl->richType.isConst && (varDecl->richType.isIntegral() || varDecl->richType.base == BaseTypeKind::Enum))) {
+                // [ISO/IEC 14882:2024 §7.7 / §9.2.7] Mutable static constinit locals are not usable in constant expressions.
+                if (localConstValues_.empty()) {
+                    localConstValues_.emplace_back();
+                }
+                localConstValues_.back()[varDecl->name] = initAP;
             }
-            localConstValues_.back()[varDecl->name] = initAP;
             if (varDecl->isConstexpr && varDecl->initializer != nullptr) {
                 if (varDecl->richType.isIntegral() && initAP.kind == APValueKind::Int) {
                     auto folded = std::make_unique<IntLiteralExpr>();
@@ -4445,7 +4504,8 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
         }
         if (const auto* call = dynamic_cast<const CallExpr*>(exprStmt->expr); call != nullptr) {
             if ((call->resolvedDecl != nullptr && call->resolvedDecl->isNoReturn)
-                || call->resolvedCallee == "__builtin_unreachable") {
+                || call->resolvedCallee == "__builtin_unreachable"
+                || call->callee == "__builtin_abort") {
                 outAlwaysReturns = true;
             }
             // [ISO/IEC 14882:2024 §9.12.9] Warn when discarding a [[nodiscard]] function or type result.
@@ -5152,7 +5212,10 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
 
     if (auto* ic = dynamic_cast<IfConstevalStmt*>(stmt)) {
         const bool saved = inConstEvalContext_;
-        inConstEvalContext_ = ic->isNegated ? saved : true;
+        const bool enclosingConsteval = (activeFuncDecl_ != nullptr && activeFuncDecl_->isConsteval);
+        // [ISO/IEC 14882:2024 §8.5.2] The consteval branch is manifestly constant-evaluated;
+        // the runtime branch is not unless the enclosing function itself is consteval.
+        inConstEvalContext_ = ic->isNegated ? enclosingConsteval : true;
         bool thenRet = false;
         if (!analyzeStmt(ic->constevalBranch, expectedReturn, thenRet)) {
             inConstEvalContext_ = saved;
@@ -5160,7 +5223,7 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
         }
         bool elseRet = false;
         if (ic->runtimeBranch != nullptr) {
-            inConstEvalContext_ = ic->isNegated ? true : saved;
+            inConstEvalContext_ = ic->isNegated ? true : enclosingConsteval;
             if (!analyzeStmt(ic->runtimeBranch, expectedReturn, elseRet)) {
                 inConstEvalContext_ = saved;
                 return false;
@@ -5202,10 +5265,6 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
     }
 
     if (auto* asms = dynamic_cast<AsmStmt*>(stmt)) {
-        if (asms->asmTemplate.empty() && !asms->isVolatile && asms->clobbers.empty()) {
-            diagnostics_.emitError(DiagnosticId::InvalidInlineAsm, asms->location, "empty template");
-            return false;
-        }
         for (AsmOperand& outOp : asms->outputs) {
             if (!analyzeExpr(outOp.expr) || !outOp.expr->isLValue) {
                 diagnostics_.emitError(DiagnosticId::InvalidInlineAsm, asms->location, "non-lvalue output");
@@ -5407,8 +5466,15 @@ bool Sema::analyzeExpr(Expr* expr)
     if (auto* te = dynamic_cast<ThisExpr*>(expr)) {
         Type found { };
         if (!lookupVar("this", found)) {
-            diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, te->location, "this");
-            return false;
+            if (!activeStruct_.empty()) {
+                // [ISO/IEC 14882:2024 §7.5.2/2] Allow this inside default member initializers and complete-class contexts.
+                found.base = BaseTypeKind::Struct;
+                found.structName = activeStruct_;
+                found.pointerDepth = 1;
+            } else {
+                diagnostics_.emitError(DiagnosticId::UndeclaredIdentifier, te->location, "this");
+                return false;
+            }
         }
         te->richType = found;
         te->inferredType = TypeKind::Int64;
@@ -5898,6 +5964,20 @@ bool Sema::analyzeExpr(Expr* expr)
     }
 
     if (auto* unary = dynamic_cast<UnaryExpr*>(expr)) {
+        auto checkConstevalAddrOf = [&](FunctionDecl* targetFn) -> bool {
+            if (targetFn != nullptr && targetFn->isConsteval && !inConstEvalContext_ && !inUnevaluatedContext_) {
+                // [ISO/IEC 14882:2024 P2564R3] Escalate immediate-escalating functions taking &consteval_fn.
+                if (activeFuncDecl_ != nullptr && !activeFuncDecl_->isConsteval
+                    && (activeFuncDecl_->isTemplateInstantiation || activeFuncDecl_->isDefaulted
+                        || (activeFuncDecl_->isMemberMethod && activeFuncDecl_->name == "operator()"))) {
+                    activeFuncDecl_->isConsteval = true;
+                } else if (activeFuncDecl_ == nullptr || !activeFuncDecl_->isConsteval) {
+                    diagnostics_.emitError(DiagnosticId::ConstEvalRequired, unary->location, targetFn->qualifiedName);
+                    return false;
+                }
+            }
+            return true;
+        };
         if (unary->op == UnaryOp::AddressOf) {
             if (auto* qref = dynamic_cast<QualifiedRefExpr*>(unary->operand)) {
                 std::string clsName;
@@ -5936,6 +6016,9 @@ bool Sema::analyzeExpr(Expr* expr)
                     // [ISO/IEC 14882:2024 §7.6.2.2] Address of non-static member function yields pointer-to-member-function.
                     for (FunctionDecl* m : sit->second->methods) {
                         if (m != nullptr && !m->isStatic && !m->isConstructor && !m->isDestructor && m->name == qref->name) {
+                            if (!checkConstevalAddrOf(m)) {
+                                return false;
+                            }
                             qref->resolvedQualifiedName = sit->second->qualifiedName + "::" + m->name;
                             qref->resolvedFuncDecl = m;
                             Type mpT;
@@ -5977,6 +6060,42 @@ bool Sema::analyzeExpr(Expr* expr)
                                            || dynamic_cast<const QualifiedRefExpr*>(unary->operand) != nullptr)
                     && opT.base == BaseTypeKind::Void && opT.pointerDepth == 1;
                 if (isFuncRef) {
+                    FunctionDecl* targetFn = nullptr;
+                    std::string refName;
+                    if (const auto* dr = dynamic_cast<const DeclRefExpr*>(unary->operand)) {
+                        targetFn = dr->resolvedFuncDecl;
+                        refName = !dr->resolvedGlobalName.empty() ? dr->resolvedGlobalName : dr->name;
+                    } else if (const auto* qr = dynamic_cast<const QualifiedRefExpr*>(unary->operand)) {
+                        targetFn = qr->resolvedFuncDecl;
+                        refName = !qr->resolvedQualifiedName.empty() ? qr->resolvedQualifiedName : qr->name;
+                    }
+                    if (targetFn == nullptr && !refName.empty()) {
+                        if (const auto ovIt = overloads_.find(refName); ovIt != overloads_.end()) {
+                            FunctionDecl* uniqueNonFriend = nullptr;
+                            size_t nonFriendCount = 0;
+                            bool allConsteval = true;
+                            for (const FunctionSignature& sig : ovIt->second) {
+                                if (sig.decl != nullptr && !sig.decl->isFriend) {
+                                    ++nonFriendCount;
+                                    uniqueNonFriend = sig.decl;
+                                    if (!sig.decl->isConsteval) {
+                                        allConsteval = false;
+                                    }
+                                }
+                            }
+                            if (nonFriendCount == 1 || (nonFriendCount > 0 && allConsteval)) {
+                                targetFn = uniqueNonFriend;
+                            }
+                        }
+                        if (targetFn == nullptr) {
+                            if (const auto fit = functions_.find(refName); fit != functions_.end()) {
+                                targetFn = fit->second.decl;
+                            }
+                        }
+                    }
+                    if (!checkConstevalAddrOf(targetFn)) {
+                        return false;
+                    }
                     unary->richType = opT;
                     unary->inferredType = TypeKind::Int64;
                     return true;
@@ -7036,12 +7155,18 @@ bool Sema::analyzeExpr(Expr* expr)
             return false;
         }
         dc->targetType = resolveType(dc->targetType, activeNamespaces_);
-        if (!dc->expr->richType.isPointer() || !dc->targetType.isPointer()) {
+        const bool ptrCast = dc->expr->richType.isPointer() && dc->targetType.isPointer();
+        const bool refCast = (dc->targetType.isReference || dc->targetType.isRvalueRef)
+            && !dc->expr->richType.isPointer()
+            && dc->expr->richType.base == BaseTypeKind::Struct
+            && dc->targetType.base == BaseTypeKind::Struct;
+        if (!ptrCast && !refCast) {
             diagnostics_.emitError(DiagnosticId::TypeMismatch, dc->location, "dynamic_cast");
             return false;
         }
         dc->richType = dc->targetType;
         dc->inferredType = dc->targetType.toTypeKind();
+        dc->isLValue = refCast && !dc->targetType.isRvalueRef;
         return true;
     }
 
@@ -7062,6 +7187,8 @@ bool Sema::analyzeExpr(Expr* expr)
         tinfo.isPointeeConst = true;
         ti->richType = tinfo;
         ti->inferredType = TypeKind::Int64;
+        // [ISO/IEC 14882:2024 §7.6.1.8] The result of typeid is an lvalue referring to const std::type_info.
+        ti->isLValue = true;
         return true;
     }
 
@@ -7764,6 +7891,12 @@ bool Sema::analyzeExpr(Expr* expr)
         }
         if (call->callee == "__builtin_unreachable" && call->args.empty()) {
             call->resolvedCallee = "__builtin_unreachable";
+            call->richType = Type::fromTypeKind(TypeKind::Void);
+            call->inferredType = TypeKind::Void;
+            return true;
+        }
+        if (call->callee == "__builtin_abort" && call->args.empty()) {
+            call->resolvedCallee = "abort";
             call->richType = Type::fromTypeKind(TypeKind::Void);
             call->inferredType = TypeKind::Void;
             return true;
@@ -8647,9 +8780,24 @@ bool Sema::analyzeExpr(Expr* expr)
                 }
                 --objT.pointerDepth;
             }
-            if (!mem->memberName.empty() && mem->memberName[0] == '~' && objT.base != BaseTypeKind::Struct) {
-                // [ISO/IEC 14882:2024 §7.6.1.1] Pseudo-destructor call on a scalar type is a no-op returning void.
-                call->resolvedCallee = "__pseudo_dtor";
+            if (!mem->memberName.empty() && mem->memberName[0] == '~') {
+                if (objT.base != BaseTypeKind::Struct) {
+                    // [ISO/IEC 14882:2024 §7.6.1.1] Pseudo-destructor call on a scalar type is a no-op returning void.
+                    call->resolvedCallee = "__pseudo_dtor";
+                } else {
+                    // [ISO/IEC 14882:2024 §11.4.7] Explicit destructor call resolves to user destructor or trivial no-op.
+                    const auto sdIt = structs_.find(objT.structName);
+                    if (sdIt != structs_.end() && sdIt->second != nullptr && sdIt->second->destructor != nullptr) {
+                        if (sdIt->second->destructor->isDeleted) {
+                            diagnostics_.emitError(DiagnosticId::DeletedFunctionCall, call->location, mem->memberName);
+                            return false;
+                        }
+                        call->resolvedDecl = sdIt->second->destructor;
+                        call->resolvedCallee = sdIt->second->destructor->qualifiedName;
+                    } else {
+                        call->resolvedCallee = "__pseudo_dtor";
+                    }
+                }
                 call->richType = Type::fromTypeKind(TypeKind::Void);
                 call->inferredType = TypeKind::Void;
                 call->isLValue = false;

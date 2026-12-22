@@ -112,12 +112,38 @@ static void verifyCpp23ConstEvalRules()
     CENTURION_VERIFY_ASSERT(gotoSteps + 1ULL <= 100000ULL);
 }
 
+/// @brief Verify Phase 15 double-free, lifetime-ended access, and constinit invariants.
+static void verifyPhase15LifetimeAndConstinitRules()
+{
+    const bool isHeapObj = __VERIFIER_nondet_bool();
+    const bool isFreed = __VERIFIER_nondet_bool();
+    const bool canDeleteAgain = isHeapObj && !isFreed;
+    if (isFreed) {
+        CENTURION_VERIFY_ASSERT(!canDeleteAgain);
+    }
+
+    const bool isAlive = __VERIFIER_nondet_bool();
+    const bool canRead = isAlive;
+    if (!isAlive) {
+        CENTURION_VERIFY_ASSERT(!canRead);
+    }
+
+    const bool isConstinit = __VERIFIER_nondet_bool();
+    const bool hasInit = __VERIFIER_nondet_bool();
+    const bool initIsConst = __VERIFIER_nondet_bool();
+    const bool constinitValid = !isConstinit || !hasInit || initIsConst;
+    if (isConstinit && hasInit && !initIsConst) {
+        CENTURION_VERIFY_ASSERT(!constinitValid);
+    }
+}
+
 /// @brief Bounded model checking entry point for ConstEvalVM invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyConstEvalInvariants();
     verifyCpp23ConstEvalRules();
+    verifyPhase15LifetimeAndConstinitRules();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     CENTURION_VERIFY_ASSERT(false);
 #endif

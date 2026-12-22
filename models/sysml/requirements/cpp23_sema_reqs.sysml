@@ -345,4 +345,20 @@ package CenturionCpp23SemaRequirements {
          */
         subject sema : SemaModule;
     }
+
+    requirement def <'REQ-CPP23-7.7-03'> ConstEvalObjectModelAndLifetimeSafety {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7.7 / 6.9.3.2";
+            normType = "shall";
+        }
+        doc /*
+         * ConstEvalVM and Sema shall enforce transient constexpr dynamic
+         * allocation, lifetime-ended object rejection, double-free detection,
+         * constinit constant-initializer checking, constexpr dynamic_cast and
+         * typeid, explicit destructor calls, and P2564R3 immediate escalation.
+         */
+        subject sema : SemaModule;
+    }
 }

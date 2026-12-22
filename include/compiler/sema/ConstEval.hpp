@@ -72,6 +72,7 @@ struct APValue {
     double floatVal { 0.0 }; ///< IEEE-754 floating-point payload.
     bool isFloat32 { false }; ///< True for single-precision float values.
     uint64_t objectId { 0 }; ///< Target object identifier (zero denotes null).
+    std::string globalObjectName; ///< Canonical global key for cross-VM pointer identity.
     std::vector<SubobjectStep> path; ///< Subobject path inside target object.
     bool isFunctionPtr { false }; ///< True when Pointer targets a function.
     FunctionDecl* fnTarget { nullptr }; ///< Target function when isFunctionPtr is true.
@@ -329,6 +330,7 @@ struct ConstEvalObject {
     bool isAlive { true }; ///< False once scope exits or delete frees the object.
     bool isConst { false }; ///< True for top-level const or constexpr objects after construction.
     bool isGlobal { false }; ///< True for globals and string literals that can outlive calls.
+    std::string globalName; ///< Canonical global key for cross-VM pointer identity.
     uint32_t frameDepth { 0 }; ///< Owning call frame depth for automatic variables.
 };
 
