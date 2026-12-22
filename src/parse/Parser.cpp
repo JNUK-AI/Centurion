@@ -730,8 +730,12 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
                                 if (arg == nullptr) {
                                     return false;
                                 }
+                                // [ISO/IEC 14882:2024 §13.7.4] Wrap pack-expanded mem-initializer argument for expandExprList.
                                 if (match(TokenKind::Ellipsis)) {
-                                    init.isPackExpansion = true;
+                                    auto* pe = context_.create<PackExpansionExpr>();
+                                    pe->location = arg->location;
+                                    pe->pattern = arg;
+                                    arg = pe;
                                 }
                                 init.args.push_back(arg);
                                 if (!match(TokenKind::Comma)) {
@@ -742,6 +746,9 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
                         if (!expect(TokenKind::RParen, ")")) {
                             return false;
                         }
+                        if (match(TokenKind::Ellipsis)) {
+                            init.isPackExpansion = true;
+                        }
                     } else if (match(TokenKind::LBrace)) {
                         if (!check(TokenKind::RBrace)) {
                             while (true) {
@@ -749,8 +756,12 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
                                 if (arg == nullptr) {
                                     return false;
                                 }
+                                // [ISO/IEC 14882:2024 §13.7.4] Wrap pack-expanded mem-initializer argument for expandExprList.
                                 if (match(TokenKind::Ellipsis)) {
-                                    init.isPackExpansion = true;
+                                    auto* pe = context_.create<PackExpansionExpr>();
+                                    pe->location = arg->location;
+                                    pe->pattern = arg;
+                                    arg = pe;
                                 }
                                 init.args.push_back(arg);
                                 if (!match(TokenKind::Comma)) {
@@ -761,6 +772,17 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
                         if (!expect(TokenKind::RBrace, "}")) {
                             return false;
                         }
+                        if (match(TokenKind::Ellipsis)) {
+                            init.isPackExpansion = true;
+                        }
+                    }
+                    if (init.args.empty()) {
+                        auto* zeroLit = context_.create<IntLiteralExpr>();
+                        zeroLit->location = current().location;
+                        zeroLit->value = 0;
+                        init.value = zeroLit;
+                    } else {
+                        init.value = init.args[0];
                     }
                     fn->memberInits.push_back(std::move(init));
                     if (!match(TokenKind::Comma)) {

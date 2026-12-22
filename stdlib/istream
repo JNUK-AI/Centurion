@@ -56,6 +56,9 @@ public:
                     }
                 }
                 __ok = is.good();
+            } else {
+                // [ISO/IEC 14882:2024 §31.7.5.2.3] Set failbit when stream state is not good on sentry entry.
+                is.setstate(ios_base::failbit);
             }
         }
         explicit operator bool() const noexcept { return __ok; }

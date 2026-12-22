@@ -1919,4 +1919,22 @@ package CenturionTraceability {
             verify requirement req : StdlibNumericsTimeLocaleIoFsRegexConcurrencyConformance;
         }
     }
+
+    verification def TraceCpp234104 {
+        doc /* Traces REQ-CPP23-4.1-04 to deterministic three-stage self-hosting bootstrap. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-4.1-04";
+            subsystem = "Driver";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/driver/CompilerDriver.cpp, src/hir/HIRDecl.cpp, src/hir/HIRStmt.cpp, src/sema/Sema.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/selfhost/test_three_stage_bootstrap.py";
+        }
+        objective {
+            verify requirement req : DeterministicThreeStageBootstrap;
+        }
+    }
 }

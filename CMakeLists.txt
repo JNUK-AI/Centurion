@@ -424,3 +424,9 @@ add_test(
     NAME formal.sysml_verify
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/vanguard/vanguard.py sysml-verify ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR} --config ${CMAKE_CURRENT_SOURCE_DIR}/vanguard.toml
 )
+
+add_test(
+    NAME selfhost.three_stage_bootstrap
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/selfhost/test_three_stage_bootstrap.py --stage1 $<TARGET_FILE:cc23> --jobs 8
+)
+set_tests_properties(selfhost.three_stage_bootstrap PROPERTIES TIMEOUT 900)

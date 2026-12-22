@@ -1497,6 +1497,66 @@ namespace sema_template_detail {
             auto n = std::make_unique<InitListExpr>(*il);
             n->templateArgs = expandTypeList(il->templateArgs, typeBindings, packBindings, &valBindings, owner);
             n->elements = expandExprList(il->elements, typeBindings, valBindings, packBindings, owner);
+            // [ISO/IEC 14882:2024 §13.9.2] Substitute dependent type-id in functional cast / braced-init T{...}.
+            if (!il->typeName.empty() && il->templateArgs.empty()) {
+                if (const auto tit = typeBindings.find(il->typeName); tit != typeBindings.end()) {
+                    const Type sub = substituteType(tit->second, typeBindings, packBindings, &valBindings, owner);
+                    if (sub.base == BaseTypeKind::Struct && !sub.isPointer() && !sub.isReference && !sub.isArray()) {
+                        n->typeName = sub.structName;
+                        n->templateArgs = sub.templateArgs;
+                    } else if (!sub.isReference && !sub.isArray() && (n->elements.empty() || n->elements.size() == 1u)) {
+                        // [ISO/IEC 14882:2024 §7.6.1.4] Materialize scalar/pointer T{} or T{e} as a typed value expression
+                        // so overload resolution does not mistake it for an untyped braced-init-list.
+                        Expr* inner = nullptr;
+                        if (n->elements.size() == 1u) {
+                            inner = n->elements[0];
+                        } else if (sub.isPointer()) {
+                            auto nl = std::make_unique<NullLiteralExpr>();
+                            nl->location = il->location;
+                            nl->richType.base = BaseTypeKind::NullPtr;
+                            nl->inferredType = TypeKind::Int64;
+                            inner = keep(std::move(nl));
+                        } else if (sub.base == BaseTypeKind::Bool) {
+                            auto bl = std::make_unique<BoolLiteralExpr>();
+                            bl->location = il->location;
+                            bl->value = false;
+                            bl->richType = sub;
+                            bl->inferredType = TypeKind::Bool;
+                            inner = keep(std::move(bl));
+                        } else if (sub.isFloatingPoint()) {
+                            auto fl = std::make_unique<FloatLiteralExpr>();
+                            fl->location = il->location;
+                            fl->value = 0.0;
+                            fl->isFloat32 = (sub.base == BaseTypeKind::Float32);
+                            fl->richType = sub;
+                            fl->inferredType = sub.toTypeKind();
+                            inner = keep(std::move(fl));
+                        } else {
+                            auto zl = std::make_unique<IntLiteralExpr>();
+                            zl->location = il->location;
+                            zl->value = 0;
+                            zl->richType = sub;
+                            zl->inferredType = sub.toTypeKind();
+                            inner = keep(std::move(zl));
+                        }
+                        auto cast = std::make_unique<CastExpr>();
+                        cast->location = il->location;
+                        cast->kind = CastKind::Static;
+                        cast->targetType = sub;
+                        cast->expr = inner;
+                        cast->richType = sub;
+                        cast->inferredType = sub.toTypeKind();
+                        return keep(std::move(cast));
+                    } else {
+                        n->typeName.clear();
+                    }
+                    n->richType = sub;
+                    n->inferredType = sub.toTypeKind();
+                }
+            } else if (il->richType.base == BaseTypeKind::TemplateParam) {
+                n->richType = substituteType(il->richType, typeBindings, packBindings, &valBindings, owner);
+                n->inferredType = n->richType.toTypeKind();
+            }
             return keep(std::move(n));
         }
         if (const auto* cy = dynamic_cast<const CoYieldExpr*>(expr)) {
@@ -3110,7 +3170,23 @@ bool Sema::resolveFunctionTemplateCall(
         }
         for (const TemplateParam& tpar : win.td->params) {
             cf->templateParamNames.push_back(tpar.name);
-            if (!tpar.isTypeParam && !tpar.isTemplateTemplate) {
+            if (tpar.isParameterPack) {
+                // [Itanium C++ ABI §5.1.5] Expand variadic pack arguments so instantiations get distinct mangled symbols.
+                if (!tpar.isTypeParam && !tpar.isTemplateTemplate) {
+                    if (const auto vpit = packBindings.valPacks.find(tpar.name); vpit != packBindings.valPacks.end()) {
+                        for (int64_t val : vpit->second) {
+                            Type nt = tpar.nonType;
+                            nt.hasConstVal = true;
+                            nt.constVal = val;
+                            cf->templateArgs.push_back(std::move(nt));
+                        }
+                    }
+                } else if (const auto tpit = packBindings.typePacks.find(tpar.name); tpit != packBindings.typePacks.end()) {
+                    for (const Type& elem : tpit->second) {
+                        cf->templateArgs.push_back(elem);
+                    }
+                }
+            } else if (!tpar.isTypeParam && !tpar.isTemplateTemplate) {
                 Type nt = tpar.nonType;
                 nt.hasConstVal = true;
                 const auto vit = valBindings.find(tpar.name);
@@ -3124,15 +3200,12 @@ bool Sema::resolveFunctionTemplateCall(
         cf->params = std::move(expandedParams);
         for (const MemberInit& origMi : tmplFn->memberInits) {
             MemberInit mi = origMi;
-            if (!mi.args.empty()) {
-                for (Expr*& a : mi.args) {
-                    if (a != nullptr) {
-                        a = cloneExpr(a, typeBindings, valBindings, tu_, &packBindings);
-                    }
-                }
-                mi.value = mi.args[0];
-            } else if (mi.value != nullptr) {
-                mi.value = cloneExpr(mi.value, typeBindings, valBindings, tu_, &packBindings);
+            if (!origMi.args.empty()) {
+                // [ISO/IEC 14882:2024 §13.7.4] Expand parameter packs inside constructor mem-initializer arguments.
+                mi.args = expandExprList(origMi.args, typeBindings, valBindings, &packBindings, tu_);
+                mi.value = mi.args.empty() ? nullptr : mi.args[0];
+            } else if (origMi.value != nullptr) {
+                mi.value = cloneExpr(origMi.value, typeBindings, valBindings, tu_, &packBindings);
             }
             cf->memberInits.push_back(std::move(mi));
         }

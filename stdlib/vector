@@ -943,6 +943,79 @@ public:
     }
 
     /**
+     * @brief Copy-construct a bit vector duplicating elements of other.
+     * @param other Source vector.
+     */
+    constexpr vector(const vector& other)
+        : words_(nullptr)
+        , size_(other.size_)
+        , words_cap_(other.words_cap_)
+    {
+        if (this->words_cap_ > 0UL) {
+            this->words_ = new unsigned long[this->words_cap_];
+            for (size_t i = 0UL; i < this->words_cap_; ++i) {
+                this->words_[i] = other.words_[i];
+            }
+        }
+    }
+
+    /**
+     * @brief Move-construct a bit vector transferring storage from other.
+     * @param other Source vector left empty.
+     */
+    constexpr vector(vector&& other) noexcept
+        : words_(other.words_)
+        , size_(other.size_)
+        , words_cap_(other.words_cap_)
+    {
+        other.words_ = nullptr;
+        other.size_ = 0UL;
+        other.words_cap_ = 0UL;
+    }
+
+    /**
+     * @brief Copy-assign from other.
+     * @param other Source vector.
+     * @return Reference to this.
+     */
+    constexpr vector& operator=(const vector& other)
+    {
+        if (this != &other) {
+            unsigned long* nd = nullptr;
+            if (other.words_cap_ > 0UL) {
+                nd = new unsigned long[other.words_cap_];
+                for (size_t i = 0UL; i < other.words_cap_; ++i) {
+                    nd[i] = other.words_[i];
+                }
+            }
+            delete[] this->words_;
+            this->words_ = nd;
+            this->size_ = other.size_;
+            this->words_cap_ = other.words_cap_;
+        }
+        return *this;
+    }
+
+    /**
+     * @brief Move-assign from other.
+     * @param other Source vector left empty.
+     * @return Reference to this.
+     */
+    constexpr vector& operator=(vector&& other) noexcept
+    {
+        if (this != &other) {
+            delete[] this->words_;
+            this->words_ = other.words_;
+            this->size_ = other.size_;
+            this->words_cap_ = other.words_cap_;
+            other.words_ = nullptr;
+            other.size_ = 0UL;
+            other.words_cap_ = 0UL;
+        }
+        return *this;
+    }
+
+    /**
      * @brief Destroy and release storage.
      */
     constexpr ~vector() noexcept { delete[] this->words_; }

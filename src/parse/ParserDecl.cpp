@@ -716,9 +716,12 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
                             restoreLocalTypes();
                             return false;
                         }
-                        // [ISO/IEC 14882:2024 §13.7.4] Allow pack expansion inside mem-initializer arguments.
+                        // [ISO/IEC 14882:2024 §13.7.4] Wrap pack-expanded mem-initializer argument for expandExprList.
                         if (match(TokenKind::Ellipsis)) {
-                            init.isPackExpansion = true;
+                            auto* pe = context_.create<PackExpansionExpr>();
+                            pe->location = arg->location;
+                            pe->pattern = arg;
+                            arg = pe;
                         }
                         init.args.push_back(arg);
                         if (!match(TokenKind::Comma)) {
@@ -1614,9 +1617,12 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                             if (arg == nullptr) {
                                 return nullptr;
                             }
-                            // [ISO/IEC 14882:2024 §13.7.4] Allow pack expansion inside mem-initializer arguments.
+                            // [ISO/IEC 14882:2024 §13.7.4] Wrap pack-expanded mem-initializer argument for expandExprList.
                             if (match(TokenKind::Ellipsis)) {
-                                init.isPackExpansion = true;
+                                auto* pe = context_.create<PackExpansionExpr>();
+                                pe->location = arg->location;
+                                pe->pattern = arg;
+                                arg = pe;
                             }
                             init.args.push_back(arg);
                             if (!match(TokenKind::Comma)) {

@@ -275,6 +275,40 @@ public:
         bool baseIsPtr = false);
 
     /**
+     * @brief Copy- or move-construct a struct object, recursing memberwise for non-trivial implicit types.
+     * @param sd Target struct declaration.
+     * @param dstPtr Destination object address expression.
+     * @param srcPtr Source object address expression.
+     * @param preferMove True when moving from an rvalue/xvalue source.
+     * @param outStmts Statement vector that receives the emitted construction sequence.
+     * @param skipSelfCtor True when synthesizing the body of a defaulted copy/move constructor itself.
+     * @satisfies REQ-ABI-ITANIUM-03
+     */
+    void emitStructCopyOrMove(
+        const StructDecl* sd,
+        std::unique_ptr<HIRExpr> dstPtr,
+        std::unique_ptr<HIRExpr> srcPtr,
+        bool preferMove,
+        std::vector<std::unique_ptr<HIRStmt>>& outStmts,
+        bool skipSelfCtor = false);
+
+    /**
+     * @brief Copy- or move-assign a struct object, recursing memberwise for non-trivial implicit types.
+     * @param sd Target struct declaration.
+     * @param dstPtr Destination object address expression.
+     * @param srcPtr Source object address expression.
+     * @param preferMove True when assigning from an rvalue/xvalue source.
+     * @param outStmts Statement vector that receives the emitted assignment sequence.
+     * @satisfies REQ-ABI-ITANIUM-03
+     */
+    void emitStructCopyOrMoveAssign(
+        const StructDecl* sd,
+        std::unique_ptr<HIRExpr> dstPtr,
+        std::unique_ptr<HIRExpr> srcPtr,
+        bool preferMove,
+        std::vector<std::unique_ptr<HIRStmt>>& outStmts);
+
+    /**
      * @brief Lower any struct-valued expression into an address pointing to its storage.
      * @param expr Source struct-typed AST expression.
      * @return HIR expression evaluating to the struct's memory address.
@@ -368,6 +402,14 @@ public:
      * @satisfies REQ-ABI-ITANIUM-03
      */
     std::unique_ptr<HIRExpr> wrapImplicitCast(std::unique_ptr<HIRExpr> expr, const Type& targetType);
+
+    /**
+     * @brief Dereference a reference-typed scalar or pointer HIR expression into its rvalue.
+     * @param expr Source HIR expression.
+     * @return Loaded rvalue expression when @p expr is a scalar or pointer reference, otherwise @p expr.
+     * @satisfies REQ-ABI-ITANIUM-03
+     */
+    std::unique_ptr<HIRExpr> derefScalarOrPtrRef(std::unique_ptr<HIRExpr> expr);
 
     /**
      * @brief Adjust a struct pointer or reference by a static byte offset.
@@ -493,13 +535,15 @@ public:
     }
 
     /**
-     * @brief Enable destructor epilogue emission for member fields and base class.
-     * @param dtorStruct Owning StructDecl pointer.
+     * @brief Set the active destructor owner struct and virtual base cleanup flag.
+     * @param dtorStruct Owning StructDecl pointer, or nullptr outside destructors.
+     * @param destroyVirtualBases True for complete (D1) destructors, false for base-subobject (D2) destructors.
      * @satisfies REQ-ABI-ITANIUM-03
      */
-    void setDestructorStruct(const StructDecl* dtorStruct)
+    void setDestructorStruct(const StructDecl* dtorStruct, bool destroyVirtualBases = true)
     {
         currentDtorStruct_ = dtorStruct;
+        destroyVirtualBases_ = destroyVirtualBases;
     }
 
     /**
@@ -629,6 +673,7 @@ private:
     std::vector<std::vector<ScopeDtorEntry>> dtorScopes_; ///< Active RAII destructor scopes.
     std::vector<size_t> loopScopeBase_; ///< Dtor scope stack depths at loop/switch entries.
     const StructDecl* currentDtorStruct_ { nullptr }; ///< Owning struct when lowering a destructor.
+    bool destroyVirtualBases_ { true }; ///< True when active destructor destroys virtual base subobjects.
     std::string currentOwnerStruct_; ///< Active owning struct for member methods.
     bool isConstevalFunc_ { false }; ///< True when lowering a consteval function body.
     bool inCoroResume_ { false }; ///< True when lowering a coroutine resume state machine.

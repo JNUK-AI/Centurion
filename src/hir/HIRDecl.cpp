@@ -52,9 +52,10 @@ void lowerFunctionDecl(
                 module.weakUndefSymbols.push_back(hirFn.symbolName);
             }
         } else if ((fn->isInline || fn->isConstexpr || fn->isConsteval || fn->isTemplateInstantiation
+                       || fn->isFriend || fn->isDefaulted
                        || ((fn->isConstructor || fn->isDestructor) && (fn->isDefaulted || fn->isInline)))
             && fn->name != "main" && fn->linkage != LinkageKind::ExternC) {
-            // [ISO/IEC 14882:2024 §9.2.6/2, §11.4.2] Constexpr, inline, and defaulted special functions use COMDAT weak linkage.
+            // [ISO/IEC 14882:2024 §9.2.6/2, §11.4.2, §11.8.4/7] Constexpr, inline, friend, and defaulted functions use COMDAT weak linkage.
             hirFn.comdatGroup = hirFn.symbolName;
             hirFn.isWeak = true;
             if (fn->isExplicitInstantiation) {
@@ -129,7 +130,73 @@ void lowerFunctionDecl(
             if (fn->isConstructor) {
                 const StructDecl* ownerSd = findStructDecl(tu, fn->ownerStruct);
                 if (ownerSd != nullptr) {
-                    if (fn->isDelegatingCtor && fn->delegatingTargetDecl != nullptr) {
+                    const bool isDefaultedCopyOrMove = fn->isDefaulted && fn->params.size() == 1u
+                        && fn->params[0].richType.base == BaseTypeKind::Struct
+                        && !fn->params[0].richType.isPointer()
+                        && fn->params[0].richType.isReference
+                        && fn->params[0].richType.structName == ownerSd->qualifiedName;
+                    if (isDefaultedCopyOrMove) {
+                        // [ISO/IEC 14882:2024 §11.4.5.3] Synthesize memberwise copy/move for defaulted copy/move constructors.
+                        auto thisPtr = std::make_unique<HIRLocalRef>();
+                        thisPtr->type = TypeKind::Int64;
+                        thisPtr->richType.base = BaseTypeKind::UInt64;
+                        thisPtr->localIndex = 0u;
+                        auto otherPtr = std::make_unique<HIRLocalRef>();
+                        otherPtr->type = TypeKind::Int64;
+                        otherPtr->richType.base = BaseTypeKind::UInt64;
+                        otherPtr->localIndex = 1u;
+                        state.emitStructCopyOrMove(
+                            ownerSd,
+                            std::move(thisPtr),
+                            std::move(otherPtr),
+                            fn->params[0].richType.isRvalueRef,
+                            hirFn.body,
+                            true);
+                        if ((ownerSd->isPolymorphic || !ownerSd->virtualBases.empty())
+                            && (emitVirtualBases || ownerSd->virtualBases.empty())) {
+                            const VtableLayoutInfo vtblInfo = computeVtableLayout(ownerSd, tu);
+                            auto storeVptr = [&](uint64_t targetOffset, uint64_t ztvAddrPoint) {
+                                auto thisRef = std::make_unique<HIRLocalRef>();
+                                thisRef->type = TypeKind::Int64;
+                                thisRef->richType.base = BaseTypeKind::UInt64;
+                                thisRef->localIndex = 0u;
+                                auto ztvAddr = std::make_unique<HIRGlobalAddrExpr>();
+                                ztvAddr->type = TypeKind::Int64;
+                                ztvAddr->richType.base = BaseTypeKind::UInt64;
+                                ztvAddr->symbolName = abi.mangleVtableSymbol(ownerSd->qualifiedName);
+                                auto off = std::make_unique<HIRIntConst>();
+                                off->type = TypeKind::Int64;
+                                off->richType.base = BaseTypeKind::UInt64;
+                                off->value = static_cast<int64_t>(ztvAddrPoint);
+                                auto vptrVal = std::make_unique<HIRBinaryExpr>();
+                                vptrVal->type = TypeKind::Int64;
+                                vptrVal->richType.base = BaseTypeKind::UInt64;
+                                vptrVal->op = BinaryOp::Add;
+                                vptrVal->lhs = std::move(ztvAddr);
+                                vptrVal->rhs = std::move(off);
+                                auto store = std::make_unique<HIRStoreMemExpr>();
+                                store->type = TypeKind::Int64;
+                                store->richType.base = BaseTypeKind::UInt64;
+                                store->address = state.adjustPtrStatic(std::move(thisRef), static_cast<int64_t>(targetOffset), false);
+                                store->value = std::move(vptrVal);
+                                store->sizeBytes = 8;
+                                auto es = std::make_unique<HIRExprStmt>();
+                                es->expr = std::move(store);
+                                hirFn.body.push_back(std::move(es));
+                            };
+                            storeVptr(0u, vtblInfo.primaryAddrPoint);
+                            for (const BaseSubobjectInfo& sub : ownerSd->baseSubobjects) {
+                                if (sub.vptrIndex > 0 && static_cast<size_t>(sub.vptrIndex - 1) < vtblInfo.secAddrPoints.size()) {
+                                    storeVptr(sub.offsetBytes, vtblInfo.secAddrPoints[static_cast<size_t>(sub.vptrIndex - 1)]);
+                                }
+                            }
+                            for (const BaseSubobjectInfo& vb : ownerSd->virtualBases) {
+                                if (vb.vptrIndex > 0 && static_cast<size_t>(vb.vptrIndex - 1) < vtblInfo.secAddrPoints.size()) {
+                                    storeVptr(vb.offsetBytes, vtblInfo.secAddrPoints[static_cast<size_t>(vb.vptrIndex - 1)]);
+                                }
+                            }
+                        }
+                    } else if (fn->isDelegatingCtor && fn->delegatingTargetDecl != nullptr) {
                         auto dCall = std::make_unique<HIRCallExpr>();
                         dCall->type = TypeKind::Void;
                         dCall->richType = Type::fromTypeKind(TypeKind::Void);
@@ -161,9 +228,22 @@ void lowerFunctionDecl(
                             if (bSd == nullptr) {
                                 return;
                             }
+                            auto stripTemplateAndQual = [](std::string_view s) -> std::string_view {
+                                const size_t lt = s.find('<');
+                                if (lt != std::string_view::npos) {
+                                    s = s.substr(0, lt);
+                                }
+                                const size_t sep = s.rfind("::");
+                                if (sep != std::string_view::npos) {
+                                    s = s.substr(sep + 2u);
+                                }
+                                return s;
+                            };
                             const MemberInit* baseInit = nullptr;
+                            const std::string_view baseStem = stripTemplateAndQual(bSd->name);
                             for (const MemberInit& mi : fn->memberInits) {
-                                if (mi.memberName == bSd->qualifiedName || mi.memberName == bSd->name) {
+                                if (mi.memberName == bSd->qualifiedName || mi.memberName == bSd->name
+                                    || (!baseStem.empty() && stripTemplateAndQual(mi.memberName) == baseStem)) {
                                     baseInit = &mi;
                                     break;
                                 }
@@ -253,22 +333,10 @@ void lowerFunctionDecl(
                             hirFn.body.push_back(std::move(es));
                         };
 
-                        if (emitVirtualBases) {
-                            for (const BaseSubobjectInfo& vb : ownerSd->virtualBases) {
-                                emitBaseCtorCall(findStructDecl(tu, vb.baseQualifiedName), vb.offsetBytes, false);
+                        auto emitVptrStores = [&]() {
+                            if (!ownerSd->isPolymorphic && ownerSd->virtualBases.empty()) {
+                                return;
                             }
-                        }
-                        for (const BaseClassSpec& bs : ownerSd->bases) {
-                            if (bs.isVirtual) {
-                                continue;
-                            }
-                            const StructDecl* bSd = findStructDecl(tu, bs.baseName);
-                            if (bSd != nullptr) {
-                                emitBaseCtorCall(bSd, findDirectBaseSubobjOffset(ownerSd, bSd->qualifiedName), true);
-                            }
-                        }
-
-                        if (ownerSd->isPolymorphic || !ownerSd->virtualBases.empty()) {
                             const VtableLayoutInfo vtblInfo = computeVtableLayout(ownerSd, tu);
                             auto storeVptrAt = [&](uint64_t targetOffset, uint64_t ztvAddrPoint) {
                                 auto thisRef = std::make_unique<HIRLocalRef>();
@@ -324,6 +392,30 @@ void lowerFunctionDecl(
                                     storeVptrAt(vb.offsetBytes, vtblInfo.secAddrPoints[secIdx]);
                                 }
                             }
+                        };
+
+                        if (emitVirtualBases) {
+                            for (const BaseSubobjectInfo& vb : ownerSd->virtualBases) {
+                                emitBaseCtorCall(findStructDecl(tu, vb.baseQualifiedName), vb.offsetBytes, false);
+                            }
+                            // [Itanium C++ ABI §2.6.2] Install complete-object vptrs before direct non-virtual base C2 calls
+                            // so base constructors read the derived class's true vbase_offset entries.
+                            emitVptrStores();
+                        }
+                        for (const BaseClassSpec& bs : ownerSd->bases) {
+                            if (bs.isVirtual) {
+                                continue;
+                            }
+                            const StructDecl* bSd = findStructDecl(tu, bs.baseName);
+                            if (bSd != nullptr) {
+                                emitBaseCtorCall(bSd, findDirectBaseSubobjOffset(ownerSd, bSd->qualifiedName), true);
+                            }
+                        }
+
+                        // [Itanium C++ ABI §2.6.2] Preserve caller's derived vptrs inside C2 base constructors
+                        // for classes with virtual bases so derived vbase_offset entries remain intact.
+                        if (emitVirtualBases || ownerSd->virtualBases.empty()) {
+                            emitVptrStores();
                         }
 
                         const size_t ownStart = std::min(ownerSd->ownFieldStartIndex, ownerSd->fields.size());
@@ -402,7 +494,12 @@ void lowerFunctionDecl(
                                     } else if (mi.value != nullptr) {
                                         auto srcAddr = state.lowerStructAddr(mi.value);
                                         if (srcAddr != nullptr && dynamic_cast<const HIRIntConst*>(srcAddr.get()) == nullptr) {
-                                            state.emitCopyBytes(std::move(dstAddr), std::move(srcAddr), state.sizeOfType(field.type), outVec);
+                                            if (fSd != nullptr && abi.isNonTrivialForCalls(fSd, &tu)) {
+                                                const bool preferMove = !mi.value->isLValue || mi.value->richType.isRvalueRef;
+                                                state.emitStructCopyOrMove(fSd, std::move(dstAddr), std::move(srcAddr), preferMove, outVec);
+                                            } else {
+                                                state.emitCopyBytes(std::move(dstAddr), std::move(srcAddr), state.sizeOfType(field.type), outVec);
+                                            }
                                         }
                                     } else if (mi.args.empty() && fSd != nullptr) {
                                         state.emitZeroBytes(std::move(dstAddr), state.sizeOfType(field.type), outVec);
@@ -413,7 +510,13 @@ void lowerFunctionDecl(
                                     store->type = field.type.toTypeKind();
                                     store->richType = field.type;
                                     store->address = std::move(dstAddr);
-                                    store->value = state.wrapImplicitCast(state.lowerExpr(mi.value), field.type);
+                                    if (field.type.isReference && dynamic_cast<const CallExpr*>(mi.value) == nullptr) {
+                                        // [ISO/IEC 14882:2024 §11.9.3] Reference member binds to the lvalue address.
+                                        store->value = state.adjustStructPtrConversion(
+                                            state.lowerLValueAddr(mi.value), mi.value->richType, field.type, false);
+                                    } else {
+                                        store->value = state.wrapImplicitCast(state.lowerExpr(mi.value), field.type);
+                                    }
                                     store->sizeBytes = static_cast<uint8_t>(field.type.scalarSizeBytes());
                                     auto es = std::make_unique<HIRExprStmt>();
                                     es->expr = std::move(store);
@@ -478,9 +581,9 @@ void lowerFunctionDecl(
                                     const auto* il = dynamic_cast<const InitListExpr*>(field.defaultInit);
                                     if (il != nullptr && il->elements.empty()) {
                                         const auto ctorIt = (mSd != nullptr)
-                                            ? globalSymbols.find(mSd->qualifiedName + "::__ctor#0")
-                                            : globalSymbols.end();
-                                        if (mSd != nullptr && ctorIt != globalSymbols.end()) {
+                                            ? module.mangledSymbols.find(mSd->qualifiedName + "::__ctor#0")
+                                            : module.mangledSymbols.end();
+                                        if (mSd != nullptr && ctorIt != module.mangledSymbols.end()) {
                                             auto mCall = std::make_unique<HIRCallExpr>();
                                             mCall->type = TypeKind::Void;
                                             mCall->richType = Type::fromTypeKind(TypeKind::Void);
@@ -515,8 +618,8 @@ void lowerFunctionDecl(
                                     }
                                 } else if (mSd != nullptr && mSd != ownerSd) {
                                     // [ISO/IEC 14882:2024 §11.9.3/9] Default-initialize omitted struct members.
-                                    if (const auto ctorIt = globalSymbols.find(mSd->qualifiedName + "::__ctor#0");
-                                        ctorIt != globalSymbols.end()) {
+                                    if (const auto ctorIt = module.mangledSymbols.find(mSd->qualifiedName + "::__ctor#0");
+                                        ctorIt != module.mangledSymbols.end()) {
                                         auto mCall = std::make_unique<HIRCallExpr>();
                                         mCall->type = TypeKind::Void;
                                         mCall->richType = Type::fromTypeKind(TypeKind::Void);
@@ -585,7 +688,7 @@ void lowerFunctionDecl(
 
             if (!(fn->isConstructor && !fn->isDelegatingCtor && !fn->ownerStruct.empty() && findStructDecl(tu, fn->ownerStruct) != nullptr)) {
                 const StructDecl* dtorOwner = fn->isDestructor ? findStructDecl(tu, fn->ownerStruct) : nullptr;
-                state.setDestructorStruct(dtorOwner);
+                state.setDestructorStruct(dtorOwner, emitVirtualBases);
                 state.pushDtorScope();
                 state.lowerStmtListWithCleanup(fn->body->statements, 0u, hirFn.body);
                 state.popAndDestroyScope(hirFn.body);
@@ -622,6 +725,11 @@ void lowerFunctionDecl(
         }
         lowerSingleVariant(CtorDtorVariant::Complete, true);
     } else if (fn->isDestructor) {
+        // [Itanium C++ ABI §5.1.4] Emit D2 base-subobject destructor when class has virtual bases.
+        const StructDecl* ownerSd = findStructDecl(tu, fn->ownerStruct);
+        if (ownerSd != nullptr && !ownerSd->virtualBases.empty()) {
+            lowerSingleVariant(CtorDtorVariant::Base, false);
+        }
         lowerSingleVariant(CtorDtorVariant::Complete, true);
         if (fn->isVirtual && !fn->isDeclarationOnly && fn->body != nullptr && !fn->ownerStruct.empty()) {
             // [Itanium C++ ABI §2.5.2] Emit D0 deleting destructor: calls D1(this) then _ZdlPv(this).

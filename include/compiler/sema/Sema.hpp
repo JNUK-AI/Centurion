@@ -445,6 +445,40 @@ private:
     Expr* cloneDefaultArgExpr(const Expr* expr);
 
     /**
+     * @brief Append missing trailing default arguments for a resolved constructor call.
+     * @param args Argument vector to pad with cloned default expressions.
+     * @param ctorDecl Resolved constructor declaration.
+     * @param providedCount Number of arguments already supplied by the caller.
+     * @param callLoc Caller source location for source-location builtins.
+     * @return True when all appended default arguments analyze without error.
+     * @satisfies REQ-ARCH-SEMA-01
+     */
+    bool appendCtorDefaultArgs(
+        std::vector<Expr*>& args,
+        const FunctionDecl* ctorDecl,
+        size_t providedCount,
+        SourceLocation callLoc);
+
+    /**
+     * @brief Materialize a user-defined converting constructor or conversion operator for one operand.
+     * @param operand Operand expression pointer to wrap if conversion is required.
+     * @param paramType Target parameter type of the resolved callee.
+     * @param isTemplateInstantiation True when callee is a template instantiation.
+     * @return True when conversion succeeded or was not needed.
+     * @satisfies REQ-ARCH-SEMA-01
+     */
+    bool materializeOperandConversion(Expr*& operand, const Type& paramType, bool isTemplateInstantiation);
+
+    /**
+     * @brief Propagate an aggregate element type into nested braced-init-lists and converting constructors.
+     * @param elem Element expression pointer to update in place.
+     * @param targetT Expected element or field type.
+     * @return True when coercion succeeded or was not needed.
+     * @satisfies REQ-ARCH-SEMA-01
+     */
+    bool coerceAggregateElem(Expr*& elem, const Type& targetT);
+
+    /**
      * @brief Compute byte size and alignment of any resolved Type under LP64.
      * @param type Resolved Type descriptor.
      * @return Pair of {sizeBytes, alignBytes}.

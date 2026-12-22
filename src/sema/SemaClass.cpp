@@ -1850,6 +1850,12 @@ bool Sema::layoutStruct(StructDecl* sd)
         if (field.type.base == BaseTypeKind::Struct && !field.type.isPointer() && !field.type.isReference) {
             if (const auto fit = structs_.find(field.type.structName); fit != structs_.end() && fit->second != nullptr) {
                 layoutStruct(fit->second);
+                if (fit->second != sd
+                    && (instantiatingStructs_.contains(fit->second)
+                        || (laidOutStructs_.contains(fit->second) && fit->second->sizeBytes == 0))) {
+                    // [ISO/IEC 14882:2024 §11.4] Defer relayout when a by-value member struct is still incomplete.
+                    deferredRelayoutDependents_[fit->second].push_back(sd);
+                }
             }
         }
     }
@@ -2587,6 +2593,98 @@ bool Sema::layoutStruct(StructDecl* sd)
     }
     activeNamespaces_ = savedNamespaces;
     activeStruct_ = savedStruct;
+
+    // [ISO/IEC 14882:2024 §11.4] Propagate finalized size/alignment to structs laid out while this type was incomplete.
+    if (sd->sizeBytes > 0 && !instantiatingStructs_.contains(sd)) {
+        std::vector<StructDecl*> relayoutWorklist;
+        if (const auto depIt = deferredRelayoutDependents_.find(sd); depIt != deferredRelayoutDependents_.end()) {
+            std::vector<StructDecl*> deps = std::move(depIt->second);
+            deferredRelayoutDependents_.erase(depIt);
+            std::unordered_set<StructDecl*> seenDeps;
+            for (StructDecl* dep : deps) {
+                if (dep == nullptr || dep == sd || instantiatingStructs_.contains(dep) || !seenDeps.insert(dep).second) {
+                    continue;
+                }
+                const uint64_t prevSz = dep->sizeBytes;
+                const uint64_t prevAl = dep->alignBytes;
+                laidOutStructs_.erase(dep);
+                layoutStruct(dep);
+                if (dep->sizeBytes != prevSz || dep->alignBytes != prevAl) {
+                    relayoutWorklist.push_back(dep);
+                }
+            }
+        }
+
+        if (!relayoutWorklist.empty() && tu_ != nullptr) {
+            auto isDependentNested = [&](const StructDecl* cand) -> bool {
+                if (cand == nullptr || cand->isTemplateInstantiation) {
+                    return false;
+                }
+                if (cand->qualifiedName.starts_with("__local_")
+                    || cand->qualifiedName.find("::__local_") != std::string::npos) {
+                    for (const StructField& f : cand->fields) {
+                        if (f.type.base == BaseTypeKind::TemplateParam
+                            || (f.type.arrayLength == 0 && f.type.arrayLengthExpr != nullptr)) {
+                            return true;
+                        }
+                    }
+                }
+                for (const TemplateDecl* td : tu_->templates) {
+                    if (td != nullptr && td->templatedStruct != nullptr
+                        && !td->templatedStruct->qualifiedName.empty()
+                        && cand->qualifiedName.starts_with(td->templatedStruct->qualifiedName + "::")) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            size_t relayoutSteps = 0;
+            constexpr size_t maxRelayoutSteps = 256;
+            while (!relayoutWorklist.empty() && relayoutSteps < maxRelayoutSteps) {
+                StructDecl* changedSd = relayoutWorklist.back();
+                relayoutWorklist.pop_back();
+                ++relayoutSteps;
+                if (changedSd == nullptr || changedSd->qualifiedName.empty()) {
+                    continue;
+                }
+                for (StructDecl* cand : tu_->structs) {
+                    if (cand == nullptr || cand == changedSd || cand == sd || cand->isForwardDecl
+                        || instantiatingStructs_.contains(cand) || !laidOutStructs_.contains(cand)
+                        || isDependentNested(cand)) {
+                        continue;
+                    }
+                    bool dependsOnChanged = false;
+                    for (const BaseClassSpec& bs : cand->bases) {
+                        if (!bs.baseName.empty() && bs.baseName == changedSd->qualifiedName) {
+                            dependsOnChanged = true;
+                            break;
+                        }
+                    }
+                    if (!dependsOnChanged) {
+                        const auto ownIt = declaredOwnFields_.find(cand);
+                        const std::vector<StructField>& checkFields = (ownIt != declaredOwnFields_.end()) ? ownIt->second : cand->fields;
+                        for (const StructField& f : checkFields) {
+                            if (f.type.base == BaseTypeKind::Struct && !f.type.isPointer() && !f.type.isReference
+                                && f.type.structName == changedSd->qualifiedName) {
+                                dependsOnChanged = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!dependsOnChanged) {
+                        continue;
+                    }
+                    const uint64_t prevSz = cand->sizeBytes;
+                    const uint64_t prevAl = cand->alignBytes;
+                    laidOutStructs_.erase(cand);
+                    layoutStruct(cand);
+                    if (cand->sizeBytes != prevSz || cand->alignBytes != prevAl) {
+                        relayoutWorklist.push_back(cand);
+                    }
+                }
+            }
+        }
+    }
 
     return true;
 }

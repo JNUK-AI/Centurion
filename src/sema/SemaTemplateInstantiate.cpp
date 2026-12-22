@@ -1201,6 +1201,14 @@ std::string Sema::instantiateStructTemplate(
     }
 
     // [ISO/IEC 14882:2024 §13.9.2] Instantiate nested class/union members of a class template specialization.
+    struct InstantiatedNestedInfo {
+        std::string srcOwnerQual;
+        std::string srcOwnerShort;
+        std::string dstOwnerQual;
+        const StructDecl* dstOwnerSd { nullptr };
+        std::vector<std::string> dstScopeNs;
+    };
+    std::vector<InstantiatedNestedInfo> instNestedInfos;
     {
         for (size_t ni = 0; ni < nestedBlueprints.size(); ++ni) {
             const StructDecl* nb = nestedBlueprints[ni];
@@ -1345,6 +1353,12 @@ std::string Sema::instantiateStructTemplate(
             }
             declareImplicitSpecialMembers(nInst);
             tu_->structs.push_back(nInst);
+            instNestedInfos.push_back(InstantiatedNestedInfo {
+                nb->qualifiedName,
+                nb->name,
+                nInstKey,
+                nInst,
+                nInstMemberNs });
         }
     }
 
@@ -1801,111 +1815,127 @@ std::string Sema::instantiateStructTemplate(
         layoutStruct(instSd);
     }
 
-    // Clone member function templates owned by the class template for this concrete instantiation.
-    const size_t origTmplCount = templates_.size();
-    for (size_t ti = 0; ti < origTmplCount; ++ti) {
-        TemplateDecl* mtd = templates_[ti];
-        if (mtd == nullptr) {
-            continue;
-        }
-        if (mtd->templatedFunction == nullptr
-            || mtd->templatedFunction->ownerStruct != tmplSd->qualifiedName) {
-            continue;
-        }
-        const std::string memberQual = mtd->templatedFunction->isConstructor
-            ? (instKey + "::__ctor")
-            : (instKey + "::" + mtd->name);
-        bool alreadyCloned = false;
-        for (const TemplateDecl* existing : templates_) {
-            if (existing != nullptr && existing->qualifiedName == memberQual
-                && existing->params.size() == mtd->params.size()
-                && existing->templatedFunction != nullptr
-                && existing->templatedFunction->params.size() == mtd->templatedFunction->params.size()
-                && existing->location.line == mtd->location.line
-                && existing->location.column == mtd->location.column) {
-                alreadyCloned = true;
-                break;
+    // [ISO/IEC 14882:2024 §13.9.2] Clone member function templates for the outer class and each instantiated nested struct.
+    auto cloneMemberFuncTemplates = [&](const std::string& srcOwnerQual,
+                                        const std::string& srcOwnerShort,
+                                        const std::string& dstOwnerQual,
+                                        const StructDecl* dstOwnerSd,
+                                        const std::vector<std::string>& dstScopeNs) {
+        const size_t origTmplCount = templates_.size();
+        for (size_t ti = 0; ti < origTmplCount; ++ti) {
+            TemplateDecl* mtd = templates_[ti];
+            if (mtd == nullptr) {
+                continue;
             }
-        }
-        if (alreadyCloned) {
-            continue;
-        }
-
-        auto outerTypes = typeBindings;
-        auto outerVals = valBindings;
-        auto outerPacks = packBindings;
-        if (!outerTypes.contains(tmplSd->name)) {
-            Type injected { };
-            injected.base = BaseTypeKind::Struct;
-            injected.structName = instKey;
-            outerTypes[tmplSd->name] = std::move(injected);
-        }
-        for (const TemplateParam& tp : mtd->params) {
-            outerTypes.erase(tp.name);
-            outerVals.erase(tp.name);
-            outerPacks.typePacks.erase(tp.name);
-            outerPacks.valPacks.erase(tp.name);
-        }
-
-        auto mtdOwned = std::make_unique<TemplateDecl>(*mtd);
-        auto fnOwned = std::make_unique<FunctionDecl>(*mtd->templatedFunction);
-        TemplateDecl* clonedTd = mtdOwned.get();
-        FunctionDecl* clonedFn = fnOwned.get();
-        tu_->synthesizedNodes.push_back(std::move(mtdOwned));
-        tu_->synthesizedNodes.push_back(std::move(fnOwned));
-
-        clonedTd->scopeNamespaces = chosen->scopeNamespaces;
-        clonedTd->qualifiedName = memberQual;
-        for (TemplateParam& tp : clonedTd->params) {
-            if (tp.isTypeParam && tp.defaultType.base != BaseTypeKind::Void) {
-                tp.defaultType = substituteType(tp.defaultType, outerTypes, &outerPacks, &outerVals, tu_);
+            if (mtd->templatedFunction == nullptr
+                || mtd->templatedFunction->ownerStruct != srcOwnerQual) {
+                continue;
             }
-        }
-        clonedTd->requiresClause = cloneExpr(mtd->requiresClause, outerTypes, outerVals, tu_, &outerPacks);
+            const std::string memberQual = mtd->templatedFunction->isConstructor
+                ? (dstOwnerQual + "::__ctor")
+                : (dstOwnerQual + "::" + mtd->name);
+            bool alreadyCloned = false;
+            for (const TemplateDecl* existing : templates_) {
+                if (existing != nullptr && existing->qualifiedName == memberQual
+                    && existing->params.size() == mtd->params.size()
+                    && existing->templatedFunction != nullptr
+                    && existing->templatedFunction->params.size() == mtd->templatedFunction->params.size()
+                    && existing->location.line == mtd->location.line
+                    && existing->location.column == mtd->location.column) {
+                    alreadyCloned = true;
+                    break;
+                }
+            }
+            if (alreadyCloned) {
+                continue;
+            }
 
-        clonedFn->ownerStruct = instKey;
-        clonedFn->qualifiedName = memberQual;
-        clonedFn->scopeNamespaces = chosen->scopeNamespaces;
-        clonedFn->requiresClause = clonedTd->requiresClause;
-        clonedFn->returnRichType = substituteType(mtd->templatedFunction->returnRichType, outerTypes, &outerPacks, &outerVals, tu_);
-        clonedFn->returnType = clonedFn->returnRichType.toTypeKind();
-        for (ParamDecl& p : clonedFn->params) {
-            p.richType = substituteType(p.richType, outerTypes, &outerPacks, &outerVals, tu_);
-            p.type = p.richType.toTypeKind();
-            p.defaultValue = cloneExpr(p.defaultValue, outerTypes, outerVals, tu_, &outerPacks);
-        }
-        for (MemberInit& mi : clonedFn->memberInits) {
-            if (clonedFn->isConstructor) {
-                bool isOwnField = false;
-                for (const StructField& f : instSd->fields) {
-                    if (f.name == mi.memberName) {
-                        isOwnField = true;
-                        break;
+            auto outerTypes = typeBindings;
+            auto outerVals = valBindings;
+            auto outerPacks = packBindings;
+            if (!outerTypes.contains(tmplSd->name)) {
+                Type injected { };
+                injected.base = BaseTypeKind::Struct;
+                injected.structName = instKey;
+                outerTypes[tmplSd->name] = std::move(injected);
+            }
+            if (srcOwnerShort != tmplSd->name && !srcOwnerShort.empty()) {
+                Type nestedInjected { };
+                nestedInjected.base = BaseTypeKind::Struct;
+                nestedInjected.structName = dstOwnerQual;
+                outerTypes[srcOwnerShort] = std::move(nestedInjected);
+            }
+            for (const TemplateParam& tp : mtd->params) {
+                outerTypes.erase(tp.name);
+                outerVals.erase(tp.name);
+                outerPacks.typePacks.erase(tp.name);
+                outerPacks.valPacks.erase(tp.name);
+            }
+
+            auto mtdOwned = std::make_unique<TemplateDecl>(*mtd);
+            auto fnOwned = std::make_unique<FunctionDecl>(*mtd->templatedFunction);
+            TemplateDecl* clonedTd = mtdOwned.get();
+            FunctionDecl* clonedFn = fnOwned.get();
+            tu_->synthesizedNodes.push_back(std::move(mtdOwned));
+            tu_->synthesizedNodes.push_back(std::move(fnOwned));
+
+            clonedTd->scopeNamespaces = dstScopeNs;
+            clonedTd->qualifiedName = memberQual;
+            for (TemplateParam& tp : clonedTd->params) {
+                if (tp.isTypeParam && tp.defaultType.base != BaseTypeKind::Void) {
+                    tp.defaultType = substituteType(tp.defaultType, outerTypes, &outerPacks, &outerVals, tu_);
+                }
+            }
+            clonedTd->requiresClause = cloneExpr(mtd->requiresClause, outerTypes, outerVals, tu_, &outerPacks);
+
+            clonedFn->ownerStruct = dstOwnerQual;
+            clonedFn->qualifiedName = memberQual;
+            clonedFn->scopeNamespaces = dstScopeNs;
+            clonedFn->requiresClause = clonedTd->requiresClause;
+            clonedFn->returnRichType = substituteType(mtd->templatedFunction->returnRichType, outerTypes, &outerPacks, &outerVals, tu_);
+            clonedFn->returnType = clonedFn->returnRichType.toTypeKind();
+            for (ParamDecl& p : clonedFn->params) {
+                p.richType = substituteType(p.richType, outerTypes, &outerPacks, &outerVals, tu_);
+                p.type = p.richType.toTypeKind();
+                p.defaultValue = cloneExpr(p.defaultValue, outerTypes, outerVals, tu_, &outerPacks);
+            }
+            for (MemberInit& mi : clonedFn->memberInits) {
+                if (clonedFn->isConstructor && dstOwnerSd != nullptr) {
+                    bool isOwnField = false;
+                    for (const StructField& f : dstOwnerSd->fields) {
+                        if (f.name == mi.memberName) {
+                            isOwnField = true;
+                            break;
+                        }
+                    }
+                    if (!isOwnField) {
+                        if (const auto bit = outerTypes.find(mi.memberName);
+                            bit != outerTypes.end() && bit->second.base == BaseTypeKind::Struct
+                            && !bit->second.isPointer() && !bit->second.isReference
+                            && structs_.contains(bit->second.structName)) {
+                            mi.memberName = bit->second.structName;
+                        }
                     }
                 }
-                if (!isOwnField) {
-                    if (const auto bit = outerTypes.find(mi.memberName);
-                        bit != outerTypes.end() && bit->second.base == BaseTypeKind::Struct
-                        && !bit->second.isPointer() && !bit->second.isReference
-                        && structs_.contains(bit->second.structName)) {
-                        mi.memberName = bit->second.structName;
+                if (mi.value != nullptr) {
+                    mi.value = cloneExpr(mi.value, outerTypes, outerVals, tu_, &outerPacks);
+                }
+                for (Expr*& a : mi.args) {
+                    if (a != nullptr) {
+                        a = cloneExpr(a, outerTypes, outerVals, tu_, &outerPacks);
                     }
                 }
             }
-            if (mi.value != nullptr) {
-                mi.value = cloneExpr(mi.value, outerTypes, outerVals, tu_, &outerPacks);
-            }
-            for (Expr*& a : mi.args) {
-                if (a != nullptr) {
-                    a = cloneExpr(a, outerTypes, outerVals, tu_, &outerPacks);
-                }
-            }
-        }
-        clonedFn->body = dynamic_cast<CompoundStmt*>(cloneStmt(mtd->templatedFunction->body, outerTypes, outerVals, tu_, &outerPacks));
-        clonedTd->templatedFunction = clonedFn;
+            clonedFn->body = dynamic_cast<CompoundStmt*>(cloneStmt(mtd->templatedFunction->body, outerTypes, outerVals, tu_, &outerPacks));
+            clonedTd->templatedFunction = clonedFn;
 
-        templates_.push_back(clonedTd);
-        tu_->templates.push_back(clonedTd);
+            templates_.push_back(clonedTd);
+            tu_->templates.push_back(clonedTd);
+        }
+    };
+    cloneMemberFuncTemplates(tmplSd->qualifiedName, tmplSd->name, instKey, instSd, chosen->scopeNamespaces);
+    for (const InstantiatedNestedInfo& ni : instNestedInfos) {
+        cloneMemberFuncTemplates(ni.srcOwnerQual, ni.srcOwnerShort, ni.dstOwnerQual, ni.dstOwnerSd, ni.dstScopeNs);
     }
 
     declareImplicitSpecialMembers(instSd);
@@ -2169,7 +2199,23 @@ std::string Sema::instantiateFunctionTemplate(
     }
     for (const TemplateParam& tpar : chosen->params) {
         cf->templateParamNames.push_back(tpar.name);
-        if (!tpar.isTypeParam && !tpar.isTemplateTemplate) {
+        if (tpar.isParameterPack) {
+            // [Itanium C++ ABI §5.1.5] Expand variadic pack arguments so instantiations get distinct mangled symbols.
+            if (!tpar.isTypeParam && !tpar.isTemplateTemplate) {
+                if (const auto vpit = packBindings.valPacks.find(tpar.name); vpit != packBindings.valPacks.end()) {
+                    for (int64_t val : vpit->second) {
+                        Type nt = tpar.nonType;
+                        nt.hasConstVal = true;
+                        nt.constVal = val;
+                        cf->templateArgs.push_back(std::move(nt));
+                    }
+                }
+            } else if (const auto tpit = packBindings.typePacks.find(tpar.name); tpit != packBindings.typePacks.end()) {
+                for (const Type& elem : tpit->second) {
+                    cf->templateArgs.push_back(elem);
+                }
+            }
+        } else if (!tpar.isTypeParam && !tpar.isTemplateTemplate) {
             Type nt = tpar.nonType;
             nt.hasConstVal = true;
             const auto vit = valBindings.find(tpar.name);

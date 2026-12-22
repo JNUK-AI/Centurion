@@ -100,7 +100,13 @@ void collectCoroLocals(
     } else if (const auto* ls = dynamic_cast<const LabelStmt*>(stmt)) {
         collectCoroLocals(ls->stmt, state, outLocals);
     } else if (const auto* rf = dynamic_cast<const RangeForStmt*>(stmt)) {
-        record(rf->varName, rf->varType);
+        if (!rf->bindingNames.empty()) {
+            for (const std::string& bName : rf->bindingNames) {
+                record(bName, rf->elemType);
+            }
+        } else {
+            record(rf->varName, rf->varType);
+        }
         collectCoroLocals(rf->body, state, outLocals);
     }
 }
@@ -1918,7 +1924,12 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
                 innerIf->thenStmts.push_back(std::move(es));
             } else if (varDecl->richType.base == BaseTypeKind::Struct && !varDecl->richType.isPointer()
                 && !varDecl->richType.isReference && varDecl->initializer != nullptr) {
-                emitCopyBytes(makeVarAddr(), lowerStructAddr(varDecl->initializer), objSz, innerIf->thenStmts);
+                if (staticSd != nullptr && abi_.isNonTrivialForCalls(staticSd, &tu_)) {
+                    const bool preferMove = !varDecl->initializer->isLValue || varDecl->initializer->richType.isRvalueRef;
+                    emitStructCopyOrMove(staticSd, makeVarAddr(), lowerStructAddr(varDecl->initializer), preferMove, innerIf->thenStmts);
+                } else {
+                    emitCopyBytes(makeVarAddr(), lowerStructAddr(varDecl->initializer), objSz, innerIf->thenStmts);
+                }
             } else if (varDecl->initializer != nullptr) {
                 auto st = std::make_unique<HIRStoreMemExpr>();
                 st->type = varDecl->type;
@@ -1929,6 +1940,233 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
                 auto es = std::make_unique<HIRExprStmt>();
                 es->expr = std::move(st);
                 innerIf->thenStmts.push_back(std::move(es));
+            } else if (varDecl->richType.isArray() && !varDecl->initValues.empty()) {
+                // [ISO/IEC 14882:2024 §8.8] Dynamically initialize block-scope static array elements under the ABI guard.
+                Type elemT = varDecl->richType;
+                elemT.arrayLength = 0;
+                const uint64_t elemSz = std::max<uint64_t>(1u, sizeOfType(elemT));
+                auto makeElemDst = [&](size_t idx) -> std::unique_ptr<HIRExpr> {
+                    auto baseAddr = makeVarAddr();
+                    if (idx == 0) {
+                        return baseAddr;
+                    }
+                    auto off = std::make_unique<HIRIntConst>();
+                    off->type = TypeKind::Int64;
+                    off->richType.base = BaseTypeKind::UInt64;
+                    off->value = static_cast<int64_t>(idx * elemSz);
+                    auto add = std::make_unique<HIRBinaryExpr>();
+                    add->type = TypeKind::Int64;
+                    add->richType.base = BaseTypeKind::UInt64;
+                    add->op = BinaryOp::Add;
+                    add->lhs = std::move(baseAddr);
+                    add->rhs = std::move(off);
+                    return add;
+                };
+                for (size_t i = 0; i < varDecl->initValues.size(); ++i) {
+                    if (elemT.base == BaseTypeKind::Struct && !elemT.isPointer() && !elemT.isReference) {
+                        const StructDecl* eSd = findStructDecl(tu_, elemT.structName);
+                        if (varDecl->initValues[i] != nullptr && !varDecl->initValues[i]->isLValue
+                            && !varDecl->initValues[i]->richType.isReference
+                            && dynamic_cast<const CallExpr*>(varDecl->initValues[i]) != nullptr) {
+                            directStructDest_ = makeElemDst(i);
+                            directStructConsumed_ = false;
+                            auto initExpr = lowerExpr(varDecl->initValues[i]);
+                            directStructDest_.reset();
+                            if (directStructConsumed_) {
+                                auto es = std::make_unique<HIRExprStmt>();
+                                es->expr = std::move(initExpr);
+                                innerIf->thenStmts.push_back(std::move(es));
+                            } else if (eSd != nullptr && abi_.isNonTrivialForCalls(eSd, &tu_)) {
+                                emitStructCopyOrMove(eSd, makeElemDst(i), std::move(initExpr), true, innerIf->thenStmts);
+                            } else {
+                                emitCopyBytes(makeElemDst(i), std::move(initExpr), elemSz, innerIf->thenStmts);
+                            }
+                        } else if (eSd != nullptr && abi_.isNonTrivialForCalls(eSd, &tu_)) {
+                            const bool preferMove = varDecl->initValues[i] != nullptr
+                                && (!varDecl->initValues[i]->isLValue || varDecl->initValues[i]->richType.isRvalueRef);
+                            emitStructCopyOrMove(eSd, makeElemDst(i), lowerStructAddr(varDecl->initValues[i]), preferMove, innerIf->thenStmts);
+                        } else {
+                            emitCopyBytes(makeElemDst(i), lowerStructAddr(varDecl->initValues[i]), elemSz, innerIf->thenStmts);
+                        }
+                        continue;
+                    }
+                    auto store = std::make_unique<HIRStoreMemExpr>();
+                    store->type = elemT.toTypeKind();
+                    store->richType = elemT;
+                    store->address = makeElemDst(i);
+                    store->value = wrapImplicitCast(lowerExpr(varDecl->initValues[i]), elemT);
+                    store->sizeBytes = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, elemT.scalarSizeBytes())));
+                    auto es = std::make_unique<HIRExprStmt>();
+                    es->expr = std::move(store);
+                    innerIf->thenStmts.push_back(std::move(es));
+                }
+            } else if (varDecl->richType.base == BaseTypeKind::Struct && !varDecl->richType.isPointer()
+                && !varDecl->richType.isReference && !varDecl->initValues.empty() && staticSd != nullptr) {
+                size_t fieldCursor = 0;
+                for (size_t i = 0; i < varDecl->initValues.size(); ++i) {
+                    const StructField* fPtr = nullptr;
+                    if (i < varDecl->initDesignators.size() && !varDecl->initDesignators[i].empty()) {
+                        for (size_t k = 0; k < staticSd->fields.size(); ++k) {
+                            if (staticSd->fields[k].name == varDecl->initDesignators[i]) {
+                                fPtr = &staticSd->fields[k];
+                                fieldCursor = k + 1u;
+                                break;
+                            }
+                        }
+                    } else if (fieldCursor < staticSd->fields.size()) {
+                        fPtr = &staticSd->fields[fieldCursor++];
+                    }
+                    if (fPtr == nullptr || varDecl->initValues[i] == nullptr) {
+                        continue;
+                    }
+                    auto makeFieldDst = [&]() -> std::unique_ptr<HIRExpr> {
+                        auto baseAddr = makeVarAddr();
+                        if (fPtr->offsetBytes == 0) {
+                            return baseAddr;
+                        }
+                        auto off = std::make_unique<HIRIntConst>();
+                        off->type = TypeKind::Int64;
+                        off->richType.base = BaseTypeKind::UInt64;
+                        off->value = static_cast<int64_t>(fPtr->offsetBytes);
+                        auto add = std::make_unique<HIRBinaryExpr>();
+                        add->type = TypeKind::Int64;
+                        add->richType.base = BaseTypeKind::UInt64;
+                        add->op = BinaryOp::Add;
+                        add->lhs = std::move(baseAddr);
+                        add->rhs = std::move(off);
+                        return add;
+                    };
+                    if (fPtr->type.isArray()) {
+                        Type elemT = fPtr->type;
+                        elemT.arrayLength = 0;
+                        const uint64_t elemSz = std::max<uint64_t>(1u, sizeOfType(elemT));
+                        const uint64_t arrLen = fPtr->type.arrayLength;
+                        auto emitStaticArrElem = [&](size_t ai, const Expr* valExpr) {
+                            if (valExpr == nullptr) {
+                                return;
+                            }
+                            auto makeElemDst = [&]() -> std::unique_ptr<HIRExpr> {
+                                auto baseAddr = makeVarAddr();
+                                const uint64_t byteOff = fPtr->offsetBytes + ai * elemSz;
+                                if (byteOff == 0) {
+                                    return baseAddr;
+                                }
+                                auto off = std::make_unique<HIRIntConst>();
+                                off->type = TypeKind::Int64;
+                                off->richType.base = BaseTypeKind::UInt64;
+                                off->value = static_cast<int64_t>(byteOff);
+                                auto add = std::make_unique<HIRBinaryExpr>();
+                                add->type = TypeKind::Int64;
+                                add->richType.base = BaseTypeKind::UInt64;
+                                add->op = BinaryOp::Add;
+                                add->lhs = std::move(baseAddr);
+                                add->rhs = std::move(off);
+                                return add;
+                            };
+                            if (elemT.base == BaseTypeKind::Struct && !elemT.isPointer() && !elemT.isReference) {
+                                const StructDecl* eSd = findStructDecl(tu_, elemT.structName);
+                                if (!valExpr->isLValue && !valExpr->richType.isReference
+                                    && dynamic_cast<const CallExpr*>(valExpr) != nullptr) {
+                                    directStructDest_ = makeElemDst();
+                                    directStructConsumed_ = false;
+                                    auto initExpr = lowerExpr(valExpr);
+                                    directStructDest_.reset();
+                                    if (directStructConsumed_) {
+                                        auto es = std::make_unique<HIRExprStmt>();
+                                        es->expr = std::move(initExpr);
+                                        innerIf->thenStmts.push_back(std::move(es));
+                                    } else if (eSd != nullptr && abi_.isNonTrivialForCalls(eSd, &tu_)) {
+                                        emitStructCopyOrMove(eSd, makeElemDst(), std::move(initExpr), true, innerIf->thenStmts);
+                                    } else {
+                                        emitCopyBytes(makeElemDst(), std::move(initExpr), elemSz, innerIf->thenStmts);
+                                    }
+                                } else if (eSd != nullptr && abi_.isNonTrivialForCalls(eSd, &tu_)) {
+                                    const bool preferMove = !valExpr->isLValue || valExpr->richType.isRvalueRef;
+                                    emitStructCopyOrMove(eSd, makeElemDst(), lowerStructAddr(valExpr), preferMove, innerIf->thenStmts);
+                                } else {
+                                    emitCopyBytes(makeElemDst(), lowerStructAddr(valExpr), elemSz, innerIf->thenStmts);
+                                }
+                                return;
+                            }
+                            auto store = std::make_unique<HIRStoreMemExpr>();
+                            store->type = elemT.toTypeKind();
+                            store->richType = elemT;
+                            store->address = makeElemDst();
+                            store->value = wrapImplicitCast(lowerExpr(valExpr), elemT);
+                            store->sizeBytes = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, elemSz)));
+                            auto es = std::make_unique<HIRExprStmt>();
+                            es->expr = std::move(store);
+                            innerIf->thenStmts.push_back(std::move(es));
+                        };
+                        if (const auto* subIl = dynamic_cast<const InitListExpr*>(varDecl->initValues[i])) {
+                            for (size_t ai = 0; ai < subIl->elements.size() && ai < arrLen; ++ai) {
+                                emitStaticArrElem(ai, subIl->elements[ai]);
+                            }
+                        } else {
+                            // [ISO/IEC 14882:2024 §9.4.2] Consume brace-elided array elements for aggregate initialization.
+                            size_t consumed = 0;
+                            for (size_t ai = 0; ai < arrLen && (i + ai) < varDecl->initValues.size(); ++ai) {
+                                if (ai > 0 && (i + ai) < varDecl->initDesignators.size()
+                                    && !varDecl->initDesignators[i + ai].empty()) {
+                                    break;
+                                }
+                                emitStaticArrElem(ai, varDecl->initValues[i + ai]);
+                                ++consumed;
+                            }
+                            if (consumed > 1u) {
+                                i += consumed - 1u;
+                            }
+                        }
+                        continue;
+                    }
+                    if (fPtr->type.isReference) {
+                        auto store = std::make_unique<HIRStoreMemExpr>();
+                        store->type = TypeKind::Int64;
+                        store->richType.base = BaseTypeKind::UInt64;
+                        store->address = makeFieldDst();
+                        store->value = lowerLValueAddr(varDecl->initValues[i]);
+                        store->sizeBytes = 8u;
+                        auto es = std::make_unique<HIRExprStmt>();
+                        es->expr = std::move(store);
+                        innerIf->thenStmts.push_back(std::move(es));
+                    } else if (fPtr->type.base == BaseTypeKind::Struct && !fPtr->type.isPointer()
+                        && !fPtr->type.isArray()) {
+                        const StructDecl* fSd = findStructDecl(tu_, fPtr->type.structName);
+                        const uint64_t fieldSz = std::max<uint64_t>(1u, sizeOfType(fPtr->type));
+                        if (!varDecl->initValues[i]->isLValue && !varDecl->initValues[i]->richType.isReference
+                            && dynamic_cast<const CallExpr*>(varDecl->initValues[i]) != nullptr) {
+                            directStructDest_ = makeFieldDst();
+                            directStructConsumed_ = false;
+                            auto initExpr = lowerExpr(varDecl->initValues[i]);
+                            directStructDest_.reset();
+                            if (directStructConsumed_) {
+                                auto es = std::make_unique<HIRExprStmt>();
+                                es->expr = std::move(initExpr);
+                                innerIf->thenStmts.push_back(std::move(es));
+                            } else if (fSd != nullptr && abi_.isNonTrivialForCalls(fSd, &tu_)) {
+                                emitStructCopyOrMove(fSd, makeFieldDst(), std::move(initExpr), true, innerIf->thenStmts);
+                            } else {
+                                emitCopyBytes(makeFieldDst(), std::move(initExpr), fieldSz, innerIf->thenStmts);
+                            }
+                        } else if (fSd != nullptr && abi_.isNonTrivialForCalls(fSd, &tu_)) {
+                            const bool preferMove = !varDecl->initValues[i]->isLValue
+                                || varDecl->initValues[i]->richType.isRvalueRef;
+                            emitStructCopyOrMove(fSd, makeFieldDst(), lowerStructAddr(varDecl->initValues[i]), preferMove, innerIf->thenStmts);
+                        } else {
+                            emitCopyBytes(makeFieldDst(), lowerStructAddr(varDecl->initValues[i]), fieldSz, innerIf->thenStmts);
+                        }
+                    } else {
+                        auto store = std::make_unique<HIRStoreMemExpr>();
+                        store->type = fPtr->type.toTypeKind();
+                        store->richType = fPtr->type;
+                        store->address = makeFieldDst();
+                        store->value = wrapImplicitCast(lowerExpr(varDecl->initValues[i]), fPtr->type);
+                        store->sizeBytes = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, fPtr->type.scalarSizeBytes())));
+                        auto es = std::make_unique<HIRExprStmt>();
+                        es->expr = std::move(store);
+                        innerIf->thenStmts.push_back(std::move(es));
+                    }
+                }
             }
 
             if (needsDtor && !abi_.target().isFreestanding) {
@@ -2038,7 +2276,10 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
         };
 
         if (varDecl->initializer != nullptr) {
-            if (const auto* lamInit = dynamic_cast<const LambdaExpr*>(varDecl->initializer)) {
+            // [ISO/IEC 14882:2024 §7.5.5] Only initialize closure captures directly when the variable has the lambda's own closure type.
+            if (const auto* lamInit = dynamic_cast<const LambdaExpr*>(varDecl->initializer);
+                lamInit != nullptr && varDecl->resolvedDecl == nullptr
+                && varDecl->richType.structName == lamInit->synthesizedStructName) {
                 auto block = std::make_unique<HIRBlockStmt>();
                 block->stmts.push_back(std::move(node));
                 emitLambdaCaptures(lamInit, slotIdx, block->stmts);
@@ -2068,6 +2309,9 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
                 ccall->args.push_back(std::move(selfAddr));
                 ccall->callArgABIs.push_back(SysVParamABI { });
                 appendCallArgWithABI(*ccall, varDecl->initializer, ctorDecl, 0u);
+                for (size_t i = 0; i < varDecl->initValues.size(); ++i) {
+                    appendCallArgWithABI(*ccall, varDecl->initValues[i], ctorDecl, i + 1u);
+                }
                 auto es = std::make_unique<HIRExprStmt>();
                 es->expr = std::move(ccall);
                 block->stmts.push_back(std::move(es));
@@ -2108,11 +2352,18 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
                     trackDestructor();
                     return block;
                 }
-                emitCopyBytes(
-                    std::move(dstAddr),
-                    lowerStructAddr(varDecl->initializer),
-                    sizeOfType(varDecl->richType),
-                    block->stmts);
+                const StructDecl* sd = findStructDecl(tu_, varDecl->richType.structName);
+                if (sd != nullptr && abi_.isNonTrivialForCalls(sd, &tu_)) {
+                    const bool preferMove = !varDecl->initializer->isLValue
+                        || varDecl->initializer->richType.isRvalueRef;
+                    emitStructCopyOrMove(sd, std::move(dstAddr), lowerStructAddr(varDecl->initializer), preferMove, block->stmts);
+                } else {
+                    emitCopyBytes(
+                        std::move(dstAddr),
+                        lowerStructAddr(varDecl->initializer),
+                        sizeOfType(varDecl->richType),
+                        block->stmts);
+                }
                 trackDestructor();
                 return block;
             }
@@ -2367,10 +2618,22 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
                             es->expr = std::move(initExpr);
                             block->stmts.push_back(std::move(es));
                         } else {
-                            emitCopyBytes(makeElemDst(i), std::move(initExpr), elemSz, block->stmts);
+                            const StructDecl* eSd = findStructDecl(tu_, elemT.structName);
+                            if (eSd != nullptr && abi_.isNonTrivialForCalls(eSd, &tu_)) {
+                                emitStructCopyOrMove(eSd, makeElemDst(i), std::move(initExpr), true, block->stmts);
+                            } else {
+                                emitCopyBytes(makeElemDst(i), std::move(initExpr), elemSz, block->stmts);
+                            }
                         }
                     } else {
-                        emitCopyBytes(makeElemDst(i), lowerStructAddr(varDecl->initValues[i]), elemSz, block->stmts);
+                        const StructDecl* eSd = findStructDecl(tu_, elemT.structName);
+                        if (eSd != nullptr && abi_.isNonTrivialForCalls(eSd, &tu_)) {
+                            const bool preferMove = varDecl->initValues[i] != nullptr
+                                && (!varDecl->initValues[i]->isLValue || varDecl->initValues[i]->richType.isRvalueRef);
+                            emitStructCopyOrMove(eSd, makeElemDst(i), lowerStructAddr(varDecl->initValues[i]), preferMove, block->stmts);
+                        } else {
+                            emitCopyBytes(makeElemDst(i), lowerStructAddr(varDecl->initValues[i]), elemSz, block->stmts);
+                        }
                     }
                     continue;
                 }
@@ -2468,13 +2731,15 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
                 zeroBase->localIndex = slotIdx;
                 emitZeroBytes(std::move(zeroBase), sizeOfType(varDecl->richType), block->stmts);
                 std::unordered_set<size_t> initializedFields;
+                size_t fieldCursor = 0;
                 for (size_t i = 0; i < varDecl->initValues.size(); ++i) {
-                    size_t fi = i;
+                    size_t fi = fieldCursor;
                     if (i < varDecl->initDesignators.size() && !varDecl->initDesignators[i].empty()) {
                         bool matched = false;
                         for (size_t k = 0; k < sd->fields.size(); ++k) {
                             if (sd->fields[k].name == varDecl->initDesignators[i]) {
                                 fi = k;
+                                fieldCursor = k + 1u;
                                 matched = true;
                                 break;
                             }
@@ -2484,6 +2749,8 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
                         }
                     } else if (fi >= sd->fields.size()) {
                         break;
+                    } else {
+                        ++fieldCursor;
                     }
                     initializedFields.insert(fi);
                     auto baseAddr = std::make_unique<HIRAddrOfLocalExpr>();
@@ -2536,32 +2803,116 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
                                 st->richType = elemT;
                                 st->address = makeElemPtr(slotIdx, sd->fields[fi].offsetBytes + ai * elemSz);
                                 st->value = wrapImplicitCast(lowerExpr(subIl->elements[ai]), elemT);
-                                st->sizeBytes = static_cast<uint8_t>(elemSz > 8 ? 8 : elemSz);
+                                st->sizeBytes = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, elemSz)));
                                 auto es = std::make_unique<HIRExprStmt>();
                                 es->expr = std::move(st);
                                 block->stmts.push_back(std::move(es));
+                            }
+                        } else {
+                            // [ISO/IEC 14882:2024 §9.4.2] Consume brace-elided array elements for aggregate initialization.
+                            size_t consumed = 0;
+                            for (size_t ai = 0; ai < sd->fields[fi].type.arrayLength && (i + ai) < varDecl->initValues.size(); ++ai) {
+                                if (ai > 0 && (i + ai) < varDecl->initDesignators.size()
+                                    && !varDecl->initDesignators[i + ai].empty()) {
+                                    break;
+                                }
+                                if (elemT.base == BaseTypeKind::Struct && !elemT.isPointer() && !elemT.isReference) {
+                                    emitCopyBytes(
+                                        makeElemPtr(slotIdx, sd->fields[fi].offsetBytes + ai * elemSz),
+                                        lowerStructAddr(varDecl->initValues[i + ai]),
+                                        elemSz,
+                                        block->stmts);
+                                } else {
+                                    auto st = std::make_unique<HIRStoreMemExpr>();
+                                    st->type = elemT.toTypeKind();
+                                    st->richType = elemT;
+                                    st->address = makeElemPtr(slotIdx, sd->fields[fi].offsetBytes + ai * elemSz);
+                                    st->value = wrapImplicitCast(lowerExpr(varDecl->initValues[i + ai]), elemT);
+                                    st->sizeBytes = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, elemSz)));
+                                    auto es = std::make_unique<HIRExprStmt>();
+                                    es->expr = std::move(st);
+                                    block->stmts.push_back(std::move(es));
+                                }
+                                ++consumed;
+                            }
+                            if (consumed > 1u) {
+                                i += consumed - 1u;
                             }
                         }
                         continue;
                     }
                     if (sd->fields[fi].type.base == BaseTypeKind::Struct
                         && !sd->fields[fi].type.isPointer() && !sd->fields[fi].type.isReference
-                        && findStructDecl(tu_, sd->fields[fi].type.structName) != nullptr
-                        && varDecl->initValues[i] != nullptr
-                        && varDecl->initValues[i]->richType.base == BaseTypeKind::Struct
-                        && !varDecl->initValues[i]->richType.isPointer()) {
-                        emitCopyBytes(
-                            std::move(dst),
-                            lowerStructAddr(varDecl->initValues[i]),
-                            sizeOfType(sd->fields[fi].type),
-                            block->stmts);
-                        continue;
+                        && findStructDecl(tu_, sd->fields[fi].type.structName) != nullptr) {
+                        const StructDecl* fSd = findStructDecl(tu_, sd->fields[fi].type.structName);
+                        auto makeFieldDst = [&]() {
+                            auto base = std::make_unique<HIRAddrOfLocalExpr>();
+                            base->type = TypeKind::Int64;
+                            base->richType.base = BaseTypeKind::UInt64;
+                            base->localIndex = slotIdx;
+                            return adjustPtrStatic(std::move(base), static_cast<int64_t>(sd->fields[fi].offsetBytes), false);
+                        };
+                        if (varDecl->initValues[i] != nullptr
+                            && varDecl->initValues[i]->richType.base == BaseTypeKind::Struct
+                            && !varDecl->initValues[i]->richType.isPointer()) {
+                            if (!varDecl->initValues[i]->isLValue && !varDecl->initValues[i]->richType.isReference
+                                && dynamic_cast<const CallExpr*>(varDecl->initValues[i]) != nullptr) {
+                                // [ISO/IEC 14882:2024 §11.9.3] Construct prvalue directly into aggregate field storage.
+                                std::unique_ptr<HIRExpr> savedDest = std::move(directStructDest_);
+                                const bool savedConsumed = directStructConsumed_;
+                                directStructDest_ = makeFieldDst();
+                                directStructConsumed_ = false;
+                                auto lowered = lowerExpr(varDecl->initValues[i]);
+                                const bool consumed = directStructConsumed_;
+                                directStructDest_ = std::move(savedDest);
+                                directStructConsumed_ = savedConsumed;
+                                if (consumed) {
+                                    auto es = std::make_unique<HIRExprStmt>();
+                                    es->expr = std::move(lowered);
+                                    block->stmts.push_back(std::move(es));
+                                } else if (abi_.isNonTrivialForCalls(fSd, &tu_)) {
+                                    emitStructCopyOrMove(fSd, makeFieldDst(), std::move(lowered), true, block->stmts);
+                                } else {
+                                    emitCopyBytes(makeFieldDst(), std::move(lowered), sizeOfType(sd->fields[fi].type), block->stmts);
+                                }
+                            } else if (abi_.isNonTrivialForCalls(fSd, &tu_)) {
+                                const bool preferMove = !varDecl->initValues[i]->isLValue
+                                    || varDecl->initValues[i]->richType.isRvalueRef;
+                                emitStructCopyOrMove(
+                                    fSd,
+                                    makeFieldDst(),
+                                    lowerStructAddr(varDecl->initValues[i]),
+                                    preferMove,
+                                    block->stmts);
+                            } else {
+                                emitCopyBytes(
+                                    makeFieldDst(),
+                                    lowerStructAddr(varDecl->initValues[i]),
+                                    sizeOfType(sd->fields[fi].type),
+                                    block->stmts);
+                            }
+                            continue;
+                        }
+                        if (dynamic_cast<const InitListExpr*>(varDecl->initValues[i]) != nullptr) {
+                            // [ISO/IEC 14882:2024 §9.4.2] Defer empty or uncoerced braced-init-list to member default ctor.
+                            initializedFields.erase(fi);
+                            continue;
+                        }
                     }
                     auto store = std::make_unique<HIRStoreMemExpr>();
                     store->type = sd->fields[fi].type.toTypeKind();
                     store->richType = sd->fields[fi].type;
                     store->address = std::move(dst);
-                    store->value = lowerExpr(varDecl->initValues[i]);
+                    if (sd->fields[fi].type.isReference && dynamic_cast<const CallExpr*>(varDecl->initValues[i]) == nullptr) {
+                        // [ISO/IEC 14882:2024 §9.4.2] Reference aggregate field binds to the lvalue address.
+                        store->value = adjustStructPtrConversion(
+                            lowerLValueAddr(varDecl->initValues[i]),
+                            varDecl->initValues[i]->richType,
+                            sd->fields[fi].type,
+                            false);
+                    } else {
+                        store->value = lowerExpr(varDecl->initValues[i]);
+                    }
                     store->sizeBytes = static_cast<uint8_t>(sd->fields[fi].type.scalarSizeBytes());
                     auto es = std::make_unique<HIRExprStmt>();
                     es->expr = std::move(store);
@@ -2607,51 +2958,39 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
                     block->stmts.push_back(std::move(es));
                     emittedSret = true;
                 } else {
-                    emitCopyBytes(
-                        makeSretPtr(),
-                        std::move(retExpr),
-                        sizeOfType(func_.returnRichType),
-                        block->stmts);
+                    const StructDecl* retSd = findStructDecl(tu_, func_.returnRichType.structName);
+                    if (retSd != nullptr && abi_.isNonTrivialForCalls(retSd, &tu_)) {
+                        emitStructCopyOrMove(retSd, makeSretPtr(), std::move(retExpr), true, block->stmts);
+                    } else {
+                        emitCopyBytes(
+                            makeSretPtr(),
+                            std::move(retExpr),
+                            sizeOfType(func_.returnRichType),
+                            block->stmts);
+                    }
                     emittedSret = true;
                 }
             } else {
                 const StructDecl* retSd = findStructDecl(tu_, func_.returnRichType.structName);
                 if (retSd != nullptr && abi_.isNonTrivialForCalls(retSd, &tu_)) {
-                    // [ISO/IEC 14882:2024 §11.9.5.3] Prefer move constructor when returning local object.
-                    const bool preferMove = (dynamic_cast<const DeclRefExpr*>(ret->value) != nullptr)
-                        || !ret->value->isLValue;
-                    const FunctionDecl* moveCtor = nullptr;
-                    const FunctionDecl* copyCtor = nullptr;
-                    for (const FunctionDecl* m : retSd->methods) {
-                        if (m == nullptr || !m->isConstructor || m->isDeleted || m->params.size() != 1u) {
-                            continue;
-                        }
-                        const Type& p0 = m->params[0].richType;
-                        if (p0.base == BaseTypeKind::Struct && !p0.isPointer()
-                            && p0.structName == retSd->qualifiedName && p0.isReference) {
-                            if (p0.isRvalueRef) {
-                                moveCtor = m;
-                            } else {
-                                copyCtor = m;
-                            }
+                    // [ISO/IEC 14882:2024 §11.9.5.3] Only automatic non-const non-lvalue-ref local objects are implicitly move-eligible.
+                    bool isMoveEligibleLocal = false;
+                    if (const auto* ref = dynamic_cast<const DeclRefExpr*>(ret->value)) {
+                        uint32_t locIdx = 0;
+                        if (findLocal(ref->name, locIdx) && !staticLocalSymbols_.contains(ref->name)) {
+                            const Type& slotT = (locIdx < func_.localRichTypes.size())
+                                ? func_.localRichTypes[locIdx]
+                                : ref->richType;
+                            const bool isLvalRef = (ref->richType.isReference && !ref->richType.isRvalueRef)
+                                || (slotT.isReference && !slotT.isRvalueRef);
+                            const bool isConstObj = ref->richType.isConst || ref->richType.isPointeeConst
+                                || slotT.isConst || slotT.isPointeeConst;
+                            isMoveEligibleLocal = !isLvalRef && !isConstObj;
                         }
                     }
-                    const FunctionDecl* chosenCtor = (preferMove && moveCtor != nullptr) ? moveCtor : copyCtor;
-                    if (chosenCtor == nullptr) {
-                        chosenCtor = moveCtor;
-                    }
-                    if (chosenCtor != nullptr) {
-                        auto cc = std::make_unique<HIRCallExpr>();
-                        cc->type = TypeKind::Void;
-                        cc->richType = Type::fromTypeKind(TypeKind::Void);
-                        cc->calleeSymbol = abi_.mangleCtorSymbol(*chosenCtor, CtorDtorVariant::Complete);
-                        cc->args.push_back(makeSretPtr());
-                        cc->args.push_back(lowerStructAddr(ret->value));
-                        auto es = std::make_unique<HIRExprStmt>();
-                        es->expr = std::move(cc);
-                        block->stmts.push_back(std::move(es));
-                        emittedSret = true;
-                    }
+                    const bool preferMove = isMoveEligibleLocal || !ret->value->isLValue || ret->value->richType.isRvalueRef;
+                    emitStructCopyOrMove(retSd, makeSretPtr(), lowerStructAddr(ret->value), preferMove, block->stmts);
+                    emittedSret = true;
                 }
             }
             if (!emittedSret) {
@@ -3008,7 +3347,12 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
                 dstAddr->type = TypeKind::Int64;
                 dstAddr->richType = u64T;
                 dstAddr->localIndex = bSlot;
-                emitCopyBytes(std::move(dstAddr), std::move(elemAddr), sizeOfType(elemT), block->stmts);
+                const StructDecl* eSd = findStructDecl(tu_, elemT.structName);
+                if (eSd != nullptr && abi_.isNonTrivialForCalls(eSd, &tu_)) {
+                    emitStructCopyOrMove(eSd, std::move(dstAddr), std::move(elemAddr), false, block->stmts);
+                } else {
+                    emitCopyBytes(std::move(dstAddr), std::move(elemAddr), sizeOfType(elemT), block->stmts);
+                }
             } else {
                 auto load = std::make_unique<HIRLoadMemExpr>();
                 load->type = elemT.toTypeKind();
@@ -3234,7 +3578,9 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
             auto incCall = std::make_unique<HIRCallExpr>();
             incCall->type = TypeKind::Int64;
             incCall->richType = rangePtrT;
-            incCall->calleeSymbol = symOf(rf->iterIncCallee);
+            incCall->calleeSymbol = (rf->iterIncDecl != nullptr)
+                ? abi_.mangleItaniumSymbol(*rf->iterIncDecl)
+                : symOf(rf->iterIncCallee);
             auto itAddrI = std::make_unique<HIRAddrOfLocalExpr>();
             itAddrI->type = TypeKind::Int64;
             itAddrI->richType = rangePtrT;
@@ -3254,34 +3600,189 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
             derefCall->args.push_back(std::move(itAddrD));
             derefCall->callArgABIs.push_back(SysVParamABI { });
 
-            const uint32_t varSlot = declareLocal(rf->varName, rf->varType);
-            auto varDecl = std::make_unique<HIRVarDeclStmt>();
-            varDecl->localIndex = varSlot;
-            varDecl->type = rf->varType.isReference ? TypeKind::Int64 : rf->varType.toTypeKind();
-            varDecl->richType = rf->varType;
-            if (rf->isRef || rf->varType.isReference) {
-                varDecl->initializer = std::move(derefCall);
-            } else if (rf->elemType.isReference && rf->varType.base == BaseTypeKind::Struct && !rf->varType.isPointer()) {
-                auto copySlotDecl = std::make_unique<HIRLocalRef>();
-                (void)copySlotDecl;
-                varDecl->initializer = std::move(derefCall);
-            } else if (rf->elemType.isReference) {
-                const uint64_t esz = sizeOfType(rf->elemType);
-                auto ld = std::make_unique<HIRLoadMemExpr>();
-                ld->type = rf->elemType.toTypeKind();
-                ld->richType = rf->elemType;
-                ld->richType.isReference = false;
-                ld->address = std::move(derefCall);
-                ld->sizeBytes = static_cast<uint8_t>(esz > 8 ? 8 : esz);
-                ld->isSigned = rf->elemType.isSigned();
-                varDecl->initializer = wrapImplicitCast(std::move(ld), rf->varType);
-            } else {
-                varDecl->initializer = std::move(derefCall);
-            }
-            fs->body.push_back(std::move(varDecl));
-
             loopScopeBase_.push_back(dtorScopes_.size());
+            scopes_.emplace_back();
+            dtorScopes_.emplace_back();
+
+            if (!rf->bindingNames.empty()) {
+                // [ISO/IEC 14882:2024 §8.6.5 / §9.6] Lower structured bindings in class-iterator range-for loops.
+                Type elemT = rf->elemType;
+                elemT.isReference = false;
+                elemT.isRvalueRef = false;
+                const StructDecl* sd = (elemT.base == BaseTypeKind::Struct && !elemT.isPointer())
+                    ? findStructDecl(tu_, elemT.structName)
+                    : nullptr;
+                const uint32_t ptrSlot = declareLocal("__rf_sb_ptr_" + std::to_string(func_.localTypes.size()), rangePtrT);
+                auto ptrDecl = std::make_unique<HIRVarDeclStmt>();
+                ptrDecl->localIndex = ptrSlot;
+                ptrDecl->type = TypeKind::Int64;
+                ptrDecl->richType = rangePtrT;
+                if (rf->elemType.isReference) {
+                    ptrDecl->initializer = std::move(derefCall);
+                } else {
+                    const uint32_t tmpSlot = declareLocal("__rf_sb_tmp_" + std::to_string(func_.localTypes.size()), elemT);
+                    auto tmpDecl = std::make_unique<HIRVarDeclStmt>();
+                    tmpDecl->localIndex = tmpSlot;
+                    tmpDecl->type = elemT.toTypeKind();
+                    tmpDecl->richType = elemT;
+                    tmpDecl->initializer = std::move(derefCall);
+                    fs->body.push_back(std::move(tmpDecl));
+                    auto tmpAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                    tmpAddr->type = TypeKind::Int64;
+                    tmpAddr->richType = rangePtrT;
+                    tmpAddr->localIndex = tmpSlot;
+                    ptrDecl->initializer = std::move(tmpAddr);
+                }
+                fs->body.push_back(std::move(ptrDecl));
+
+                const bool isRefBind = rf->isRef || rf->varType.isReference;
+                for (size_t i = 0; i < rf->bindingNames.size(); ++i) {
+                    Type fType = elemT;
+                    uint64_t offBytes = 0;
+                    if (sd != nullptr && i < sd->fields.size()) {
+                        fType = sd->fields[i].type;
+                        offBytes = sd->fields[i].offsetBytes;
+                    }
+                    std::unique_ptr<HIRExpr> elemAddr = std::make_unique<HIRLocalRef>();
+                    elemAddr->type = TypeKind::Int64;
+                    elemAddr->richType = rangePtrT;
+                    static_cast<HIRLocalRef*>(elemAddr.get())->localIndex = ptrSlot;
+                    if (offBytes > 0) {
+                        auto c = std::make_unique<HIRIntConst>();
+                        c->type = TypeKind::Int64;
+                        c->richType = rangePtrT;
+                        c->value = static_cast<int64_t>(offBytes);
+                        auto add = std::make_unique<HIRBinaryExpr>();
+                        add->type = TypeKind::Int64;
+                        add->richType = rangePtrT;
+                        add->op = BinaryOp::Add;
+                        add->lhs = std::move(elemAddr);
+                        add->rhs = std::move(c);
+                        elemAddr = std::move(add);
+                    }
+                    Type bindT = fType;
+                    bindT.isConst = bindT.isConst || rf->varType.isConst;
+                    bindT.isReference = isRefBind;
+                    const uint32_t bSlot = declareLocal(rf->bindingNames[i], bindT);
+                    auto bDecl = std::make_unique<HIRVarDeclStmt>();
+                    bDecl->localIndex = bSlot;
+                    if (isRefBind) {
+                        bDecl->type = TypeKind::Int64;
+                        bDecl->richType = bindT;
+                        bDecl->initializer = std::move(elemAddr);
+                        fs->body.push_back(std::move(bDecl));
+                    } else if (fType.base == BaseTypeKind::Struct && !fType.isPointer()) {
+                        bDecl->type = fType.toTypeKind();
+                        bDecl->richType = bindT;
+                        fs->body.push_back(std::move(bDecl));
+                        auto dstAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                        dstAddr->type = TypeKind::Int64;
+                        dstAddr->richType = rangePtrT;
+                        dstAddr->localIndex = bSlot;
+                        const StructDecl* fSd = findStructDecl(tu_, fType.structName);
+                        if (fSd != nullptr && abi_.isNonTrivialForCalls(fSd, &tu_)) {
+                            emitStructCopyOrMove(fSd, std::move(dstAddr), std::move(elemAddr), false, fs->body);
+                        } else {
+                            emitCopyBytes(std::move(dstAddr), std::move(elemAddr), sizeOfType(fType), fs->body);
+                        }
+                        if (fSd != nullptr && fSd->hasDestructor) {
+                            dtorScopes_.back().push_back(ScopeDtorEntry { bSlot, fSd->qualifiedName, 0u });
+                        }
+                    } else {
+                        auto load = std::make_unique<HIRLoadMemExpr>();
+                        load->type = fType.toTypeKind();
+                        load->richType = fType;
+                        load->address = std::move(elemAddr);
+                        load->sizeBytes = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, fType.scalarSizeBytes())));
+                        load->isSigned = fType.isSigned();
+                        bDecl->type = fType.toTypeKind();
+                        bDecl->richType = bindT;
+                        bDecl->initializer = std::move(load);
+                        fs->body.push_back(std::move(bDecl));
+                    }
+                }
+            } else {
+                const uint32_t varSlot = declareLocal(rf->varName, rf->varType);
+                auto varDecl = std::make_unique<HIRVarDeclStmt>();
+                varDecl->localIndex = varSlot;
+                varDecl->type = rf->varType.isReference ? TypeKind::Int64 : rf->varType.toTypeKind();
+                varDecl->richType = rf->varType;
+                if (rf->isRef || rf->varType.isReference) {
+                    varDecl->initializer = std::move(derefCall);
+                    fs->body.push_back(std::move(varDecl));
+                } else if (rf->varType.base == BaseTypeKind::Struct && !rf->varType.isPointer()) {
+                    // [ISO/IEC 14882:2024 §8.6.5] Copy-construct by-value class loop variables and destroy them per iteration.
+                    fs->body.push_back(std::move(varDecl));
+                    auto dstAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                    dstAddr->type = TypeKind::Int64;
+                    dstAddr->richType = rangePtrT;
+                    dstAddr->localIndex = varSlot;
+                    std::unique_ptr<HIRExpr> srcAddr = rf->elemType.isReference
+                        ? std::unique_ptr<HIRExpr>(std::move(derefCall))
+                        : wrapCallAggregateReturn(std::move(derefCall), rf->elemType);
+                    const StructDecl* varSd = findStructDecl(tu_, rf->varType.structName);
+                    if (varSd != nullptr && abi_.isNonTrivialForCalls(varSd, &tu_)) {
+                        emitStructCopyOrMove(varSd, std::move(dstAddr), std::move(srcAddr), !rf->elemType.isReference, fs->body);
+                    } else {
+                        emitCopyBytes(std::move(dstAddr), std::move(srcAddr), sizeOfType(rf->varType), fs->body);
+                    }
+                    if (varSd != nullptr && varSd->hasDestructor) {
+                        dtorScopes_.back().push_back(ScopeDtorEntry { varSlot, varSd->qualifiedName, 0u });
+                    }
+                } else if (rf->elemType.base == BaseTypeKind::Struct && !rf->elemType.isPointer()) {
+                    // [ISO/IEC 14882:2024 §8.6.5 / §11.4.8.3] Invoke class conversion operator (e.g. vector<bool>::bit_reference::operator bool()).
+                    std::unique_ptr<HIRExpr> srcAddr = rf->elemType.isReference
+                        ? std::unique_ptr<HIRExpr>(std::move(derefCall))
+                        : wrapCallAggregateReturn(std::move(derefCall), rf->elemType);
+                    const StructDecl* elemSd = findStructDecl(tu_, rf->elemType.structName);
+                    const FunctionDecl* convDecl = rf->elemConvDecl;
+                    if (convDecl == nullptr && elemSd != nullptr) {
+                        for (const FunctionDecl* m : elemSd->methods) {
+                            if (m == nullptr || !m->params.empty() || m->name.rfind("operator ", 0) != 0) {
+                                continue;
+                            }
+                            if (m->returnRichType.base == rf->varType.base
+                                && m->returnRichType.pointerDepth == rf->varType.pointerDepth) {
+                                convDecl = m;
+                                break;
+                            }
+                            if (convDecl == nullptr && (m->returnRichType.isArithmetic() || m->returnRichType.isPointer())) {
+                                convDecl = m;
+                            }
+                        }
+                    }
+                    if (convDecl != nullptr) {
+                        auto convCall = std::make_unique<HIRCallExpr>();
+                        convCall->type = convDecl->returnRichType.toTypeKind();
+                        convCall->richType = convDecl->returnRichType;
+                        convCall->calleeSymbol = abi_.mangleItaniumSymbol(*convDecl);
+                        convCall->args.push_back(std::move(srcAddr));
+                        convCall->callArgABIs.push_back(SysVParamABI { });
+                        varDecl->initializer = wrapImplicitCast(std::move(convCall), rf->varType);
+                    } else {
+                        varDecl->initializer = wrapImplicitCast(std::move(srcAddr), rf->varType);
+                    }
+                    fs->body.push_back(std::move(varDecl));
+                } else if (rf->elemType.isReference) {
+                    const uint64_t esz = sizeOfType(rf->elemType);
+                    auto ld = std::make_unique<HIRLoadMemExpr>();
+                    ld->type = rf->elemType.toTypeKind();
+                    ld->richType = rf->elemType;
+                    ld->richType.isReference = false;
+                    ld->address = std::move(derefCall);
+                    ld->sizeBytes = static_cast<uint8_t>(esz > 8 ? 8 : esz);
+                    ld->isSigned = rf->elemType.isSigned();
+                    varDecl->initializer = wrapImplicitCast(std::move(ld), rf->varType);
+                    fs->body.push_back(std::move(varDecl));
+                } else {
+                    varDecl->initializer = wrapImplicitCast(std::move(derefCall), rf->varType);
+                    fs->body.push_back(std::move(varDecl));
+                }
+            }
+
             lowerBranchInto(rf->body, fs->body);
+            popAndDestroyScope(fs->body);
+            scopes_.pop_back();
             loopScopeBase_.pop_back();
 
             outer->stmts.push_back(std::move(fs));
@@ -3468,10 +3969,15 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
         incAssign->value = std::move(nextPtr);
         fs->increment = std::move(incAssign);
 
+        loopScopeBase_.push_back(dtorScopes_.size());
+        scopes_.emplace_back();
+        dtorScopes_.emplace_back();
+
         if (!rf->bindingNames.empty()) {
             const StructDecl* sd = (rf->elemType.base == BaseTypeKind::Struct && !rf->elemType.isPointer())
                 ? findStructDecl(tu_, rf->elemType.structName)
                 : nullptr;
+            const bool isRefBind = rf->isRef || rf->varType.isReference;
             for (size_t i = 0; i < rf->bindingNames.size(); ++i) {
                 Type bType = rf->elemType;
                 uint64_t offBytes = 0;
@@ -3496,32 +4002,76 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
                     add->rhs = std::move(c);
                     bAddr = std::move(add);
                 }
-                auto elemLoad = std::make_unique<HIRLoadMemExpr>();
-                elemLoad->type = bType.toTypeKind();
-                elemLoad->richType = bType;
-                elemLoad->address = std::move(bAddr);
-                elemLoad->sizeBytes = static_cast<uint8_t>(bType.scalarSizeBytes());
-                elemLoad->isSigned = bType.isSigned();
-                const uint32_t bSlot = declareLocal(rf->bindingNames[i], bType);
+                Type bindT = bType;
+                bindT.isConst = bindT.isConst || rf->varType.isConst;
+                bindT.isReference = isRefBind;
+                const uint32_t bSlot = declareLocal(rf->bindingNames[i], bindT);
                 auto bDecl = std::make_unique<HIRVarDeclStmt>();
                 bDecl->localIndex = bSlot;
-                bDecl->type = bType.toTypeKind();
-                bDecl->richType = bType;
-                bDecl->initializer = std::move(elemLoad);
-                fs->body.push_back(std::move(bDecl));
+                if (isRefBind) {
+                    bDecl->type = TypeKind::Int64;
+                    bDecl->richType = bindT;
+                    bDecl->initializer = std::move(bAddr);
+                    fs->body.push_back(std::move(bDecl));
+                } else if (bType.base == BaseTypeKind::Struct && !bType.isPointer()) {
+                    bDecl->type = bType.toTypeKind();
+                    bDecl->richType = bindT;
+                    fs->body.push_back(std::move(bDecl));
+                    auto dstAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                    dstAddr->type = TypeKind::Int64;
+                    dstAddr->richType = ptrT;
+                    dstAddr->localIndex = bSlot;
+                    const StructDecl* bSd = findStructDecl(tu_, bType.structName);
+                    if (bSd != nullptr && abi_.isNonTrivialForCalls(bSd, &tu_)) {
+                        emitStructCopyOrMove(bSd, std::move(dstAddr), std::move(bAddr), false, fs->body);
+                    } else {
+                        emitCopyBytes(std::move(dstAddr), std::move(bAddr), sizeOfType(bType), fs->body);
+                    }
+                    if (bSd != nullptr && bSd->hasDestructor) {
+                        dtorScopes_.back().push_back(ScopeDtorEntry { bSlot, bSd->qualifiedName, 0u });
+                    }
+                } else {
+                    auto elemLoad = std::make_unique<HIRLoadMemExpr>();
+                    elemLoad->type = bType.toTypeKind();
+                    elemLoad->richType = bType;
+                    elemLoad->address = std::move(bAddr);
+                    elemLoad->sizeBytes = static_cast<uint8_t>(bType.scalarSizeBytes());
+                    elemLoad->isSigned = bType.isSigned();
+                    bDecl->type = bType.toTypeKind();
+                    bDecl->richType = bindT;
+                    bDecl->initializer = std::move(elemLoad);
+                    fs->body.push_back(std::move(bDecl));
+                }
             }
         } else {
             const uint32_t varSlot = declareLocal(rf->varName, rf->varType);
             auto varDecl = std::make_unique<HIRVarDeclStmt>();
             varDecl->localIndex = varSlot;
-            varDecl->type = rf->varType.toTypeKind();
+            varDecl->type = (rf->isRef || rf->varType.isReference) ? TypeKind::Int64 : rf->varType.toTypeKind();
             varDecl->richType = rf->varType;
             auto curElemPtr = std::make_unique<HIRLocalRef>();
             curElemPtr->type = TypeKind::Int64;
             curElemPtr->richType = ptrT;
             curElemPtr->localIndex = beginSlot;
-            if (rf->isRef) {
+            if (rf->isRef || rf->varType.isReference) {
                 varDecl->initializer = std::move(curElemPtr);
+                fs->body.push_back(std::move(varDecl));
+            } else if (rf->varType.base == BaseTypeKind::Struct && !rf->varType.isPointer()) {
+                // [ISO/IEC 14882:2024 §8.6.5] Copy-construct by-value class loop variables and destroy them per iteration.
+                fs->body.push_back(std::move(varDecl));
+                auto dstAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                dstAddr->type = TypeKind::Int64;
+                dstAddr->richType = ptrT;
+                dstAddr->localIndex = varSlot;
+                const StructDecl* varSd = findStructDecl(tu_, rf->varType.structName);
+                if (varSd != nullptr && abi_.isNonTrivialForCalls(varSd, &tu_)) {
+                    emitStructCopyOrMove(varSd, std::move(dstAddr), std::move(curElemPtr), false, fs->body);
+                } else {
+                    emitCopyBytes(std::move(dstAddr), std::move(curElemPtr), sizeOfType(rf->varType), fs->body);
+                }
+                if (varSd != nullptr && varSd->hasDestructor) {
+                    dtorScopes_.back().push_back(ScopeDtorEntry { varSlot, varSd->qualifiedName, 0u });
+                }
             } else {
                 auto elemLoad = std::make_unique<HIRLoadMemExpr>();
                 elemLoad->type = rf->elemType.toTypeKind();
@@ -3530,11 +4080,12 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const Stmt* stmt)
                 elemLoad->sizeBytes = static_cast<uint8_t>(elemSz > 8 ? 8 : elemSz);
                 elemLoad->isSigned = rf->elemType.isSigned();
                 varDecl->initializer = wrapImplicitCast(std::move(elemLoad), rf->varType);
+                fs->body.push_back(std::move(varDecl));
             }
-            fs->body.push_back(std::move(varDecl));
         }
-        loopScopeBase_.push_back(dtorScopes_.size());
         lowerBranchInto(rf->body, fs->body);
+        popAndDestroyScope(fs->body);
+        scopes_.pop_back();
         loopScopeBase_.pop_back();
 
         outer->stmts.push_back(std::move(fs));

@@ -1385,6 +1385,9 @@ bool Sema::analyze(TranslationUnit* tu)
                         il->richType = f.type;
                         il->inferredType = f.type.toTypeKind();
                     }
+                    if (f.type.base == BaseTypeKind::Struct && !f.type.isPointer() && !f.type.isReference) {
+                        coerceAggregateElem(f.defaultInit, f.type);
+                    }
                     analyzedDefaultInits.insert(f.defaultInit);
                 } else {
                     diagnostics_.restore(snap);
@@ -1488,131 +1491,6 @@ bool Sema::analyze(TranslationUnit* tu)
             // [ISO/IEC 14882:2024 §9.4.2] Copy-initialize aggregate and array elements, propagating target types to nested braced-init-lists.
             const auto savedNs = activeNamespaces_;
             activeNamespaces_ = gvNamespaces;
-            std::function<bool(Expr*&, const Type&)> coerceAggregateElem;
-            coerceAggregateElem = [&](Expr*& elem, const Type& targetT) -> bool {
-                if (elem == nullptr) {
-                    return true;
-                }
-                Type tgt = targetT;
-                tgt.isConst = false;
-                tgt.canonicalType = QualType { };
-                if (tgt.isArray() && !tgt.isPointer() && !tgt.isReference) {
-                    if (auto* subIl = dynamic_cast<InitListExpr*>(elem); subIl != nullptr) {
-                        Type subElemT = tgt;
-                        subElemT.arrayLength = 0;
-                        subElemT.canonicalType = QualType { };
-                        for (Expr*& se : subIl->elements) {
-                            if (!coerceAggregateElem(se, subElemT)) {
-                                return false;
-                            }
-                        }
-                    }
-                    return true;
-                }
-                if (tgt.base == BaseTypeKind::Struct && !tgt.isPointer() && !tgt.isReference) {
-                    if (auto* il = dynamic_cast<InitListExpr*>(elem); il != nullptr) {
-                        if (il->typeName.empty()) {
-                            il->richType = tgt;
-                            il->inferredType = tgt.toTypeKind();
-                            const std::string ctorKey = tgt.structName + "::__ctor";
-                            if (overloads_.contains(ctorKey)) {
-                                std::vector<Type> cArgs;
-                                cArgs.reserve(il->elements.size());
-                                for (const Expr* e : il->elements) {
-                                    Type et = e->richType;
-                                    et.isRvalueRef = !e->isLValue;
-                                    cArgs.push_back(std::move(et));
-                                }
-                                bool ambig = false;
-                                const FunctionSignature* ctorSig = resolveOverload(ctorKey, cArgs, false, il->location, ambig);
-                                if (!ambig && ctorSig != nullptr && ctorSig->decl != nullptr) {
-                                    auto ctorCall = std::make_unique<CallExpr>();
-                                    ctorCall->location = il->location;
-                                    ctorCall->callee = tgt.structName;
-                                    ctorCall->args = il->elements;
-                                    for (size_t k = il->elements.size(); k < ctorSig->decl->params.size(); ++k) {
-                                        Expr* defCopy = cloneDefaultArgExpr(ctorSig->decl->params[k].defaultValue);
-                                        const auto savedDefNs = activeNamespaces_;
-                                        if (!ctorSig->decl->scopeNamespaces.empty()) {
-                                            activeNamespaces_ = ctorSig->decl->scopeNamespaces;
-                                        }
-                                        const bool defOk = defCopy != nullptr && analyzeExpr(defCopy);
-                                        activeNamespaces_ = savedDefNs;
-                                        if (!defOk) {
-                                            return false;
-                                        }
-                                        ctorCall->args.push_back(defCopy);
-                                    }
-                                    ctorCall->resolvedDecl = ctorSig->decl;
-                                    ctorCall->resolvedCallee = ctorKey;
-                                    ctorCall->richType = tgt;
-                                    ctorCall->inferredType = TypeKind::Int64;
-                                    ctorCall->isLValue = false;
-                                    elem = ctorCall.get();
-                                    tu_->synthesizedNodes.push_back(std::move(ctorCall));
-                                    return true;
-                                }
-                            } else {
-                                const auto sit = structs_.find(tgt.structName);
-                                if (sit != structs_.end() && sit->second != nullptr) {
-                                    const StructDecl* sd = sit->second;
-                                    for (size_t i = 0; i < il->elements.size(); ++i) {
-                                        const StructField* fPtr = nullptr;
-                                        if (i < il->designators.size() && !il->designators[i].empty()) {
-                                            for (const StructField& f : sd->fields) {
-                                                if (f.name == il->designators[i]) {
-                                                    fPtr = &f;
-                                                    break;
-                                                }
-                                            }
-                                        } else if (i < sd->fields.size()) {
-                                            fPtr = &sd->fields[i];
-                                        }
-                                        if (fPtr != nullptr && il->elements[i] != nullptr) {
-                                            if (!coerceAggregateElem(il->elements[i], fPtr->type)) {
-                                                return false;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        return true;
-                    }
-                    if (elem->richType.base != BaseTypeKind::Struct || elem->richType.isPointer()
-                        || elem->richType.structName != tgt.structName) {
-                        const ImplicitConversionSequence ics = buildICS(elem, elem->richType, tgt, true, false, false);
-                        if (ics.isValid() && ics.rank == ConversionRank::UserDefined
-                            && ics.userConvDecl != nullptr && ics.isUserConvCtor) {
-                            auto ctorCall = std::make_unique<CallExpr>();
-                            ctorCall->location = elem->location;
-                            ctorCall->callee = tgt.structName;
-                            ctorCall->args.push_back(elem);
-                            for (size_t k = 1; k < ics.userConvDecl->params.size(); ++k) {
-                                Expr* defCopy = cloneDefaultArgExpr(ics.userConvDecl->params[k].defaultValue);
-                                const auto savedDefNs = activeNamespaces_;
-                                if (!ics.userConvDecl->scopeNamespaces.empty()) {
-                                    activeNamespaces_ = ics.userConvDecl->scopeNamespaces;
-                                }
-                                const bool defOk = defCopy != nullptr && analyzeExpr(defCopy);
-                                activeNamespaces_ = savedDefNs;
-                                if (!defOk) {
-                                    return false;
-                                }
-                                ctorCall->args.push_back(defCopy);
-                            }
-                            ctorCall->resolvedDecl = ics.userConvDecl;
-                            ctorCall->resolvedCallee = tgt.structName + "::__ctor";
-                            ctorCall->richType = tgt;
-                            ctorCall->inferredType = TypeKind::Int64;
-                            ctorCall->isLValue = false;
-                            elem = ctorCall.get();
-                            tu_->synthesizedNodes.push_back(std::move(ctorCall));
-                        }
-                    }
-                }
-                return true;
-            };
             bool coerceOk = true;
             if (gv->type.isArray()) {
                 Type elemT = gv->type;
@@ -2014,6 +1892,9 @@ bool Sema::analyze(TranslationUnit* tu)
                     il->richType = f.type;
                     il->inferredType = f.type.toTypeKind();
                 }
+                if (f.type.base == BaseTypeKind::Struct && !f.type.isPointer() && !f.type.isReference) {
+                    coerceAggregateElem(f.defaultInit, f.type);
+                }
                 activeNamespaces_ = savedNs;
                 activeStruct_ = savedStruct;
             }
@@ -2246,7 +2127,9 @@ bool Sema::analyze(TranslationUnit* tu)
             markSymbolOdrUsed(rf->sizeCallee);
             markSymbolOdrUsed(rf->iterDerefCallee);
             markSymbolOdrUsed(rf->iterIncCallee);
+            markFnOdrUsed(rf->iterIncDecl);
             markSymbolOdrUsed(rf->iterNeCallee);
+            markFnOdrUsed(rf->elemConvDecl);
             collectStmtOdrUsed(rf->body);
         } else if (const auto* sb = dynamic_cast<const StructuredBindingStmt*>(stmt)) {
             collectExprOdrUsed(sb->initializer);
@@ -2336,6 +2219,7 @@ bool Sema::analyze(TranslationUnit* tu)
         }
     };
 
+    std::unordered_set<FunctionDecl*> skippedUnusableCtors;
     bool progressed = true;
     while (progressed) {
         progressed = false;
@@ -2380,6 +2264,36 @@ bool Sema::analyze(TranslationUnit* tu)
                 }
                 progressed = true;
                 collectNewAnalyzedOdrUses();
+            }
+        }
+        // [ISO/IEC 14882:2024 §13.9.2] Analyze valid constructors and destructors on instantiated class templates
+        // inside the ODR-use worklist so callees (such as begin/end/insert) are analyzed in the same fixed point.
+        if (!progressed) {
+            const size_t structSnapshot = tu->structs.size();
+            for (size_t sIdx = 0; sIdx < structSnapshot; ++sIdx) {
+                StructDecl* sd = tu->structs[sIdx];
+                if (sd == nullptr || !sd->isTemplateInstantiation) {
+                    continue;
+                }
+                for (size_t mIdx = 0; mIdx < sd->methods.size(); ++mIdx) {
+                    FunctionDecl* method = sd->methods[mIdx];
+                    if (method == nullptr || (!method->isConstructor && !method->isDestructor && method->name != "operator=")
+                        || method->isDeleted || method->isDeclarationOnly || method->body == nullptr
+                        || method->isAnalyzed || skippedUnusableCtors.contains(method)) {
+                        continue;
+                    }
+                    const size_t snap = diagnostics_.snapshot();
+                    const bool ok = analyzeFunction(method);
+                    if (!ok || diagnostics_.snapshot() != snap) {
+                        diagnostics_.restore(snap);
+                        analyzedFunctions_.erase(method);
+                        method->isAnalyzed = false;
+                        skippedUnusableCtors.insert(method);
+                    } else {
+                        progressed = true;
+                        collectNewAnalyzedOdrUses();
+                    }
+                }
             }
         }
     }
@@ -3932,6 +3846,9 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                             return false;
                         }
                         varDecl->resolvedDecl = ctorSig->decl;
+                        if (!appendCtorDefaultArgs(varDecl->initValues, ctorSig->decl, 1u, varDecl->location)) {
+                            return false;
+                        }
                     } else if (varDecl->initializer->richType.structName != varDecl->richType.structName) {
                         bool converted = false;
                         // [ISO/IEC 14882:2024 §11.4.5] Include constructor templates in overload resolution.
@@ -3975,6 +3892,9 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                                         return false;
                                     }
                                     varDecl->resolvedDecl = win->decl;
+                                    if (!appendCtorDefaultArgs(varDecl->initValues, win->decl, 1u, varDecl->location)) {
+                                        return false;
+                                    }
                                     converted = true;
                                 }
                             }
@@ -4095,132 +4015,7 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
             }
         }
         if (!varDecl->initValues.empty() && !varDecl->richType.isPointer() && !varDecl->richType.isReference) {
-            // [ISO/IEC 14882:2024 §9.4.2] Copy-initialize aggregate and array elements, propagating target types to nested braced-init-lists.
-            std::function<bool(Expr*&, const Type&)> coerceAggregateElem;
-            coerceAggregateElem = [&](Expr*& elem, const Type& targetT) -> bool {
-                if (elem == nullptr) {
-                    return true;
-                }
-                Type tgt = targetT;
-                tgt.isConst = false;
-                tgt.canonicalType = QualType { };
-                if (tgt.isArray() && !tgt.isPointer() && !tgt.isReference) {
-                    if (auto* subIl = dynamic_cast<InitListExpr*>(elem); subIl != nullptr) {
-                        Type subElemT = tgt;
-                        subElemT.arrayLength = 0;
-                        subElemT.canonicalType = QualType { };
-                        for (Expr*& se : subIl->elements) {
-                            if (!coerceAggregateElem(se, subElemT)) {
-                                return false;
-                            }
-                        }
-                    }
-                    return true;
-                }
-                if (tgt.base == BaseTypeKind::Struct && !tgt.isPointer() && !tgt.isReference) {
-                    if (auto* il = dynamic_cast<InitListExpr*>(elem); il != nullptr) {
-                        if (il->typeName.empty()) {
-                            il->richType = tgt;
-                            il->inferredType = tgt.toTypeKind();
-                            const std::string ctorKey = tgt.structName + "::__ctor";
-                            if (overloads_.contains(ctorKey)) {
-                                std::vector<Type> cArgs;
-                                cArgs.reserve(il->elements.size());
-                                for (const Expr* e : il->elements) {
-                                    Type et = e->richType;
-                                    et.isRvalueRef = !e->isLValue;
-                                    cArgs.push_back(std::move(et));
-                                }
-                                bool ambig = false;
-                                const FunctionSignature* ctorSig = resolveOverload(ctorKey, cArgs, false, il->location, ambig);
-                                if (!ambig && ctorSig != nullptr && ctorSig->decl != nullptr) {
-                                    auto ctorCall = std::make_unique<CallExpr>();
-                                    ctorCall->location = il->location;
-                                    ctorCall->callee = tgt.structName;
-                                    ctorCall->args = il->elements;
-                                    for (size_t k = il->elements.size(); k < ctorSig->decl->params.size(); ++k) {
-                                        Expr* defCopy = cloneDefaultArgExpr(ctorSig->decl->params[k].defaultValue);
-                                        const auto savedDefNs = activeNamespaces_;
-                                        if (!ctorSig->decl->scopeNamespaces.empty()) {
-                                            activeNamespaces_ = ctorSig->decl->scopeNamespaces;
-                                        }
-                                        const bool defOk = defCopy != nullptr && analyzeExpr(defCopy);
-                                        activeNamespaces_ = savedDefNs;
-                                        if (!defOk) {
-                                            return false;
-                                        }
-                                        ctorCall->args.push_back(defCopy);
-                                    }
-                                    ctorCall->resolvedDecl = ctorSig->decl;
-                                    ctorCall->resolvedCallee = ctorKey;
-                                    ctorCall->richType = tgt;
-                                    ctorCall->inferredType = TypeKind::Int64;
-                                    ctorCall->isLValue = false;
-                                    elem = ctorCall.get();
-                                    tu_->synthesizedNodes.push_back(std::move(ctorCall));
-                                    return true;
-                                }
-                            } else {
-                                const auto sit = structs_.find(tgt.structName);
-                                if (sit != structs_.end() && sit->second != nullptr) {
-                                    const StructDecl* sd = sit->second;
-                                    for (size_t i = 0; i < il->elements.size(); ++i) {
-                                        const StructField* fPtr = nullptr;
-                                        if (i < il->designators.size() && !il->designators[i].empty()) {
-                                            for (const StructField& f : sd->fields) {
-                                                if (f.name == il->designators[i]) {
-                                                    fPtr = &f;
-                                                    break;
-                                                }
-                                            }
-                                        } else if (i < sd->fields.size()) {
-                                            fPtr = &sd->fields[i];
-                                        }
-                                        if (fPtr != nullptr && il->elements[i] != nullptr) {
-                                            if (!coerceAggregateElem(il->elements[i], fPtr->type)) {
-                                                return false;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        return true;
-                    }
-                    if (elem->richType.base != BaseTypeKind::Struct || elem->richType.isPointer()
-                        || elem->richType.structName != tgt.structName) {
-                        const ImplicitConversionSequence ics = buildICS(elem, elem->richType, tgt, true, false, false);
-                        if (ics.isValid() && ics.rank == ConversionRank::UserDefined
-                            && ics.userConvDecl != nullptr && ics.isUserConvCtor) {
-                            auto ctorCall = std::make_unique<CallExpr>();
-                            ctorCall->location = elem->location;
-                            ctorCall->callee = tgt.structName;
-                            ctorCall->args.push_back(elem);
-                            for (size_t k = 1; k < ics.userConvDecl->params.size(); ++k) {
-                                Expr* defCopy = cloneDefaultArgExpr(ics.userConvDecl->params[k].defaultValue);
-                                const auto savedDefNs = activeNamespaces_;
-                                if (!ics.userConvDecl->scopeNamespaces.empty()) {
-                                    activeNamespaces_ = ics.userConvDecl->scopeNamespaces;
-                                }
-                                const bool defOk = defCopy != nullptr && analyzeExpr(defCopy);
-                                activeNamespaces_ = savedDefNs;
-                                if (!defOk) {
-                                    return false;
-                                }
-                                ctorCall->args.push_back(defCopy);
-                            }
-                            ctorCall->resolvedDecl = ics.userConvDecl;
-                            ctorCall->resolvedCallee = tgt.structName + "::__ctor";
-                            ctorCall->richType = tgt;
-                            ctorCall->inferredType = TypeKind::Int64;
-                            ctorCall->isLValue = false;
-                            elem = ctorCall.get();
-                            tu_->synthesizedNodes.push_back(std::move(ctorCall));
-                        }
-                    }
-                }
-                return true;
-            };
+            // [ISO/IEC 14882:2024 §9.4.2] Copy-initialize aggregate and array elements using the shared coercion helper.
             if (varDecl->richType.isArray()) {
                 Type elemT = varDecl->richType;
                 elemT.arrayLength = 0;
@@ -4284,6 +4079,9 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                                 varDecl->initValues.clear();
                                 varDecl->initValues.push_back(ilRaw);
                                 tu_->synthesizedNodes.push_back(std::move(ilOwned));
+                                if (!appendCtorDefaultArgs(varDecl->initValues, sig.decl, 1u, varDecl->location)) {
+                                    return false;
+                                }
                                 handledInitList = true;
                                 break;
                             }
@@ -4347,6 +4145,15 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                                         return false;
                                     }
                                     varDecl->resolvedDecl = win->decl;
+                                    const size_t origInitCount = varDecl->initValues.size();
+                                    for (size_t ai = 0; ai < origInitCount && ai < win->decl->params.size(); ++ai) {
+                                        if (!materializeOperandConversion(varDecl->initValues[ai], win->decl->params[ai].richType, win->decl->isTemplateInstantiation)) {
+                                            return false;
+                                        }
+                                    }
+                                    if (!appendCtorDefaultArgs(varDecl->initValues, win->decl, origInitCount, varDecl->location)) {
+                                        return false;
+                                    }
                                     handledDirect = true;
                                 }
                             }
@@ -4401,6 +4208,15 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                             return false;
                         }
                         varDecl->resolvedDecl = ctorSig->decl;
+                        const size_t origInitCount = varDecl->initValues.size();
+                        for (size_t ai = 0; ai < origInitCount && ai < ctorSig->decl->params.size(); ++ai) {
+                            if (!materializeOperandConversion(varDecl->initValues[ai], ctorSig->decl->params[ai].richType, ctorSig->decl->isTemplateInstantiation)) {
+                                return false;
+                            }
+                        }
+                        if (!appendCtorDefaultArgs(varDecl->initValues, ctorSig->decl, origInitCount, varDecl->location)) {
+                            return false;
+                        }
                     }
                 }
             }
@@ -4518,6 +4334,11 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                 return false;
             }
             resolveOverloadedFunctionAddress(ret->value, expectedReturn);
+            if (!expectedReturn.isReference && dynamic_cast<InitListExpr*>(ret->value) != nullptr) {
+                if (!coerceAggregateElem(ret->value, expectedReturn)) {
+                    return false;
+                }
+            }
             if (ret->value->richType.base == BaseTypeKind::Void && ret->value->richType.pointerDepth == 0) {
                 diagnostics_.emitError(DiagnosticId::TypeMismatch, ret->location, "void return value");
                 return false;
@@ -5137,6 +4958,16 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                 bool neNegated = false;
                 const FunctionSignature* derefSig = findIterOp("operator*", derefKey);
                 const FunctionSignature* incSig = findIterOp("operator++", incKey);
+                // [ISO/IEC 14882:2024 §8.6.5] Range-for strictly requires prefix operator++() with zero parameters.
+                if (const auto ovIt = overloads_.find(iterT.structName + "::operator++"); ovIt != overloads_.end()) {
+                    for (const FunctionSignature& cand : ovIt->second) {
+                        if (cand.decl != nullptr && cand.paramTypes.empty()) {
+                            incSig = &cand;
+                            incKey = iterT.structName + "::operator++";
+                            break;
+                        }
+                    }
+                }
                 const FunctionSignature* neSig = findIterOp("operator!=", neKey);
                 if (neSig == nullptr) {
                     neSig = findIterOp("operator==", neKey);
@@ -5150,6 +4981,7 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                     rf->iteratorType = iterT;
                     rf->iterDerefCallee = derefKey;
                     rf->iterIncCallee = incKey;
+                    rf->iterIncDecl = incSig->decl;
                     rf->iterNeCallee = neKey;
                     rf->iterNeNegated = neNegated;
                     elemT = derefSig->returnType;
@@ -5199,6 +5031,28 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
             deduced.isReference = rf->isRef;
             rf->varType = deduced;
         }
+        if (rf->bindingNames.empty() && !rf->isRef && !rf->varType.isReference
+            && (rf->varType.base != BaseTypeKind::Struct || rf->varType.isPointer())
+            && elemT.base == BaseTypeKind::Struct && !elemT.isPointer()) {
+            // [ISO/IEC 14882:2024 §8.6.5 / §11.4.8.3] Record element-to-variable conversion operator for ODR-use.
+            if (const auto esit = structs_.find(elemT.structName); esit != structs_.end() && esit->second != nullptr) {
+                FunctionDecl* matchedConv = nullptr;
+                for (FunctionDecl* m : esit->second->methods) {
+                    if (m == nullptr || !m->params.empty() || m->name.rfind("operator ", 0) != 0) {
+                        continue;
+                    }
+                    if (m->returnRichType.base == rf->varType.base
+                        && m->returnRichType.pointerDepth == rf->varType.pointerDepth) {
+                        matchedConv = m;
+                        break;
+                    }
+                    if (matchedConv == nullptr && (m->returnRichType.isArithmetic() || m->returnRichType.isPointer())) {
+                        matchedConv = m;
+                    }
+                }
+                rf->elemConvDecl = matchedConv;
+            }
+        }
         scopes_.emplace_back();
         if (!rf->bindingNames.empty()) {
             const Type& bt = elemT;
@@ -5213,8 +5067,13 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
                     }
                     return false;
                 }
+                const bool isRefBind = rf->isRef || rf->varType.isReference;
+                // [ISO/IEC 14882:2024 §8.6.5] Propagate reference and cv-qualifiers to range-for structured bindings.
                 for (size_t i = 0; i < rf->bindingNames.size(); ++i) {
-                    scopes_.back()[rf->bindingNames[i]] = sit->second->fields[i].type;
+                    Type bt = sit->second->fields[i].type;
+                    bt.isConst = bt.isConst || rf->varType.isConst;
+                    bt.isReference = bt.isReference || isRefBind;
+                    scopes_.back()[rf->bindingNames[i]] = bt;
                 }
             } else {
                 diagnostics_.emitError(DiagnosticId::TypeMismatch, rf->location, "structured binding range element");
@@ -5435,6 +5294,32 @@ bool Sema::analyzeExpr(Expr* expr)
             }
             init->richType = t;
             init->inferredType = t.toTypeKind();
+            // [ISO/IEC 14882:2024 §9.4.2] Propagate aggregate field types into nested braced-init-lists.
+            if (t.base == BaseTypeKind::Struct && !t.isPointer() && !t.isReference && !t.isArray()
+                && !overloads_.contains(t.structName + "::__ctor")) {
+                const auto sit = structs_.find(t.structName);
+                if (sit != structs_.end() && sit->second != nullptr) {
+                    const StructDecl* sd = sit->second;
+                    for (size_t i = 0; i < init->elements.size(); ++i) {
+                        const StructField* fPtr = nullptr;
+                        if (i < init->designators.size() && !init->designators[i].empty()) {
+                            for (const StructField& f : sd->fields) {
+                                if (f.name == init->designators[i]) {
+                                    fPtr = &f;
+                                    break;
+                                }
+                            }
+                        } else if (i < sd->fields.size()) {
+                            fPtr = &sd->fields[i];
+                        }
+                        if (fPtr != nullptr && init->elements[i] != nullptr) {
+                            if (!coerceAggregateElem(init->elements[i], fPtr->type)) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+            }
         } else {
             init->inferredType = init->richType.toTypeKind();
         }
@@ -6495,6 +6380,8 @@ bool Sema::analyzeExpr(Expr* expr)
         }
         cast->richType = cast->targetType;
         cast->inferredType = cast->targetType.toTypeKind();
+        // [ISO/IEC 14882:2024 §7.6.1.9/1] A cast to an lvalue reference type is an lvalue.
+        cast->isLValue = cast->targetType.isReference && !cast->targetType.isRvalueRef;
         return true;
     }
 
@@ -6845,6 +6732,13 @@ bool Sema::analyzeExpr(Expr* expr)
                     return false;
                 }
                 if (sig != nullptr) {
+                    if (sig->decl != nullptr) {
+                        for (size_t i = 0; i < sub->indices.size() && i < sig->decl->params.size(); ++i) {
+                            if (!materializeOperandConversion(sub->indices[i], sig->decl->params[i].richType, sig->decl->isTemplateInstantiation)) {
+                                return false;
+                            }
+                        }
+                    }
                     sub->resolvedDecl = sig->decl;
                     sub->resolvedOperatorSymbol = sig->isConstMethod ? (opSym + "#const") : opSym;
                     sub->richType = sig->returnType;
@@ -6869,6 +6763,14 @@ bool Sema::analyzeExpr(Expr* expr)
                 return false;
             }
             if (sig != nullptr) {
+                if (sig->decl != nullptr && !sig->decl->params.empty()) {
+                    if (!materializeOperandConversion(sub->index, sig->decl->params[0].richType, sig->decl->isTemplateInstantiation)) {
+                        return false;
+                    }
+                    if (sub->indices.size() == 1u) {
+                        sub->indices[0] = sub->index;
+                    }
+                }
                 sub->resolvedDecl = sig->decl;
                 sub->resolvedOperatorSymbol = sig->isConstMethod ? (opSym + "#const") : opSym;
                 sub->richType = sig->returnType;
@@ -6934,6 +6836,14 @@ bool Sema::analyzeExpr(Expr* expr)
                 return false;
             }
             if (sig != nullptr) {
+                if (sig->decl != nullptr && !sig->decl->params.empty()) {
+                    if (!materializeOperandConversion(sub->index, sig->decl->params[0].richType, sig->decl->isTemplateInstantiation)) {
+                        return false;
+                    }
+                    if (sub->indices.size() == 1u) {
+                        sub->indices[0] = sub->index;
+                    }
+                }
                 sub->resolvedDecl = sig->decl;
                 sub->resolvedOperatorSymbol = sig->isConstMethod ? (opSym + "#const") : opSym;
                 sub->richType = sig->returnType;
@@ -7014,6 +6924,69 @@ bool Sema::analyzeExpr(Expr* expr)
             // [ISO/IEC 14882:2024 §7.6.16/4] Matching xvalue operands yield an xvalue T&&.
             tern->richType = tern->thenExpr->richType;
             tern->isLValue = false;
+        } else if (tern->thenExpr->richType.base == BaseTypeKind::Struct && !tern->thenExpr->richType.isPointer()
+            && !(tern->elseExpr->richType.base == BaseTypeKind::Struct && !tern->elseExpr->richType.isPointer())) {
+            // [ISO/IEC 14882:2024 §7.6.16/5] Convert non-class branch to class prvalue type when valid (e.g., cond ? string : const char*).
+            Type st = tern->thenExpr->richType;
+            st.isReference = false;
+            st.isRvalueRef = false;
+            st.isConst = false;
+            st.isPointeeConst = false;
+            st.canonicalType = QualType { };
+            if (buildICS(tern->elseExpr, tern->elseExpr->richType, st, true, false, false).isValid()) {
+                if (!materializeOperandConversion(tern->elseExpr, st, false)) {
+                    return false;
+                }
+                tern->richType = st;
+            } else {
+                Type targetT = tern->elseExpr->richType;
+                targetT.isReference = false;
+                targetT.isRvalueRef = false;
+                targetT.isConst = false;
+                targetT.canonicalType = QualType { };
+                if (buildICS(tern->thenExpr, tern->thenExpr->richType, targetT, true, false, false).isValid()) {
+                    // [ISO/IEC 14882:2024 §7.6.16/5] Convert class branch to non-class target type (e.g., proxy operator bool()).
+                    if (!materializeOperandConversion(tern->thenExpr, targetT, false)) {
+                        return false;
+                    }
+                    tern->richType = targetT;
+                } else if (tern->elseExpr->richType.isPointer()) {
+                    tern->richType = tern->elseExpr->richType;
+                } else {
+                    tern->richType = promoteScalarTypes(tern->thenExpr->richType, tern->elseExpr->richType);
+                }
+            }
+        } else if (tern->elseExpr->richType.base == BaseTypeKind::Struct && !tern->elseExpr->richType.isPointer()
+            && !(tern->thenExpr->richType.base == BaseTypeKind::Struct && !tern->thenExpr->richType.isPointer())) {
+            Type st = tern->elseExpr->richType;
+            st.isReference = false;
+            st.isRvalueRef = false;
+            st.isConst = false;
+            st.isPointeeConst = false;
+            st.canonicalType = QualType { };
+            if (buildICS(tern->thenExpr, tern->thenExpr->richType, st, true, false, false).isValid()) {
+                if (!materializeOperandConversion(tern->thenExpr, st, false)) {
+                    return false;
+                }
+                tern->richType = st;
+            } else {
+                Type targetT = tern->thenExpr->richType;
+                targetT.isReference = false;
+                targetT.isRvalueRef = false;
+                targetT.isConst = false;
+                targetT.canonicalType = QualType { };
+                if (buildICS(tern->elseExpr, tern->elseExpr->richType, targetT, true, false, false).isValid()) {
+                    // [ISO/IEC 14882:2024 §7.6.16/5] Convert class branch to non-class target type (e.g., proxy operator bool()).
+                    if (!materializeOperandConversion(tern->elseExpr, targetT, false)) {
+                        return false;
+                    }
+                    tern->richType = targetT;
+                } else if (tern->thenExpr->richType.isPointer()) {
+                    tern->richType = tern->thenExpr->richType;
+                } else {
+                    tern->richType = promoteScalarTypes(tern->thenExpr->richType, tern->elseExpr->richType);
+                }
+            }
         } else if (tern->thenExpr->richType.isPointer()) {
             tern->richType = tern->thenExpr->richType;
         } else if (tern->elseExpr->richType.isPointer()) {
@@ -7118,6 +7091,9 @@ bool Sema::analyzeExpr(Expr* expr)
                 if (cit != nullptr) {
                     ne->resolvedCtor = ctorKey + "#" + std::to_string(ne->args.size());
                     ne->resolvedCtorDecl = cit->decl;
+                    if (!appendCtorDefaultArgs(ne->args, cit->decl, ne->args.size(), ne->location)) {
+                        return false;
+                    }
                 } else if (!ne->args.empty()) {
                     bool handledNew = false;
                     // [ISO/IEC 14882:2024 §11.4.5] Try constructor templates before implicit special/aggregate init.
@@ -7161,6 +7137,9 @@ bool Sema::analyzeExpr(Expr* expr)
                             if (win != nullptr && win->decl != nullptr) {
                                 ne->resolvedCtor = ctorKey + "#" + std::to_string(ne->args.size());
                                 ne->resolvedCtorDecl = win->decl;
+                                if (!appendCtorDefaultArgs(ne->args, win->decl, ne->args.size(), ne->location)) {
+                                    return false;
+                                }
                                 handledNew = true;
                             }
                         }
@@ -7432,6 +7411,13 @@ bool Sema::analyzeExpr(Expr* expr)
                         return -1;
                     }
                     if (win != nullptr && win->decl != nullptr) {
+                        // [ISO/IEC 14882:2024 §12.2.2.2] Materialize user-defined operand conversions for free binary operators.
+                        if (win->decl->params.size() >= 2) {
+                            if (!materializeOperandConversion(binary->lhs, win->decl->params[0].richType, win->decl->isTemplateInstantiation)
+                                || !materializeOperandConversion(binary->rhs, win->decl->params[1].richType, win->decl->isTemplateInstantiation)) {
+                                return -1;
+                            }
+                        }
                         outDecl = win->decl;
                         outRet = win->decl->returnRichType;
                         return 1;
@@ -7533,140 +7519,13 @@ bool Sema::analyzeExpr(Expr* expr)
             assignTarget.isRvalueRef = false;
             assignTarget.isConst = false;
             assignTarget.canonicalType = QualType { };
-            std::function<bool(Expr*&, const Type&)> coerceAssignElem;
-            coerceAssignElem = [&](Expr*& elem, const Type& targetT) -> bool {
-                if (elem == nullptr) {
-                    return true;
-                }
-                Type tgt = targetT;
-                tgt.isReference = false;
-                tgt.isRvalueRef = false;
-                tgt.isConst = false;
-                tgt.canonicalType = QualType { };
-                if (tgt.isArray() && !tgt.isPointer()) {
-                    if (auto* subIl = dynamic_cast<InitListExpr*>(elem); subIl != nullptr) {
-                        Type subElemT = tgt;
-                        subElemT.arrayLength = 0;
-                        subElemT.canonicalType = QualType { };
-                        for (Expr*& se : subIl->elements) {
-                            if (!coerceAssignElem(se, subElemT)) {
-                                return false;
-                            }
-                        }
-                    }
-                    return true;
-                }
-                if (tgt.base == BaseTypeKind::Struct && !tgt.isPointer()) {
-                    if (auto* il = dynamic_cast<InitListExpr*>(elem); il != nullptr) {
-                        if (il->typeName.empty()) {
-                            il->richType = tgt;
-                            il->inferredType = tgt.toTypeKind();
-                            const std::string ctorKey = tgt.structName + "::__ctor";
-                            if (overloads_.contains(ctorKey)) {
-                                std::vector<Type> cArgs;
-                                cArgs.reserve(il->elements.size());
-                                for (const Expr* e : il->elements) {
-                                    Type et = e->richType;
-                                    et.isRvalueRef = !e->isLValue;
-                                    cArgs.push_back(std::move(et));
-                                }
-                                bool ambig = false;
-                                const FunctionSignature* ctorSig = resolveOverload(ctorKey, cArgs, false, il->location, ambig);
-                                if (!ambig && ctorSig != nullptr && ctorSig->decl != nullptr) {
-                                    auto ctorCall = std::make_unique<CallExpr>();
-                                    ctorCall->location = il->location;
-                                    ctorCall->callee = tgt.structName;
-                                    ctorCall->args = il->elements;
-                                    for (size_t k = il->elements.size(); k < ctorSig->decl->params.size(); ++k) {
-                                        Expr* defCopy = cloneDefaultArgExpr(ctorSig->decl->params[k].defaultValue);
-                                        const auto savedDefNs = activeNamespaces_;
-                                        if (!ctorSig->decl->scopeNamespaces.empty()) {
-                                            activeNamespaces_ = ctorSig->decl->scopeNamespaces;
-                                        }
-                                        const bool defOk = defCopy != nullptr && analyzeExpr(defCopy);
-                                        activeNamespaces_ = savedDefNs;
-                                        if (!defOk) {
-                                            return false;
-                                        }
-                                        ctorCall->args.push_back(defCopy);
-                                    }
-                                    ctorCall->resolvedDecl = ctorSig->decl;
-                                    ctorCall->resolvedCallee = ctorKey;
-                                    ctorCall->richType = tgt;
-                                    ctorCall->inferredType = TypeKind::Int64;
-                                    ctorCall->isLValue = false;
-                                    elem = ctorCall.get();
-                                    tu_->synthesizedNodes.push_back(std::move(ctorCall));
-                                    return true;
-                                }
-                            } else {
-                                const auto sit = structs_.find(tgt.structName);
-                                if (sit != structs_.end() && sit->second != nullptr) {
-                                    const StructDecl* sd = sit->second;
-                                    for (size_t i = 0; i < il->elements.size(); ++i) {
-                                        const StructField* fPtr = nullptr;
-                                        if (i < il->designators.size() && !il->designators[i].empty()) {
-                                            for (const StructField& f : sd->fields) {
-                                                if (f.name == il->designators[i]) {
-                                                    fPtr = &f;
-                                                    break;
-                                                }
-                                            }
-                                        } else if (i < sd->fields.size()) {
-                                            fPtr = &sd->fields[i];
-                                        }
-                                        if (fPtr != nullptr && il->elements[i] != nullptr) {
-                                            if (!coerceAssignElem(il->elements[i], fPtr->type)) {
-                                                return false;
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        return true;
-                    }
-                    if (elem->richType.base != BaseTypeKind::Struct || elem->richType.isPointer()
-                        || elem->richType.structName != tgt.structName) {
-                        const ImplicitConversionSequence ics = buildICS(elem, elem->richType, tgt, true, false, false);
-                        if (ics.isValid() && ics.rank == ConversionRank::UserDefined
-                            && ics.userConvDecl != nullptr && ics.isUserConvCtor) {
-                            auto ctorCall = std::make_unique<CallExpr>();
-                            ctorCall->location = elem->location;
-                            ctorCall->callee = tgt.structName;
-                            ctorCall->args.push_back(elem);
-                            for (size_t k = 1; k < ics.userConvDecl->params.size(); ++k) {
-                                Expr* defCopy = cloneDefaultArgExpr(ics.userConvDecl->params[k].defaultValue);
-                                const auto savedDefNs = activeNamespaces_;
-                                if (!ics.userConvDecl->scopeNamespaces.empty()) {
-                                    activeNamespaces_ = ics.userConvDecl->scopeNamespaces;
-                                }
-                                const bool defOk = defCopy != nullptr && analyzeExpr(defCopy);
-                                activeNamespaces_ = savedDefNs;
-                                if (!defOk) {
-                                    return false;
-                                }
-                                ctorCall->args.push_back(defCopy);
-                            }
-                            ctorCall->resolvedDecl = ics.userConvDecl;
-                            ctorCall->resolvedCallee = tgt.structName + "::__ctor";
-                            ctorCall->richType = tgt;
-                            ctorCall->inferredType = TypeKind::Int64;
-                            ctorCall->isLValue = false;
-                            elem = ctorCall.get();
-                            tu_->synthesizedNodes.push_back(std::move(ctorCall));
-                        }
-                    }
-                }
-                return true;
-            };
             if (binary->op == BinaryOp::Assign) {
                 if (auto* il = dynamic_cast<InitListExpr*>(binary->rhs); il != nullptr && il->typeName.empty()) {
                     // [ISO/IEC 14882:2024 §7.6.19] Propagate assignment target type to braced-init-list rhs.
                     il->richType = assignTarget;
                     il->inferredType = assignTarget.toTypeKind();
                     if (assignTarget.base == BaseTypeKind::Struct && !assignTarget.isPointer() && !assignTarget.isArray()) {
-                        if (!coerceAssignElem(binary->rhs, assignTarget)) {
+                        if (!coerceAggregateElem(binary->rhs, assignTarget)) {
                             return false;
                         }
                     }
@@ -7702,8 +7561,23 @@ bool Sema::analyzeExpr(Expr* expr)
                 && (binary->rhs->richType.base != BaseTypeKind::Struct
                     || binary->rhs->richType.isPointer()
                     || binary->rhs->richType.structName != assignTarget.structName)) {
-                if (!coerceAssignElem(binary->rhs, assignTarget)) {
+                if (!coerceAggregateElem(binary->rhs, assignTarget)) {
                     return false;
+                }
+            } else if (binary->op == BinaryOp::Assign
+                && (assignTarget.base != BaseTypeKind::Struct || assignTarget.isPointer())
+                && !assignTarget.isArray()
+                && binary->rhs->richType.base == BaseTypeKind::Struct && !binary->rhs->richType.isPointer()) {
+                // [ISO/IEC 14882:2024 §7.6.19] Materialize user-defined conversion from class RHS to scalar or pointer LHS.
+                Type scalarTarget = assignTarget;
+                scalarTarget.isReference = false;
+                scalarTarget.isRvalueRef = false;
+                scalarTarget.isConst = false;
+                scalarTarget.canonicalType = QualType { };
+                if (buildICS(binary->rhs, binary->rhs->richType, scalarTarget, true, false, false).isValid()) {
+                    if (!materializeOperandConversion(binary->rhs, scalarTarget, false)) {
+                        return false;
+                    }
                 }
             }
             // [ISO/IEC 14882:2024 §7.3.3] Array-to-pointer conversion on assignment rhs.
@@ -8264,6 +8138,38 @@ bool Sema::analyzeExpr(Expr* expr)
                     if (win != nullptr && win->decl != nullptr) {
                         if (!applyDefaultArgsAndConversions(call, *win)) {
                             return false;
+                        }
+                        if (win->decl->returnRichType.base == BaseTypeKind::Auto && win->decl->body != nullptr
+                            && win->decl != activeFuncDecl_) {
+                            // [ISO/IEC 14882:2024 §9.2.9.6] Deduce placeholder return type before using call result type.
+                            const auto savedScopes = scopes_;
+                            const auto savedLocalConsts = localConstValues_;
+                            const auto savedBlockUsings = blockUsings_;
+                            const std::string savedStruct = activeStruct_;
+                            const auto savedNs = activeNamespaces_;
+                            const int savedLoop = loopDepth_;
+                            const int savedSwitch = switchDepth_;
+                            const auto savedLabels = functionLabels_;
+                            const bool savedConstEval = inConstEvalContext_;
+                            FunctionDecl* savedFuncDecl = activeFuncDecl_;
+                            Type* savedDeducedReturn = activeDeducedReturn_;
+                            loopDepth_ = 0;
+                            switchDepth_ = 0;
+                            const bool bodyOk = analyzeFunction(win->decl);
+                            scopes_ = savedScopes;
+                            localConstValues_ = savedLocalConsts;
+                            blockUsings_ = savedBlockUsings;
+                            activeStruct_ = savedStruct;
+                            activeNamespaces_ = savedNs;
+                            loopDepth_ = savedLoop;
+                            switchDepth_ = savedSwitch;
+                            functionLabels_ = savedLabels;
+                            inConstEvalContext_ = savedConstEval;
+                            activeFuncDecl_ = savedFuncDecl;
+                            activeDeducedReturn_ = savedDeducedReturn;
+                            if (!bodyOk) {
+                                return false;
+                            }
                         }
                         call->resolvedDecl = win->decl;
                         call->resolvedCallee = opSym;
@@ -9266,9 +9172,42 @@ bool Sema::analyzeExpr(Expr* expr)
             if (!applyDefaultArgsAndConversions(call, winningCand)) {
                 return false;
             }
-            call->resolvedDecl = const_cast<FunctionDecl*>(matchedDecl);
+            auto* resolvedMemberDecl = const_cast<FunctionDecl*>(matchedDecl);
+            if (resolvedMemberDecl->returnRichType.base == BaseTypeKind::Auto && resolvedMemberDecl->body != nullptr
+                && resolvedMemberDecl != activeFuncDecl_) {
+                // [ISO/IEC 14882:2024 §9.2.9.6] Deduce placeholder return type before using call result type.
+                const auto savedScopes = scopes_;
+                const auto savedLocalConsts = localConstValues_;
+                const auto savedBlockUsings = blockUsings_;
+                const std::string savedStruct = activeStruct_;
+                const auto savedNs = activeNamespaces_;
+                const int savedLoop = loopDepth_;
+                const int savedSwitch = switchDepth_;
+                const auto savedLabels = functionLabels_;
+                const bool savedConstEval = inConstEvalContext_;
+                FunctionDecl* savedFuncDecl = activeFuncDecl_;
+                Type* savedDeducedReturn = activeDeducedReturn_;
+                loopDepth_ = 0;
+                switchDepth_ = 0;
+                const bool bodyOk = analyzeFunction(resolvedMemberDecl);
+                scopes_ = savedScopes;
+                localConstValues_ = savedLocalConsts;
+                blockUsings_ = savedBlockUsings;
+                activeStruct_ = savedStruct;
+                activeNamespaces_ = savedNs;
+                loopDepth_ = savedLoop;
+                switchDepth_ = savedSwitch;
+                functionLabels_ = savedLabels;
+                inConstEvalContext_ = savedConstEval;
+                activeFuncDecl_ = savedFuncDecl;
+                activeDeducedReturn_ = savedDeducedReturn;
+                if (!bodyOk) {
+                    return false;
+                }
+            }
+            call->resolvedDecl = resolvedMemberDecl;
             call->resolvedCallee = resolvedMethodSym;
-            call->richType = matchedDecl->returnRichType;
+            call->richType = resolvedMemberDecl->returnRichType;
             call->inferredType = call->richType.toTypeKind();
             // [ISO/IEC 14882:2024 §7.2.1] Rvalue reference result is an xvalue, not an lvalue.
             call->isLValue = call->richType.isReference && !call->richType.isRvalueRef;
@@ -9888,6 +9827,38 @@ bool Sema::analyzeExpr(Expr* expr)
         if (!applyDefaultArgsAndConversions(call, winningFreeCand)) {
             return false;
         }
+        if (winningFreeCand.decl->returnRichType.base == BaseTypeKind::Auto && winningFreeCand.decl->body != nullptr
+            && winningFreeCand.decl != activeFuncDecl_) {
+            // [ISO/IEC 14882:2024 §9.2.9.6] Deduce placeholder return type before using call result type.
+            const auto savedScopes = scopes_;
+            const auto savedLocalConsts = localConstValues_;
+            const auto savedBlockUsings = blockUsings_;
+            const std::string savedStruct = activeStruct_;
+            const auto savedNs = activeNamespaces_;
+            const int savedLoop = loopDepth_;
+            const int savedSwitch = switchDepth_;
+            const auto savedLabels = functionLabels_;
+            const bool savedConstEval = inConstEvalContext_;
+            FunctionDecl* savedFuncDecl = activeFuncDecl_;
+            Type* savedDeducedReturn = activeDeducedReturn_;
+            loopDepth_ = 0;
+            switchDepth_ = 0;
+            const bool bodyOk = analyzeFunction(winningFreeCand.decl);
+            scopes_ = savedScopes;
+            localConstValues_ = savedLocalConsts;
+            blockUsings_ = savedBlockUsings;
+            activeStruct_ = savedStruct;
+            activeNamespaces_ = savedNs;
+            loopDepth_ = savedLoop;
+            switchDepth_ = savedSwitch;
+            functionLabels_ = savedLabels;
+            inConstEvalContext_ = savedConstEval;
+            activeFuncDecl_ = savedFuncDecl;
+            activeDeducedReturn_ = savedDeducedReturn;
+            if (!bodyOk) {
+                return false;
+            }
+        }
         call->resolvedDecl = winningFreeCand.decl;
         call->resolvedCallee = winningFreeCand.resolvedKey.empty() ? lookupName : winningFreeCand.resolvedKey;
         call->richType = winningFreeCand.decl->returnRichType;
@@ -10178,17 +10149,30 @@ bool Sema::synthesizeLambdaClosure(LambdaExpr* lambda)
     lambda->resolvedCaptureNames.clear();
     lambda->resolvedCaptureByRef.clear();
 
-    if ((lambda->captureDefault != CaptureDefault::None || hasExplicitThis) && !activeStruct_.empty()
-        && !activeStruct_.starts_with("__lambda_")) {
-        Type thisT { };
-        if (lookupVar("this", thisT) && thisT.isPointer()) {
-            StructField thisFld;
-            thisFld.name = "__enclosing_this";
-            thisFld.type = thisT;
-            thisFld.ownerStruct = closureName;
-            sd->fields.push_back(std::move(thisFld));
-            lambda->resolvedCaptureNames.push_back("this");
-            lambda->resolvedCaptureByRef.push_back(false);
+    if ((lambda->captureDefault != CaptureDefault::None || hasExplicitThis) && !activeStruct_.empty()) {
+        if (!activeStruct_.starts_with("__lambda_")) {
+            Type thisT { };
+            if (lookupVar("this", thisT) && thisT.isPointer()) {
+                StructField thisFld;
+                thisFld.name = "__enclosing_this";
+                thisFld.type = thisT;
+                thisFld.ownerStruct = closureName;
+                sd->fields.push_back(std::move(thisFld));
+                lambda->resolvedCaptureNames.push_back("this");
+                lambda->resolvedCaptureByRef.push_back(false);
+            }
+        } else {
+            // [ISO/IEC 14882:2024 §7.5.5.2] Propagate enclosing class this pointer through nested lambdas.
+            Type encThisT { };
+            if (lookupVar("__enclosing_this", encThisT) && encThisT.isPointer()) {
+                StructField thisFld;
+                thisFld.name = "__enclosing_this";
+                thisFld.type = encThisT;
+                thisFld.ownerStruct = closureName;
+                sd->fields.push_back(std::move(thisFld));
+                lambda->resolvedCaptureNames.push_back("__enclosing_this");
+                lambda->resolvedCaptureByRef.push_back(false);
+            }
         }
     }
 

@@ -664,8 +664,10 @@ struct RangeForStmt : Stmt {
     Type iteratorType; ///< Resolved class iterator type returned by begin()/end().
     std::string iterDerefCallee; ///< Resolved operator*() member symbol on iteratorType.
     std::string iterIncCallee; ///< Resolved prefix operator++() member symbol on iteratorType.
+    FunctionDecl* iterIncDecl { nullptr }; ///< Resolved prefix operator++() declaration on iteratorType.
     std::string iterNeCallee; ///< Resolved operator!= or operator== symbol on iteratorType.
     bool iterNeNegated { false }; ///< True when iterNeCallee is operator== and must be negated.
+    FunctionDecl* elemConvDecl { nullptr }; ///< Resolved conversion operator from element class to loop variable type.
 };
 
 /**

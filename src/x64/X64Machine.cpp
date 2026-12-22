@@ -762,7 +762,10 @@ X64Module X64Machine::lower(const SSAModule& ssa) const
                 if (a.startIdx != b.startIdx) {
                     return a.startIdx < b.startIdx;
                 }
-                return a.endIdx < b.endIdx;
+                if (a.endIdx != b.endIdx) {
+                    return a.endIdx < b.endIdx;
+                }
+                return a.vreg < b.vreg;
             });
 
             std::vector<std::pair<uint32_t, int32_t>> activeSlots; // (endIdx, rbpOffset)

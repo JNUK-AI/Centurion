@@ -77,4 +77,19 @@ package CenturionCpp23ComplianceRequirements {
          */
         subject compiler : CompilerSystem;
     }
+
+    requirement def <'REQ-CPP23-4.1-04'> DeterministicThreeStageBootstrap {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.1";
+            normType = "shall";
+        }
+        doc /*
+         * CompilerSystem shall compile all Centurion C++23 translation units and
+         * the ABI runtime through three stages and produce equal SHA-256 digests
+         * for stage2 and stage3 compiler binaries.
+         */
+        subject compiler : CompilerSystem;
+    }
 }
