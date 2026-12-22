@@ -385,20 +385,23 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
         return true;
     }
 
-    // [ISO/IEC 14882:2024 §9.11] Linkage specification extern "C" [ { ... } | decl ].
+    // [ISO/IEC 14882:2024 §9.11] Linkage specification extern "C" / extern "C++" [ { ... } | decl ].
     LinkageKind linkage = defaultLinkage;
     bool isExtern = false;
     if (match(TokenKind::KwExtern)) {
         if (check(TokenKind::StringLiteral)) {
-            if (current().lexeme != "C") {
+            if (current().lexeme == "C") {
+                linkage = LinkageKind::ExternC;
+            } else if (current().lexeme == "C++") {
+                linkage = LinkageKind::CPlusPlus;
+            } else {
                 reportError(DiagnosticId::ExpectedToken, current().location, "\"C\"");
                 return false;
             }
             advance();
-            linkage = LinkageKind::ExternC;
             if (match(TokenKind::LBrace)) {
                 while (!check(TokenKind::RBrace) && !check(TokenKind::EndOfFile)) {
-                    if (!parseTopLevelItem(tu, LinkageKind::ExternC)) {
+                    if (!parseTopLevelItem(tu, linkage)) {
                         return false;
                     }
                 }
@@ -672,7 +675,8 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
             if (!parseParamList(fn->params, false, true, &fn->isVariadic)) {
                 return false;
             }
-            if (check(TokenKind::KwNoexcept) && !parseNoexceptSpecifier(fn->isNoexcept, &fn->noexceptExpr)) {
+            if ((check(TokenKind::KwNoexcept) || check(TokenKind::KwThrow))
+                && !parseNoexceptSpecifier(fn->isNoexcept, &fn->noexceptExpr)) {
                 return false;
             }
             if (!isDtor && match(TokenKind::Colon)) {

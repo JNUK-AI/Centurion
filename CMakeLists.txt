@@ -68,7 +68,10 @@ target_link_libraries(compiler_sema PUBLIC compiler_options compiler_parse compi
 
 add_library(compiler_hir STATIC
     src/hir/ABIInfo.cpp
-    src/hir/HIR.cpp
+    src/hir/HIRClassABI.cpp
+    src/hir/HIRExpr.cpp
+    src/hir/HIRStmt.cpp
+    src/hir/HIRDecl.cpp
     src/hir/HIRVerifier.cpp
 )
 target_link_libraries(compiler_hir PUBLIC compiler_options compiler_parse compiler_target compiler_diag)

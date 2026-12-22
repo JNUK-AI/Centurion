@@ -1618,6 +1618,13 @@ bool Sema::layoutPolymorphicClass(StructDecl* sd)
                 diagnostics_.emitError(DiagnosticId::OverrideError, m->location, m->name);
                 return false;
             }
+            const FunctionDecl* baseVirtual = sd->vtableMethods[static_cast<size_t>(matchedSlot)];
+            if (baseVirtual->isNoexcept && baseVirtual->noexceptExpr == nullptr
+                && !m->isNoexcept && m->noexceptExpr == nullptr && !m->isDestructor) {
+                // [ISO/IEC 14882:2024 §14.5/5] Overriding function cannot have a less restrictive exception specification.
+                diagnostics_.emitError(DiagnosticId::OverrideError, m->location, m->name);
+                return false;
+            }
             m->isVirtual = true;
             m->vtableSlot = matchedSlot;
             sd->vtableMethods[static_cast<size_t>(matchedSlot)] = m;

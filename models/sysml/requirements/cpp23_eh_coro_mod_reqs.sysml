@@ -108,4 +108,35 @@ package CenturionCpp23EhCoroModRequirements {
          */
         subject hir : HirModule;
     }
+
+    requirement def <'REQ-CPP23-10-03'> MultiTuModulesAndLinkageSpecs {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "10.1 / 9.11";
+            normType = "shall";
+        }
+        doc /*
+         * DriverModule and Parser shall support multi-TU module interfaces and
+         * partitions, extern C and C++ linkage blocks, and unnamed defaulted
+         * template parameters.
+         */
+        subject driver : DriverModule;
+    }
+
+    requirement def <'REQ-CPP23-14-03'> ExceptionSpecsAndCoroutineSema {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "14.5 / 9.5.4";
+            normType = "shall";
+        }
+        doc /*
+         * HirModule, Parser, and Sema shall enforce dynamic throw and noexcept
+         * function-pointer exception specifications, noexcept override checks,
+         * qualified coroutine_traits specializations, enclosing-class alias
+         * lookup in promise types, and coroutine syntax diagnostics.
+         */
+        subject hir : HirModule;
+    }
 }

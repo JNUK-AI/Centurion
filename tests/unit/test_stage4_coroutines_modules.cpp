@@ -4,6 +4,7 @@
  * @verifies REQ-CPP23-9.5.4-01
  * @verifies REQ-CPP23-9.5.4-02
  * @verifies REQ-CPP23-10-02
+ * @verifies REQ-CPP23-10-03
  */
 
 #include "TestHarness.hpp"
@@ -616,6 +617,68 @@ int main()
         const compiler::CompileResult compatRes = compileHosted(compatSrc, compiler::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(compatRes.success);
         COMPILER_EXPECT_EQ(runElf(compatRes.elfBytes, "mod_import_std_compat"), 9);
+    }
+
+    // Group 6 (REQ-CPP23-10-03 / REQ-CPP23-14-03): extern "C++", promise alias lookup, and coroutine diagnostics.
+    {
+        const std::string externCppSrc = R"cpp(
+            extern "C" {
+                int c_val() { return 12; }
+            }
+            extern "C++" {
+                int cpp_val() { return 30; }
+            }
+            int main() {
+                return c_val() + cpp_val();
+            }
+        )cpp";
+        const auto ecRes = compileHosted(externCppSrc, compiler::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(ecRes.success);
+        COMPILER_EXPECT_EQ(runElf(ecRes.elfBytes, "phase16_extern_cpp"), 42);
+
+        const std::string badAwaitGlobal = R"cpp(
+            #include <coroutine>
+            int g = co_await std::suspend_always{};
+            int main() { return 0; }
+        )cpp";
+        COMPILER_EXPECT_TRUE(!compileHosted(badAwaitGlobal, compiler::ELFOutputKind::RelocatableObject).success);
+
+        const std::string badReturnCoro = R"cpp(
+            #include <coroutine>
+            struct Task {
+                struct promise_type {
+                    Task get_return_object() { return {}; }
+                    std::suspend_never initial_suspend() noexcept { return {}; }
+                    std::suspend_never final_suspend() noexcept { return {}; }
+                    void return_void() { }
+                    void unhandled_exception() { }
+                };
+            };
+            Task bad() {
+                return Task{};
+                co_return;
+            }
+            int main() { return 0; }
+        )cpp";
+        COMPILER_EXPECT_TRUE(!compileHosted(badReturnCoro, compiler::ELFOutputKind::RelocatableObject).success);
+
+        const std::string badVariadicCoro = R"cpp(
+            #include <coroutine>
+            struct Task {
+                struct promise_type {
+                    Task get_return_object() { return {}; }
+                    std::suspend_never initial_suspend() noexcept { return {}; }
+                    std::suspend_never final_suspend() noexcept { return {}; }
+                    void return_void() { }
+                    void unhandled_exception() { }
+                };
+            };
+            Task bad(int, ...) {
+                co_return;
+            }
+            int main() { return 0; }
+        )cpp";
+        COMPILER_EXPECT_TRUE(!compileHosted(badVariadicCoro, compiler::ELFOutputKind::RelocatableObject).success);
     }
 
     return 0;

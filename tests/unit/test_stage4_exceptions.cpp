@@ -3,6 +3,7 @@
  * @brief TDD unit, ELF64 DWARF, and runtime tests for Stage 4 Milestone 4.2 zero-cost exceptions.
  * @verifies REQ-CPP23-14-01
  * @verifies REQ-CPP23-14-02
+ * @verifies REQ-CPP23-14-03
  */
 
 #include "TestHarness.hpp"
@@ -507,6 +508,38 @@ int main()
         const auto fsObj = compiler::CompilerDriver::compileSource(hygieneSrc, fsOpts);
         COMPILER_EXPECT_TRUE(fsObj.success);
         COMPILER_EXPECT_TRUE(checkNoEhRuntime(fsObj.elfBytes));
+    }
+
+    // Group 6 (REQ-CPP23-14-03): dynamic throw(...), noexcept function pointers, and noexcept override checks.
+    {
+        const std::string dynSpecSrc = R"cpp(
+            struct ErrA { };
+            void fnEmptyThrow() throw() { }
+            void fnTypedThrow(int) throw(ErrA) { }
+            int main() {
+                void (*fpNoex)() noexcept = &fnEmptyThrow;
+                void (*fpThrow)() throw() = &fnEmptyThrow;
+                fpNoex();
+                fpThrow();
+                fnTypedThrow(1);
+                return 17;
+            }
+        )cpp";
+        const auto res = compileHosted(dynSpecSrc, compiler::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "phase16_exc_spec"), 17);
+
+        const std::string badOverrideSrc = R"cpp(
+            struct Base {
+                virtual void run() noexcept { }
+            };
+            struct Derived : Base {
+                void run() override { }
+            };
+            int main() { return 0; }
+        )cpp";
+        const auto badRes = compileHosted(badOverrideSrc, compiler::ELFOutputKind::RelocatableObject);
+        COMPILER_EXPECT_TRUE(!badRes.success);
     }
 
     return 0;

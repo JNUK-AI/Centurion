@@ -641,8 +641,10 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
             restoreLocalTypes();
             return false;
         }
-        if (match(TokenKind::KwNoexcept)) {
-            ctor->isNoexcept = true;
+        if ((check(TokenKind::KwNoexcept) || check(TokenKind::KwThrow))
+            && !parseNoexceptSpecifier(ctor->isNoexcept)) {
+            restoreLocalTypes();
+            return false;
         }
         if (match(TokenKind::Colon)) {
             while (true) {
@@ -882,7 +884,7 @@ bool Parser::parseExplicitInstantiation(TranslationUnit* tu, bool isExtern)
     }
     while (match(TokenKind::KwConst) || match(TokenKind::KwVolatile)) {
     }
-    if (check(TokenKind::KwNoexcept)) {
+    if (check(TokenKind::KwNoexcept) || check(TokenKind::KwThrow)) {
         bool ignored = false;
         if (!parseNoexceptSpecifier(ignored)) {
             return false;
@@ -1418,13 +1420,13 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                     return nullptr;
                 }
                 while (check(TokenKind::KwConst) || check(TokenKind::KwVolatile) || check(TokenKind::KwNoexcept)
-                    || check(TokenKind::KwOverride) || check(TokenKind::KwFinal)
+                    || check(TokenKind::KwThrow) || check(TokenKind::KwOverride) || check(TokenKind::KwFinal)
                     || check(TokenKind::Amp) || check(TokenKind::AmpAmp)) {
                     if (match(TokenKind::KwConst)) {
                         conv->isConstMethod = true;
                     } else if (match(TokenKind::KwVolatile)) {
                         conv->isVolatileMethod = true;
-                    } else if (check(TokenKind::KwNoexcept)) {
+                    } else if (check(TokenKind::KwNoexcept) || check(TokenKind::KwThrow)) {
                         if (!parseNoexceptSpecifier(conv->isNoexcept, &conv->noexceptExpr)) {
                             return nullptr;
                         }
@@ -1476,8 +1478,9 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
             if (!expect(TokenKind::LParen, "(") || !expect(TokenKind::RParen, ")")) {
                 return nullptr;
             }
-            while (check(TokenKind::KwNoexcept) || check(TokenKind::KwOverride) || check(TokenKind::KwFinal)) {
-                if (check(TokenKind::KwNoexcept)) {
+            while (check(TokenKind::KwNoexcept) || check(TokenKind::KwThrow)
+                || check(TokenKind::KwOverride) || check(TokenKind::KwFinal)) {
+                if (check(TokenKind::KwNoexcept) || check(TokenKind::KwThrow)) {
                     if (!parseNoexceptSpecifier(dtor->isNoexcept, &dtor->noexceptExpr)) {
                         return nullptr;
                     }
@@ -1528,7 +1531,8 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
             if (!expect(TokenKind::LParen, "(") || !parseParamList(ctor->params, false)) {
                 return nullptr;
             }
-            if (check(TokenKind::KwNoexcept) && !parseNoexceptSpecifier(ctor->isNoexcept, &ctor->noexceptExpr)) {
+            if ((check(TokenKind::KwNoexcept) || check(TokenKind::KwThrow))
+                && !parseNoexceptSpecifier(ctor->isNoexcept, &ctor->noexceptExpr)) {
                 return nullptr;
             }
             const bool isCtorTry = match(TokenKind::KwTry);
@@ -1669,12 +1673,12 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                     return nullptr;
                 }
                 while (check(TokenKind::KwConst) || check(TokenKind::KwVolatile) || check(TokenKind::KwNoexcept)
-                    || check(TokenKind::Amp) || check(TokenKind::AmpAmp)) {
+                    || check(TokenKind::KwThrow) || check(TokenKind::Amp) || check(TokenKind::AmpAmp)) {
                     if (match(TokenKind::KwConst)) {
                         fnChunk.quals.isConst = true;
                     } else if (match(TokenKind::KwVolatile)) {
                         fnChunk.quals.isVolatile = true;
-                    } else if (check(TokenKind::KwNoexcept)) {
+                    } else if (check(TokenKind::KwNoexcept) || check(TokenKind::KwThrow)) {
                         if (!parseNoexceptSpecifier(fnChunk.isNoexcept, &fnChunk.noexceptExpr)) {
                             return nullptr;
                         }
@@ -2836,6 +2840,30 @@ bool Parser::parseCatchClauses(std::vector<CatchClause>& outCatches)
 
 bool Parser::parseNoexceptSpecifier(bool& outIsNoexcept, Expr** outNoexceptExpr)
 {
+    if (match(TokenKind::KwThrow)) {
+        // [ISO/IEC 14882:2024 Annex D / §14.5] Support dynamic exception specification throw(...) and throw().
+        if (!expect(TokenKind::LParen, "(")) {
+            return false;
+        }
+        if (match(TokenKind::RParen)) {
+            outIsNoexcept = true;
+            return true;
+        }
+        while (!check(TokenKind::RParen) && !check(TokenKind::EndOfFile)) {
+            Type dummyT;
+            if (!parseTypeId(dummyT)) {
+                return false;
+            }
+            if (!match(TokenKind::Comma)) {
+                break;
+            }
+        }
+        if (!expect(TokenKind::RParen, ")")) {
+            return false;
+        }
+        outIsNoexcept = false;
+        return true;
+    }
     if (!expect(TokenKind::KwNoexcept, "noexcept")) {
         return false;
     }
@@ -3624,12 +3652,12 @@ bool Parser::parseDeclarator(
                 return false;
             }
             while (check(TokenKind::KwConst) || check(TokenKind::KwVolatile) || check(TokenKind::KwNoexcept)
-                || check(TokenKind::Amp) || check(TokenKind::AmpAmp)) {
+                || check(TokenKind::KwThrow) || check(TokenKind::Amp) || check(TokenKind::AmpAmp)) {
                 if (match(TokenKind::KwConst)) {
                     fn.quals.isConst = true;
                 } else if (match(TokenKind::KwVolatile)) {
                     fn.quals.isVolatile = true;
-                } else if (check(TokenKind::KwNoexcept)) {
+                } else if (check(TokenKind::KwNoexcept) || check(TokenKind::KwThrow)) {
                     if (!parseNoexceptSpecifier(fn.isNoexcept, &fn.noexceptExpr)) {
                         return false;
                     }

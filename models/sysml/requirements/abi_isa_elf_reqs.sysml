@@ -157,4 +157,19 @@ package CenturionAbiIsaElfRequirements {
          */
         subject x64 : X64Module;
     }
+
+    requirement def <'REQ-ABI-ITANIUM-03'> ModularHirLoweringAndSsaO2Refinement {
+        @NormativeRef {
+            'standard' = "Itanium C++ ABI";
+            volume = "Base";
+            clause = "2.5 / 3.2";
+            normType = "shall";
+        }
+        doc /*
+         * HirModule shall split AST-to-HIR lowering across declaration,
+         * expression, statement, and class-ABI units and prove refinement
+         * across all SSA -O2 optimization passes with Z3 validation.
+         */
+        subject hir : HirModule;
+    }
 }

@@ -3557,6 +3557,12 @@ bool Sema::analyzeFunction(FunctionDecl* func)
 
     if (containsCoroutineOps(func->body)) {
         func->isCoroutine = true;
+        if (func->isVariadic || func->isConstexpr || func->isConsteval
+            || func->isConstructor || func->isDestructor || func->name == "main") {
+            // [ISO/IEC 14882:2024 §9.5.4] Reject disallowed coroutine function kinds.
+            diagnostics_.emitError(DiagnosticId::InvalidCoroutine, func->location, func->name);
+            return false;
+        }
         if (func->returnRichType.base != BaseTypeKind::Struct || func->returnRichType.isPointer()
             || func->returnRichType.isReference || func->returnRichType.structName.empty()) {
             diagnostics_.emitError(DiagnosticId::InvalidCoroutine, func->location, func->name);
@@ -4392,6 +4398,11 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
     }
 
     if (auto* ret = dynamic_cast<ReturnStmt*>(stmt)) {
+        if (activeFuncDecl_ != nullptr && activeFuncDecl_->isCoroutine) {
+            // [ISO/IEC 14882:2024 §9.5.4] A return statement is ill-formed inside a coroutine.
+            diagnostics_.emitError(DiagnosticId::InvalidCoroutine, ret->location, "return in coroutine");
+            return false;
+        }
         const bool autoReturn = (expectedReturn.base == BaseTypeKind::Auto && expectedReturn.pointerDepth == 0);
         const bool voidReturn = (expectedReturn.base == BaseTypeKind::Void && expectedReturn.pointerDepth == 0);
         if (autoReturn) {
@@ -4491,6 +4502,10 @@ bool Sema::analyzeStmt(Stmt* stmt, const Type& expectedReturn, bool& outAlwaysRe
     }
 
     if (auto* coRet = dynamic_cast<CoReturnStmt*>(stmt)) {
+        if (activeFuncDecl_ == nullptr) {
+            diagnostics_.emitError(DiagnosticId::InvalidCoroutine, coRet->location, "coroutine outside function");
+            return false;
+        }
         if (coRet->value != nullptr && !analyzeExpr(coRet->value)) {
             return false;
         }
@@ -5359,6 +5374,10 @@ bool Sema::analyzeExpr(Expr* expr)
     }
 
     if (auto* cy = dynamic_cast<CoYieldExpr*>(expr)) {
+        if (activeFuncDecl_ == nullptr) {
+            diagnostics_.emitError(DiagnosticId::InvalidCoroutine, cy->location, "coroutine outside function");
+            return false;
+        }
         if (cy->value != nullptr && !analyzeExpr(cy->value)) {
             return false;
         }
@@ -5390,6 +5409,10 @@ bool Sema::analyzeExpr(Expr* expr)
     }
 
     if (auto* ca = dynamic_cast<CoAwaitExpr*>(expr)) {
+        if (activeFuncDecl_ == nullptr) {
+            diagnostics_.emitError(DiagnosticId::InvalidCoroutine, ca->location, "coroutine outside function");
+            return false;
+        }
         if (ca->operand != nullptr && !analyzeExpr(ca->operand)) {
             return false;
         }
@@ -9186,6 +9209,27 @@ bool Sema::analyzeExpr(Expr* expr)
 
         // Qualified or templated free function call.
         std::string lookupName = call->callee;
+        if (!activeStruct_.empty()) {
+            const size_t firstSep = lookupName.find("::");
+            if (firstSep != std::string::npos) {
+                const std::string firstSeg = lookupName.substr(0, firstSep);
+                const std::string restSeg = lookupName.substr(firstSep + 2);
+                std::string prefix = activeStruct_;
+                while (!prefix.empty()) {
+                    const auto ait = aliases_.find(prefix + "::" + firstSeg);
+                    if (ait != aliases_.end() && ait->second.base == BaseTypeKind::Struct
+                        && !ait->second.structName.empty()) {
+                        lookupName = ait->second.structName + "::" + restSeg;
+                        break;
+                    }
+                    const size_t cut = prefix.rfind("::");
+                    if (cut == std::string::npos) {
+                        break;
+                    }
+                    prefix = prefix.substr(0, cut);
+                }
+            }
+        }
         if (auto* qref = dynamic_cast<QualifiedRefExpr*>(call->calleeExpr)) {
             std::string scopeStr;
             for (size_t i = 0; i < qref->scopes.size(); ++i) {

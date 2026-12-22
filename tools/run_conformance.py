@@ -712,6 +712,7 @@ def execute_single_test(
         extra_include_dir = spec.path.parent
         if spec.split_files:
             primary_path: pathlib.Path | None = None
+            split_cpp_paths: list[tuple[Path, str]] = []
             for rel_name, content in spec.split_files:
                 dest = (tmp_dir / rel_name).resolve()
                 if tmp_dir.resolve() not in dest.parents and dest != tmp_dir.resolve():
@@ -728,8 +729,10 @@ def execute_single_test(
                     )
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_text(content, encoding="utf-8")
-                if primary_path is None and dest.suffix in CPP_SOURCE_SUFFIXES:
-                    primary_path = dest
+                if dest.suffix in CPP_SOURCE_SUFFIXES:
+                    split_cpp_paths.append((dest, content))
+                    if primary_path is None:
+                        primary_path = dest
             if primary_path is None:
                 return TestResult(
                     spec.test_id,
@@ -744,6 +747,44 @@ def execute_single_test(
                 )
             source_path = primary_path
             extra_include_dir = tmp_dir
+            mod_decl_re = re.compile(r"^\s*(?:export\s+)?module\s+([A-Za-z_][A-Za-z0-9_.:]*)\s*;", re.M)
+            split_module_units = [
+                (p, mod_decl_re.search(c))
+                for p, c in split_cpp_paths[:-1]
+            ]
+            if spec.mode != "host-header-audit" and len(split_cpp_paths) > 1 and any(m is not None for _, m in split_module_units):
+                for unit_path, mod_match in split_module_units:
+                    if mod_match is None:
+                        continue
+                    mod_name = mod_match.group(1)
+                    bmi_out = tmp_dir / (mod_name.replace(":", "-") + ".bmi")
+                    bmi_cmd = [
+                        str(cc23),
+                        "--mode=hosted",
+                        "--target=x86_64-unknown-linux-gnu",
+                        "-std=c++23",
+                        "--emit-bmi",
+                        f"-fmodule-path={tmp_dir}",
+                        "-I",
+                        str(tmp_dir),
+                        "-isystem",
+                        str(stdlib_dir),
+                        str(unit_path),
+                        "-o",
+                        str(bmi_out),
+                    ]
+                    try:
+                        subprocess.run(
+                            bmi_cmd,
+                            capture_output=True,
+                            encoding="utf-8",
+                            errors="replace",
+                            timeout=timeout_s,
+                            check=False,
+                        )
+                    except subprocess.TimeoutExpired:
+                        pass
+                source_path = split_cpp_paths[-1][0]
 
         if spec.mode == "host-header-audit":
             cmd: list[str] = [

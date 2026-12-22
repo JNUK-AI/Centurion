@@ -121,7 +121,7 @@ int main()
     {
         // Negative parser syntax checks.
         const char* badInputs[] = {
-            "extern \"C++\" int f() { return 0; }\n",
+            "extern \"Rust\" int f() { return 0; }\n",
             "unknown f() { return 0; }\n",
             "int () { return 0; }\n",
             "int f(int 123) { return 0; }\n",
