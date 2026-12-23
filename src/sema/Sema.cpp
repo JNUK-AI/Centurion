@@ -3,6 +3,7 @@
  * @brief Semantic analysis, template instantiation, constexpr evaluation, and struct layout.
  */
 #include "compiler/sema/Sema.hpp"
+#include "SemaTemplateInternal.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -1792,9 +1793,29 @@ bool Sema::analyze(TranslationUnit* tu)
                     }
                 }
                 if (identicalToPrimary) {
-                    // [ISO/IEC 14882:2024 §13.7.6.1] Reject partial specialization identical to primary template.
-                    diagnostics_.emitError(DiagnosticId::TypeMismatch, tmpl->location, tmpl->qualifiedName);
-                    return false;
+                    bool rejectIdentical = (tmpl->requiresClause == nullptr);
+                    if (!rejectIdentical && primary->requiresClause != nullptr) {
+                        std::unordered_map<std::string, Type> renameMap;
+                        for (size_t i = 0; i < tmpl->params.size(); ++i) {
+                            if (!primary->params[i].name.empty() && primary->params[i].name != tmpl->params[i].name) {
+                                Type tp;
+                                tp.base = BaseTypeKind::TemplateParam;
+                                tp.structName = tmpl->params[i].name;
+                                renameMap[primary->params[i].name] = std::move(tp);
+                            }
+                        }
+                        const Expr* alignedPrimaryReq = renameMap.empty()
+                            ? primary->requiresClause
+                            : sema_template_detail::cloneExpr(primary->requiresClause, renameMap, { }, tu_);
+                        if (!subsumesConstraint(tmpl->requiresClause, alignedPrimaryReq)) {
+                            rejectIdentical = true;
+                        }
+                    }
+                    if (rejectIdentical) {
+                        // [ISO/IEC 14882:2024 §13.7.6.1] Reject partial specialization not more constrained than primary template.
+                        diagnostics_.emitError(DiagnosticId::TypeMismatch, tmpl->location, tmpl->qualifiedName);
+                        return false;
+                    }
                 }
             }
         }
@@ -7881,6 +7902,29 @@ bool Sema::analyzeExpr(Expr* expr)
 
         if (call->callee == "__centurion_coro_call" && call->args.size() == 2) {
             call->resolvedCallee = "__centurion_coro_call";
+            call->richType = Type::fromTypeKind(TypeKind::Void);
+            call->inferredType = TypeKind::Void;
+            return true;
+        }
+        // [ISO/IEC 14882:2024 §17.12] Support coroutine frame intrinsics matching Centurion's [0]=resume,[8]=destroy,[16]=promise layout.
+        if (call->callee == "__builtin_coro_promise" && call->args.size() == 3) {
+            call->resolvedCallee = call->callee;
+            Type voidPtrT;
+            voidPtrT.base = BaseTypeKind::Void;
+            voidPtrT.pointerDepth = 1;
+            call->richType = voidPtrT;
+            call->inferredType = TypeKind::Int64;
+            return true;
+        }
+        if (call->callee == "__builtin_coro_done" && call->args.size() == 1) {
+            call->resolvedCallee = call->callee;
+            call->richType = Type::fromTypeKind(TypeKind::Bool);
+            call->inferredType = TypeKind::Bool;
+            return true;
+        }
+        if ((call->callee == "__builtin_coro_resume" || call->callee == "__builtin_coro_destroy")
+            && call->args.size() == 1) {
+            call->resolvedCallee = call->callee;
             call->richType = Type::fromTypeKind(TypeKind::Void);
             call->inferredType = TypeKind::Void;
             return true;

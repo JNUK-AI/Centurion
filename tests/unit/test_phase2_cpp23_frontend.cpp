@@ -343,6 +343,61 @@ void test_flex(S s) { take_flex(s.a); }
 int main() { return 0; }
 )";
         COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(flexArrayRefSrc, opts).success);
+
+        const std::string constrainedPartialSpecSrc = R"(
+template <typename T> concept HasVal = true;
+template <typename T> concept StrongVal = HasVal<T> && true;
+template <HasVal T>
+struct Traits { using type = void; };
+template <StrongVal T>
+struct Traits<T> { using type = T; };
+int main() {
+    Traits<int>::type x = 7;
+    return x;
+}
+)";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(constrainedPartialSpecSrc, opts).success);
+
+        const std::string qualVarTmplSpecSrc = R"(
+namespace ns {
+    namespace sub {
+        template <class T> inline constexpr bool enabled = false;
+    }
+}
+template <class T> struct Tag {};
+template <class T> inline constexpr bool ns::sub::enabled<Tag<T>> = true;
+int main() { return ns::sub::enabled<Tag<int>> ? 0 : 1; }
+)";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(qualVarTmplSpecSrc, opts).success);
+
+        const std::string decltypeCommaSrc = R"(
+template <class T> void eat(T);
+template <class T>
+constexpr auto check_comma(int) -> decltype(eat(T{}), true) { return true; }
+static_assert(check_comma<int>(0));
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(decltypeCommaSrc, opts).success);
+
+        const std::string multilineMacroSrc = R"(
+#define MY_CHECK(expr) ((expr) ? 1 : 0)
+int main() {
+    return MY_CHECK(
+        (1 + 2 == 3) &&
+        (4 + 5 == 9)
+    );
+}
+)";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(multilineMacroSrc, opts).success);
+
+        const std::string cyclicUsingSrc = R"(
+namespace a { int f(); }
+namespace b { using namespace a; }
+namespace a { using namespace b; }
+using a::f;
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(cyclicUsingSrc, opts).success);
     }
 
     return 0;

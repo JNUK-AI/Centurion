@@ -466,7 +466,7 @@ void ScopeGraph::gatherFunctionsInScope(
     std::unordered_set<const FunctionDecl*>& seenDecls,
     std::vector<FunctionDecl*>& outDecls) const
 {
-    if (node == nullptr || !visited.insert(node->qualifiedName).second) {
+    if (node == nullptr || !visited.insert(node->qualifiedName + "#" + name).second) {
         return;
     }
     const auto fit = node->functions.find(name);
@@ -485,8 +485,7 @@ void ScopeGraph::gatherFunctionsInScope(
         splitPrefixAndLeaf(resolveUsingChain(uit->second), targetScope, targetLeaf);
         const ScopeNode* tNode = findNode(targetScope);
         if (tNode != nullptr) {
-            std::unordered_set<std::string> innerVis;
-            gatherFunctionsInScope(tNode, targetLeaf, true, innerVis, seenDecls, outDecls);
+            gatherFunctionsInScope(tNode, targetLeaf, true, visited, seenDecls, outDecls);
         }
     }
     // [ISO/IEC 14882:2024 §9.8.2] Traverse transparent inline child namespaces.

@@ -679,6 +679,56 @@ int main()
             int main() { return 0; }
         )cpp";
         COMPILER_EXPECT_TRUE(!compileHosted(badVariadicCoro, compiler::ELFOutputKind::RelocatableObject).success);
+
+        const std::string coroBuiltinsSrc = R"cpp(
+            struct SuspendAlways {
+                bool await_ready() noexcept { return false; }
+                void await_suspend(void*) noexcept {}
+                void await_resume() noexcept {}
+            };
+            struct ValueAwait {
+                int v;
+                bool await_ready() noexcept { return true; }
+                void await_suspend(void*) noexcept {}
+                int await_resume() noexcept { return v; }
+            };
+            struct BuiltinTask {
+                void* frame = nullptr;
+                struct promise_type {
+                    int val = 0;
+                    BuiltinTask get_return_object() {
+                        BuiltinTask t;
+                        t.frame = __builtin_coro_promise(reinterpret_cast<char*>(this), 8, true);
+                        return t;
+                    }
+                    SuspendAlways initial_suspend() noexcept { return {}; }
+                    SuspendAlways final_suspend() noexcept { return {}; }
+                    void return_value(int v) { val = v; }
+                    void unhandled_exception() {}
+                };
+                int value() const {
+                    auto* p = static_cast<promise_type*>(__builtin_coro_promise(frame, 8, false));
+                    return p->val;
+                }
+            };
+            BuiltinTask compute() {
+                ValueAwait aw{42};
+                co_return co_await aw;
+            }
+            int main() {
+                BuiltinTask t = compute();
+                if (__builtin_coro_done(t.frame)) {
+                    return 1;
+                }
+                __builtin_coro_resume(t.frame);
+                int r = t.value();
+                __builtin_coro_destroy(t.frame);
+                return r;
+            }
+        )cpp";
+        const auto cbRes = compileHosted(coroBuiltinsSrc, compiler::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(cbRes.success);
+        COMPILER_EXPECT_EQ(runElf(cbRes.elfBytes, "coro_builtins_nested"), 42);
     }
 
     return 0;

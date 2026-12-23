@@ -515,6 +515,17 @@ public:
     }
 
     /**
+     * @brief Record or update a coroutine frame byte offset for a local variable.
+     * @param name Local variable identifier.
+     * @param offset Byte offset within the coroutine frame.
+     * @satisfies REQ-ABI-ITANIUM-03
+     */
+    void setCoroFrameOffset(const std::string& name, uint64_t offset)
+    {
+        coroFrameOffsets_[name] = offset;
+    }
+
+    /**
      * @brief Record if the enclosing AST function is declared consteval.
      * @param flag True when lowering a consteval function body.
      * @satisfies REQ-ABI-ITANIUM-03

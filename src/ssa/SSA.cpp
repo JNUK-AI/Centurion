@@ -336,6 +336,9 @@ namespace {
          */
         uint32_t lowerExpr(const HIRExpr* expr)
         {
+            if (expr == nullptr) {
+                return 0;
+            }
             if (const auto* intConst = dynamic_cast<const HIRIntConst*>(expr)) {
                 const uint32_t id = nextId();
                 SSAInstruction inst { id, SSAOpcode::ConstInt, intConst->type, intConst->value, { }, { }, { }, "", 0, 0, true };
@@ -436,10 +439,14 @@ namespace {
                 };
                 inst.sizeBytes = sizeOfRich(castExpr->richType);
                 inst.isUnsigned = isUnsignedRich(castExpr->richType);
-                inst.srcSizeBytes = sizeOfRich(castExpr->value->richType);
-                inst.srcUnsigned = isUnsignedRich(castExpr->value->richType);
+                if (castExpr->value != nullptr) {
+                    inst.srcSizeBytes = sizeOfRich(castExpr->value->richType);
+                    inst.srcUnsigned = isUnsignedRich(castExpr->value->richType);
+                    inst.srcIsFloat = castExpr->value->richType.isFloatingPoint();
+                } else {
+                    inst.srcSizeBytes = inst.sizeBytes;
+                }
                 inst.isFloat = castExpr->richType.isFloatingPoint();
-                inst.srcIsFloat = castExpr->value->richType.isFloatingPoint();
                 emit(std::move(inst));
                 return id;
             }
@@ -462,9 +469,13 @@ namespace {
                 };
                 if (isComparisonOp(binary->op)) {
                     // Use the wider operand width and unsigned/float flags for comparisons.
-                    inst.sizeBytes = std::max(sizeOfRich(binary->lhs->richType), sizeOfRich(binary->rhs->richType));
-                    inst.isUnsigned = isUnsignedRich(binary->lhs->richType) || isUnsignedRich(binary->rhs->richType);
-                    inst.srcIsFloat = binary->lhs->richType.isFloatingPoint() || binary->rhs->richType.isFloatingPoint();
+                    const uint8_t lSz = binary->lhs != nullptr ? sizeOfRich(binary->lhs->richType) : 8u;
+                    const uint8_t rSz = binary->rhs != nullptr ? sizeOfRich(binary->rhs->richType) : 8u;
+                    inst.sizeBytes = std::max(lSz, rSz);
+                    inst.isUnsigned = (binary->lhs != nullptr && isUnsignedRich(binary->lhs->richType))
+                        || (binary->rhs != nullptr && isUnsignedRich(binary->rhs->richType));
+                    inst.srcIsFloat = (binary->lhs != nullptr && binary->lhs->richType.isFloatingPoint())
+                        || (binary->rhs != nullptr && binary->rhs->richType.isFloatingPoint());
                 } else {
                     inst.sizeBytes = sizeOfRich(binary->richType);
                     inst.isUnsigned = isUnsignedRich(binary->richType);

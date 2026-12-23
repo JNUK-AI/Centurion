@@ -1098,7 +1098,8 @@ std::unique_ptr<HIRExpr> LoweringState::lowerExpr(const Expr* expr)
             return node;
         }
         if (inCoroResume_ && coroFrameOffsets_.contains(ref->name)) {
-            if (ref->richType.isArray()) {
+            if (ref->richType.isArray()
+                || (ref->richType.base == BaseTypeKind::Struct && !ref->richType.isPointer() && !ref->richType.isReference)) {
                 return lowerLValueAddr(ref);
             }
             auto load = std::make_unique<HIRLoadMemExpr>();
@@ -4250,6 +4251,230 @@ std::unique_ptr<HIRExpr> LoweringState::lowerExpr(const Expr* expr)
             icall->args.push_back(lowerExpr(call->args[1]));
             return icall;
         }
+        // [ISO/IEC 14882:2024 §17.12] Lower coroutine frame builtins for [0]=resume,[8]=destroy,[16]=promise.
+        if (targetName == "__builtin_coro_promise" && call->args.size() == 3) {
+            Type voidPtrT;
+            voidPtrT.base = BaseTypeKind::Void;
+            voidPtrT.pointerDepth = 1;
+            auto ptrExpr = lowerExpr(call->args[0]);
+            auto makeOff16 = []() {
+                auto c = std::make_unique<HIRIntConst>();
+                c->type = TypeKind::Int64;
+                c->richType = Type::fromTypeKind(TypeKind::Int64);
+                c->value = 16;
+                return c;
+            };
+            bool isConstFrom = false;
+            bool constFromVal = false;
+            if (const auto* bl = dynamic_cast<const BoolLiteralExpr*>(call->args[2])) {
+                isConstFrom = true;
+                constFromVal = bl->value;
+            } else if (const auto* il = dynamic_cast<const IntLiteralExpr*>(call->args[2])) {
+                isConstFrom = true;
+                constFromVal = (il->value != 0);
+            } else if (call->args[2]->hasConstValue) {
+                isConstFrom = true;
+                constFromVal = (call->args[2]->constValue != 0);
+            }
+            if (isConstFrom) {
+                auto bin = std::make_unique<HIRBinaryExpr>();
+                bin->type = TypeKind::Int64;
+                bin->richType = voidPtrT;
+                bin->op = constFromVal ? BinaryOp::Sub : BinaryOp::Add;
+                bin->lhs = std::move(ptrExpr);
+                bin->rhs = makeOff16();
+                return bin;
+            }
+            const uint32_t pSlot = declareLocal("__coro_p_tmp", voidPtrT);
+            auto seq = std::make_unique<HIRSeqExpr>();
+            seq->type = TypeKind::Int64;
+            seq->richType = voidPtrT;
+            auto assignP = std::make_unique<HIRAssignExpr>();
+            assignP->type = TypeKind::Int64;
+            assignP->richType = voidPtrT;
+            assignP->localIndex = pSlot;
+            assignP->value = std::move(ptrExpr);
+            auto esP = std::make_unique<HIRExprStmt>();
+            esP->expr = std::move(assignP);
+            seq->stmts.push_back(std::move(esP));
+            auto makeRef = [&]() {
+                auto r = std::make_unique<HIRLocalRef>();
+                r->type = TypeKind::Int64;
+                r->richType = voidPtrT;
+                r->localIndex = pSlot;
+                return r;
+            };
+            auto subE = std::make_unique<HIRBinaryExpr>();
+            subE->type = TypeKind::Int64;
+            subE->richType = voidPtrT;
+            subE->op = BinaryOp::Sub;
+            subE->lhs = makeRef();
+            subE->rhs = makeOff16();
+            auto addE = std::make_unique<HIRBinaryExpr>();
+            addE->type = TypeKind::Int64;
+            addE->richType = voidPtrT;
+            addE->op = BinaryOp::Add;
+            addE->lhs = makeRef();
+            addE->rhs = makeOff16();
+            auto tern = std::make_unique<HIRTernaryExpr>();
+            tern->type = TypeKind::Int64;
+            tern->richType = voidPtrT;
+            tern->condition = lowerExpr(call->args[2]);
+            tern->thenExpr = std::move(subE);
+            tern->elseExpr = std::move(addE);
+            seq->result = std::move(tern);
+            return seq;
+        }
+        if (targetName == "__builtin_coro_done" && call->args.size() == 1) {
+            Type voidPtrT;
+            voidPtrT.base = BaseTypeKind::Void;
+            voidPtrT.pointerDepth = 1;
+            const uint32_t fSlot = declareLocal("__coro_done_f", voidPtrT);
+            auto seq = std::make_unique<HIRSeqExpr>();
+            seq->type = TypeKind::Bool;
+            seq->richType = Type::fromTypeKind(TypeKind::Bool);
+            auto assignF = std::make_unique<HIRAssignExpr>();
+            assignF->type = TypeKind::Int64;
+            assignF->richType = voidPtrT;
+            assignF->localIndex = fSlot;
+            assignF->value = lowerExpr(call->args[0]);
+            auto esF = std::make_unique<HIRExprStmt>();
+            esF->expr = std::move(assignF);
+            seq->stmts.push_back(std::move(esF));
+            auto makeFRef = [&]() {
+                auto r = std::make_unique<HIRLocalRef>();
+                r->type = TypeKind::Int64;
+                r->richType = voidPtrT;
+                r->localIndex = fSlot;
+                return r;
+            };
+            auto zeroC = std::make_unique<HIRIntConst>();
+            zeroC->type = TypeKind::Int64;
+            zeroC->richType = Type::fromTypeKind(TypeKind::Int64);
+            zeroC->value = 0;
+            auto isNull = std::make_unique<HIRBinaryExpr>();
+            isNull->type = TypeKind::Bool;
+            isNull->richType = Type::fromTypeKind(TypeKind::Bool);
+            isNull->op = BinaryOp::Eq;
+            isNull->lhs = makeFRef();
+            isNull->rhs = std::move(zeroC);
+            auto trueC = std::make_unique<HIRBoolConst>();
+            trueC->type = TypeKind::Bool;
+            trueC->richType = Type::fromTypeKind(TypeKind::Bool);
+            trueC->value = true;
+            auto ldFn = std::make_unique<HIRLoadMemExpr>();
+            ldFn->type = TypeKind::Int64;
+            ldFn->richType = voidPtrT;
+            ldFn->address = makeFRef();
+            ldFn->sizeBytes = 8u;
+            auto zeroC2 = std::make_unique<HIRIntConst>();
+            zeroC2->type = TypeKind::Int64;
+            zeroC2->richType = Type::fromTypeKind(TypeKind::Int64);
+            zeroC2->value = 0;
+            auto fnNull = std::make_unique<HIRBinaryExpr>();
+            fnNull->type = TypeKind::Bool;
+            fnNull->richType = Type::fromTypeKind(TypeKind::Bool);
+            fnNull->op = BinaryOp::Eq;
+            fnNull->lhs = std::move(ldFn);
+            fnNull->rhs = std::move(zeroC2);
+            auto tern = std::make_unique<HIRTernaryExpr>();
+            tern->type = TypeKind::Bool;
+            tern->richType = Type::fromTypeKind(TypeKind::Bool);
+            tern->condition = std::move(isNull);
+            tern->thenExpr = std::move(trueC);
+            tern->elseExpr = std::move(fnNull);
+            seq->result = std::move(tern);
+            return seq;
+        }
+        if ((targetName == "__builtin_coro_resume" || targetName == "__builtin_coro_destroy")
+            && call->args.size() == 1) {
+            const bool isDestroy = (targetName == "__builtin_coro_destroy");
+            Type voidPtrT;
+            voidPtrT.base = BaseTypeKind::Void;
+            voidPtrT.pointerDepth = 1;
+            const uint32_t fSlot = declareLocal("__coro_op_f", voidPtrT);
+            const uint32_t fnSlot = declareLocal("__coro_op_fn", voidPtrT);
+            auto seq = std::make_unique<HIRSeqExpr>();
+            seq->type = TypeKind::Void;
+            seq->richType = Type::fromTypeKind(TypeKind::Void);
+            auto assignF = std::make_unique<HIRAssignExpr>();
+            assignF->type = TypeKind::Int64;
+            assignF->richType = voidPtrT;
+            assignF->localIndex = fSlot;
+            assignF->value = lowerExpr(call->args[0]);
+            auto esF = std::make_unique<HIRExprStmt>();
+            esF->expr = std::move(assignF);
+            seq->stmts.push_back(std::move(esF));
+            auto makeRef = [&](uint32_t slot) {
+                auto r = std::make_unique<HIRLocalRef>();
+                r->type = TypeKind::Int64;
+                r->richType = voidPtrT;
+                r->localIndex = slot;
+                return r;
+            };
+            auto zeroC = std::make_unique<HIRIntConst>();
+            zeroC->type = TypeKind::Int64;
+            zeroC->richType = Type::fromTypeKind(TypeKind::Int64);
+            zeroC->value = 0;
+            auto fNonNull = std::make_unique<HIRBinaryExpr>();
+            fNonNull->type = TypeKind::Bool;
+            fNonNull->richType = Type::fromTypeKind(TypeKind::Bool);
+            fNonNull->op = BinaryOp::Ne;
+            fNonNull->lhs = makeRef(fSlot);
+            fNonNull->rhs = std::move(zeroC);
+            auto ifF = std::make_unique<HIRIfStmt>();
+            ifF->condition = std::move(fNonNull);
+            std::unique_ptr<HIRExpr> loadAddr = makeRef(fSlot);
+            if (isDestroy) {
+                auto off8 = std::make_unique<HIRIntConst>();
+                off8->type = TypeKind::Int64;
+                off8->richType = Type::fromTypeKind(TypeKind::Int64);
+                off8->value = 8;
+                auto addAddr = std::make_unique<HIRBinaryExpr>();
+                addAddr->type = TypeKind::Int64;
+                addAddr->richType = voidPtrT;
+                addAddr->op = BinaryOp::Add;
+                addAddr->lhs = std::move(loadAddr);
+                addAddr->rhs = std::move(off8);
+                loadAddr = std::move(addAddr);
+            }
+            auto ldFn = std::make_unique<HIRLoadMemExpr>();
+            ldFn->type = TypeKind::Int64;
+            ldFn->richType = voidPtrT;
+            ldFn->address = std::move(loadAddr);
+            ldFn->sizeBytes = 8u;
+            auto assignFn = std::make_unique<HIRAssignExpr>();
+            assignFn->type = TypeKind::Int64;
+            assignFn->richType = voidPtrT;
+            assignFn->localIndex = fnSlot;
+            assignFn->value = std::move(ldFn);
+            auto esFn = std::make_unique<HIRExprStmt>();
+            esFn->expr = std::move(assignFn);
+            ifF->thenStmts.push_back(std::move(esFn));
+            auto zeroC2 = std::make_unique<HIRIntConst>();
+            zeroC2->type = TypeKind::Int64;
+            zeroC2->richType = Type::fromTypeKind(TypeKind::Int64);
+            zeroC2->value = 0;
+            auto fnNonNull = std::make_unique<HIRBinaryExpr>();
+            fnNonNull->type = TypeKind::Bool;
+            fnNonNull->richType = Type::fromTypeKind(TypeKind::Bool);
+            fnNonNull->op = BinaryOp::Ne;
+            fnNonNull->lhs = makeRef(fnSlot);
+            fnNonNull->rhs = std::move(zeroC2);
+            auto ifFn = std::make_unique<HIRIfStmt>();
+            ifFn->condition = std::move(fnNonNull);
+            auto icall = std::make_unique<HIRCallIndirectExpr>();
+            icall->type = TypeKind::Void;
+            icall->richType = Type::fromTypeKind(TypeKind::Void);
+            icall->calleeAddr = makeRef(fnSlot);
+            icall->args.push_back(makeRef(fSlot));
+            auto esCall = std::make_unique<HIRExprStmt>();
+            esCall->expr = std::move(icall);
+            ifFn->thenStmts.push_back(std::move(esCall));
+            ifF->thenStmts.push_back(std::move(ifFn));
+            seq->stmts.push_back(std::move(ifF));
+            return seq;
+        }
         if (targetName == "__builtin_huge_val" || targetName == "__builtin_inf"
             || targetName == "__builtin_huge_vall" || targetName == "__builtin_infl"
             || targetName == "__builtin_huge_valf" || targetName == "__builtin_inff") {
@@ -5376,6 +5601,26 @@ std::unique_ptr<HIRExpr> LoweringState::lowerExpr(const Expr* expr)
             return lamSeq;
         }
         return node;
+    }
+    if (const auto* ca = dynamic_cast<const CoAwaitExpr*>(expr)) {
+        if (ca->operand != nullptr && ca->richType.base != BaseTypeKind::Void) {
+            return lowerExpr(ca->operand);
+        }
+        auto z = std::make_unique<HIRIntConst>();
+        z->type = ca->richType.toTypeKind();
+        z->richType = ca->richType;
+        z->value = 0;
+        return z;
+    }
+    if (const auto* cy = dynamic_cast<const CoYieldExpr*>(expr)) {
+        if (cy->value != nullptr && cy->richType.base != BaseTypeKind::Void) {
+            return lowerExpr(cy->value);
+        }
+        auto z = std::make_unique<HIRIntConst>();
+        z->type = cy->richType.toTypeKind();
+        z->richType = cy->richType;
+        z->value = 0;
+        return z;
     }
     return nullptr;
 }

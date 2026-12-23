@@ -40,6 +40,7 @@ char* strrchr(const char* s, int c);
 size_t strspn(const char* s, const char* accept);
 char* strstr(const char* haystack, const char* needle);
 char* strtok(char* str, const char* delim);
+int strverscmp(const char* s1, const char* s2);
 
 #ifdef __cplusplus
 }

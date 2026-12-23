@@ -3100,7 +3100,7 @@ bool Parser::parseType(Type& outType, Expr** outPlaceholderConstraint)
             qt = context_.types().getAutoType(true);
         } else {
             const bool startsWithParen = check(TokenKind::LParen);
-            Expr* expr = parseExpression();
+            Expr* expr = parseCommaExpression();
             const bool endsWithParen = (cursor_ > 0 && tokens_[cursor_ - 1].kind == TokenKind::RParen);
             if (expr == nullptr || !expect(TokenKind::RParen, ")")) {
                 return false;
@@ -3680,7 +3680,7 @@ bool Parser::parseDeclarator(
                     consumeScopeTemplateArgs();
                 }
                 if (check(TokenKind::LParen) || check(TokenKind::Equal) || check(TokenKind::Semicolon)
-                    || check(TokenKind::LBrace) || check(TokenKind::LBracket)) {
+                    || check(TokenKind::LBrace) || check(TokenKind::LBracket) || check(TokenKind::Less)) {
                     outName = std::move(qualName);
                 } else {
                     cursor_ = savedQual;

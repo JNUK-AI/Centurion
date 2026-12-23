@@ -1219,11 +1219,212 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
             recordOrigin(logicalFile_, logicalLine);
             if (startsInRaw) {
                 appendOutput(outText, effectiveLine);
+                appendOutput(outText, "\n");
             } else {
+                // [ISO/IEC 14882:2024 §15.6] Join multi-line function-like macro invocations across physical lines.
+                auto scanMacroParenBalance = [&](std::string_view text, bool& blkCmt, bool startInside) -> int {
+                    int depth = 0;
+                    bool inMacroCall = startInside;
+                    bool lStr = false;
+                    bool lChr = false;
+                    for (size_t i = 0; i < text.size(); ++i) {
+                        if (blkCmt) {
+                            if (text[i] == '*' && i + 1 < text.size() && text[i + 1] == '/') {
+                                blkCmt = false;
+                                ++i;
+                            }
+                            continue;
+                        }
+                        if (lStr) {
+                            if (text[i] == '\\' && i + 1 < text.size()) {
+                                ++i;
+                            } else if (text[i] == '"') {
+                                lStr = false;
+                            }
+                            continue;
+                        }
+                        if (lChr) {
+                            if (text[i] == '\\' && i + 1 < text.size()) {
+                                ++i;
+                            } else if (text[i] == '\'') {
+                                lChr = false;
+                            }
+                            continue;
+                        }
+                        if (text[i] == '/' && i + 1 < text.size() && text[i + 1] == '/') {
+                            break;
+                        }
+                        if (text[i] == '/' && i + 1 < text.size() && text[i + 1] == '*') {
+                            blkCmt = true;
+                            ++i;
+                            continue;
+                        }
+                        if (text[i] == '"') {
+                            lStr = true;
+                            continue;
+                        }
+                        if (text[i] == '\'') {
+                            lChr = true;
+                            continue;
+                        }
+                        if (!inMacroCall) {
+                            if (isIdentStart(text[i])) {
+                                const size_t start = i;
+                                while (i < text.size() && isIdentChar(text[i])) {
+                                    ++i;
+                                }
+                                const std::string ident(text.substr(start, i - start));
+                                size_t next = i;
+                                while (next < text.size() && (text[next] == ' ' || text[next] == '\t')) {
+                                    ++next;
+                                }
+                                const auto mit = macros_.find(ident);
+                                if (mit != macros_.end() && mit->second.isFunctionLike
+                                    && next < text.size() && text[next] == '(') {
+                                    inMacroCall = true;
+                                    depth = 1;
+                                    i = next;
+                                    continue;
+                                }
+                                --i;
+                            }
+                        } else {
+                            if (text[i] == '(') {
+                                ++depth;
+                            } else if (text[i] == ')') {
+                                --depth;
+                                if (depth == 0) {
+                                    inMacroCall = false;
+                                }
+                            }
+                        }
+                    }
+                    return inMacroCall ? depth : 0;
+                };
+                auto stripLineComment = [](std::string_view text) -> std::string {
+                    bool lStr = false;
+                    bool lChr = false;
+                    bool blk = false;
+                    for (size_t i = 0; i < text.size(); ++i) {
+                        if (blk) {
+                            if (text[i] == '*' && i + 1 < text.size() && text[i + 1] == '/') {
+                                blk = false;
+                                ++i;
+                            }
+                            continue;
+                        }
+                        if (lStr) {
+                            if (text[i] == '\\' && i + 1 < text.size()) {
+                                ++i;
+                            } else if (text[i] == '"') {
+                                lStr = false;
+                            }
+                            continue;
+                        }
+                        if (lChr) {
+                            if (text[i] == '\\' && i + 1 < text.size()) {
+                                ++i;
+                            } else if (text[i] == '\'') {
+                                lChr = false;
+                            }
+                            continue;
+                        }
+                        if (text[i] == '/' && i + 1 < text.size() && text[i + 1] == '*') {
+                            blk = true;
+                            ++i;
+                            continue;
+                        }
+                        if (text[i] == '/' && i + 1 < text.size() && text[i + 1] == '/') {
+                            return std::string(text.substr(0, i));
+                        }
+                        if (text[i] == '"') {
+                            lStr = true;
+                        } else if (text[i] == '\'') {
+                            lChr = true;
+                        }
+                    }
+                    return std::string(text);
+                };
+
+                bool scanBlk = inBlockComment;
+                int openDepth = scanMacroParenBalance(effectiveLine, scanBlk, false);
+                if (openDepth > 0 && !scanBlk) {
+                    std::string joined = stripLineComment(effectiveLine);
+                    size_t extraNewlines = 0;
+                    while (openDepth > 0 && lineIdx + 1 < lines.size()) {
+                        const std::string_view nextTrim = trimSpaces(lines[lineIdx + 1]);
+                        if (!scanBlk && !nextTrim.empty() && nextTrim.front() == '#') {
+                            break;
+                        }
+                        ++lineIdx;
+                        ++extraNewlines;
+                        joined.push_back(' ');
+                        joined.append(stripLineComment(lines[lineIdx]));
+                        int remDepth = openDepth;
+                        bool nextBlk = scanBlk;
+                        bool lStr = false;
+                        bool lChr = false;
+                        const std::string_view nline = lines[lineIdx];
+                        for (size_t i = 0; i < nline.size(); ++i) {
+                            if (nextBlk) {
+                                if (nline[i] == '*' && i + 1 < nline.size() && nline[i + 1] == '/') {
+                                    nextBlk = false;
+                                    ++i;
+                                }
+                                continue;
+                            }
+                            if (lStr) {
+                                if (nline[i] == '\\' && i + 1 < nline.size()) {
+                                    ++i;
+                                } else if (nline[i] == '"') {
+                                    lStr = false;
+                                }
+                                continue;
+                            }
+                            if (lChr) {
+                                if (nline[i] == '\\' && i + 1 < nline.size()) {
+                                    ++i;
+                                } else if (nline[i] == '\'') {
+                                    lChr = false;
+                                }
+                                continue;
+                            }
+                            if (nline[i] == '/' && i + 1 < nline.size() && nline[i + 1] == '/') {
+                                break;
+                            }
+                            if (nline[i] == '/' && i + 1 < nline.size() && nline[i + 1] == '*') {
+                                nextBlk = true;
+                                ++i;
+                                continue;
+                            }
+                            if (nline[i] == '"') {
+                                lStr = true;
+                            } else if (nline[i] == '\'') {
+                                lChr = true;
+                            } else if (nline[i] == '(') {
+                                ++remDepth;
+                            } else if (nline[i] == ')') {
+                                if (--remDepth == 0) {
+                                    break;
+                                }
+                            }
+                        }
+                        scanBlk = nextBlk;
+                        openDepth = remDepth;
+                    }
+                    appendOutput(outText, expandMacros(joined));
+                    for (size_t nl = 0; nl <= extraNewlines; ++nl) {
+                        appendOutput(outText, "\n");
+                    }
+                    inBlockComment = scanBlk;
+                    continue;
+                }
                 appendOutput(outText, expandMacros(effectiveLine));
+                appendOutput(outText, "\n");
             }
+        } else {
+            appendOutput(outText, "\n");
         }
-        appendOutput(outText, "\n");
 
         // Track block comments and raw string literals across physical lines.
         bool lineStr = false;
@@ -1319,7 +1520,9 @@ int64_t Preprocessor::evalBuiltinProbe(std::string_view builtinName)
         || clean == "__is_nothrow_assignable" || clean == "__is_destructible"
         || clean == "__is_nothrow_destructible" || clean == "__builtin_bit_cast"
         || clean == "__builtin_launder" || clean == "__builtin_constant_p"
-        || clean == "__builtin_assume" || clean == "__builtin_source_location") {
+        || clean == "__builtin_assume" || clean == "__builtin_source_location"
+        || clean == "__builtin_coro_promise" || clean == "__builtin_coro_done"
+        || clean == "__builtin_coro_resume" || clean == "__builtin_coro_destroy") {
         return 1;
     }
     return 0;
