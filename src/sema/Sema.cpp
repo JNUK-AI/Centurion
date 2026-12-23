@@ -2982,6 +2982,9 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
                             while (true) {
                                 const size_t sep = baseOwner.find("::", nsPos);
                                 if (sep == std::string::npos) {
+                                    if (nsPos < baseOwner.size()) {
+                                        ownerNs.push_back(baseOwner.substr(nsPos));
+                                    }
                                     break;
                                 }
                                 if (sep > nsPos) {
@@ -9395,14 +9398,26 @@ bool Sema::analyzeExpr(Expr* expr)
                     }
                 }
                 if (!isCanonicalType(scopeStr) && !activeStruct_.empty()) {
-                    // [ISO/IEC 14882:2024 §11.8.2] Resolve inherited class-scope aliases and nested types.
-                    std::vector<std::string> baseQueue { activeStruct_ };
-                    std::unordered_set<std::string> visitedBases { activeStruct_ };
+                    // [ISO/IEC 14882:2024 §6.5.2] Search enclosing classes and base classes for qualified call scopes.
+                    std::vector<std::string> baseQueue;
+                    std::unordered_set<std::string> visitedBases;
+                    std::string prefix = activeStruct_;
+                    while (!prefix.empty()) {
+                        if (visitedBases.insert(prefix).second) {
+                            baseQueue.push_back(prefix);
+                        }
+                        const size_t sep = prefix.rfind("::");
+                        if (sep == std::string::npos) {
+                            break;
+                        }
+                        prefix.resize(sep);
+                    }
                     for (size_t qi = 0; qi < baseQueue.size(); ++qi) {
                         const std::string& curClass = baseQueue[qi];
                         const std::string cand = curClass + "::" + scopeStr;
                         if (const auto ait = aliases_.find(cand);
-                            ait != aliases_.end() && ait->second.base == BaseTypeKind::Struct
+                            ait != aliases_.end()
+                            && (ait->second.base == BaseTypeKind::Struct || ait->second.base == BaseTypeKind::Enum)
                             && !ait->second.structName.empty()) {
                             scopeStr = ait->second.structName;
                             break;

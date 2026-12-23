@@ -1579,7 +1579,7 @@ namespace {
         if (text == "static") {
             return TokenKind::KwStatic;
         }
-        if (text == "inline") {
+        if (text == "inline" || text == "__inline" || text == "__inline__") {
             return TokenKind::KwInline;
         }
         if (text == "constexpr") {

@@ -253,6 +253,24 @@ static bool scoped_allocator_test()
     return true;
 }
 
+template <typename T>
+struct MinimalAlloc {
+    using value_type = T;
+    T* allocate(std::size_t n) { return static_cast<T*>(::operator new(n * sizeof(T))); }
+    void deallocate(T* p, std::size_t) { ::operator delete(p); }
+};
+
+static_assert(std::is_same_v<std::allocator_traits<MinimalAlloc<int>>::pointer, int*>);
+static_assert(std::is_same_v<std::allocator_traits<MinimalAlloc<int>>::const_pointer, const int*>);
+static_assert(std::is_same_v<std::allocator_traits<MinimalAlloc<int>>::void_pointer, void*>);
+static_assert(std::is_same_v<std::allocator_traits<MinimalAlloc<int>>::const_void_pointer, const void*>);
+static_assert(std::is_same_v<std::allocator_traits<MinimalAlloc<int>>::difference_type, std::ptrdiff_t>);
+static_assert(std::is_same_v<std::allocator_traits<MinimalAlloc<int>>::size_type, std::size_t>);
+static_assert(!std::allocator_traits<MinimalAlloc<int>>::propagate_on_container_copy_assignment::value);
+static_assert(!std::allocator_traits<MinimalAlloc<int>>::propagate_on_container_move_assignment::value);
+static_assert(!std::allocator_traits<MinimalAlloc<int>>::propagate_on_container_swap::value);
+static_assert(std::allocator_traits<MinimalAlloc<int>>::is_always_equal::value);
+
 int main()
 {
     if (!unique_ptr_test())

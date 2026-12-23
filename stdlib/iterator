@@ -4,6 +4,7 @@
  */
 #pragma once
 
+#include <__detail/__char_traits.hpp>
 #include <concepts>
 #include <cstddef>
 #include <functional>
@@ -2176,6 +2177,59 @@ constexpr const T* data(const T (&a)[N]) noexcept
 }
 #endif
 
+template <typename CharT, typename Traits>
+class basic_ostream;
+
+/**
+ * @brief Output iterator writing successive values to a basic_ostream [ISO/IEC 14882:2024 §25.6.2].
+ * @tparam T Value type to insert.
+ * @tparam CharT Stream character type.
+ * @tparam Traits Character traits type.
+ */
+template <typename T, typename CharT = char, typename Traits = char_traits<CharT>>
+class ostream_iterator {
+public:
+    using iterator_category = output_iterator_tag;
+    using value_type = void;
+    using difference_type = ptrdiff_t;
+    using pointer = void;
+    using reference = void;
+    using char_type = CharT;
+    using traits_type = Traits;
+    using ostream_type = basic_ostream<CharT, Traits>;
+
+    constexpr ostream_iterator() noexcept = default;
+    ostream_iterator(ostream_type& s) noexcept
+        : __out(&s)
+        , __delim(nullptr)
+    {
+    }
+    ostream_iterator(ostream_type& s, const CharT* delimiter) noexcept
+        : __out(&s)
+        , __delim(delimiter)
+    {
+    }
+    ostream_iterator(const ostream_iterator& other) noexcept = default;
+    ~ostream_iterator() = default;
+
+    ostream_iterator& operator=(const T& value)
+    {
+        *__out << value;
+        if (__delim != nullptr) {
+            *__out << __delim;
+        }
+        return *this;
+    }
+
+    ostream_iterator& operator*() noexcept { return *this; }
+    ostream_iterator& operator++() noexcept { return *this; }
+    ostream_iterator& operator++(int) noexcept { return *this; }
+
+private:
+    ostream_type* __out = nullptr;
+    const CharT* __delim = nullptr;
+};
+
 namespace ranges {
 
     /**
@@ -2185,7 +2239,7 @@ namespace ranges {
      * @return Element count.
      */
     template <typename R>
-    constexpr auto size(const R& r)
+    constexpr auto size(const R& r) -> decltype(std::size(r))
     {
         return std::size(r);
     }
@@ -2205,7 +2259,7 @@ namespace ranges {
      * @return Signed element count.
      */
     template <typename R>
-    constexpr ptrdiff_t ssize(const R& r)
+    constexpr auto ssize(const R& r) -> decltype(std::ssize(r))
     {
         return std::ssize(r);
     }
@@ -2217,7 +2271,7 @@ namespace ranges {
      * @return True when empty.
      */
     template <typename R>
-    constexpr bool empty(const R& r)
+    constexpr auto empty(const R& r) -> decltype(std::empty(r))
     {
         return std::empty(r);
     }
@@ -2229,13 +2283,13 @@ namespace ranges {
      * @return Pointer to the first element.
      */
     template <typename R>
-    constexpr auto data(R& r)
+    constexpr auto data(R& r) -> decltype(std::data(r))
     {
         return std::data(r);
     }
 
     template <typename R>
-    constexpr auto data(const R& r)
+    constexpr auto data(const R& r) -> decltype(std::data(r))
     {
         return std::data(r);
     }

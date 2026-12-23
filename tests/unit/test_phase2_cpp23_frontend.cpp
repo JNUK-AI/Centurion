@@ -213,5 +213,137 @@ int main() {
         COMPILER_EXPECT_TRUE(r4.diagnostics[0].id == compiler::DiagnosticId::ExceptionsDisabled);
     }
 
+    // 7. Conformance bottleneck regressions (requires-clause body, spec rebind, _GNU_SOURCE,
+    //    enclosing NTTP lookup, array-to-pointer overload ranking, enclosing alias call, __inline).
+    {
+        compiler::CompileOptions opts;
+        opts.mode = compiler::TargetMode::FreestandingKernel;
+        opts.targetTriple = "x86_64-unknown-victorios";
+        compiler::CompileOptions hostedOpts = opts;
+        hostedOpts.mode = compiler::TargetMode::HostedUserspace;
+        hostedOpts.targetTriple = "x86_64-unknown-linux-gnu";
+
+        const std::string reqBodySrc = R"(
+namespace ns { template <class T> class forward_iterator {}; }
+template <class It>
+struct iter_wrap {
+    constexpr iter_wrap operator++(int)
+      requires ns::forward_iterator<It>
+    {
+        auto temp = *this;
+        return temp;
+    }
+};
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(reqBodySrc, opts).success);
+
+        const std::string specRebindSrc = R"(
+template <class T>
+struct Alloc {
+    template <class U> struct rebind { using other = Alloc<U>; };
+};
+template <>
+struct Alloc<void> {
+    template <class U> struct rebind { using other = Alloc<U>; };
+};
+int main() {
+    Alloc<void>::rebind<int>::other a;
+    (void)a;
+    return 0;
+}
+)";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(specRebindSrc, opts).success);
+
+        const std::string gnuMacroSrc = R"(
+__inline int helper_a() { return 1; }
+__inline__ int helper_b() { return 2; }
+int main() { return helper_a() + helper_b(); }
+)";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(gnuMacroSrc, hostedOpts).success);
+
+        const std::string nttpMemberSrc = R"(
+template <bool AllowMulti>
+struct Tree {
+    template <typename... Args>
+    int emplace(Args&&... args) {
+        (void)(sizeof...(args));
+        if constexpr (!AllowMulti) {
+            return 1;
+        } else {
+            return 2;
+        }
+    }
+};
+int main() {
+    Tree<false> t;
+    return t.emplace(42);
+}
+)";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(nttpMemberSrc, opts).success);
+
+        const std::string arrayOverloadSrc = R"(
+struct Vec {
+    int kind;
+    Vec(const int&, unsigned long) : kind(1) {}
+    Vec(const int*, unsigned long) : kind(2) {}
+};
+int main() {
+    int a[] = { 1, 2, 3 };
+    const unsigned n = 3;
+    Vec v(a, n);
+    return v.kind;
+}
+)";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(arrayOverloadSrc, opts).success);
+
+        const std::string enclosingAliasSrc = R"(
+template <class P>
+struct Handle {
+    static Handle from_promise(P&) { return Handle{}; }
+};
+struct Future {
+    struct Promise;
+    using handle_type = Handle<Promise>;
+    struct Promise {
+        handle_type get() { return handle_type::from_promise(*this); }
+    };
+};
+int main() {
+    Future::Promise p;
+    auto h = p.get();
+    (void)h;
+    return 0;
+}
+)";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(enclosingAliasSrc, opts).success);
+
+        const std::string reqParenNestedSrc = R"(
+template <typename T> requires ((T{} + T{}) == 0)
+int add_self(T x) { return x + x; }
+template <typename T>
+struct box {
+    box(T) requires requires { T{0}; } {}
+};
+int main() {
+    box<int> b(1);
+    (void)b;
+    return add_self(2);
+}
+)";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(reqParenNestedSrc, opts).success);
+
+        const std::string flexArrayRefSrc = R"(
+struct S {
+    int i;
+    int a[];
+};
+void take_flex(int (&)[]) {}
+void test_flex(S s) { take_flex(s.a); }
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(flexArrayRefSrc, opts).success);
+    }
+
     return 0;
 }

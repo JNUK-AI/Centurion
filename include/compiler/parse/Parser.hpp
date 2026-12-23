@@ -780,6 +780,7 @@ private:
     std::vector<FunctionDecl*> pendingFunctions_; ///< Block-local extern function prototypes queued for TU.
     bool insideTemplateHeader_ { false }; ///< True while parsing template parameter or pattern.
     bool parsingTemplateArgExpr_ { false }; ///< True while parsing unparenthesized non-type template argument expressions.
+    bool inRequiresClause_ { false }; ///< True while parsing a trailing requires-clause constraint expression.
     bool silentProbe_ { false }; ///< True during speculative lookahead parsing.
     bool parsingExport_ { false }; ///< True when parsing inside a C++23 module export declaration.
     bool insideAnonNamespace_ { false }; ///< True while inside an anonymous namespace block.

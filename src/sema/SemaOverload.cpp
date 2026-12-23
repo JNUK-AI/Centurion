@@ -442,8 +442,25 @@ ImplicitConversionSequence Sema::buildICS(
         return ics;
     }
 
-    // Array parameter or reference to array: T[N] -> T (&)[N].
-    if (argType.isArray() && paramType.isArray()
+    auto isCanonicalArrayType = [&](const Type& t) -> bool {
+        if (t.isArray()) {
+            return true;
+        }
+        if (t.isPointer() || tu_ == nullptr || tu_->typeSystem == nullptr || !t.canonicalType.isValid()) {
+            return false;
+        }
+        QualType qt = t.canonicalType;
+        const TypeNodeKind k = tu_->typeSystem->kindOf(qt);
+        if (k == TypeNodeKind::LValueRef || k == TypeNodeKind::RValueRef) {
+            qt = tu_->typeSystem->nodeOf(qt.id).pointee;
+        }
+        return qt.isValid() && tu_->typeSystem->kindOf(qt) == TypeNodeKind::Array;
+    };
+    const bool argIsArray = isCanonicalArrayType(argType);
+    const bool paramIsArray = isCanonicalArrayType(paramType);
+
+    // Array parameter or reference to array: T[N] -> T (&)[N], or flexible T[] -> T (&)[].
+    if (argIsArray && paramIsArray
         && argType.base == paramType.base && argType.structName == paramType.structName
         && argType.pointerDepth == paramType.pointerDepth
         && (paramType.arrayLength == 0 || argType.arrayLength == paramType.arrayLength)) {
@@ -457,12 +474,6 @@ ImplicitConversionSequence Sema::buildICS(
     }
 
     // [ISO/IEC 14882:2024 §7.3.2] Array-to-pointer decay.
-    const bool argIsArray = argType.isArray()
-        || (!argType.isPointer() && tu_ != nullptr && tu_->typeSystem != nullptr && argType.canonicalType.isValid()
-            && tu_->typeSystem->kindOf(argType.canonicalType) == TypeNodeKind::Array);
-    const bool paramIsArray = paramType.isArray()
-        || (!paramType.isPointer() && tu_ != nullptr && tu_->typeSystem != nullptr && paramType.canonicalType.isValid()
-            && tu_->typeSystem->kindOf(paramType.canonicalType) == TypeNodeKind::Array);
     if (argIsArray && paramType.isPointer() && !paramIsArray) {
         Type decayed = argType;
         decayed.arrayLength = 0;
@@ -490,6 +501,25 @@ ImplicitConversionSequence Sema::buildICS(
                 ics.addsConst = addsC;
             }
             return ics;
+        }
+        return ics;
+    }
+
+    // [ISO/IEC 14882:2024 §7.3.2] Arrays do not bind directly to non-array, non-pointer parameters.
+    if (argIsArray && !paramIsArray && !paramType.isPointer()) {
+        if (paramType.base == BaseTypeKind::Bool
+            && (!paramType.isReference || paramType.isPointeeConst || paramIsRValueRef)) {
+            ics.rank = ConversionRank::StandardConversion;
+            ics.primaryKind = ConversionKind::BooleanConversion;
+            ics.isPointerToBool = true;
+            if (paramType.isReference) {
+                ics.bindsRvalueToRvalueRef = paramIsRValueRef;
+                ics.addsConst = paramType.isPointeeConst;
+            }
+            return ics;
+        }
+        if (allowUserDefined) {
+            goto try_udc;
         }
         return ics;
     }

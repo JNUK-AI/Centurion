@@ -62,6 +62,7 @@ ldiv_t ldiv(long numer, long denom);
 long long llabs(long long n);
 lldiv_t lldiv(long long numer, long long denom);
 void* malloc(size_t size);
+int mkstemp(char* tmpl);
 void qsort(void* base, size_t nmemb, size_t size, __centurion_cmp_fn cmp);
 int rand();
 void* realloc(void* ptr, size_t size);

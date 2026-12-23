@@ -2569,12 +2569,27 @@ bool Sema::layoutStruct(StructDecl* sd)
     activeNamespaces_ = enclosingNs;
     activeStruct_ = sd->qualifiedName;
 
+    std::vector<std::string> aliasScopeHints;
+    {
+        size_t pos = 0;
+        while (pos < sd->qualifiedName.size()) {
+            const size_t sep = sd->qualifiedName.find("::", pos);
+            if (sep == std::string::npos) {
+                aliasScopeHints.push_back(sd->qualifiedName.substr(pos));
+                break;
+            }
+            if (sep > pos) {
+                aliasScopeHints.push_back(sd->qualifiedName.substr(pos, sep - pos));
+            }
+            pos = sep + 2;
+        }
+    }
     for (VarDeclStmt* sc : sd->staticConstants) {
         if (sc->name.starts_with("__type_alias__:")) {
             const std::string aliasShort = sc->name.substr(15);
             const std::string aliasKey = sd->qualifiedName + "::" + aliasShort;
             if (!sd->isTemplateInstantiation || !aliases_.contains(aliasKey)) {
-                aliases_[aliasKey] = resolveType(sc->richType, activeNamespaces_);
+                aliases_[aliasKey] = resolveType(sc->richType, aliasScopeHints);
             }
             continue;
         }

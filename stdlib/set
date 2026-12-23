@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <functional>
 #include <initializer_list>
+#include <type_traits>
 #include <utility>
 #include <version>
 
@@ -36,6 +37,9 @@ public:
     using key_compare = Compare;
     using value_compare = Compare;
     using allocator_type = Allocator;
+    // [ISO/IEC 14882:2024 §24.4] Allocator value_type must match container value_type.
+    static_assert(is_same_v<typename Allocator::value_type, value_type>,
+        "Allocator::value_type must be same type as value_type");
     using iterator = typename __tree_t::const_iterator;
     using const_iterator = typename __tree_t::const_iterator;
 

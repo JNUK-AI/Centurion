@@ -6,8 +6,10 @@
 
 #include <__detail/__char_traits.hpp>
 #include <__detail/__string_fwd.hpp>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cwchar>
 #include <initializer_list>
 #include <iterator>
 #include <memory>
@@ -25,6 +27,18 @@
 // [ISO/IEC 14882:2024 §23.4] Strings library.
 
 namespace std {
+
+#ifndef __SOVEREIGN_IOSFWD_STREAM_TYPES
+#define __SOVEREIGN_IOSFWD_STREAM_TYPES
+using streamoff = long long;
+using streamsize = ptrdiff_t;
+
+template <typename State>
+class fpos;
+
+using streampos = fpos<mbstate_t>;
+using wstreampos = fpos<mbstate_t>;
+#endif
 
 /**
  * @brief Owning dynamic character sequence with small-string optimization.

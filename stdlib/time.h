@@ -65,6 +65,7 @@ struct tm* gmtime(const time_t* timer);
 struct tm* localtime(const time_t* timer);
 size_t strftime(char* s, size_t maxsize, const char* format, const struct tm* timeptr);
 int timespec_get(struct timespec* ts, int base);
+int nanosleep(const struct timespec* req, struct timespec* rem);
 
 #ifdef __cplusplus
 }

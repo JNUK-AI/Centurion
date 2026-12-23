@@ -1028,6 +1028,9 @@ std::string Sema::instantiateStructTemplate(
         instMemberNs.push_back(instKey);
     }
     // Pre-clone member struct/alias templates before resolving member aliases and methods.
+    const std::string srcMemberOwnerKey = chosen->specializationArgs.empty()
+        ? tmplSd->qualifiedName
+        : (tmplSd->qualifiedName + "<__spec_" + std::to_string(tmplSd->location.offset) + ">");
     {
         const size_t origTmplCount = templates_.size();
         for (size_t ti = 0; ti < origTmplCount; ++ti) {
@@ -1038,7 +1041,7 @@ std::string Sema::instantiateStructTemplate(
             const bool isMemberAliasOrStruct = mtd->templatedFunction == nullptr
                 && (mtd->templatedAlias != nullptr || mtd->templatedStruct != nullptr)
                 && !mtd->scopeNamespaces.empty()
-                && mtd->scopeNamespaces.back() == tmplSd->qualifiedName;
+                && mtd->scopeNamespaces.back() == srcMemberOwnerKey;
             if (!isMemberAliasOrStruct) {
                 continue;
             }
@@ -1933,7 +1936,7 @@ std::string Sema::instantiateStructTemplate(
             tu_->templates.push_back(clonedTd);
         }
     };
-    cloneMemberFuncTemplates(tmplSd->qualifiedName, tmplSd->name, instKey, instSd, chosen->scopeNamespaces);
+    cloneMemberFuncTemplates(srcMemberOwnerKey, tmplSd->name, instKey, instSd, chosen->scopeNamespaces);
     for (const InstantiatedNestedInfo& ni : instNestedInfos) {
         cloneMemberFuncTemplates(ni.srcOwnerQual, ni.srcOwnerShort, ni.dstOwnerQual, ni.dstOwnerSd, ni.dstScopeNs);
     }
@@ -2368,8 +2371,51 @@ bool Sema::checkTemplateDefinitionPhase1(TemplateDecl* tmpl)
         }
     }
     if (!tmpl->templatedFunction->ownerStruct.empty()) {
-        const auto sit = structs_.find(tmpl->templatedFunction->ownerStruct);
-        if (sit != structs_.end()) {
+        auto matchOwnerStructTmpl = [](const TemplateDecl* ctd, const std::string& ownerKey) -> bool {
+            if (ctd == nullptr || ctd->templatedStruct == nullptr) {
+                return false;
+            }
+            const size_t specPos = ownerKey.find("<__spec_");
+            if (specPos != std::string::npos) {
+                const std::string baseOwner = ownerKey.substr(0, specPos);
+                if (ctd->qualifiedName != baseOwner && ctd->templatedStruct->qualifiedName != baseOwner) {
+                    return false;
+                }
+                const std::string offStr = ownerKey.substr(specPos + 8u);
+                try {
+                    const size_t specOff = std::stoull(offStr);
+                    return ctd->templatedStruct->location.offset == specOff;
+                } catch (...) {
+                    return false;
+                }
+            }
+            return ctd->qualifiedName == ownerKey || ctd->templatedStruct->qualifiedName == ownerKey;
+        };
+        auto stripSpecSuffix = [](const std::string& ownerKey) -> std::string {
+            const size_t specPos = ownerKey.find("<__spec_");
+            return specPos == std::string::npos ? ownerKey : ownerKey.substr(0, specPos);
+        };
+        // [ISO/IEC 14882:2024 §13.8.3] Enclosing class template parameters are in scope inside member templates.
+        std::string ownerPrefix = tmpl->templatedFunction->ownerStruct;
+        while (!ownerPrefix.empty()) {
+            for (const TemplateDecl* ctd : templates_) {
+                if (matchOwnerStructTmpl(ctd, ownerPrefix)) {
+                    for (const TemplateParam& ctp : ctd->params) {
+                        tparams.insert(ctp.name);
+                        depExprNames.insert(ctp.name);
+                    }
+                }
+            }
+            const std::string basePrefix = stripSpecSuffix(ownerPrefix);
+            const size_t sep = basePrefix.rfind("::");
+            if (sep == std::string::npos) {
+                break;
+            }
+            ownerPrefix = basePrefix.substr(0, sep);
+        }
+        const std::string directOwner = stripSpecSuffix(tmpl->templatedFunction->ownerStruct);
+        const auto sit = structs_.find(directOwner);
+        if (sit != structs_.end() && sit->second != nullptr) {
             for (const StructField& f : sit->second->fields) {
                 localVars.insert(f.name);
             }
@@ -2382,6 +2428,26 @@ bool Sema::checkTemplateDefinitionPhase1(TemplateDecl* tmpl)
         }
         // [ISO/IEC 14882:2024 §13.8.3] Check enclosing class and base members inside member templates.
         if (!tmpl->templatedFunction->ownerStruct.empty()) {
+            auto matchSpecOwner = [](const TemplateDecl* ctd, const std::string& ownerKey) -> bool {
+                if (ctd == nullptr || ctd->templatedStruct == nullptr) {
+                    return false;
+                }
+                const size_t specPos = ownerKey.find("<__spec_");
+                if (specPos != std::string::npos) {
+                    const std::string baseOwner = ownerKey.substr(0, specPos);
+                    if (ctd->qualifiedName != baseOwner && ctd->templatedStruct->qualifiedName != baseOwner) {
+                        return false;
+                    }
+                    const std::string offStr = ownerKey.substr(specPos + 8u);
+                    try {
+                        const size_t specOff = std::stoull(offStr);
+                        return ctd->templatedStruct->location.offset == specOff;
+                    } catch (...) {
+                        return false;
+                    }
+                }
+                return ctd->qualifiedName == ownerKey || ctd->templatedStruct->qualifiedName == ownerKey;
+            };
             std::vector<std::string> baseStack;
             std::unordered_set<std::string> visited;
             baseStack.push_back(tmpl->templatedFunction->ownerStruct);
@@ -2389,10 +2455,16 @@ bool Sema::checkTemplateDefinitionPhase1(TemplateDecl* tmpl)
             while (!baseStack.empty()) {
                 const std::string owner = std::move(baseStack.back());
                 baseStack.pop_back();
+                const size_t specPos = owner.find("<__spec_");
+                const std::string baseOwner = specPos == std::string::npos ? owner : owner.substr(0, specPos);
                 const std::string qn = owner + "::" + name;
+                const std::string bqn = baseOwner + "::" + name;
                 if (functions_.contains(qn) || overloads_.contains(qn) || globals_.contains(qn)
                     || constants_.contains(qn) || structs_.contains(qn) || enums_.contains(qn)
-                    || concepts_.contains(qn) || aliases_.contains(qn)) {
+                    || concepts_.contains(qn) || aliases_.contains(qn)
+                    || functions_.contains(bqn) || overloads_.contains(bqn) || globals_.contains(bqn)
+                    || constants_.contains(bqn) || structs_.contains(bqn) || enums_.contains(bqn)
+                    || concepts_.contains(bqn) || aliases_.contains(bqn)) {
                     return true;
                 }
                 for (const TemplateDecl* td : templates_) {
@@ -2401,7 +2473,7 @@ bool Sema::checkTemplateDefinitionPhase1(TemplateDecl* tmpl)
                         return true;
                     }
                 }
-                if (const auto sit = structs_.find(owner); sit != structs_.end() && sit->second != nullptr) {
+                if (const auto sit = structs_.find(baseOwner); sit != structs_.end() && sit->second != nullptr) {
                     for (const FunctionDecl* m : sit->second->methods) {
                         if (m != nullptr && m->name == name) {
                             return true;
@@ -2422,10 +2494,7 @@ bool Sema::checkTemplateDefinitionPhase1(TemplateDecl* tmpl)
                     }
                 }
                 for (const TemplateDecl* ctd : templates_) {
-                    if (ctd == nullptr || ctd->templatedStruct == nullptr) {
-                        continue;
-                    }
-                    if (ctd->qualifiedName != owner && ctd->templatedStruct->qualifiedName != owner) {
+                    if (!matchSpecOwner(ctd, owner)) {
                         continue;
                     }
                     const StructDecl* tsd = ctd->templatedStruct;

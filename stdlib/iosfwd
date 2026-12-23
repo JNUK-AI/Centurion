@@ -12,6 +12,8 @@
 
 namespace std {
 
+#ifndef __SOVEREIGN_IOSFWD_STREAM_TYPES
+#define __SOVEREIGN_IOSFWD_STREAM_TYPES
 using streamoff = long long;
 using streamsize = ptrdiff_t;
 
@@ -20,6 +22,7 @@ class fpos;
 
 using streampos = fpos<mbstate_t>;
 using wstreampos = fpos<mbstate_t>;
+#endif
 
 template <typename CharT, typename Traits = char_traits<CharT>>
 class basic_ios;

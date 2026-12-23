@@ -1614,7 +1614,8 @@ Expr* Parser::parsePrimary()
         }
 
         const bool isTypeInit = isKnownTypeName(name) || isKnownTypeName(fullName);
-        if (check(TokenKind::LBrace) && isTypeInit) {
+        // [ISO/IEC 14882:2024 §13.5.3] Do not consume a function body '{' as a braced functional cast inside a requires-clause.
+        if (check(TokenKind::LBrace) && isTypeInit && !inRequiresClause_) {
             advance();
             auto* init = context_.create<InitListExpr>();
             init->location = loc;
@@ -1707,6 +1708,7 @@ Expr* Parser::parsePrimary()
                 flag = saved;
             }
         } parenTmplGuard(parsingTemplateArgExpr_);
+        ScopedParenTmplReset parenReqGuard(inRequiresClause_);
         // [ISO/IEC 14882:2024 §7.5.6] Unary left fold: (... op cast-expression).
         if (match(TokenKind::Ellipsis)) {
             BinaryOp foldOp = BinaryOp::Add;
@@ -1898,7 +1900,10 @@ Expr* Parser::parsePrimary()
             }
         }
         if (match(TokenKind::KwRequires)) {
+            const bool savedReq = inRequiresClause_;
+            inRequiresClause_ = true;
             lam->trailingRequiresClause = parseLogicalOr();
+            inRequiresClause_ = savedReq;
             if (lam->trailingRequiresClause == nullptr) {
                 for (size_t i = 0; i < localLambdaTypes.size(); ++i) {
                     popKnownTypeName();
@@ -1960,6 +1965,20 @@ Expr* Parser::parsePrimary()
 
 Expr* Parser::parseRequiresExpr()
 {
+    struct ScopedReqReset {
+        bool& flag;
+        bool saved;
+        explicit ScopedReqReset(bool& f)
+            : flag(f)
+            , saved(f)
+        {
+            flag = false;
+        }
+        ~ScopedReqReset()
+        {
+            flag = saved;
+        }
+    } reqGuard(inRequiresClause_);
     const SourceLocation loc = current().location;
     if (!expect(TokenKind::KwRequires, "requires")) {
         return nullptr;

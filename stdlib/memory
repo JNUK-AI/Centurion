@@ -972,21 +972,98 @@ constexpr allocator<T> __rebind_alloc(const allocator<U>& a) noexcept
 namespace __detail {
 
     /**
-     * @brief Detect a member type via SFINAE.
+     * @brief Primary allocator pointer detector.
      * @tparam A Allocator type.
-     * @tparam T Member name probe.
      */
-    template <typename A, typename T, typename = void>
-    struct __has_member : false_type {
+    template <typename A, typename = void>
+    struct __alloc_pointer {
+        using type = typename A::value_type*;
+    };
+    template <typename A>
+    struct __alloc_pointer<A, void_t<typename A::pointer>> {
+        using type = typename A::pointer;
     };
 
-    /**
-     * @brief Member-type detection specialization.
-     * @tparam A Allocator type.
-     * @tparam T Member type name.
-     */
-    template <typename A, typename T>
-    struct __has_member<A, T, void_t<typename A::T>> : true_type {
+    template <typename A, typename = void>
+    struct __alloc_const_pointer {
+        using type = const typename A::value_type*;
+    };
+    template <typename A>
+    struct __alloc_const_pointer<A, void_t<typename A::const_pointer>> {
+        using type = typename A::const_pointer;
+    };
+
+    template <typename A, typename = void>
+    struct __alloc_void_pointer {
+        using type = void*;
+    };
+    template <typename A>
+    struct __alloc_void_pointer<A, void_t<typename A::void_pointer>> {
+        using type = typename A::void_pointer;
+    };
+
+    template <typename A, typename = void>
+    struct __alloc_const_void_pointer {
+        using type = const void*;
+    };
+    template <typename A>
+    struct __alloc_const_void_pointer<A, void_t<typename A::const_void_pointer>> {
+        using type = typename A::const_void_pointer;
+    };
+
+    template <typename A, typename = void>
+    struct __alloc_diff_type {
+        using type = ptrdiff_t;
+    };
+    template <typename A>
+    struct __alloc_diff_type<A, void_t<typename A::difference_type>> {
+        using type = typename A::difference_type;
+    };
+
+    template <typename A, typename = void>
+    struct __alloc_size_type {
+        using __diff = typename __alloc_diff_type<A>::type;
+        using type = conditional_t<is_same_v<__diff, ptrdiff_t>, size_t, make_unsigned_t<__diff>>;
+    };
+    template <typename A>
+    struct __alloc_size_type<A, void_t<typename A::size_type>> {
+        using type = typename A::size_type;
+    };
+
+    template <typename A, typename = void>
+    struct __alloc_pocca {
+        using type = false_type;
+    };
+    template <typename A>
+    struct __alloc_pocca<A, void_t<typename A::propagate_on_container_copy_assignment>> {
+        using type = typename A::propagate_on_container_copy_assignment;
+    };
+
+    template <typename A, typename = void>
+    struct __alloc_pocma {
+        using type = false_type;
+    };
+    template <typename A>
+    struct __alloc_pocma<A, void_t<typename A::propagate_on_container_move_assignment>> {
+        using type = typename A::propagate_on_container_move_assignment;
+    };
+
+    template <typename A, typename = void>
+    struct __alloc_pocs {
+        using type = false_type;
+    };
+    template <typename A>
+    struct __alloc_pocs<A, void_t<typename A::propagate_on_container_swap>> {
+        using type = typename A::propagate_on_container_swap;
+    };
+
+    template <typename A, typename = void>
+    struct __alloc_is_always_equal {
+        using type = typename is_empty<A>::type;
+    };
+    template <typename A>
+    struct __alloc_is_always_equal<A, void_t<typename A::is_always_equal>> {
+        using type = typename A::is_always_equal;
     };
 
 } // namespace __detail
@@ -999,9 +1076,30 @@ template <typename A>
 struct allocator_traits {
     using allocator_type = A; ///< Allocator type.
     using value_type = typename A::value_type; ///< Element type.
-    using pointer = value_type*; ///< Pointer type (value_type* in the sovereign allocator).
-    using size_type = typename A::size_type; ///< Size type.
-    using difference_type = typename A::difference_type; ///< Difference type.
+#if defined(__CENTURION__)
+    // [gap] Keep direct typedefs for self-hosted cc23 until member SFINAE detectors resolve cleanly.
+    using pointer = value_type*; ///< Pointer type.
+    using const_pointer = const value_type*; ///< Const pointer type.
+    using void_pointer = void*; ///< Void pointer type.
+    using const_void_pointer = const void*; ///< Const void pointer type.
+    using difference_type = ptrdiff_t; ///< Difference type.
+    using size_type = size_t; ///< Size type.
+    using propagate_on_container_copy_assignment = false_type; ///< Copy propagation trait.
+    using propagate_on_container_move_assignment = false_type; ///< Move propagation trait.
+    using propagate_on_container_swap = false_type; ///< Swap propagation trait.
+    using is_always_equal = true_type; ///< Always-equal trait.
+#else
+    using pointer = typename __detail::__alloc_pointer<A>::type; ///< Pointer type.
+    using const_pointer = typename __detail::__alloc_const_pointer<A>::type; ///< Const pointer type.
+    using void_pointer = typename __detail::__alloc_void_pointer<A>::type; ///< Void pointer type.
+    using const_void_pointer = typename __detail::__alloc_const_void_pointer<A>::type; ///< Const void pointer type.
+    using difference_type = typename __detail::__alloc_diff_type<A>::type; ///< Difference type.
+    using size_type = typename __detail::__alloc_size_type<A>::type; ///< Size type.
+    using propagate_on_container_copy_assignment = typename __detail::__alloc_pocca<A>::type; ///< Copy propagation trait.
+    using propagate_on_container_move_assignment = typename __detail::__alloc_pocma<A>::type; ///< Move propagation trait.
+    using propagate_on_container_swap = typename __detail::__alloc_pocs<A>::type; ///< Swap propagation trait.
+    using is_always_equal = typename __detail::__alloc_is_always_equal<A>::type; ///< Always-equal trait.
+#endif
 
     /**
      * @brief Allocate n elements via the allocator.
@@ -1062,6 +1160,16 @@ struct allocator_traits {
     {
         (void)a;
         return static_cast<size_type>(-1) / sizeof(value_type);
+    }
+
+    /**
+     * @brief Return allocator copy for container copy construction.
+     * @param a Source allocator.
+     * @return Allocator copy.
+     */
+    static constexpr A select_on_container_copy_construction(const A& a)
+    {
+        return a;
     }
 };
 

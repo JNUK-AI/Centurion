@@ -239,6 +239,26 @@ static_assert(std::data(arr) == arr);
 static_assert(std::ranges::size(arr) == 5);
 static_assert(std::is_same_v<decltype(std::ssize(arr)), std::ptrdiff_t>);
 
+struct NonContiguousRange {
+    int* begin() { return nullptr; }
+    int* end() { return nullptr; }
+};
+
+struct ContiguousRange {
+    int buf[4] = { };
+    int* data() { return buf; }
+};
+
+template <typename R, typename = void>
+struct HasRangesData : std::false_type {
+};
+template <typename R>
+struct HasRangesData<R, std::void_t<decltype(std::ranges::data(std::declval<R&>()))>> : std::true_type {
+};
+static_assert(!HasRangesData<NonContiguousRange>::value);
+static_assert(HasRangesData<ContiguousRange>::value);
+static_assert(std::is_same_v<std::ostream_iterator<int>::iterator_category, std::output_iterator_tag>);
+
 // --- const_iterator adaptor ---------------------------------------------------
 static_assert(std::contiguous_iterator<std::const_iterator<int*>>);
 static_assert(std::is_same_v<std::iter_const_reference_t<std::const_iterator<int*>>, const int&>);

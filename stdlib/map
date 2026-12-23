@@ -10,6 +10,7 @@
 #include <functional>
 #include <initializer_list>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
 #include <version>
 
@@ -37,6 +38,9 @@ public:
     using difference_type = ptrdiff_t;
     using key_compare = Compare;
     using allocator_type = Allocator;
+    // [ISO/IEC 14882:2024 §24.4] Allocator value_type must match container value_type.
+    static_assert(is_same_v<typename Allocator::value_type, value_type>,
+        "Allocator::value_type must be same type as value_type");
     using iterator = typename __tree_t::iterator;
     using const_iterator = typename __tree_t::const_iterator;
     using reverse_iterator = typename __tree_t::reverse_iterator;
@@ -166,6 +170,9 @@ public:
     using size_type = size_t;
     using key_compare = Compare;
     using allocator_type = Allocator;
+    // [ISO/IEC 14882:2024 §24.4] Allocator value_type must match container value_type.
+    static_assert(is_same_v<typename Allocator::value_type, value_type>,
+        "Allocator::value_type must be same type as value_type");
     using iterator = typename __tree_t::iterator;
     using const_iterator = typename __tree_t::const_iterator;
 

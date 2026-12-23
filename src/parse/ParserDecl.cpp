@@ -648,7 +648,10 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
         }
         // [ISO/IEC 14882:2024 §11.4.5] Support trailing requires-clause on member template constructors.
         if (match(TokenKind::KwRequires)) {
+            const bool savedReq = inRequiresClause_;
+            inRequiresClause_ = true;
             ctor->requiresClause = parseLogicalOr();
+            inRequiresClause_ = savedReq;
             if (ctor->requiresClause == nullptr) {
                 restoreLocalTypes();
                 return false;
@@ -1280,19 +1283,23 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                     }
                     continue;
                 }
-                td->scopeNamespaces.push_back(sd->qualifiedName);
+                // [ISO/IEC 14882:2024 §13.9.4] Scope member templates of explicit/partial specializations separately from the primary template.
+                const std::string memberOwnerKey = sd->templateSpecArgs.empty()
+                    ? sd->qualifiedName
+                    : (sd->qualifiedName + "<__spec_" + std::to_string(sd->location.offset) + ">");
+                td->scopeNamespaces.push_back(memberOwnerKey);
                 if (td->templatedFunction != nullptr) {
-                    td->templatedFunction->ownerStruct = sd->qualifiedName;
+                    td->templatedFunction->ownerStruct = memberOwnerKey;
                     td->templatedFunction->qualifiedName = td->templatedFunction->isConstructor
-                        ? (sd->qualifiedName + "::__ctor")
-                        : (sd->qualifiedName + "::" + td->templatedFunction->name);
+                        ? (memberOwnerKey + "::__ctor")
+                        : (memberOwnerKey + "::" + td->templatedFunction->name);
                     td->qualifiedName = td->templatedFunction->qualifiedName;
                     td->templatedFunction->isMemberMethod = !td->templatedFunction->isStatic;
                     if (!td->templatedFunction->params.empty() && td->templatedFunction->params[0].isExplicitObject) {
                         td->templatedFunction->isMemberMethod = true;
                     }
                 } else {
-                    td->qualifiedName = sd->qualifiedName + "::" + td->name;
+                    td->qualifiedName = memberOwnerKey + "::" + td->name;
                     if (td->templatedStruct != nullptr) {
                         td->templatedStruct->qualifiedName = td->qualifiedName;
                     }
@@ -1511,7 +1518,10 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
             }
             if (match(TokenKind::KwRequires)) {
                 // [ISO/IEC 14882:2024 §11.4.4/6] Parse trailing requires clause on destructor.
+                const bool savedReq = inRequiresClause_;
+                inRequiresClause_ = true;
                 dtor->requiresClause = parseLogicalOr();
+                inRequiresClause_ = savedReq;
                 if (dtor->requiresClause == nullptr) {
                     return nullptr;
                 }
@@ -1555,7 +1565,10 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
             }
             // [ISO/IEC 14882:2024 §11.4.5] Support trailing requires-clause on constructors.
             if (match(TokenKind::KwRequires)) {
+                const bool savedReq = inRequiresClause_;
+                inRequiresClause_ = true;
                 ctor->requiresClause = parseLogicalOr();
+                inRequiresClause_ = savedReq;
                 if (ctor->requiresClause == nullptr) {
                     return nullptr;
                 }
@@ -1785,7 +1798,10 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                 }
             }
             if (match(TokenKind::KwRequires)) {
+                const bool savedReq = inRequiresClause_;
+                inRequiresClause_ = true;
                 method->requiresClause = parseLogicalOr();
+                inRequiresClause_ = savedReq;
                 if (method->requiresClause == nullptr) {
                     return nullptr;
                 }
@@ -2354,7 +2370,10 @@ bool Parser::parseFunctionOrGlobal(
         }
 
         if (match(TokenKind::KwRequires)) {
+            const bool savedReq = inRequiresClause_;
+            inRequiresClause_ = true;
             fn->requiresClause = parseLogicalOr();
+            inRequiresClause_ = savedReq;
             if (fn->requiresClause == nullptr) {
                 return false;
             }
