@@ -40,7 +40,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--jobs",
         type=int,
-        default=8,
+        default=4,
         help="Maximum number of parallel compile workers.",
     )
     return parser.parse_args()

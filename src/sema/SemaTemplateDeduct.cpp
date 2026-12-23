@@ -1613,7 +1613,10 @@ namespace sema_template_detail {
             for (ParamDecl& p : n->params) {
                 p.richType = substituteType(p.richType, typeBindings, packBindings);
                 p.type = p.richType.toTypeKind();
+                p.placeholderConstraint = cloneExpr(p.placeholderConstraint, typeBindings, valBindings, owner, &lamPacks);
             }
+            n->templateRequiresClause = cloneExpr(lam->templateRequiresClause, typeBindings, valBindings, owner, &lamPacks);
+            n->trailingRequiresClause = cloneExpr(lam->trailingRequiresClause, typeBindings, valBindings, owner, &lamPacks);
             if (n->hasExplicitReturnType) {
                 n->returnType = substituteType(n->returnType, typeBindings, packBindings);
             }
@@ -2133,7 +2136,8 @@ namespace sema_template_detail {
 
         argType.isReference = false;
         argType.isRvalueRef = false;
-        if (!pt.isReference && pt.pointerDepth == 0) {
+        // [ISO/IEC 14882:2024 §13.10.3.2] Strip top-level cv-qualifiers only on function parameters, not template arguments.
+        if (!inTemplateArgList && !pt.isReference && pt.pointerDepth == 0) {
             argType.isConst = false;
             argType.isVolatile = false;
         }
@@ -2144,7 +2148,7 @@ namespace sema_template_detail {
             argType.isPointeeConst = false;
             return recordBinding(pt.structName, std::move(argType));
         }
-        if (!pt.isReference && pt.pointerDepth == 0 && argType.isArray()) {
+        if (!inTemplateArgList && !pt.isReference && pt.pointerDepth == 0 && argType.isArray()) {
             argType.arrayLength = 0;
             argType.canonicalType = QualType { };
             argType.pointerDepth = 1;
@@ -2839,6 +2843,21 @@ bool Sema::resolveFunctionTemplateCall(
         }
     }
 
+    // [ISO/IEC 14882:2024 §13.8.4.2] Phase-1 definition-point visibility for unqualified template calls.
+    const bool enforcePhase1DefPoint = lookupName.find("::") == std::string::npos
+        && activeFuncDecl_ != nullptr
+        && activeFuncDecl_->isTemplateInstantiation
+        && activeFuncDecl_->templateDefOffset > 0u;
+    std::unordered_set<std::string> adlNamespaces;
+    if (enforcePhase1DefPoint) {
+        for (const Expr* arg : callArgs) {
+            if (arg != nullptr && (arg->richType.base == BaseTypeKind::Struct || arg->richType.base == BaseTypeKind::Enum)) {
+                const size_t sep = arg->richType.structName.rfind("::");
+                adlNamespaces.insert(sep == std::string::npos ? std::string { } : arg->richType.structName.substr(0, sep));
+            }
+        }
+    }
+
     struct ViableTmpl {
         TemplateDecl* td { nullptr };
         std::vector<Type> args;
@@ -2861,6 +2880,30 @@ bool Sema::resolveFunctionTemplateCall(
             }
             if (td->qualifiedName != candName && td->name != candName) {
                 continue;
+            }
+            if (enforcePhase1DefPoint && td->templatedFunction->ownerStruct.empty()) {
+                const uint32_t defFile = activeFuncDecl_->templateDefFileId;
+                const uint32_t defOff = activeFuncDecl_->templateDefOffset;
+                if (td->location.fileId == defFile && td->location.offset > defOff) {
+                    bool hasEarlierDecl = false;
+                    for (const TemplateDecl* other : bucketIt->second) {
+                        if (other != nullptr && other->qualifiedName == td->qualifiedName
+                            && (other->location.fileId != defFile || other->location.offset <= defOff)) {
+                            hasEarlierDecl = true;
+                            break;
+                        }
+                    }
+                    std::string tdNs;
+                    for (size_t i = 0; i < td->scopeNamespaces.size(); ++i) {
+                        if (i > 0u) {
+                            tdNs.append("::");
+                        }
+                        tdNs.append(td->scopeNamespaces[i]);
+                    }
+                    if (!hasEarlierDecl && !adlNamespaces.contains(tdNs)) {
+                        continue;
+                    }
+                }
             }
             if (!matchesTemplateFnArity(td->templatedFunction, callArgs.size())) {
                 continue;

@@ -308,6 +308,8 @@ ImplicitConversionSequence Sema::buildICS(
                     return ics;
                 }
             }
+            // [ISO/IEC 14882:2024 §12.2.4.1.5] Do not fall through to private std::initializer_list constructors.
+            return ics;
         }
         if (paramType.base == BaseTypeKind::Struct && !paramType.isPointer()
             && (!paramType.isReference || paramType.isPointeeConst || paramIsRValueRef)) {

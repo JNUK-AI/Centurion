@@ -1313,7 +1313,7 @@ int64_t Preprocessor::evalBuiltinProbe(std::string_view builtinName)
         || clean == "__is_pointer_interconvertible_base_of" || clean == "__builtin_is_implicit_lifetime"
         || clean == "__reference_constructs_from_temporary" || clean == "__reference_converts_from_temporary"
         || clean == "__reference_binds_to_temporary" || clean == "__is_function"
-        || clean == "__is_same" || clean == "__is_convertible" || clean == "__is_convertible_to"
+        || clean == "__is_same" || clean == "__is_same_as" || clean == "__is_convertible" || clean == "__is_convertible_to"
         || clean == "__is_nothrow_convertible" || clean == "__is_constructible"
         || clean == "__is_nothrow_constructible" || clean == "__is_assignable"
         || clean == "__is_nothrow_assignable" || clean == "__is_destructible"

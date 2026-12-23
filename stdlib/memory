@@ -1455,6 +1455,8 @@ public:
      */
     T* operator->() const noexcept
     {
+        // [ISO/IEC 14882:2024 §20.3.2.2.5] operator-> is ill-formed for array specializations.
+        static_assert(!is_array_v<T>, "std::shared_ptr<T>::operator-> is only valid when T is not an array type.");
         return this->ptr_;
     }
 

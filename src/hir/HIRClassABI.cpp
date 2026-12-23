@@ -1360,7 +1360,22 @@ std::unique_ptr<HIRExpr> LoweringState::adjustStructPtrConversion(
         return ptr;
     }
     for (size_t vbIdx = 0; vbIdx < srcSd->virtualBases.size(); ++vbIdx) {
-        if (srcSd->virtualBases[vbIdx].baseQualifiedName == dstType.structName) {
+        const std::string& vbName = srcSd->virtualBases[vbIdx].baseQualifiedName;
+        bool vbMatched = (vbName == dstType.structName);
+        uint64_t subOffsetInVb = 0u;
+        if (!vbMatched) {
+            // [Itanium C++ ABI §2.4] Locate non-virtual base subobjects nested inside a virtual base.
+            if (const StructDecl* vbSd = findStructDecl(tu_, vbName); vbSd != nullptr) {
+                for (const BaseSubobjectInfo& sub : vbSd->baseSubobjects) {
+                    if (sub.baseQualifiedName == dstType.structName) {
+                        vbMatched = true;
+                        subOffsetInVb = sub.offsetBytes;
+                        break;
+                    }
+                }
+            }
+        }
+        if (vbMatched) {
             Type u64T { };
             u64T.base = BaseTypeKind::UInt64;
             Type i64T { };
@@ -1410,12 +1425,27 @@ std::unique_ptr<HIRExpr> LoweringState::adjustStructPtrConversion(
             vbaseOff->sizeBytes = 8u;
             vbaseOff->isSigned = true;
 
-            auto adjusted = std::make_unique<HIRBinaryExpr>();
-            adjusted->type = TypeKind::Int64;
-            adjusted->richType = dstType;
-            adjusted->op = BinaryOp::Add;
-            adjusted->lhs = makeRef();
-            adjusted->rhs = std::move(vbaseOff);
+            std::unique_ptr<HIRExpr> adjusted;
+            auto vbBaseExpr = std::make_unique<HIRBinaryExpr>();
+            vbBaseExpr->type = TypeKind::Int64;
+            vbBaseExpr->richType = dstType;
+            vbBaseExpr->op = BinaryOp::Add;
+            vbBaseExpr->lhs = makeRef();
+            vbBaseExpr->rhs = std::move(vbaseOff);
+            adjusted = std::move(vbBaseExpr);
+            if (subOffsetInVb > 0u) {
+                auto subOffConst = std::make_unique<HIRIntConst>();
+                subOffConst->type = TypeKind::Int64;
+                subOffConst->richType = i64T;
+                subOffConst->value = static_cast<int64_t>(subOffsetInVb);
+                auto subAdd = std::make_unique<HIRBinaryExpr>();
+                subAdd->type = TypeKind::Int64;
+                subAdd->richType = dstType;
+                subAdd->op = BinaryOp::Add;
+                subAdd->lhs = std::move(adjusted);
+                subAdd->rhs = std::move(subOffConst);
+                adjusted = std::move(subAdd);
+            }
 
             if (!nullCheck) {
                 seq->result = std::move(adjusted);

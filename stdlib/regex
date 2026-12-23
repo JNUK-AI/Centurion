@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <initializer_list>
 #include <locale>
 #include <memory>
 #include <stdexcept>
@@ -131,7 +132,7 @@ public:
     locale_type getloc() const { return __loc; }
 
 private:
-    locale_type __loc {};
+    locale_type __loc { };
 };
 
 template <typename BidirIt>
@@ -147,7 +148,7 @@ public:
     constexpr sub_match() = default;
     difference_type length() const { return matched ? static_cast<difference_type>(this->second - this->first) : 0; }
     operator string_type() const { return str(); }
-    string_type str() const { return matched ? string_type(this->first, this->second) : string_type {}; }
+    string_type str() const { return matched ? string_type(this->first, this->second) : string_type { }; }
     int compare(const string_type& s) const { return str().compare(s); }
     int compare(const value_type* s) const { return str().compare(s); }
     int compare(const sub_match& s) const { return str().compare(s.str()); }
@@ -181,7 +182,7 @@ public:
     match_results() = default;
 
     bool ready() const noexcept { return __ready; }
-    bool empty() const noexcept { return __subs.empty(); }
+    [[nodiscard]] bool empty() const noexcept { return __subs.empty(); }
     size_type size() const noexcept { return __subs.size(); }
 
     const_reference operator[](size_type n) const noexcept
@@ -249,17 +250,17 @@ public:
             __suffix.second = endIt;
             __suffix.matched = (__suffix.first != __suffix.second);
         } else {
-            __prefix = {};
-            __suffix = {};
+            __prefix = { };
+            __suffix = { };
         }
     }
 
 private:
     vector<value_type, Allocator> __subs;
-    value_type __prefix {};
-    value_type __suffix {};
-    value_type __unmatched {};
-    BidirIt __begin {};
+    value_type __prefix { };
+    value_type __suffix { };
+    value_type __unmatched { };
+    BidirIt __begin { };
     bool __ready = false;
 };
 
@@ -288,7 +289,15 @@ namespace __detail {
     };
 
     struct __regex_atom {
-        enum Kind { Literal, Any, Class, AnchorStart, AnchorEnd, WordBound, NonWordBound, Backref, Group };
+        enum Kind { Literal,
+            Any,
+            Class,
+            AnchorStart,
+            AnchorEnd,
+            WordBound,
+            NonWordBound,
+            Backref,
+            Group };
         Kind kind = Literal;
         char lit = 0;
         bool negated = false;
@@ -860,6 +869,18 @@ inline bool regex_match(const string& s, const regex& e,
     return regex_match(s.cbegin(), s.cend(), e, flags);
 }
 
+// [ISO/IEC 14882:2024 §32.11.2] Forbid dangling match_results against temporary basic_string rvalues.
+template <typename ST, typename SA, typename Allocator, typename CharT, typename Traits>
+bool regex_match(const basic_string<CharT, ST, SA>&&,
+    match_results<typename basic_string<CharT, ST, SA>::const_iterator, Allocator>&,
+    const basic_regex<CharT, Traits>&,
+    regex_constants::match_flag_type = regex_constants::match_default)
+    = delete;
+
+inline bool regex_match(const string&&, smatch&, const regex&,
+    regex_constants::match_flag_type = regex_constants::match_default)
+    = delete;
+
 template <typename BidirIt, typename Allocator, typename CharT, typename Traits>
 bool regex_search(BidirIt first, BidirIt last, match_results<BidirIt, Allocator>& m,
     const basic_regex<CharT, Traits>& e, regex_constants::match_flag_type = regex_constants::match_default)
@@ -918,6 +939,18 @@ inline bool regex_search(const string& s, const regex& e,
     return regex_search(s.cbegin(), s.cend(), e, flags);
 }
 
+// [ISO/IEC 14882:2024 §32.11.3] Forbid dangling match_results against temporary basic_string rvalues.
+template <typename ST, typename SA, typename Allocator, typename CharT, typename Traits>
+bool regex_search(const basic_string<CharT, ST, SA>&&,
+    match_results<typename basic_string<CharT, ST, SA>::const_iterator, Allocator>&,
+    const basic_regex<CharT, Traits>&,
+    regex_constants::match_flag_type = regex_constants::match_default)
+    = delete;
+
+inline bool regex_search(const string&&, smatch&, const regex&,
+    regex_constants::match_flag_type = regex_constants::match_default)
+    = delete;
+
 inline string regex_replace(const string& s, const regex& e, const string& fmt,
     regex_constants::match_flag_type flags = regex_constants::match_default)
 {
@@ -971,6 +1004,10 @@ public:
     {
         __advance();
     }
+    // [ISO/IEC 14882:2024 §32.12.1] Forbid binding regex_iterator to a temporary basic_regex rvalue.
+    regex_iterator(BidirIt, BidirIt, const regex_type&&,
+        regex_constants::match_flag_type = regex_constants::match_default)
+        = delete;
 
     const value_type& operator*() const noexcept { return __match; }
     const value_type* operator->() const noexcept { return &__match; }
@@ -1009,11 +1046,11 @@ private:
         }
     }
 
-    BidirIt __cur {};
-    BidirIt __end {};
+    BidirIt __cur { };
+    BidirIt __end { };
     const regex_type* __re = nullptr;
     regex_constants::match_flag_type __flags = regex_constants::match_default;
-    value_type __match {};
+    value_type __match { };
 };
 
 using sregex_iterator = regex_iterator<string::const_iterator>;
@@ -1035,6 +1072,20 @@ public:
     {
         __update();
     }
+    // [ISO/IEC 14882:2024 §32.12.2] Forbid binding regex_token_iterator to a temporary basic_regex rvalue.
+    regex_token_iterator(BidirIt, BidirIt, const regex_type&&, int = 0,
+        regex_constants::match_flag_type = regex_constants::match_default)
+        = delete;
+    template <size_t N>
+    regex_token_iterator(BidirIt, BidirIt, const regex_type&&, const int (&)[N],
+        regex_constants::match_flag_type = regex_constants::match_default)
+        = delete;
+    regex_token_iterator(BidirIt, BidirIt, const regex_type&&, const vector<int>&,
+        regex_constants::match_flag_type = regex_constants::match_default)
+        = delete;
+    regex_token_iterator(BidirIt, BidirIt, const regex_type&&, initializer_list<int>,
+        regex_constants::match_flag_type = regex_constants::match_default)
+        = delete;
 
     const value_type& operator*() const noexcept { return __cur; }
     const value_type* operator->() const noexcept { return &__cur; }
@@ -1089,10 +1140,10 @@ private:
     }
 
     regex_iterator<BidirIt, CharT, Traits> __it;
-    BidirIt __end {};
-    BidirIt __prevEnd {};
+    BidirIt __end { };
+    BidirIt __prevEnd { };
     int __submatch = 0;
-    value_type __cur {};
+    value_type __cur { };
     bool __active = false;
     bool __trailing = false;
 };

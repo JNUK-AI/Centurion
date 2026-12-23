@@ -28,6 +28,12 @@ public:
         : __wrapped(obuf)
     {
     }
+    // [ISO/IEC 14882:2024 §31.11.2.2] Allocator-aware constructor.
+    basic_syncbuf(streambuf_type* obuf, const Allocator& alloc)
+        : __wrapped(obuf)
+    {
+        (void)alloc;
+    }
     ~basic_syncbuf() override { emit(); }
 
     basic_syncbuf(const basic_syncbuf&) = delete;

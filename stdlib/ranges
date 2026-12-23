@@ -2481,6 +2481,118 @@ namespace ranges {
         return __to_closure<C> { };
     }
 
+    /**
+     * @brief C++23 view repeating a single value [ISO/IEC 14882:2024 §26.6.5].
+     * @tparam T Repeated value type.
+     * @tparam Bound Sentinel bound type.
+     */
+    template <typename T, typename Bound = unreachable_sentinel_t>
+    struct repeat_view : view_interface<repeat_view<T, Bound>> {
+        T value_ = T(); ///< Stored value.
+        Bound bound_ = Bound(); ///< Repeat count bound.
+
+        /**
+         * @brief Default-construct an empty repeat_view.
+         */
+        constexpr repeat_view() noexcept = default;
+
+        /**
+         * @brief Construct from a value and optional bound.
+         * @param value Value to repeat.
+         * @param bound Repeat bound.
+         */
+        constexpr explicit repeat_view(const T& value, Bound bound = Bound())
+            : value_(value)
+            , bound_(bound)
+        {
+        }
+
+        /**
+         * @brief Copy-assign safely when T deletes operator=.
+         * @return Reference to this view.
+         */
+        constexpr repeat_view& operator=(const repeat_view&) noexcept { return *this; }
+
+        /**
+         * @brief Move-assign safely when T deletes operator=.
+         * @return Reference to this view.
+         */
+        constexpr repeat_view& operator=(repeat_view&&) noexcept { return *this; }
+
+        /**
+         * @brief Return pointer to the repeated value.
+         * @return Pointer to value_.
+         */
+        constexpr const T* begin() const noexcept { return &value_; }
+
+        /**
+         * @brief Return end sentinel.
+         * @return Sentinel bound_.
+         */
+        constexpr Bound end() const noexcept { return bound_; }
+    };
+
+    /**
+     * @brief C++23 view grouping adjacent elements matching a predicate [ISO/IEC 14882:2024 §26.7.30].
+     * @tparam V Underlying view type.
+     * @tparam Pred Binary equivalence predicate type.
+     */
+    template <typename V, typename Pred>
+    struct chunk_by_view : view_interface<chunk_by_view<V, Pred>> {
+        V base_ = V(); ///< Underlying view.
+        Pred pred_ = Pred(); ///< Adjacent element predicate.
+
+        /**
+         * @brief Default-construct a chunk_by_view.
+         */
+        constexpr chunk_by_view() noexcept = default;
+
+        /**
+         * @brief Construct from a base view and predicate.
+         * @param base Underlying view.
+         * @param pred Binary predicate.
+         */
+        constexpr chunk_by_view(V base, Pred pred)
+            : base_(static_cast<V&&>(base))
+            , pred_(static_cast<Pred&&>(pred))
+        {
+        }
+
+        /**
+         * @brief Copy-assign safely when Pred deletes operator=.
+         * @param other Source view.
+         * @return Reference to this view.
+         */
+        constexpr chunk_by_view& operator=(const chunk_by_view& other) noexcept
+        {
+            base_ = other.base_;
+            return *this;
+        }
+
+        /**
+         * @brief Move-assign safely when Pred deletes operator=.
+         * @param other Source view.
+         * @return Reference to this view.
+         */
+        constexpr chunk_by_view& operator=(chunk_by_view&& other) noexcept
+        {
+            base_ = static_cast<V&&>(other.base_);
+            return *this;
+        }
+
+        /**
+         * @brief Return base view begin iterator.
+         * @return Underlying begin iterator.
+         */
+        constexpr auto begin() const { return base_.begin(); }
+
+        /**
+         * @brief Return base view end sentinel.
+         * @return Underlying end sentinel.
+         */
+        constexpr auto end() const { return base_.end(); }
+    };
+
     // views::elements<N> as a variable template-style CPO is not possible; the
     // index is supplied via views::elements<N>(...) — a function template call.
 

@@ -1005,10 +1005,134 @@ namespace __detail {
      * @param call_args Call arguments.
      * @return Result of the invocation.
      */
+    /**
+     * @brief Invoke a bound callable with zero bound arguments.
+     * @tparam F Callable type.
+     * @tparam CallArgs Call argument types.
+     * @param f Bound callable.
+     * @param call_args Call arguments.
+     * @return Result of std::invoke.
+     */
+    template <typename F, typename... CallArgs>
+    constexpr decltype(auto) __bind_front_dispatch(const F& f, const tuple<>&, CallArgs&&... call_args)
+    {
+        return std::invoke(f, static_cast<CallArgs&&>(call_args)...);
+    }
+
+    /**
+     * @brief Invoke a bound callable with one bound argument.
+     * @tparam F Callable type.
+     * @tparam B0 First bound argument type.
+     * @tparam CallArgs Call argument types.
+     * @param f Bound callable.
+     * @param bt Bound argument tuple.
+     * @param call_args Call arguments.
+     * @return Result of std::invoke.
+     */
+    template <typename F, typename B0, typename... CallArgs>
+    constexpr decltype(auto) __bind_front_dispatch(const F& f, const tuple<B0>& bt, CallArgs&&... call_args)
+    {
+        return std::invoke(f, bt.__head.__value, static_cast<CallArgs&&>(call_args)...);
+    }
+
+    /**
+     * @brief Invoke a bound callable with two bound arguments.
+     * @tparam F Callable type.
+     * @tparam B0 First bound argument type.
+     * @tparam B1 Second bound argument type.
+     * @tparam CallArgs Call argument types.
+     * @param f Bound callable.
+     * @param bt Bound argument tuple.
+     * @param call_args Call arguments.
+     * @return Result of std::invoke.
+     */
+    template <typename F, typename B0, typename B1, typename... CallArgs>
+    constexpr decltype(auto) __bind_front_dispatch(const F& f, const tuple<B0, B1>& bt, CallArgs&&... call_args)
+    {
+        return std::invoke(f, bt.__head.__value, bt.__tail.__head.__value, static_cast<CallArgs&&>(call_args)...);
+    }
+
+    /**
+     * @brief Invoke a bound callable with zero bound arguments at the back.
+     * @tparam F Callable type.
+     * @tparam CallArgs Call argument types.
+     * @param f Bound callable.
+     * @param call_args Call arguments.
+     * @return Result of std::invoke.
+     */
+    template <typename F, typename... CallArgs>
+    constexpr decltype(auto) __bind_back_dispatch(const F& f, const tuple<>&, CallArgs&&... call_args)
+    {
+        return std::invoke(f, static_cast<CallArgs&&>(call_args)...);
+    }
+
+    /**
+     * @brief Invoke a bound callable with one trailing bound argument.
+     * @tparam F Callable type.
+     * @tparam B0 First bound argument type.
+     * @tparam CallArgs Call argument types.
+     * @param f Bound callable.
+     * @param bt Bound argument tuple.
+     * @param call_args Call arguments.
+     * @return Result of std::invoke.
+     */
+    template <typename F, typename B0, typename... CallArgs>
+    constexpr decltype(auto) __bind_back_dispatch(const F& f, const tuple<B0>& bt, CallArgs&&... call_args)
+    {
+        return std::invoke(f, static_cast<CallArgs&&>(call_args)..., bt.__head.__value);
+    }
+
+    /**
+     * @brief Invoke a bound callable with two trailing bound arguments.
+     * @tparam F Callable type.
+     * @tparam B0 First bound argument type.
+     * @tparam B1 Second bound argument type.
+     * @tparam CallArgs Call argument types.
+     * @param f Bound callable.
+     * @param bt Bound argument tuple.
+     * @param call_args Call arguments.
+     * @return Result of std::invoke.
+     */
+    template <typename F, typename B0, typename B1, typename... CallArgs>
+    constexpr decltype(auto) __bind_back_dispatch(const F& f, const tuple<B0, B1>& bt, CallArgs&&... call_args)
+    {
+        return std::invoke(f, static_cast<CallArgs&&>(call_args)..., bt.__head.__value, bt.__tail.__head.__value);
+    }
+
+    /**
+     * @brief Invoke a bound callable with zero extra call arguments.
+     * @tparam F Callable type.
+     * @tparam BoundTuple Tuple of bound arguments.
+     * @tparam I Index sequence over bound arguments.
+     * @param f Bound callable.
+     * @param bt Bound argument tuple.
+     * @return Result of std::invoke.
+     */
+    template <typename F, typename BoundTuple, size_t... I>
+    constexpr decltype(auto) __bind_front_call(const F& f, const BoundTuple& bt, index_sequence<I...>)
+    {
+        return std::invoke(f, std::get<I>(bt)...);
+    }
+
     template <typename F, typename BoundTuple, size_t... I, typename... CallArgs>
     constexpr decltype(auto) __bind_front_call(const F& f, const BoundTuple& bt, index_sequence<I...>, CallArgs&&... call_args)
     {
         return std::invoke(f, std::get<I>(bt)..., static_cast<CallArgs&&>(call_args)...);
+    }
+
+    /**
+     * @brief Invoke a bind_back result with zero extra call arguments.
+     * @tparam F Bound callable type.
+     * @tparam BoundTuple Stored bound-argument tuple type.
+     * @tparam I Bound-argument indices.
+     * @param f Bound callable.
+     * @param bt Stored bound arguments.
+     * @return Result of std::invoke.
+     */
+    template <typename F, typename BoundTuple, size_t... I>
+    constexpr decltype(auto) __bind_back_call(const F& f, const BoundTuple& bt, index_sequence<I...>)
+    {
+        return std::invoke(f, std::get<I>(bt)...);
     }
 
     /**
@@ -1182,7 +1306,7 @@ namespace __detail {
         template <typename... CallArgs>
         constexpr decltype(auto) operator()(CallArgs&&... call_args) const
         {
-            return __bind_front_call(this->f_, this->args_, make_index_sequence<sizeof...(Bound)> { }, static_cast<CallArgs&&>(call_args)...);
+            return std::__detail::__bind_front_dispatch(this->f_, this->args_, static_cast<CallArgs&&>(call_args)...);
         }
     };
 
@@ -1221,7 +1345,7 @@ namespace __detail {
         template <typename... CallArgs>
         constexpr decltype(auto) operator()(CallArgs&&... call_args) const
         {
-            return __bind_back_call(this->f_, this->args_, make_index_sequence<sizeof...(Bound)> { }, static_cast<CallArgs&&>(call_args)...);
+            return std::__detail::__bind_back_dispatch(this->f_, this->args_, static_cast<CallArgs&&>(call_args)...);
         }
     };
 

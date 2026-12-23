@@ -11,9 +11,22 @@ import json
 import os
 import pathlib
 import re
+import resource
 import subprocess
 import sys
 import tempfile
+
+def _raise_stack_limit() -> None:
+    """Raise subprocess stack limit to 64 MiB for deep self-hosted cc23 frames."""
+    target = 64 * 1024 * 1024
+    try:
+        soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
+        desired = target if hard == resource.RLIM_INFINITY else min(target, hard)
+        if soft != resource.RLIM_INFINITY and soft < desired:
+            resource.setrlimit(resource.RLIMIT_STACK, (desired, hard))
+    except (ValueError, OSError):
+        pass
+
 
 CPP_SOURCE_SUFFIXES = {".cpp", ".cc", ".cxx", ".C", ".c++"}
 
@@ -783,6 +796,7 @@ def execute_single_test(
                             errors="replace",
                             timeout=timeout_s,
                             check=False,
+                            preexec_fn=_raise_stack_limit,
                         )
                     except subprocess.TimeoutExpired:
                         pass
@@ -834,6 +848,7 @@ def execute_single_test(
                 errors="replace",
                 timeout=timeout_s,
                 check=False,
+                preexec_fn=_raise_stack_limit,
             )
         except subprocess.TimeoutExpired:
             out = classify_process_result(spec, None, None, timed_out=True, output_exists=False)
@@ -851,6 +866,7 @@ def execute_single_test(
                     errors="replace",
                     timeout=timeout_s,
                     check=False,
+                    cwd=tmp_dir,
                 )
                 run_rc = run_proc.returncode
             except subprocess.TimeoutExpired:

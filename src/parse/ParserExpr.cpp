@@ -912,7 +912,7 @@ Expr* Parser::parseUnary()
             isBinary = true;
         } else if (tname == "__is_function") {
             traitKind = TypeTraitKind::IsFunction;
-        } else if (tname == "__is_same") {
+        } else if (tname == "__is_same" || tname == "__is_same_as") {
             traitKind = TypeTraitKind::IsSame;
             isBinary = true;
         } else if (tname == "__is_convertible" || tname == "__is_convertible_to") {

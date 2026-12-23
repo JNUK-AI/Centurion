@@ -1875,7 +1875,6 @@ bool Sema::analyze(TranslationUnit* tu)
 
     // 8. Analyze function bodies and struct methods to a fixed point so templates instantiated
     // by struct methods or free functions both receive complete semantic analysis.
-    size_t fnIdx = 0;
     // Analyze in-class default member initializers for complete structs before function bodies.
     for (StructDecl* sd : tu->structs) {
         if (sd == nullptr || sd->isForwardDecl || isDependentTemplateNestedStruct(sd)) {
@@ -1933,9 +1932,15 @@ bool Sema::analyze(TranslationUnit* tu)
     }
 
     // [ISO/IEC 14882:2024 §13.9.2/2] Lazily analyze class template member functions only when ODR-used.
+    std::unordered_set<FunctionDecl*> speculativeOdrUsed;
+    bool collectingSpeculative = false;
     auto markFnOdrUsed = [&](FunctionDecl* fn) {
         if (fn != nullptr) {
-            fn->isOdrUsed = true;
+            if (collectingSpeculative) {
+                speculativeOdrUsed.insert(fn);
+            } else {
+                fn->isOdrUsed = true;
+            }
         }
     };
     auto markSymbolOdrUsed = [&](const std::string& sym) {
@@ -2220,17 +2225,22 @@ bool Sema::analyze(TranslationUnit* tu)
     };
 
     std::unordered_set<FunctionDecl*> skippedUnusableCtors;
+    std::unordered_set<FunctionDecl*> speculativeFunctions;
     bool progressed = true;
     while (progressed) {
         progressed = false;
-        while (fnIdx < tu->functions.size()) {
-            FunctionDecl* fn = tu->functions[fnIdx++];
-            if (!fn->isDeclarationOnly) {
-                if (!analyzeFunction(fn)) {
-                    return false;
-                }
-                progressed = true;
+        for (size_t i = 0; i < tu->functions.size(); ++i) {
+            FunctionDecl* fn = tu->functions[i];
+            if (fn == nullptr || fn->isDeclarationOnly || fn->isAnalyzed) {
+                continue;
             }
+            if (speculativeFunctions.contains(fn) && !fn->isOdrUsed) {
+                continue;
+            }
+            if (!analyzeFunction(fn)) {
+                return false;
+            }
+            progressed = true;
         }
         collectNewAnalyzedOdrUses();
         for (size_t sIdx = 0; sIdx < tu->structs.size(); ++sIdx) {
@@ -2266,8 +2276,7 @@ bool Sema::analyze(TranslationUnit* tu)
                 collectNewAnalyzedOdrUses();
             }
         }
-        // [ISO/IEC 14882:2024 §13.9.2] Analyze valid constructors and destructors on instantiated class templates
-        // inside the ODR-use worklist so callees (such as begin/end/insert) are analyzed in the same fixed point.
+        // [ISO/IEC 14882:2024 §13.9.2] Speculatively analyze uncalled special members and their callees without promoting hard ODR errors.
         if (!progressed) {
             const size_t structSnapshot = tu->structs.size();
             for (size_t sIdx = 0; sIdx < structSnapshot; ++sIdx) {
@@ -2277,13 +2286,18 @@ bool Sema::analyze(TranslationUnit* tu)
                 }
                 for (size_t mIdx = 0; mIdx < sd->methods.size(); ++mIdx) {
                     FunctionDecl* method = sd->methods[mIdx];
-                    if (method == nullptr || (!method->isConstructor && !method->isDestructor && method->name != "operator=")
+                    if (method == nullptr
+                        || (!method->isConstructor && !method->isDestructor && method->name != "operator=" && !speculativeOdrUsed.contains(method))
                         || method->isDeleted || method->isDeclarationOnly || method->body == nullptr
                         || method->isAnalyzed || skippedUnusableCtors.contains(method)) {
                         continue;
                     }
                     const size_t snap = diagnostics_.snapshot();
+                    const size_t fnCountBefore = tu->functions.size();
                     const bool ok = analyzeFunction(method);
+                    for (size_t ni = fnCountBefore; ni < tu->functions.size(); ++ni) {
+                        speculativeFunctions.insert(tu->functions[ni]);
+                    }
                     if (!ok || diagnostics_.snapshot() != snap) {
                         diagnostics_.restore(snap);
                         analyzedFunctions_.erase(method);
@@ -2291,8 +2305,37 @@ bool Sema::analyze(TranslationUnit* tu)
                         skippedUnusableCtors.insert(method);
                     } else {
                         progressed = true;
+                        collectingSpeculative = true;
                         collectNewAnalyzedOdrUses();
+                        collectingSpeculative = false;
                     }
+                }
+            }
+            // [ISO/IEC 14882:2024 §13.9.2] Iterate tu->functions in deterministic insertion order.
+            const size_t specFnSnapshot = tu->functions.size();
+            for (size_t fi = 0; fi < specFnSnapshot; ++fi) {
+                FunctionDecl* specFn = tu->functions[fi];
+                if (specFn == nullptr || !speculativeFunctions.contains(specFn)
+                    || specFn->isDeleted || specFn->isDeclarationOnly
+                    || specFn->body == nullptr || specFn->isAnalyzed || skippedUnusableCtors.contains(specFn)) {
+                    continue;
+                }
+                const size_t snap = diagnostics_.snapshot();
+                const size_t fnCountBefore = tu->functions.size();
+                const bool ok = analyzeFunction(specFn);
+                for (size_t ni = fnCountBefore; ni < tu->functions.size(); ++ni) {
+                    speculativeFunctions.insert(tu->functions[ni]);
+                }
+                if (!ok || diagnostics_.snapshot() != snap) {
+                    diagnostics_.restore(snap);
+                    analyzedFunctions_.erase(specFn);
+                    specFn->isAnalyzed = false;
+                    skippedUnusableCtors.insert(specFn);
+                } else {
+                    progressed = true;
+                    collectingSpeculative = true;
+                    collectNewAnalyzedOdrUses();
+                    collectingSpeculative = false;
                 }
             }
         }
@@ -3602,8 +3645,13 @@ bool Sema::analyzeFunction(FunctionDecl* func)
     if (!func->isCoroutine && func->returnRichType.base != BaseTypeKind::Void && !func->returnRichType.isPointer() && !alwaysReturns) {
         // [ISO/IEC 14882:2024 §6.9.3.1] Falling off the end of main returns 0 implicitly.
         if (func->name != "main") {
-            diagnostics_.emitError(DiagnosticId::MissingReturnStatement, func->location, func->name);
-            return false;
+            if (func->isTemplateInstantiation) {
+                // [ISO/IEC 14882:2024 §8.7.4] Flowing off a non-void template function is runtime UB, not ill-formed.
+                diagnostics_.emit(DiagnosticId::MissingReturnStatement, DiagnosticSeverity::Warning, func->location, func->name);
+            } else {
+                diagnostics_.emitError(DiagnosticId::MissingReturnStatement, func->location, func->name);
+                return false;
+            }
         }
     }
     for (CatchClause& cc : func->functionTryCatches) {
@@ -6599,6 +6647,11 @@ bool Sema::analyzeExpr(Expr* expr)
                 effRet.isReference = false;
                 effRet.isRvalueRef = false;
                 if (effRet.isPointer()) {
+                    if (effRet.isArray() || effRet.isUnboundedArray) {
+                        // [ISO/IEC 14882:2024 §7.6.1.5] Arrow member access cannot dereference a pointer to array.
+                        diagnostics_.emitError(DiagnosticId::TypeMismatch, mem->location, mem->memberName);
+                        return false;
+                    }
                     mem->resolvedDecl = arrowDecl;
                     baseT = effRet;
                     break;
@@ -7277,24 +7330,58 @@ bool Sema::analyzeExpr(Expr* expr)
 
     if (auto* binary = dynamic_cast<BinaryExpr*>(expr)) {
         const auto tryBinaryOverload = [&](const Type& lhsT, const Type& rhsT, const std::string& opName, FunctionDecl*& outDecl, Type& outRet) -> int {
+            // [ISO/IEC 14882:2024 §12.2.2.2] Rank member and non-member/ADL binary operator candidates together.
+            std::vector<OverloadCandidate> cands;
+            std::unordered_set<const FunctionDecl*> seenDecls;
             if (lhsT.base == BaseTypeKind::Struct && !lhsT.isPointer()) {
                 const bool isConstRec = (binary->op < BinaryOp::CompoundAdd) && (lhsT.isConst || lhsT.isPointeeConst);
-                // [ISO/IEC 14882:2024 §12.2.2.2] Search member operators in lhs class and its bases.
                 std::vector<std::string> classQueue { lhsT.structName };
                 std::unordered_set<std::string> visitedClasses { lhsT.structName };
                 for (size_t qi = 0; qi < classQueue.size(); ++qi) {
                     const std::string& curClass = classQueue[qi];
                     const std::string memKey = curClass + "::" + opName;
-                    if (overloads_.contains(memKey)) {
-                        bool ambiguous = false;
-                        const FunctionSignature* memSig = resolveOverload(memKey, { rhsT }, isConstRec, binary->location, ambiguous);
-                        if (ambiguous) {
-                            return -1;
-                        }
-                        if (memSig != nullptr) {
-                            outDecl = memSig->decl;
-                            outRet = memSig->returnType;
-                            return 1;
+                    if (const auto ovIt = overloads_.find(memKey); ovIt != overloads_.end()) {
+                        for (const FunctionSignature& sig : ovIt->second) {
+                            if (sig.decl == nullptr || !sig.decl->isMemberMethod || sig.decl->params.size() != 1u) {
+                                continue;
+                            }
+                            if (isConstRec && !sig.decl->isConstMethod) {
+                                continue;
+                            }
+                            if (!seenDecls.insert(sig.decl).second) {
+                                continue;
+                            }
+                            ImplicitConversionSequence objIcs;
+                            if (sig.decl->refQualifier == RefQualifier::None) {
+                                objIcs.isReferenceBinding = true;
+                                objIcs.addsConst = (!isConstRec && sig.decl->isConstMethod);
+                                if (lhsT.structName == curClass) {
+                                    objIcs.rank = ConversionRank::ExactMatch;
+                                    objIcs.primaryKind = objIcs.addsConst
+                                        ? ConversionKind::Qualification
+                                        : ConversionKind::Identity;
+                                } else {
+                                    objIcs.rank = ConversionRank::StandardConversion;
+                                    objIcs.primaryKind = ConversionKind::DerivedToBase;
+                                    objIcs.isDerivedToBase = true;
+                                    objIcs.inheritanceDepth = inheritanceDepth(lhsT.structName, curClass);
+                                }
+                            } else {
+                                Type recType { };
+                                recType.base = BaseTypeKind::Struct;
+                                recType.structName = curClass;
+                                recType.isReference = true;
+                                recType.isConst = sig.decl->isConstMethod;
+                                recType.isRvalueRef = (sig.decl->refQualifier == RefQualifier::RValue);
+                                objIcs = buildICS(binary->lhs, lhsT, recType, true, false, sig.decl->isTemplateInstantiation);
+                            }
+                            OverloadCandidate c;
+                            c.decl = sig.decl;
+                            c.isTemplateInstantiation = sig.decl->isTemplateInstantiation;
+                            c.resolvedKey = sig.decl->qualifiedName.empty() ? memKey : sig.decl->qualifiedName;
+                            c.icsList.push_back(std::move(objIcs));
+                            c.icsList.push_back(buildICS(binary->rhs, rhsT, sig.decl->params[0].richType, true, false, c.isTemplateInstantiation));
+                            cands.push_back(std::move(c));
                         }
                     }
                     const auto sit = structs_.find(curClass);
@@ -7311,10 +7398,11 @@ bool Sema::analyzeExpr(Expr* expr)
                     }
                 }
             }
-            if ((lhsT.base == BaseTypeKind::Struct && !lhsT.isPointer())
-                || (rhsT.base == BaseTypeKind::Struct && !rhsT.isPointer())
-                || (lhsT.base == BaseTypeKind::Enum && !lhsT.isPointer())
-                || (rhsT.base == BaseTypeKind::Enum && !rhsT.isPointer())) {
+            if (opName != "operator="
+                && ((lhsT.base == BaseTypeKind::Struct && !lhsT.isPointer())
+                    || (rhsT.base == BaseTypeKind::Struct && !rhsT.isPointer())
+                    || (lhsT.base == BaseTypeKind::Enum && !lhsT.isPointer())
+                    || (rhsT.base == BaseTypeKind::Enum && !rhsT.isPointer()))) {
                 std::vector<FunctionDecl*> freeDecls;
                 scopeGraph_.collectUnqualifiedFunctions(opName, activeNamespaces_, blockUsings_, freeDecls);
                 scopeGraph_.collectADLFunctions(opName, { lhsT, rhsT }, structs_, tu_ != nullptr ? tu_->typeSystem : nullptr, freeDecls);
@@ -7391,37 +7479,40 @@ bool Sema::analyzeExpr(Expr* expr)
                         }
                     }
                 }
-                if (!freeDecls.empty()) {
-                    std::vector<OverloadCandidate> cands;
-                    for (FunctionDecl* fn : freeDecls) {
-                        if (fn == nullptr || fn->params.size() != 2) {
-                            continue;
+                for (FunctionDecl* fn : freeDecls) {
+                    if (fn == nullptr || fn->params.size() != 2u || !seenDecls.insert(fn).second) {
+                        continue;
+                    }
+                    OverloadCandidate c;
+                    c.decl = fn;
+                    c.isTemplateInstantiation = fn->isTemplateInstantiation;
+                    c.resolvedKey = fn->qualifiedName.empty() ? opName : fn->qualifiedName;
+                    c.icsList.push_back(buildICS(binary->lhs, lhsT, fn->params[0].richType, true, false, c.isTemplateInstantiation));
+                    c.icsList.push_back(buildICS(binary->rhs, rhsT, fn->params[1].richType, true, false, c.isTemplateInstantiation));
+                    cands.push_back(std::move(c));
+                }
+            }
+            if (!cands.empty()) {
+                bool ambiguous = false;
+                const OverloadCandidate* win = resolveOverloadCandidates(cands, false, binary->location, ambiguous);
+                if (ambiguous) {
+                    return -1;
+                }
+                if (win != nullptr && win->decl != nullptr) {
+                    if (win->decl->isMemberMethod && win->decl->params.size() == 1u) {
+                        if (!materializeOperandConversion(binary->rhs, win->decl->params[0].richType, win->decl->isTemplateInstantiation)) {
+                            return -1;
                         }
-                        OverloadCandidate c;
-                        c.decl = fn;
-                        c.isTemplateInstantiation = fn->isTemplateInstantiation;
-                        c.resolvedKey = fn->qualifiedName.empty() ? opName : fn->qualifiedName;
-                        c.icsList.push_back(buildICS(binary->lhs, lhsT, fn->params[0].richType, true, false, c.isTemplateInstantiation));
-                        c.icsList.push_back(buildICS(binary->rhs, rhsT, fn->params[1].richType, true, false, c.isTemplateInstantiation));
-                        cands.push_back(std::move(c));
-                    }
-                    bool ambiguous = false;
-                    const OverloadCandidate* win = resolveOverloadCandidates(cands, false, binary->location, ambiguous);
-                    if (ambiguous) {
-                        return -1;
-                    }
-                    if (win != nullptr && win->decl != nullptr) {
+                    } else if (!win->decl->isMemberMethod && win->decl->params.size() >= 2u) {
                         // [ISO/IEC 14882:2024 §12.2.2.2] Materialize user-defined operand conversions for free binary operators.
-                        if (win->decl->params.size() >= 2) {
-                            if (!materializeOperandConversion(binary->lhs, win->decl->params[0].richType, win->decl->isTemplateInstantiation)
-                                || !materializeOperandConversion(binary->rhs, win->decl->params[1].richType, win->decl->isTemplateInstantiation)) {
-                                return -1;
-                            }
+                        if (!materializeOperandConversion(binary->lhs, win->decl->params[0].richType, win->decl->isTemplateInstantiation)
+                            || !materializeOperandConversion(binary->rhs, win->decl->params[1].richType, win->decl->isTemplateInstantiation)) {
+                            return -1;
                         }
-                        outDecl = win->decl;
-                        outRet = win->decl->returnRichType;
-                        return 1;
                     }
+                    outDecl = win->decl;
+                    outRet = win->decl->returnRichType;
+                    return 1;
                 }
             }
             return 0;
@@ -8217,6 +8308,17 @@ bool Sema::analyzeExpr(Expr* expr)
                         return true;
                     }
                 }
+                if (varT.base == BaseTypeKind::Function
+                    || (varT.base == BaseTypeKind::Void && varT.pointerDepth == 1)) {
+                    // [ISO/IEC 14882:2024 §7.6.1.3] Allow indirect call through a decayed function-pointer variable (mirrors arbitrary-expr path).
+                    if (!analyzeExpr(refCallee)) {
+                        return false;
+                    }
+                    call->richType = Type::fromTypeKind(TypeKind::Void);
+                    call->inferredType = TypeKind::Void;
+                    call->resolvedCallee = "__centurion_fp_call";
+                    return true;
+                }
             }
             if (lookupVar(refCallee->name, varT) && varT.base == BaseTypeKind::Struct && !varT.isPointer()) {
                 if (!analyzeExpr(refCallee)) {
@@ -8741,6 +8843,11 @@ bool Sema::analyzeExpr(Expr* expr)
                     effRet.isReference = false;
                     effRet.isRvalueRef = false;
                     if (effRet.isPointer()) {
+                        if (effRet.isArray() || effRet.isUnboundedArray) {
+                            // [ISO/IEC 14882:2024 §7.6.1.5] Arrow member access cannot dereference a pointer to array.
+                            diagnostics_.emitError(DiagnosticId::TypeMismatch, mem->location, mem->memberName);
+                            return false;
+                        }
                         mem->resolvedDecl = arrowDecl;
                         objT = effRet;
                         break;
@@ -8787,6 +8894,9 @@ bool Sema::analyzeExpr(Expr* expr)
                     if (sdIt != structs_.end() && sdIt->second != nullptr && sdIt->second->destructor != nullptr) {
                         if (sdIt->second->destructor->isDeleted) {
                             diagnostics_.emitError(DiagnosticId::DeletedFunctionCall, call->location, mem->memberName);
+                            return false;
+                        }
+                        if (!checkMemberAccess(sdIt->second->qualifiedName, sdIt->second->destructor->access, call->location, mem->memberName)) {
                             return false;
                         }
                         call->resolvedDecl = sdIt->second->destructor;
@@ -9705,7 +9815,8 @@ bool Sema::analyzeExpr(Expr* expr)
         OverloadCandidate winningFreeCand;
         bool matchedFree = false;
 
-        const bool isQualifiedCall = (dynamic_cast<const QualifiedRefExpr*>(call->calleeExpr) != nullptr)
+        const auto* calleeQRef = dynamic_cast<const QualifiedRefExpr*>(call->calleeExpr);
+        const bool isQualifiedCall = (calleeQRef != nullptr && !calleeQRef->scopes.empty())
             || (lookupName.find("::") != std::string::npos);
         if (!explicitTemplateCall && !isQualifiedCall && candidateDecls.empty() && !activeNamespaces_.empty()) {
             for (size_t n = activeNamespaces_.size(); n > 0; --n) {
@@ -9774,20 +9885,66 @@ bool Sema::analyzeExpr(Expr* expr)
                     }
                 }
                 if (!matchedFree && explicitTemplateCall) {
-                    const std::string fallbackInst = instantiateFunctionTemplate(
-                        lookupName, call->templateArgs, activeNamespaces_, call->args.size());
-                    if (!fallbackInst.empty()) {
-                        lookupName = fallbackInst;
-                        if (const auto ovIt = overloads_.find(lookupName); ovIt != overloads_.end()) {
-                            std::vector<FunctionDecl*> fbDecls;
-                            for (const FunctionSignature& sig : ovIt->second) {
-                                if (sig.decl != nullptr) {
-                                    fbDecls.push_back(sig.decl);
-                                }
+                    bool allowFallbackInst = true;
+                    // [ISO/IEC 14882:2024 §13.8.4.2] Do not bypass Phase-1 definition-point visibility in explicit template-id fallback.
+                    if (!isQualifiedCall && activeFuncDecl_ != nullptr
+                        && activeFuncDecl_->isTemplateInstantiation
+                        && activeFuncDecl_->templateDefOffset > 0u) {
+                        const uint32_t defFile = activeFuncDecl_->templateDefFileId;
+                        const uint32_t defOff = activeFuncDecl_->templateDefOffset;
+                        std::unordered_set<std::string> adlNamespaces;
+                        for (const Expr* arg : call->args) {
+                            if (arg != nullptr && (arg->richType.base == BaseTypeKind::Struct || arg->richType.base == BaseTypeKind::Enum)) {
+                                const size_t sep = arg->richType.structName.rfind("::");
+                                adlNamespaces.insert(sep == std::string::npos ? std::string { } : arg->richType.structName.substr(0, sep));
                             }
-                            matchedFree = resolveCallAgainstDecls(fbDecls, false, winningFreeCand, sawAmbiguous, sawOverloadName);
-                            if (sawAmbiguous) {
-                                return false;
+                        }
+                        std::string activePrefix;
+                        for (size_t i = 0; i < activeNamespaces_.size(); ++i) {
+                            if (i > 0u) {
+                                activePrefix.append("::");
+                            }
+                            activePrefix.append(activeNamespaces_[i]);
+                        }
+                        const std::string nsQualified = activePrefix.empty() ? lookupName : (activePrefix + "::" + lookupName);
+                        bool sawVisible = false;
+                        for (const TemplateDecl* td : templates_) {
+                            if (td == nullptr || td->templatedFunction == nullptr || !td->templatedFunction->ownerStruct.empty()) {
+                                continue;
+                            }
+                            if (td->name != lookupName && td->qualifiedName != lookupName && td->qualifiedName != nsQualified) {
+                                continue;
+                            }
+                            std::string tdNs;
+                            for (size_t i = 0; i < td->scopeNamespaces.size(); ++i) {
+                                if (i > 0u) {
+                                    tdNs.append("::");
+                                }
+                                tdNs.append(td->scopeNamespaces[i]);
+                            }
+                            if (td->location.fileId != defFile || td->location.offset <= defOff || adlNamespaces.contains(tdNs)) {
+                                sawVisible = true;
+                                break;
+                            }
+                        }
+                        allowFallbackInst = sawVisible;
+                    }
+                    if (allowFallbackInst) {
+                        const std::string fallbackInst = instantiateFunctionTemplate(
+                            lookupName, call->templateArgs, activeNamespaces_, call->args.size());
+                        if (!fallbackInst.empty()) {
+                            lookupName = fallbackInst;
+                            if (const auto ovIt = overloads_.find(lookupName); ovIt != overloads_.end()) {
+                                std::vector<FunctionDecl*> fbDecls;
+                                for (const FunctionSignature& sig : ovIt->second) {
+                                    if (sig.decl != nullptr) {
+                                        fbDecls.push_back(sig.decl);
+                                    }
+                                }
+                                matchedFree = resolveCallAgainstDecls(fbDecls, false, winningFreeCand, sawAmbiguous, sawOverloadName);
+                                if (sawAmbiguous) {
+                                    return false;
+                                }
                             }
                         }
                     }
@@ -10279,18 +10436,123 @@ bool Sema::synthesizeLambdaClosure(LambdaExpr* lambda)
         tmpl->qualifiedName = closureName + "::operator()";
         tmpl->scopeNamespaces = opCall->scopeNamespaces;
         tmpl->params = lambda->templateParams;
+        // [ISO/IEC 14882:2024 §7.5.5.1] Propagate generic lambda template, placeholder, and trailing constraints.
+        Expr* extraConstraint = nullptr;
+        auto appendConstraint = [&](Expr* rhs) {
+            if (rhs == nullptr) {
+                return;
+            }
+            if (extraConstraint == nullptr) {
+                extraConstraint = rhs;
+            } else {
+                auto comb = std::make_unique<BinaryExpr>();
+                comb->location = rhs->location;
+                comb->op = BinaryOp::LogicalAnd;
+                comb->lhs = extraConstraint;
+                comb->rhs = rhs;
+                extraConstraint = comb.get();
+                tu_->synthesizedNodes.push_back(std::move(comb));
+            }
+        };
+        appendConstraint(lambda->templateRequiresClause);
         uint32_t autoIdx = 0u;
         for (ParamDecl& p : opCall->params) {
             if (p.richType.base == BaseTypeKind::Auto) {
                 TemplateParam tp;
                 tp.name = "__lam_auto_" + std::to_string(autoIdx++);
                 tp.isTypeParam = true;
+                tp.isParameterPack = p.isPackExpansion;
                 tmpl->params.push_back(tp);
+                if (p.placeholderConstraint != nullptr) {
+                    if (const auto* qref = dynamic_cast<const QualifiedRefExpr*>(p.placeholderConstraint)) {
+                        auto qcopy = std::make_unique<QualifiedRefExpr>(*qref);
+                        Type argT { };
+                        argT.base = BaseTypeKind::TemplateParam;
+                        argT.structName = tp.name;
+                        qcopy->templateArgs.insert(qcopy->templateArgs.begin(), std::move(argT));
+                        Expr* qcopyRaw = qcopy.get();
+                        tu_->synthesizedNodes.push_back(std::move(qcopy));
+                        appendConstraint(qcopyRaw);
+                    } else {
+                        appendConstraint(p.placeholderConstraint);
+                    }
+                }
                 p.richType.base = BaseTypeKind::TemplateParam;
                 p.richType.structName = tp.name;
                 p.richType.canonicalType = QualType { };
                 p.type = p.richType.toTypeKind();
             }
+        }
+        // [ISO/IEC 14882:2024 §7.5.5.1] Attach trailing requires-clause to generic lambda template when independent of outer local variables.
+        if (lambda->trailingRequiresClause != nullptr) {
+            std::function<bool(const Expr*)> referencesOuterLocal;
+            referencesOuterLocal = [&](const Expr* e) -> bool {
+                if (e == nullptr) {
+                    return false;
+                }
+                if (const auto* dr = dynamic_cast<const DeclRefExpr*>(e)) {
+                    for (const ParamDecl& p : opCall->params) {
+                        if (p.name == dr->name) {
+                            return false;
+                        }
+                    }
+                    for (const TemplateParam& tp : tmpl->params) {
+                        if (tp.name == dr->name) {
+                            return false;
+                        }
+                    }
+                    for (size_t d = scopes_.size(); d > 0u; --d) {
+                        if (scopes_[d - 1u].contains(dr->name)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                if (const auto* bin = dynamic_cast<const BinaryExpr*>(e)) {
+                    return referencesOuterLocal(bin->lhs) || referencesOuterLocal(bin->rhs);
+                }
+                if (const auto* un = dynamic_cast<const UnaryExpr*>(e)) {
+                    return referencesOuterLocal(un->operand);
+                }
+                if (const auto* ce = dynamic_cast<const CallExpr*>(e)) {
+                    if (!ce->callee.empty()) {
+                        bool isLamParam = false;
+                        for (const ParamDecl& p : opCall->params) {
+                            if (p.name == ce->callee) {
+                                isLamParam = true;
+                                break;
+                            }
+                        }
+                        if (!isLamParam) {
+                            for (size_t d = scopes_.size(); d > 0u; --d) {
+                                if (scopes_[d - 1u].contains(ce->callee)) {
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                    if (referencesOuterLocal(ce->calleeExpr)) {
+                        return true;
+                    }
+                    for (const Expr* a : ce->args) {
+                        if (referencesOuterLocal(a)) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+                if (const auto* me = dynamic_cast<const MemberExpr*>(e)) {
+                    return referencesOuterLocal(me->base);
+                }
+                return false;
+            };
+            if (!referencesOuterLocal(lambda->trailingRequiresClause)) {
+                appendConstraint(lambda->trailingRequiresClause);
+            }
+        }
+        if (extraConstraint != nullptr) {
+            tmpl->requiresClause = extraConstraint;
+            opCall->requiresClause = extraConstraint;
         }
         tmpl->templatedFunction = opCall;
         structs_[closureName] = sd;

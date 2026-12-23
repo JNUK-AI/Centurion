@@ -366,6 +366,11 @@ bool Sema::satisfiesConstraint(
         scopes_.emplace_back();
         for (const ParamDecl& p : rq->params) {
             Type pT = resolveType(substituteType(p.richType, typeBindings), activeNamespaces_);
+            if (pT.base == BaseTypeKind::Void && !pT.isPointer()) {
+                // [ISO/IEC 14882:2024 §7.5.7.1] Void parameter in requires-expression is a substitution failure.
+                scopes_.pop_back();
+                return false;
+            }
             pT.isReference = false;
             ensureStructMethodsRegistered(pT);
             scopes_.back()[p.name] = pT;
@@ -414,7 +419,12 @@ bool Sema::satisfiesConstraint(
                 if (rit != concepts_.end() && rit->second != nullptr && !rit->second->params.empty()) {
                     std::unordered_map<std::string, Type> retBind;
                     std::unordered_map<std::string, int64_t> retVals;
-                    retBind[rit->second->params[0].name] = cloned->richType;
+                    Type retConstraintT = cloned->richType;
+                    if (cloned->isLValue && !retConstraintT.isReference) {
+                        // [ISO/IEC 14882:2024 §7.5.7.3] Compound requirement type-constraint tests decltype((E)).
+                        retConstraintT.isReference = true;
+                    }
+                    retBind[rit->second->params[0].name] = retConstraintT;
                     for (size_t ai = 0; ai < req.returnConceptArgs.size() && (ai + 1) < rit->second->params.size(); ++ai) {
                         const Type argT = resolveType(substituteType(req.returnConceptArgs[ai], typeBindings), activeNamespaces_);
                         retBind[rit->second->params[ai + 1].name] = argT;
