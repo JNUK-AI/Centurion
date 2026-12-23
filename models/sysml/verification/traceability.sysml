@@ -949,7 +949,7 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp234102 {
-        doc /* Traces REQ-CPP23-4.1-02 to Phase 10 external conformance suite, zero-ICE and Pure-ISO C++23 compliance reporting, differential oracle, and self-host closure. */
+        doc /* Traces REQ-CPP23-4.1-02 to Phase 10 external conformance suite, zero-ICE, zero Layer 1 runtime crashes, Pure-ISO C++23 compliance reporting, differential oracle, and self-host closure. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-4.1-02";
             subsystem = "Compliance";

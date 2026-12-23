@@ -58,9 +58,10 @@ package CenturionCpp23ComplianceRequirements {
         doc /*
          * CompilerSystem shall pass black-box ISO/IEC 14882:2024 conformance across
          * Clang test/CXX, GCC g++.dg/cpp23, and libc++ suites with zero compiler
-         * ICEs (internal compiler errors), zero regressions, Pure-ISO C++23
-         * compliance reporting (separating compiler ICEs from runtime crashes and
-         * vendor extensions), differential oracle parity, and full cc23 self-hosting.
+         * ICEs (internal compiler errors), zero Layer 1 runtime crashes, zero
+         * regressions, Pure-ISO C++23 compliance reporting (separating compiler
+         * ICEs from runtime crashes and vendor extensions), differential oracle
+         * parity, and full cc23 self-hosting.
          */
         subject compiler : CompilerSystem;
     }
