@@ -63,7 +63,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def OverloadResolverUnit {
-        doc /* Overload resolution, partial-ordering, function default-argument merging, ref-qualified (&/&&) member ranking, overloaded function address selection, rewritten/reversed == and <=> candidates, contextual explicit operator bool(), UDL resolution, and caller-site source-location propagation component. */
+        doc /* Overload resolution, partial-ordering, function default-argument merging, ref-qualified (&/&&) member ranking, overloaded function address selection, rewritten/reversed == and <=> candidates, contextual explicit operator bool(), UDL resolution, immediate-context evaluation for consteval default arguments, and caller-site source-location propagation component. */
         part conversionRanks : ConversionRankValues;
         action resolveOverload : RankOverloadCandidates;
     }
@@ -73,7 +73,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ClassModelUnit {
-        doc /* Class hierarchy, inheritance, access-control, single-TU ODR enforcement, complete-class context lookup (NSDMIs, default arguments, conditional noexcept and explicit), explicit object member functions (deducing this), defaulted operator<=> to operator== synthesis, out-of-line static data members, friend function templates, constrained special-member triviality, bounded recursive extended type-trait evaluation enforcing at most one user-defined conversion (ISO 12.2.4.2), and [[nodiscard]]/[[deprecated]]/[[noreturn]] attribute semantics. */
+        doc /* Class hierarchy, inheritance, access-control, single-TU ODR enforcement, complete-class context lookup (NSDMIs, default arguments, conditional noexcept and explicit), explicit object member functions (deducing this), defaulted operator<=> to operator== synthesis, inherited constexpr and consteval constructors, out-of-line static data members, friend function templates, constrained special-member triviality, bounded recursive extended type-trait evaluation enforcing at most one user-defined conversion (ISO 12.2.4.2), P0960R3 __is_constructible for aggregates and bounded arrays, and [[nodiscard]]/[[deprecated]]/[[noreturn]] attribute semantics. */
         action checkClass : CheckClassHierarchyAndAccess;
     }
 
@@ -91,7 +91,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ConstEvalUnit {
-        doc /* Constant evaluation VM supporting global static initialization, nested braced-init-lists, converting constructors, NSDMIs, P2647R1 static constexpr local variables, P2242R3 constexpr goto, freestanding and hosted std::is_constant_evaluated(), __builtin_is_constant_evaluated, __builtin_addressof, and source-location builtins. */
+        doc /* Constant evaluation VM supporting global static initialization, nested braced-init-lists, converting constructors, NSDMIs, P2647R1 static constexpr local variables, P2242R3 constexpr goto, global pointer rebinding across dynamic_cast and member dispatch, virtual pointer-to-member-function dispatch, multi-dimensional array peeling and decay, uninitialized mutable heap dereference writes, initialized new T[N]{...} arrays, static-duration global reference binding, ISO 7.7/5.14 void* cast rejection, freestanding and hosted std::is_constant_evaluated(), __builtin_is_constant_evaluated, __builtin_addressof, and source-location builtins. */
         part valueKinds : APValueKindValues;
         action evaluate : EvaluateConstantExpression;
     }

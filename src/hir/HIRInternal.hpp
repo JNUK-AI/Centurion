@@ -275,6 +275,20 @@ public:
         bool baseIsPtr = false);
 
     /**
+     * @brief Emit parenthesized or cast aggregate initialization into target storage.
+     * @param sd Target aggregate struct declaration.
+     * @param dstPtrSlot Local pointer slot holding the destination object address.
+     * @param args Ordered initializer expressions for direct bases and own fields.
+     * @param outStmts Statement vector that receives the emitted initialization sequence.
+     * @satisfies REQ-ABI-ITANIUM-03
+     */
+    void emitAggregateInitToPtr(
+        const StructDecl* sd,
+        uint32_t dstPtrSlot,
+        const std::vector<Expr*>& args,
+        std::vector<std::unique_ptr<HIRStmt>>& outStmts);
+
+    /**
      * @brief Copy- or move-construct a struct object, recursing memberwise for non-trivial implicit types.
      * @param sd Target struct declaration.
      * @param dstPtr Destination object address expression.

@@ -731,5 +731,52 @@ int main()
         COMPILER_EXPECT_EQ(runElf(cbRes.elfBytes, "coro_builtins_nested"), 42);
     }
 
+    // Wave 2: Same-class coroutine_handle member init must not select nullptr_t constructor.
+    {
+        const std::string coroHandleOwnerSrc = R"cpp(
+            #include <coroutine>
+            struct OwnedTask {
+                struct promise_type;
+                using handle_type = std::coroutine_handle<promise_type>;
+                handle_type handle = nullptr;
+                OwnedTask() : handle(0) {}
+                OwnedTask(handle_type h) : handle(h) {
+                    handle.promise().set_owner(this);
+                }
+                ~OwnedTask() {
+                    if (handle) {
+                        handle.promise().set_owner(nullptr);
+                        handle.destroy();
+                    }
+                }
+                struct promise_type {
+                    OwnedTask* owner = nullptr;
+                    int vv = 0;
+                    OwnedTask get_return_object() {
+                        return OwnedTask(handle_type::from_promise(*this));
+                    }
+                    std::suspend_always initial_suspend() noexcept { return {}; }
+                    std::suspend_always final_suspend() noexcept { return {}; }
+                    void return_value(int v) { vv = v; }
+                    void unhandled_exception() {}
+                    void set_owner(OwnedTask* o) { owner = o; }
+                    int get_value() const { return vv; }
+                };
+            };
+            OwnedTask makeOwned(int x) { co_return x; }
+            int main() {
+                OwnedTask t = makeOwned(37);
+                if (!t.handle) {
+                    return 1;
+                }
+                t.handle.resume();
+                return t.handle.promise().get_value() == 37 ? 0 : 2;
+            }
+        )cpp";
+        const auto res = compileHosted(coroHandleOwnerSrc, compiler::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(res.success);
+        COMPILER_EXPECT_EQ(runElf(res.elfBytes, "coro_handle_owner_copy"), 0);
+    }
+
     return 0;
 }

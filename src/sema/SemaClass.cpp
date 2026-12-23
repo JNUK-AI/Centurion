@@ -926,6 +926,28 @@ bool Sema::evaluateTypeTrait(
                 }
                 return false;
             }
+            // [ISO/IEC 14882:2024 §9.4.2] Parenthesized initialization of bounded arrays with 1 argument.
+            if (target.isArray() && !target.isPointer() && !lhs.isReference) {
+                if (extraArgs.size() > target.arrayLength) {
+                    return false;
+                }
+                Type elemT = target;
+                if (tu_ != nullptr && tu_->typeSystem != nullptr && elemT.canonicalType.isValid()
+                    && tu_->typeSystem->kindOf(elemT.canonicalType) == TypeNodeKind::Array) {
+                    elemT = tu_->typeSystem->toLegacyType(tu_->typeSystem->nodeOf(elemT.canonicalType.id).elementType);
+                } else {
+                    elemT.arrayLength = 0;
+                    elemT.isUnboundedArray = false;
+                    elemT.canonicalType = QualType { };
+                }
+                if (!evaluateTypeTrait(kind, elemT, { }, { rawArg })) {
+                    return false;
+                }
+                if (extraArgs.size() < target.arrayLength && !evaluateTypeTrait(kind, elemT, { }, { })) {
+                    return false;
+                }
+                return true;
+            }
             const StructDecl* sd = findRecord(target);
             if (sd == nullptr) {
                 return false;
@@ -961,7 +983,84 @@ bool Sema::evaluateTypeTrait(
                     }
                 }
             }
+            // [ISO/IEC 14882:2024 §9.4.2] Fall back to P0960R3 parenthesized aggregate init for 1 argument.
+            if (!sd->isForwardDecl && !sd->isAbstract && !sd->hasUserDeclaredCtor && !sd->isPolymorphic) {
+                bool isAgg = true;
+                std::vector<Type> aggElems;
+                std::vector<bool> hasDefInit;
+                for (const BaseClassSpec& bs : sd->bases) {
+                    if (bs.isVirtual || bs.access != AccessSpecifier::Public) {
+                        isAgg = false;
+                        break;
+                    }
+                    Type bT { };
+                    bT.base = BaseTypeKind::Struct;
+                    bT.structName = bs.baseName;
+                    aggElems.push_back(std::move(bT));
+                    hasDefInit.push_back(false);
+                }
+                const size_t ownStart = std::min(sd->ownFieldStartIndex, sd->fields.size());
+                const size_t ownEnd = std::min(sd->ownFieldEndIndex, sd->fields.size());
+                for (size_t fi = ownStart; isAgg && fi < ownEnd; ++fi) {
+                    if (sd->fields[fi].access != AccessSpecifier::Public) {
+                        isAgg = false;
+                        break;
+                    }
+                    aggElems.push_back(sd->fields[fi].type);
+                    hasDefInit.push_back(sd->fields[fi].defaultInit != nullptr);
+                }
+                if (isAgg && (sd->isUnion ? extraArgs.size() <= 1u : extraArgs.size() <= aggElems.size())) {
+                    if (!aggElems.empty()) {
+                        const Type& e0 = aggElems[0];
+                        const bool ok0 = (e0.base == BaseTypeKind::Struct || e0.isArray())
+                            ? evaluateTypeTrait(kind, e0, { }, { rawArg })
+                            : evaluateTypeTrait(
+                                  needNothrow ? TypeTraitKind::IsNothrowConvertible : TypeTraitKind::IsConvertible,
+                                  rawArg,
+                                  e0,
+                                  { });
+                        if (ok0) {
+                            bool tailOk = true;
+                            if (!sd->isUnion) {
+                                for (size_t j = 1u; j < aggElems.size(); ++j) {
+                                    if (!hasDefInit[j] && !evaluateTypeTrait(kind, aggElems[j], { }, { })) {
+                                        tailOk = false;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (tailOk) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
             return false;
+        }
+        // [ISO/IEC 14882:2024 §9.4.2] Parenthesized initialization of bounded arrays with multiple arguments.
+        if (target.isArray() && !target.isPointer() && !lhs.isReference) {
+            if (extraArgs.size() > target.arrayLength) {
+                return false;
+            }
+            Type elemT = target;
+            if (tu_ != nullptr && tu_->typeSystem != nullptr && elemT.canonicalType.isValid()
+                && tu_->typeSystem->kindOf(elemT.canonicalType) == TypeNodeKind::Array) {
+                elemT = tu_->typeSystem->toLegacyType(tu_->typeSystem->nodeOf(elemT.canonicalType.id).elementType);
+            } else {
+                elemT.arrayLength = 0;
+                elemT.isUnboundedArray = false;
+                elemT.canonicalType = QualType { };
+            }
+            for (const Type& ea : extraArgs) {
+                if (!evaluateTypeTrait(kind, elemT, { }, { ea })) {
+                    return false;
+                }
+            }
+            if (extraArgs.size() < target.arrayLength && !evaluateTypeTrait(kind, elemT, { }, { })) {
+                return false;
+            }
+            return true;
         }
         const StructDecl* sd = findRecord(target);
         if (sd == nullptr || sd->isForwardDecl || sd->isAbstract) {
@@ -985,6 +1084,61 @@ bool Sema::evaluateTypeTrait(
             }
             if (ok && (extraArgs.size() == c->params.size() || c->params[extraArgs.size()].defaultValue != nullptr)) {
                 return !needNothrow || c->isNoexcept;
+            }
+        }
+        // [ISO/IEC 14882:2024 §9.4.2] Fall back to P0960R3 parenthesized aggregate init for multiple arguments.
+        if (!sd->hasUserDeclaredCtor && !sd->isPolymorphic && !sd->isUnion) {
+            bool isAgg = true;
+            std::vector<Type> aggElems;
+            std::vector<bool> hasDefInit;
+            for (const BaseClassSpec& bs : sd->bases) {
+                if (bs.isVirtual || bs.access != AccessSpecifier::Public) {
+                    isAgg = false;
+                    break;
+                }
+                Type bT { };
+                bT.base = BaseTypeKind::Struct;
+                bT.structName = bs.baseName;
+                aggElems.push_back(std::move(bT));
+                hasDefInit.push_back(false);
+            }
+            const size_t ownStart = std::min(sd->ownFieldStartIndex, sd->fields.size());
+            const size_t ownEnd = std::min(sd->ownFieldEndIndex, sd->fields.size());
+            for (size_t fi = ownStart; isAgg && fi < ownEnd; ++fi) {
+                if (sd->fields[fi].access != AccessSpecifier::Public) {
+                    isAgg = false;
+                    break;
+                }
+                aggElems.push_back(sd->fields[fi].type);
+                hasDefInit.push_back(sd->fields[fi].defaultInit != nullptr);
+            }
+            if (isAgg && extraArgs.size() <= aggElems.size()) {
+                bool allOk = true;
+                for (size_t i = 0; i < extraArgs.size(); ++i) {
+                    const Type& eT = aggElems[i];
+                    const bool elemOk = (eT.base == BaseTypeKind::Struct || eT.isArray())
+                        ? evaluateTypeTrait(kind, eT, { }, { extraArgs[i] })
+                        : evaluateTypeTrait(
+                              needNothrow ? TypeTraitKind::IsNothrowConvertible : TypeTraitKind::IsConvertible,
+                              extraArgs[i],
+                              eT,
+                              { });
+                    if (!elemOk) {
+                        allOk = false;
+                        break;
+                    }
+                }
+                if (allOk) {
+                    for (size_t j = extraArgs.size(); j < aggElems.size(); ++j) {
+                        if (!hasDefInit[j] && !evaluateTypeTrait(kind, aggElems[j], { }, { })) {
+                            allOk = false;
+                            break;
+                        }
+                    }
+                }
+                if (allOk) {
+                    return true;
+                }
             }
         }
         return false;
@@ -2868,6 +3022,8 @@ void Sema::declareImplicitSpecialMembers(StructDecl* sd)
             inh->returnType = TypeKind::Void;
             inh->isConstructor = true;
             inh->isMemberMethod = true;
+            inh->isConstexpr = baseSig.decl->isConstexpr;
+            inh->isConsteval = baseSig.decl->isConsteval;
             inh->access = baseSig.decl->access;
             inh->ownerStruct = sd->qualifiedName;
             inh->scopeNamespaces = sd->methods.empty() ? mud->enclosingNamespaces : sd->methods[0]->scopeNamespaces;

@@ -1364,5 +1364,73 @@ int main() {
         COMPILER_EXPECT_EQ(runElf(ssRes.elfBytes, "wave1_static_subscript"), 0);
     }
 
+    // Wave 2: P0960R3 parenthesized aggregate init, P1975R0 static_cast aggregate/array, and __is_constructible.
+    {
+        const std::string wave2ParenSrc = R"(
+struct AggA {
+    int i = 0;
+    int j = 0;
+};
+struct WrapB {
+    AggA a;
+    constexpr WrapB() : a(1.1, 2) { }
+};
+struct CharF {
+    char a[4];
+};
+struct WrapG {
+    CharF f;
+    WrapG() : f("yew") { }
+};
+struct RefH {
+    int i;
+    int &&r;
+};
+int makeVal() { return 42; }
+struct WrapI {
+    RefH h;
+    WrapI() : h(1, makeVal()) { }
+};
+struct Base {
+    int i;
+    Base(int i_) : i{i_} { }
+};
+struct BaseAggr : Base { };
+struct NonAggr {
+    NonAggr() {}
+    int i;
+    int j;
+};
+static_assert(__is_constructible(AggA, int, int));
+static_assert(__is_constructible(AggA, int));
+static_assert(!__is_constructible(NonAggr, int, int));
+using AggArr = AggA[2];
+static_assert(__is_constructible(AggArr, AggA));
+static_assert(__is_constructible(AggArr, AggA, AggA));
+
+int (&&g_r)[3] = static_cast<int[3]>(42);
+int (&&g_r2)[1] = static_cast<int[]>(42);
+
+int main() {
+    WrapB b;
+    if (b.a.i != 1 || b.a.j != 2) return 1;
+    WrapG g;
+    if (g.f.a[0] != 'y' || g.f.a[1] != 'e' || g.f.a[2] != 'w' || g.f.a[3] != 0) return 2;
+    WrapI wi;
+    if (wi.h.i != 1 || wi.h.r != 42) return 3;
+    AggA a = static_cast<AggA>(42);
+    if (a.i != 42 || a.j != 0) return 4;
+    BaseAggr ba = static_cast<BaseAggr>(42);
+    if (ba.i != 42) return 5;
+    if (g_r[0] != 42 || g_r[1] != 0 || g_r[2] != 0) return 6;
+    if (g_r2[0] != 42 || sizeof(g_r2) != sizeof(int)) return 7;
+    return 0;
+}
+)";
+        const auto w2Res = compileHosted(wave2ParenSrc);
+        COMPILER_EXPECT_TRUE(w2Res.success);
+        COMPILER_EXPECT_EQ(runElf(w2Res.elfBytes, "wave2_paren_init"), 0);
+    }
+
     return 0;
 }

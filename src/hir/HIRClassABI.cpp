@@ -78,12 +78,53 @@ const FunctionDecl* findMatchingBaseCtorDecl(const StructDecl* bSd, const Member
         return nullptr;
     }
     std::vector<const Expr*> initArgs;
-    if (baseInit != nullptr) {
-        if (!baseInit->args.empty()) {
-            initArgs.assign(baseInit->args.begin(), baseInit->args.end());
-        }
+    if (baseInit != nullptr && !baseInit->args.empty()) {
+        initArgs.assign(baseInit->args.begin(), baseInit->args.end());
     }
     const size_t argCount = initArgs.size();
+    // [ISO/IEC 14882:2024 §11.9.3] Same-class single-argument init must select copy/move ctor or trivial copy.
+    if (argCount == 1u && initArgs[0] != nullptr) {
+        const Type& arg0 = initArgs[0]->richType;
+        if (arg0.base == BaseTypeKind::Struct && !arg0.isPointer() && arg0.structName == bSd->qualifiedName) {
+            const FunctionDecl* bestCopy = nullptr;
+            int bestCopyScore = -1;
+            for (const FunctionDecl* m : bSd->methods) {
+                if (m == nullptr || !m->isConstructor || m->isDeleted
+                    || (bSd->isTemplateInstantiation && m->isDeclarationOnly && !m->isDefaulted)
+                    || (bSd->isTemplateInstantiation && !m->isAnalyzed)) {
+                    continue;
+                }
+                if (m->params.empty()) {
+                    continue;
+                }
+                bool tailOptional = true;
+                for (size_t k = 1; k < m->params.size(); ++k) {
+                    if (m->params[k].defaultValue == nullptr) {
+                        tailOptional = false;
+                        break;
+                    }
+                }
+                if (!tailOptional) {
+                    continue;
+                }
+                const Type& pt = m->params[0].richType;
+                if (pt.base == BaseTypeKind::Struct && !pt.isPointer() && pt.structName == bSd->qualifiedName) {
+                    const bool preferMove = !initArgs[0]->isLValue || arg0.isRvalueRef;
+                    int copyScore = (m->params.size() == 1u) ? 10 : 1;
+                    if (preferMove && pt.isRvalueRef) {
+                        copyScore += 20;
+                    } else if (!preferMove && pt.isReference && !pt.isRvalueRef) {
+                        copyScore += 20;
+                    }
+                    if (copyScore > bestCopyScore) {
+                        bestCopyScore = copyScore;
+                        bestCopy = m;
+                    }
+                }
+            }
+            return bestCopy;
+        }
+    }
     const FunctionDecl* bestMatch = nullptr;
     int bestScore = -1;
     for (const FunctionDecl* m : bSd->methods) {
@@ -103,9 +144,19 @@ const FunctionDecl* findMatchingBaseCtorDecl(const StructDecl* bSd, const Member
         }
         int score = (m->params.size() == argCount) ? 10 : 1;
         for (size_t i = 0; i < argCount; ++i) {
+            if (initArgs[i] == nullptr) {
+                score -= 200;
+                continue;
+            }
             const Type& at = initArgs[i]->richType;
             const Type& pt = m->params[i].richType;
-            if (at.base == pt.base && at.pointerDepth == pt.pointerDepth
+            if (pt.base == BaseTypeKind::NullPtr) {
+                const auto* il = dynamic_cast<const IntLiteralExpr*>(initArgs[i]);
+                const bool isNullLit = (at.base == BaseTypeKind::NullPtr)
+                    || (il != nullptr && il->value == 0)
+                    || (initArgs[i]->hasConstValue && initArgs[i]->constValue == 0 && at.isIntegral());
+                score += isNullLit ? 100 : -200;
+            } else if (at.base == pt.base && at.pointerDepth == pt.pointerDepth
                 && (at.base != BaseTypeKind::Struct || at.structName == pt.structName)) {
                 score += 100;
             } else if (at.isPointer() == pt.isPointer() && !pt.isPointer()
@@ -988,6 +1039,286 @@ void LoweringState::emitStructDefaultMemberInits(
             }
         }
     }
+}
+
+void LoweringState::emitAggregateInitToPtr(
+    const StructDecl* sd,
+    uint32_t dstPtrSlot,
+    const std::vector<Expr*>& args,
+    std::vector<std::unique_ptr<HIRStmt>>& outStmts)
+{
+    if (sd == nullptr) {
+        return;
+    }
+    // [ISO/IEC 14882:2024 §9.4.2] Parenthesized aggregate initialization zeroes storage, then binds bases and fields.
+    auto makeDstRef = [&]() -> std::unique_ptr<HIRExpr> {
+        auto ref = std::make_unique<HIRLocalRef>();
+        ref->type = TypeKind::Int64;
+        ref->richType.base = BaseTypeKind::UInt64;
+        ref->localIndex = dstPtrSlot;
+        return ref;
+    };
+    auto isSameOrDerivedStruct = [&](const Type& exprTy, const StructDecl* targetSd) -> bool {
+        if (targetSd == nullptr || exprTy.base != BaseTypeKind::Struct || exprTy.isPointer()) {
+            return false;
+        }
+        if (exprTy.structName == targetSd->qualifiedName) {
+            return true;
+        }
+        const StructDecl* exprSd = findStructDecl(tu_, exprTy.structName);
+        if (exprSd == nullptr) {
+            return false;
+        }
+        for (const BaseSubobjectInfo& sub : exprSd->baseSubobjects) {
+            if (sub.baseQualifiedName == targetSd->qualifiedName) {
+                return true;
+            }
+        }
+        return false;
+    };
+    auto peelArrayElemType = [&](const Type& arrT) -> Type {
+        if (arrT.canonicalType.isValid() && tu_.typeSystem != nullptr
+            && tu_.typeSystem->kindOf(arrT.canonicalType) == TypeNodeKind::Array) {
+            return tu_.typeSystem->toLegacyType(tu_.typeSystem->nodeOf(arrT.canonicalType.id).elementType);
+        }
+        Type elemT = arrT;
+        elemT.arrayLength = 0;
+        elemT.isUnboundedArray = false;
+        elemT.arrayLengthParam.clear();
+        elemT.arrayLengthExpr = nullptr;
+        elemT.canonicalType = QualType { };
+        return elemT;
+    };
+
+    const uint64_t totalSz = std::max<uint64_t>(1u, sd->sizeBytes);
+    emitZeroBytes(makeDstRef(), totalSz, outStmts);
+
+    size_t argIdx = 0u;
+    std::unordered_set<size_t> initializedFields;
+    const size_t ownStart = std::min(sd->ownFieldStartIndex, sd->fields.size());
+    const size_t ownEnd = std::min(sd->ownFieldEndIndex, sd->fields.size());
+
+    for (const BaseClassSpec& bs : sd->bases) {
+        if (argIdx >= args.size()) {
+            break;
+        }
+        Expr* arg = args[argIdx++];
+        if (arg == nullptr) {
+            continue;
+        }
+        const StructDecl* bSd = findStructDecl(tu_, bs.baseName);
+        const uint64_t baseOff = findDirectBaseSubobjOffset(sd, bs.baseName);
+        auto baseAddr = adjustPtrStatic(makeDstRef(), static_cast<int64_t>(baseOff), false);
+        if (bSd != nullptr) {
+            for (size_t fi = 0; fi < ownStart; ++fi) {
+                const uint64_t fOff = sd->fields[fi].offsetBytes;
+                if (fOff >= baseOff && fOff < baseOff + std::max<uint64_t>(1u, bSd->sizeBytes)) {
+                    initializedFields.insert(fi);
+                }
+            }
+            MemberInit synMi;
+            synMi.memberName = bSd->qualifiedName;
+            synMi.value = arg;
+            synMi.args.push_back(arg);
+            if (isSameOrDerivedStruct(arg->richType, bSd)) {
+                auto srcAddr = lowerStructAddr(arg);
+                if (srcAddr != nullptr && dynamic_cast<const HIRIntConst*>(srcAddr.get()) == nullptr) {
+                    if (abi_.isNonTrivialForCalls(bSd, &tu_)) {
+                        const bool preferMove = !arg->isLValue || arg->richType.isRvalueRef;
+                        emitStructCopyOrMove(bSd, std::move(baseAddr), std::move(srcAddr), preferMove, outStmts);
+                    } else {
+                        emitCopyBytes(std::move(baseAddr), std::move(srcAddr), std::max<uint64_t>(1u, bSd->sizeBytes), outStmts);
+                    }
+                }
+            } else if (const FunctionDecl* bCtor = findMatchingBaseCtorDecl(bSd, &synMi); bCtor != nullptr) {
+                auto bCall = std::make_unique<HIRCallExpr>();
+                bCall->type = TypeKind::Void;
+                bCall->richType = Type::fromTypeKind(TypeKind::Void);
+                bCall->calleeSymbol = abi_.mangleCtorSymbol(*bCtor, CtorDtorVariant::Complete);
+                bCall->args.push_back(std::move(baseAddr));
+                bCall->callArgABIs.push_back(SysVParamABI { });
+                if (!bCtor->params.empty()) {
+                    const Type& pT = bCtor->params[0].richType;
+                    bCall->args.push_back(lowerArgForParam(arg, pT));
+                    bCall->callArgABIs.push_back(abi_.classifySysVType(pT, &tu_));
+                } else {
+                    bCall->args.push_back(lowerExpr(arg));
+                    bCall->callArgABIs.push_back(SysVParamABI { });
+                }
+                auto es = std::make_unique<HIRExprStmt>();
+                es->expr = std::move(bCall);
+                outStmts.push_back(std::move(es));
+            } else {
+                Type ptrT { };
+                ptrT.base = BaseTypeKind::UInt64;
+                const uint32_t subPtrSlot = declareLocal(
+                    "__agg_base_" + std::to_string(func_.localTypes.size()),
+                    ptrT);
+                auto saveSub = std::make_unique<HIRVarDeclStmt>();
+                saveSub->type = TypeKind::Int64;
+                saveSub->richType = ptrT;
+                saveSub->localIndex = subPtrSlot;
+                saveSub->initializer = std::move(baseAddr);
+                outStmts.push_back(std::move(saveSub));
+                emitAggregateInitToPtr(bSd, subPtrSlot, { arg }, outStmts);
+            }
+        }
+    }
+
+    for (size_t fi = ownStart; fi < ownEnd && argIdx < args.size(); ++fi) {
+        Expr* arg = args[argIdx++];
+        if (arg == nullptr) {
+            continue;
+        }
+        const StructField& field = sd->fields[fi];
+        initializedFields.insert(fi);
+        auto makeFieldAddr = [&]() -> std::unique_ptr<HIRExpr> {
+            return adjustPtrStatic(makeDstRef(), static_cast<int64_t>(field.offsetBytes), false);
+        };
+        if (field.isBitfield) {
+            auto bf = emitStoreBitfield(
+                makeFieldAddr(),
+                std::max<uint64_t>(1u, field.type.scalarSizeBytes()),
+                field.bitOffset,
+                field.bitfieldWidthBits,
+                field.type,
+                wrapImplicitCast(lowerExpr(arg), field.type));
+            auto es = std::make_unique<HIRExprStmt>();
+            es->expr = std::move(bf);
+            outStmts.push_back(std::move(es));
+        } else if (field.type.isArray() && !field.type.isPointer()) {
+            const Type elemT = peelArrayElemType(field.type);
+            const uint64_t elemSz = std::max<uint64_t>(1u, sizeOfType(elemT));
+            if (const auto* strLit = dynamic_cast<const StringLiteralExpr*>(arg)) {
+                const uint64_t copyLen = std::min<uint64_t>(
+                    field.type.arrayLength,
+                    static_cast<uint64_t>(strLit->value.size()) + 1u);
+                emitCopyBytes(makeFieldAddr(), lowerExpr(strLit), copyLen, outStmts);
+            } else if (const auto* il = dynamic_cast<const InitListExpr*>(arg)) {
+                for (size_t ei = 0; ei < il->elements.size() && ei < field.type.arrayLength; ++ei) {
+                    auto elemAddr = adjustPtrStatic(
+                        makeDstRef(),
+                        static_cast<int64_t>(field.offsetBytes + ei * elemSz),
+                        false);
+                    if (elemT.base == BaseTypeKind::Struct && !elemT.isPointer() && !elemT.isReference) {
+                        emitCopyBytes(std::move(elemAddr), lowerStructAddr(il->elements[ei]), elemSz, outStmts);
+                    } else {
+                        auto st = std::make_unique<HIRStoreMemExpr>();
+                        st->type = elemT.toTypeKind();
+                        st->richType = elemT;
+                        st->address = std::move(elemAddr);
+                        st->value = wrapImplicitCast(lowerExpr(il->elements[ei]), elemT);
+                        st->sizeBytes = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, elemT.scalarSizeBytes())));
+                        auto es = std::make_unique<HIRExprStmt>();
+                        es->expr = std::move(st);
+                        outStmts.push_back(std::move(es));
+                    }
+                }
+            }
+        } else if (field.type.isReference) {
+            std::unique_ptr<HIRExpr> refAddr;
+            if (auto lv = lowerLValueAddr(arg)) {
+                refAddr = adjustStructPtrConversion(std::move(lv), arg->richType, field.type, false);
+            } else {
+                // [ISO/IEC 14882:2024 §6.7.7] Materialize a temporary object for prvalue bound to reference member.
+                Type valT = field.type;
+                valT.isReference = false;
+                valT.isRvalueRef = false;
+                const uint32_t tmpSlot = declareLocal(
+                    "__agg_reftmp_" + std::to_string(func_.localTypes.size()),
+                    valT);
+                auto tmpDecl = std::make_unique<HIRVarDeclStmt>();
+                tmpDecl->type = valT.toTypeKind();
+                tmpDecl->richType = valT;
+                tmpDecl->localIndex = tmpSlot;
+                if (valT.base == BaseTypeKind::Struct && !valT.isPointer() && !valT.isArray()) {
+                    outStmts.push_back(std::move(tmpDecl));
+                    auto tmpAddr = std::make_unique<HIRAddrOfLocalExpr>();
+                    tmpAddr->type = TypeKind::Int64;
+                    tmpAddr->richType.base = BaseTypeKind::UInt64;
+                    tmpAddr->localIndex = tmpSlot;
+                    emitCopyBytes(std::move(tmpAddr), lowerStructAddr(arg), std::max<uint64_t>(1u, sizeOfType(valT)), outStmts);
+                } else {
+                    tmpDecl->initializer = wrapImplicitCast(lowerExpr(arg), valT);
+                    outStmts.push_back(std::move(tmpDecl));
+                }
+                auto addrOf = std::make_unique<HIRAddrOfLocalExpr>();
+                addrOf->type = TypeKind::Int64;
+                addrOf->richType.base = BaseTypeKind::UInt64;
+                addrOf->localIndex = tmpSlot;
+                refAddr = std::move(addrOf);
+            }
+            auto st = std::make_unique<HIRStoreMemExpr>();
+            st->type = TypeKind::Int64;
+            st->richType = field.type;
+            st->address = makeFieldAddr();
+            st->value = std::move(refAddr);
+            st->sizeBytes = 8u;
+            auto es = std::make_unique<HIRExprStmt>();
+            es->expr = std::move(st);
+            outStmts.push_back(std::move(es));
+        } else if (field.type.base == BaseTypeKind::Struct && !field.type.isPointer()) {
+            const StructDecl* fSd = findStructDecl(tu_, field.type.structName);
+            MemberInit synMi;
+            synMi.memberName = field.name;
+            synMi.value = arg;
+            synMi.args.push_back(arg);
+            if (isSameOrDerivedStruct(arg->richType, fSd)) {
+                auto srcAddr = lowerStructAddr(arg);
+                if (srcAddr != nullptr && dynamic_cast<const HIRIntConst*>(srcAddr.get()) == nullptr) {
+                    if (fSd != nullptr && abi_.isNonTrivialForCalls(fSd, &tu_)) {
+                        const bool preferMove = !arg->isLValue || arg->richType.isRvalueRef;
+                        emitStructCopyOrMove(fSd, makeFieldAddr(), std::move(srcAddr), preferMove, outStmts);
+                    } else {
+                        emitCopyBytes(makeFieldAddr(), std::move(srcAddr), std::max<uint64_t>(1u, sizeOfType(field.type)), outStmts);
+                    }
+                }
+            } else if (const FunctionDecl* fCtor = (fSd != nullptr) ? findMatchingBaseCtorDecl(fSd, &synMi) : nullptr; fCtor != nullptr) {
+                auto fCall = std::make_unique<HIRCallExpr>();
+                fCall->type = TypeKind::Void;
+                fCall->richType = Type::fromTypeKind(TypeKind::Void);
+                fCall->calleeSymbol = abi_.mangleCtorSymbol(*fCtor, CtorDtorVariant::Complete);
+                fCall->args.push_back(makeFieldAddr());
+                fCall->callArgABIs.push_back(SysVParamABI { });
+                if (!fCtor->params.empty()) {
+                    const Type& pT = fCtor->params[0].richType;
+                    fCall->args.push_back(lowerArgForParam(arg, pT));
+                    fCall->callArgABIs.push_back(abi_.classifySysVType(pT, &tu_));
+                } else {
+                    fCall->args.push_back(lowerExpr(arg));
+                    fCall->callArgABIs.push_back(SysVParamABI { });
+                }
+                auto es = std::make_unique<HIRExprStmt>();
+                es->expr = std::move(fCall);
+                outStmts.push_back(std::move(es));
+            } else if (fSd != nullptr) {
+                Type ptrT { };
+                ptrT.base = BaseTypeKind::UInt64;
+                const uint32_t subPtrSlot = declareLocal(
+                    "__agg_fld_" + std::to_string(func_.localTypes.size()),
+                    ptrT);
+                auto saveSub = std::make_unique<HIRVarDeclStmt>();
+                saveSub->type = TypeKind::Int64;
+                saveSub->richType = ptrT;
+                saveSub->localIndex = subPtrSlot;
+                saveSub->initializer = makeFieldAddr();
+                outStmts.push_back(std::move(saveSub));
+                emitAggregateInitToPtr(fSd, subPtrSlot, { arg }, outStmts);
+            }
+        } else {
+            auto st = std::make_unique<HIRStoreMemExpr>();
+            st->type = field.type.toTypeKind();
+            st->richType = field.type;
+            st->address = makeFieldAddr();
+            st->value = wrapImplicitCast(lowerExpr(arg), field.type);
+            st->sizeBytes = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, field.type.scalarSizeBytes())));
+            auto es = std::make_unique<HIRExprStmt>();
+            es->expr = std::move(st);
+            outStmts.push_back(std::move(es));
+        }
+    }
+
+    emitStructDefaultMemberInits(sd, dstPtrSlot, 0u, initializedFields, true, outStmts, true);
 }
 
 void LoweringState::emitStructCopyOrMove(

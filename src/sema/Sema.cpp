@@ -6465,6 +6465,17 @@ bool Sema::analyzeExpr(Expr* expr)
             return false;
         }
         cast->targetType = resolveType(cast->targetType, activeNamespaces_);
+        // [ISO/IEC 14882:2024 §7.6.1.9/4] Deduce bound 1 for static_cast<T[]>(expr).
+        if ((cast->kind == CastKind::Static || cast->kind == CastKind::CStyle)
+            && cast->targetType.isUnboundedArray && !cast->targetType.isPointer() && !cast->targetType.isReference) {
+            cast->targetType.arrayLength = 1u;
+            cast->targetType.isUnboundedArray = false;
+            if (tu_ != nullptr && tu_->typeSystem != nullptr && cast->targetType.canonicalType.isValid()
+                && tu_->typeSystem->kindOf(cast->targetType.canonicalType) == TypeNodeKind::Array) {
+                const QualType elemQt = tu_->typeSystem->nodeOf(cast->targetType.canonicalType.id).elementType;
+                cast->targetType.canonicalType = tu_->typeSystem->getArrayOf(elemQt, 1u);
+            }
+        }
         if (cast->targetType.base == BaseTypeKind::Bool && !cast->targetType.isPointer()) {
             if (!convertToBoolIfStruct(cast->expr)) {
                 return false;
@@ -6567,7 +6578,11 @@ bool Sema::analyzeExpr(Expr* expr)
         }
         if (sz->isType) {
             sz->queryType = resolveType(sz->queryType, activeNamespaces_);
-            sz->computedSize = typeSizeAndAlign(sz->queryType).first;
+            // [ISO/IEC 14882:2024 §7.6.2.5/2] sizeof(reference) yields the size of the referenced type.
+            Type qT = sz->queryType;
+            qT.isReference = false;
+            qT.isRvalueRef = false;
+            sz->computedSize = typeSizeAndAlign(qT).first;
         } else {
             const bool prevUneval = inUnevaluatedContext_;
             inUnevaluatedContext_ = true;
@@ -6576,7 +6591,10 @@ bool Sema::analyzeExpr(Expr* expr)
             if (!ok) {
                 return false;
             }
-            sz->computedSize = typeSizeAndAlign(sz->queryExpr->richType).first;
+            Type qT = sz->queryExpr->richType;
+            qT.isReference = false;
+            qT.isRvalueRef = false;
+            sz->computedSize = typeSizeAndAlign(qT).first;
         }
         Type t { };
         t.base = BaseTypeKind::UInt64;

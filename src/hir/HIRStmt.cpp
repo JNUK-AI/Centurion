@@ -1701,7 +1701,12 @@ void lowerCoroutineFunction(
                         groRef->localIndex = groSlot;
                         ctorCall->args.push_back(std::move(groRef));
                     }
-                    ctorCall->callArgABIs.push_back(groRetParamABI);
+                    // [Itanium C++ ABI §3.1.1] Non-trivial-for-calls aggregates and references pass by hidden pointer.
+                    ctorCall->callArgABIs.push_back(
+                        (convCtor->params[0].richType.isReference
+                            || (groRetParamABI.isAggregate && groRetParamABI.isNonTrivialForCalls))
+                            ? SysVParamABI { }
+                            : groRetParamABI);
                     auto esCtor = std::make_unique<HIRExprStmt>();
                     esCtor->expr = std::move(ctorCall);
                     hirFn.body.push_back(std::move(esCtor));

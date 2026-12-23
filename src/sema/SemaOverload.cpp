@@ -1298,8 +1298,13 @@ bool Sema::applyDefaultArgsAndConversions(CallExpr* call, const OverloadCandidat
             }
         }
         const auto savedDefNs = activeNamespaces_;
+        const bool savedDefConstEval = inConstEvalContext_;
         if (!decl->scopeNamespaces.empty()) {
             activeNamespaces_ = decl->scopeNamespaces;
+        }
+        // [ISO/IEC 14882:2024 §7.7] Default arguments of consteval functions are evaluated in an immediate context.
+        if (decl->isConsteval) {
+            inConstEvalContext_ = true;
         }
         Type defTargetT = decl->params[pIdx].richType;
         if (defTargetT.isReference && (defTargetT.isConst || defTargetT.isPointeeConst || defTargetT.isRvalueRef)) {
@@ -1313,6 +1318,7 @@ bool Sema::applyDefaultArgsAndConversions(CallExpr* call, const OverloadCandidat
         const bool defOk = clonedDef != nullptr && analyzeExpr(clonedDef)
             && coerceAggregateElem(clonedDef, defTargetT)
             && materializeOperandConversion(clonedDef, decl->params[pIdx].richType, decl->isTemplateInstantiation);
+        inConstEvalContext_ = savedDefConstEval;
         activeNamespaces_ = savedDefNs;
         if (!defOk) {
             return false;
@@ -1345,8 +1351,13 @@ bool Sema::appendCtorDefaultArgs(
             }
         }
         const auto savedDefNs = activeNamespaces_;
+        const bool savedDefConstEval = inConstEvalContext_;
         if (!ctorDecl->scopeNamespaces.empty()) {
             activeNamespaces_ = ctorDecl->scopeNamespaces;
+        }
+        // [ISO/IEC 14882:2024 §7.7] Default arguments of consteval constructors are evaluated in an immediate context.
+        if (ctorDecl->isConsteval) {
+            inConstEvalContext_ = true;
         }
         Type defTargetT = ctorDecl->params[pIdx].richType;
         if (defTargetT.isReference && (defTargetT.isConst || defTargetT.isPointeeConst || defTargetT.isRvalueRef)) {
@@ -1360,6 +1371,7 @@ bool Sema::appendCtorDefaultArgs(
         const bool defOk = clonedDef != nullptr && analyzeExpr(clonedDef)
             && coerceAggregateElem(clonedDef, defTargetT)
             && materializeOperandConversion(clonedDef, ctorDecl->params[pIdx].richType, ctorDecl->isTemplateInstantiation);
+        inConstEvalContext_ = savedDefConstEval;
         activeNamespaces_ = savedDefNs;
         if (!defOk) {
             return false;

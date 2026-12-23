@@ -309,11 +309,7 @@ public:
                     return false;
                 }
             } else {
-                Type elemTy = varType;
-                elemTy.arrayLength = 0;
-                elemTy.arrayLengthParam.clear();
-                elemTy.arrayLengthExpr = nullptr;
-                elemTy.canonicalType = QualType { };
+                const Type elemTy = peelArrayElementType(varType);
                 for (size_t i = initValues.size(); i < arr.elements.size(); ++i) {
                     if (!applyDefaultMemberInits(elemTy, arr.elements[i], frame)) {
                         return false;
@@ -529,6 +525,28 @@ private:
     }
 
     /**
+     * @brief Peel the outermost array dimension from a Type while preserving nested bounds.
+     * @param ty Array type to peel.
+     * @return Direct element Type for single- or multi-dimensional arrays.
+     * @satisfies REQ-CPP23-7.7-01
+     */
+    Type peelArrayElementType(const Type& ty) const
+    {
+        if (ty.canonicalType.isValid() && sema_.tu_ != nullptr && sema_.tu_->typeSystem != nullptr
+            && sema_.tu_->typeSystem->kindOf(ty.canonicalType) == TypeNodeKind::Array) {
+            return sema_.tu_->typeSystem->toLegacyType(
+                sema_.tu_->typeSystem->nodeOf(ty.canonicalType.id).elementType);
+        }
+        Type elemTy = ty;
+        elemTy.arrayLength = 0;
+        elemTy.isUnboundedArray = false;
+        elemTy.arrayLengthParam.clear();
+        elemTy.arrayLengthExpr = nullptr;
+        elemTy.canonicalType = QualType { };
+        return elemTy;
+    }
+
+    /**
      * @brief Construct a default or zeroed APValue tree including StructDecl fields.
      * @param rawTy Target resolved type.
      * @param zeroInit True to zero-initialize leaf scalars.
@@ -539,11 +557,7 @@ private:
     {
         const Type ty = sema_.resolveType(rawTy, sema_.activeNamespaces_);
         if (ty.arrayLength > 0) {
-            Type elemTy = ty;
-            elemTy.arrayLength = 0;
-            elemTy.arrayLengthParam.clear();
-            elemTy.arrayLengthExpr = nullptr;
-            elemTy.canonicalType = QualType { };
+            const Type elemTy = peelArrayElementType(ty);
             std::vector<APValue> elems;
             elems.reserve(ty.arrayLength);
             for (uint64_t i = 0; i < ty.arrayLength; ++i) {
@@ -633,6 +647,9 @@ private:
         }
         if (const auto cit = sema_.constValues_.find(ptr.globalObjectName); cit != sema_.constValues_.end()) {
             return materializeGlobalValue(ptr.globalObjectName, cit->second, cit->second.valueType);
+        }
+        if (const auto git = sema_.globals_.find(ptr.globalObjectName); git != sema_.globals_.end()) {
+            return materializeGlobalValue(ptr.globalObjectName, initDefaultValue(git->second, false), git->second);
         }
         return ptr.objectId;
     }
@@ -958,18 +975,22 @@ private:
      * @return True when basePtr points to an array element and result stays within [0, size].
      * @satisfies REQ-CPP23-7.7-01
      */
-    bool offsetPointer(const APValue& basePtr, int64_t delta, APValue& outPtr) const
+    bool offsetPointer(const APValue& basePtr, int64_t delta, APValue& outPtr)
     {
-        if (basePtr.kind != APValueKind::Pointer || basePtr.isFunctionPtr || basePtr.objectId == 0) {
-            return delta == 0 && basePtr.kind == APValueKind::Pointer && !basePtr.isFunctionPtr;
+        if (basePtr.kind != APValueKind::Pointer || basePtr.isFunctionPtr) {
+            return false;
         }
-        if (basePtr.objectId >= objects_.size() || !objects_[basePtr.objectId].isAlive) {
+        const uint64_t targetOid = rebindGlobalPointer(basePtr);
+        if (targetOid == 0) {
+            return delta == 0;
+        }
+        if (targetOid >= objects_.size() || !objects_[targetOid].isAlive) {
             return false;
         }
         if (basePtr.path.empty() || basePtr.path.back().kind != SubobjectStepKind::ArrayIndex) {
             return false;
         }
-        const APValue* container = &objects_[basePtr.objectId].value;
+        const APValue* container = &objects_[targetOid].value;
         for (size_t i = 0; i + 1 < basePtr.path.size(); ++i) {
             const SubobjectStep& st = basePtr.path[i];
             if (st.kind == SubobjectStepKind::ArrayIndex) {
@@ -1003,6 +1024,7 @@ private:
             return false;
         }
         outPtr = basePtr;
+        outPtr.objectId = targetOid;
         outPtr.path.back().index = static_cast<uint64_t>(nextIdx);
         return true;
     }
@@ -1131,11 +1153,7 @@ private:
     {
         // [ISO/IEC 14882:2024 §9.4.2] Evaluate default member initializers for aggregate structs and struct arrays.
         if (val.kind == APValueKind::Array) {
-            Type elemTy = sema_.resolveType(rawTy, sema_.activeNamespaces_);
-            elemTy.arrayLength = 0;
-            elemTy.arrayLengthParam.clear();
-            elemTy.arrayLengthExpr = nullptr;
-            elemTy.canonicalType = QualType { };
+            const Type elemTy = peelArrayElementType(sema_.resolveType(rawTy, sema_.activeNamespaces_));
             for (APValue& elem : val.elements) {
                 if (!applyDefaultMemberInits(elemTy, elem, frame)) {
                     return false;
@@ -1229,11 +1247,7 @@ private:
             const StructField& field = sd->fields[fieldIdx];
             if (field.type.isArray() && !field.type.isPointer()) {
                 APValue arr = initDefaultValue(field.type, true);
-                Type elemT = field.type;
-                elemT.arrayLength = 0;
-                elemT.arrayLengthParam.clear();
-                elemT.arrayLengthExpr = nullptr;
-                elemT.canonicalType = QualType { };
+                const Type elemT = peelArrayElementType(field.type);
                 if (const auto* subIl = dynamic_cast<const InitListExpr*>(elems[elemIdx])) {
                     for (size_t ai = 0; ai < subIl->elements.size() && ai < arr.elements.size(); ++ai) {
                         APValue ev;
@@ -1618,6 +1632,12 @@ private:
                 outLVal = ConstEvalLValue { oid, { }, true };
                 return true;
             }
+            // [ISO/IEC 14882:2024 §7.7] Allow binding references and taking addresses of static-duration globals.
+            if (const auto git = sema_.globals_.find(ref->name); git != sema_.globals_.end()) {
+                const uint64_t oid = materializeGlobalValue(ref->name, initDefaultValue(git->second, false), git->second);
+                outLVal = ConstEvalLValue { oid, { }, true };
+                return true;
+            }
             return false;
         }
         if (const auto* qref = dynamic_cast<const QualifiedRefExpr*>(expr)) {
@@ -1651,7 +1671,8 @@ private:
                 const uint64_t targetOid = rebindGlobalPointer(ptrVal);
                 outLVal = ConstEvalLValue { targetOid, ptrVal.path, un->operand->richType.isPointeeConst };
                 APValue* dummy = nullptr;
-                return resolvePath(outLVal, false, dummy);
+                // [ISO/IEC 14882:2024 §7.7] Permit lvalue formation for uninitialized mutable targets (e.g. *new int = 1).
+                return resolvePath(outLVal, false, dummy) || resolvePath(outLVal, true, dummy);
             }
             return false;
         }
@@ -1749,7 +1770,8 @@ private:
                     if (!evalExpr(bin->lhs, frame, ptrVal) || ptrVal.kind != APValueKind::Pointer || ptrVal.objectId == 0) {
                         return false;
                     }
-                    baseLV = ConstEvalLValue { ptrVal.objectId, ptrVal.path, bin->lhs->richType.isPointeeConst };
+                    const uint64_t targetOid = rebindGlobalPointer(ptrVal);
+                    baseLV = ConstEvalLValue { targetOid, ptrVal.path, bin->lhs->richType.isPointeeConst };
                 } else if (!evalLValue(bin->lhs, frame, baseLV) && !materializeTemp(bin->lhs, frame, baseLV)) {
                     return false;
                 }
@@ -2008,6 +2030,14 @@ private:
                     }
                     return readLValue(ConstEvalLValue { targetOid, cit->second.path, cit->second.valueType.isPointeeConst }, outValue);
                 }
+                if (cit->second.kind == APValueKind::Array) {
+                    const uint64_t oid = materializeGlobalValue(ref->name, cit->second, ref->richType);
+                    Type ptrT = peelArrayElementType(ref->richType);
+                    ptrT.pointerDepth = static_cast<uint8_t>(ptrT.pointerDepth + 1u);
+                    outValue = APValue::makePointer(oid, { SubobjectStep { SubobjectStepKind::ArrayIndex, 0, "" } }, ptrT);
+                    stampGlobalPointer(outValue);
+                    return true;
+                }
                 outValue = cit->second;
                 return outValue.kind != APValueKind::Uninitialized;
             }
@@ -2204,26 +2234,29 @@ private:
             if (!evalExpr(dc->expr, frame, srcPtr) || srcPtr.kind != APValueKind::Pointer) {
                 return false;
             }
-            if (srcPtr.objectId == 0) {
+            const uint64_t targetOid = rebindGlobalPointer(srcPtr);
+            if (targetOid == 0) {
                 outValue = APValue::makeNullPtr(targetT);
                 return true;
             }
-            if (srcPtr.objectId >= objects_.size() || !objects_[srcPtr.objectId].isAlive) {
+            if (targetOid >= objects_.size() || !objects_[targetOid].isAlive) {
                 return false;
             }
             if (targetT.base == BaseTypeKind::Void) {
-                outValue = APValue::makePointer(srcPtr.objectId, srcPtr.path, targetT);
+                outValue = APValue::makePointer(targetOid, srcPtr.path, targetT);
+                stampGlobalPointer(outValue);
                 return true;
             }
             // [ISO/IEC 14882:2024 §7.6.1.7] Resolve dynamic_cast against the most-derived dynamic object type.
-            const std::string& dynName = !objects_[srcPtr.objectId].value.dynamicStructName.empty()
-                ? objects_[srcPtr.objectId].value.dynamicStructName
-                : objects_[srcPtr.objectId].value.valueType.structName;
+            const std::string& dynName = !objects_[targetOid].value.dynamicStructName.empty()
+                ? objects_[targetOid].value.dynamicStructName
+                : objects_[targetOid].value.valueType.structName;
             const std::string srcStaticName = sema_.resolveType(dc->expr->richType, sema_.activeNamespaces_).structName;
             if (isUnambiguousPublicBase(dynName, targetT.structName)
                 && (srcStaticName.empty() || srcStaticName == dynName
                     || isUnambiguousPublicBase(dynName, srcStaticName))) {
-                outValue = APValue::makePointer(srcPtr.objectId, srcPtr.path, targetT);
+                outValue = APValue::makePointer(targetOid, srcPtr.path, targetT);
+                stampGlobalPointer(outValue);
                 return true;
             }
             outValue = APValue::makeNullPtr(targetT);
@@ -2314,6 +2347,12 @@ private:
                         return true;
                     }
                 }
+            }
+            // [ISO/IEC 14882:2024 §7.7/5.14] Conversion from cv void* to another pointer type is disallowed in C++23 constexpr.
+            if (cast->kind == CastKind::Static && targetT.isPointer() && targetT.base != BaseTypeKind::Void
+                && cast->expr->richType.isPointer() && cast->expr->richType.base == BaseTypeKind::Void
+                && inner.kind == APValueKind::Pointer && !inner.isFunctionPtr && inner.objectId != 0) {
+                return false;
             }
             return convertAPValue(inner, targetT, outValue);
         }
@@ -2483,7 +2522,18 @@ private:
                 return true;
             }
             ConstEvalLValue lv;
-            return evalLValue(expr, frame, lv) && readLValue(lv, outValue);
+            if (!evalLValue(expr, frame, lv) || !readLValue(lv, outValue)) {
+                return false;
+            }
+            if (outValue.kind == APValueKind::Array) {
+                Type ptrT = peelArrayElementType(outValue.valueType);
+                ptrT.pointerDepth = static_cast<uint8_t>(ptrT.pointerDepth + 1u);
+                auto arrPath = lv.path;
+                arrPath.push_back(SubobjectStep { SubobjectStepKind::ArrayIndex, 0, "" });
+                outValue = APValue::makePointer(lv.objectId, std::move(arrPath), ptrT);
+                stampGlobalPointer(outValue);
+            }
+            return true;
         }
         if (const auto* il = dynamic_cast<const InitListExpr*>(expr)) {
             const Type targetT = sema_.resolveType(il->richType, sema_.activeNamespaces_);
@@ -2592,24 +2642,91 @@ private:
                 if (count > 65536ULL) {
                     return false;
                 }
+                std::vector<Expr*> initExprs;
+                if (ne->args.size() == 1u) {
+                    if (const auto* il = dynamic_cast<const InitListExpr*>(ne->args[0])) {
+                        initExprs = il->elements;
+                    } else {
+                        initExprs = ne->args;
+                    }
+                } else {
+                    initExprs = ne->args;
+                }
+                if (initExprs.size() > count) {
+                    return false;
+                }
                 Type arrT = allocT;
                 arrT.arrayLength = count;
                 std::vector<APValue> elems;
                 elems.reserve(count);
                 for (uint64_t i = 0; i < count; ++i) {
-                    APValue item = initDefaultValue(allocT, !ne->args.empty() || allocT.base != BaseTypeKind::Struct);
-                    if (allocT.base == BaseTypeKind::Struct) {
-                        if (FunctionDecl* defCtor = findDefaultCtor(findStruct(allocT.structName)); defCtor != nullptr) {
-                            const uint64_t tmpOid = allocateObject(item, allocT, false, false, false, false, frame.depth);
-                            ConstEvalLValue tmpLV { tmpOid, { }, false };
-                            if (!evalCtor(defCtor, tmpLV, { }, frame, false)) {
+                    if (i < initExprs.size()) {
+                        if (allocT.base != BaseTypeKind::Struct) {
+                            APValue item;
+                            if (!evalExpr(initExprs[i], frame, item) || !convertAPValue(item, allocT, item)) {
                                 return false;
                             }
-                            item = objects_[tmpOid].value;
+                            elems.push_back(std::move(item));
+                        } else {
+                            const StructDecl* allocSd = findStruct(allocT.structName);
+                            APValue item = initDefaultValue(allocT, false);
+                            const uint64_t tmpOid = allocateObject(item, allocT, false, false, false, false, frame.depth);
+                            ConstEvalLValue tmpLV { tmpOid, { }, false };
+                            if (const auto* elemIl = dynamic_cast<const InitListExpr*>(initExprs[i])) {
+                                if (!applyAggregateInit(allocSd, allocT, elemIl->elements, frame, objects_[tmpOid].value)) {
+                                    objects_[tmpOid].isAlive = false;
+                                    return false;
+                                }
+                            } else if (initExprs[i]->richType.base == BaseTypeKind::Struct
+                                && !initExprs[i]->richType.isPointer()
+                                && initExprs[i]->richType.structName == allocT.structName) {
+                                APValue copyV;
+                                if (!evalExpr(initExprs[i], frame, copyV)) {
+                                    objects_[tmpOid].isAlive = false;
+                                    return false;
+                                }
+                                objects_[tmpOid].value = std::move(copyV);
+                            } else {
+                                FunctionDecl* elemCtor = nullptr;
+                                if (allocSd != nullptr) {
+                                    for (FunctionDecl* m : allocSd->methods) {
+                                        if (m != nullptr && m->isConstructor && !m->isDeleted && m->params.size() == 1u) {
+                                            elemCtor = m;
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (elemCtor != nullptr) {
+                                    if (!evalCtor(elemCtor, tmpLV, { initExprs[i] }, frame, false)) {
+                                        objects_[tmpOid].isAlive = false;
+                                        return false;
+                                    }
+                                } else if (!applyAggregateInit(allocSd, allocT, { initExprs[i] }, frame, objects_[tmpOid].value)) {
+                                    objects_[tmpOid].isAlive = false;
+                                    return false;
+                                }
+                            }
+                            item = std::move(objects_[tmpOid].value);
                             objects_[tmpOid].isAlive = false;
+                            elems.push_back(std::move(item));
                         }
+                    } else {
+                        const bool doZero = ne->hasValueInit || !initExprs.empty();
+                        APValue item = initDefaultValue(allocT, doZero);
+                        if (allocT.base == BaseTypeKind::Struct) {
+                            if (FunctionDecl* defCtor = findDefaultCtor(findStruct(allocT.structName)); defCtor != nullptr) {
+                                const uint64_t tmpOid = allocateObject(item, allocT, false, false, false, false, frame.depth);
+                                ConstEvalLValue tmpLV { tmpOid, { }, false };
+                                if (!evalCtor(defCtor, tmpLV, { }, frame, false)) {
+                                    objects_[tmpOid].isAlive = false;
+                                    return false;
+                                }
+                                item = objects_[tmpOid].value;
+                                objects_[tmpOid].isAlive = false;
+                            }
+                        }
+                        elems.push_back(std::move(item));
                     }
-                    elems.push_back(std::move(item));
                 }
                 const uint64_t heapId = allocateObject(
                     APValue::makeArray(std::move(elems), arrT),
@@ -2622,7 +2739,7 @@ private:
                 outValue = APValue::makePointer(heapId, { SubobjectStep { SubobjectStepKind::ArrayIndex, 0, "" } }, ne->richType);
                 return true;
             }
-            APValue item = initDefaultValue(allocT, ne->args.empty() ? false : true);
+            APValue item = initDefaultValue(allocT, ne->hasValueInit || !ne->args.empty());
             if (!ne->args.empty() && allocT.base != BaseTypeKind::Struct) {
                 if (!evalExpr(ne->args[0], frame, item) || !convertAPValue(item, allocT, item)) {
                     return false;
@@ -2939,7 +3056,9 @@ private:
                     } else if (!lhs.globalObjectName.empty() && lhs.globalObjectName == rhs.globalObjectName) {
                         eq = (lhs.path == rhs.path);
                     } else {
-                        eq = (lhs.objectId == rhs.objectId) && (lhs.path == rhs.path);
+                        const uint64_t lOid = rebindGlobalPointer(lhs);
+                        const uint64_t rOid = rebindGlobalPointer(rhs);
+                        eq = (lOid == rOid) && (lhs.path == rhs.path);
                     }
                 } else if (lhs.kind == APValueKind::Pointer && rhs.kind == APValueKind::Int && rhs.intVal == 0) {
                     eq = (lhs.isFunctionPtr ? lhs.fnTarget == nullptr : lhs.objectId == 0);
@@ -3381,6 +3500,70 @@ private:
             return true;
         }
         if (call->calleeExpr != nullptr) {
+            if (const auto* bin = dynamic_cast<const BinaryExpr*>(call->calleeExpr);
+                bin != nullptr && (bin->op == BinaryOp::DotStar || bin->op == BinaryOp::ArrowStar)) {
+                // [ISO/IEC 14882:2024 §7.6.4] Evaluate pointer-to-member-function call with virtual dispatch.
+                ConstEvalLValue recvLV;
+                if (bin->op == BinaryOp::ArrowStar) {
+                    APValue ptrV;
+                    if (!evalExpr(bin->lhs, frame, ptrV) || ptrV.kind != APValueKind::Pointer || ptrV.objectId == 0) {
+                        return false;
+                    }
+                    const uint64_t targetOid = rebindGlobalPointer(ptrV);
+                    recvLV = ConstEvalLValue { targetOid, ptrV.path, bin->lhs->richType.isPointeeConst };
+                } else if (!evalLValue(bin->lhs, frame, recvLV) && !materializeTemp(bin->lhs, frame, recvLV)) {
+                    return false;
+                }
+                APValue mpVal;
+                if (!evalExpr(bin->rhs, frame, mpVal)) {
+                    return false;
+                }
+                FunctionDecl* calleeFn = nullptr;
+                if (mpVal.kind == APValueKind::Pointer && mpVal.isFunctionPtr && mpVal.fnTarget != nullptr) {
+                    calleeFn = mpVal.fnTarget;
+                } else if (mpVal.kind == APValueKind::MemberPointer && !mpVal.memberName.empty()) {
+                    std::vector<const StructDecl*> queue;
+                    std::unordered_set<const StructDecl*> visited;
+                    if (const StructDecl* root = findStruct(mpVal.memberOwner); root != nullptr) {
+                        queue.push_back(root);
+                        visited.insert(root);
+                    }
+                    for (size_t qi = 0; qi < queue.size() && calleeFn == nullptr; ++qi) {
+                        const StructDecl* cur = queue[qi];
+                        for (FunctionDecl* m : cur->methods) {
+                            if (m == nullptr || m->isConstructor || m->isDestructor || m->name != mpVal.memberName) {
+                                continue;
+                            }
+                            size_t required = 0;
+                            for (const ParamDecl& p : m->params) {
+                                if (p.defaultValue == nullptr) {
+                                    ++required;
+                                }
+                            }
+                            if (call->args.size() >= required && call->args.size() <= m->params.size()) {
+                                calleeFn = m;
+                                break;
+                            }
+                        }
+                        for (const BaseClassSpec& bs : cur->bases) {
+                            if (const StructDecl* bsd = findStruct(bs.baseName); bsd != nullptr && !visited.contains(bsd)) {
+                                visited.insert(bsd);
+                                queue.push_back(bsd);
+                            }
+                        }
+                    }
+                }
+                if (calleeFn == nullptr) {
+                    return false;
+                }
+                if (calleeFn->isVirtual || calleeFn->isOverride) {
+                    APValue recvObj;
+                    if (readLValue(recvLV, recvObj)) {
+                        calleeFn = resolveVirtualDispatch(calleeFn, recvObj.dynamicStructName);
+                    }
+                }
+                return evalCall(calleeFn, &recvLV, call->args, frame, outRet, outRetLVal);
+            }
             if (const auto* mem = dynamic_cast<const MemberExpr*>(call->calleeExpr)) {
                 ConstEvalLValue recvLV;
                 if (mem->isArrow) {
@@ -3388,7 +3571,8 @@ private:
                     if (!evalExpr(mem->base, frame, ptrV) || ptrV.kind != APValueKind::Pointer || ptrV.objectId == 0) {
                         return false;
                     }
-                    recvLV = ConstEvalLValue { ptrV.objectId, ptrV.path, mem->base->richType.isPointeeConst };
+                    const uint64_t targetOid = rebindGlobalPointer(ptrV);
+                    recvLV = ConstEvalLValue { targetOid, ptrV.path, mem->base->richType.isPointeeConst };
                 } else if (!evalLValue(mem->base, frame, recvLV) && !materializeTemp(mem->base, frame, recvLV)) {
                     return false;
                 }

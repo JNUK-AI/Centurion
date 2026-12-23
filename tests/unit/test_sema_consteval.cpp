@@ -794,5 +794,94 @@ int main() {
         COMPILER_EXPECT_TRUE(!compileHosted(badEscRuntime).success);
     }
 
+    // Wave 2: Virtual PMF dispatch, multi-dim arrays, global dynamic_cast, new/delete arrays, inherited constexpr ctor, consteval default args.
+    {
+        const std::string wave2ConstEvalSrc = R"(
+struct X1 {
+    virtual int f() const = 0;
+};
+struct X2 : public X1 {
+    constexpr virtual int f() const { return 2; }
+};
+struct X3 : public X2 {
+    virtual int f() const { return 3; }
+};
+struct X4 : public X3 {
+    constexpr virtual int f() const { return 4; }
+};
+constexpr int (X1::*pf)() const = &X1::f;
+constexpr X2 x2;
+constexpr X1 const& r2 = x2;
+constexpr X1 const* p2 = &x2;
+constexpr X4 x4;
+constexpr X1 const* p4 = &x4;
+static_assert(x2.f() == 2);
+static_assert((x2.*pf)() == 2);
+static_assert((r2.*pf)() == 2);
+static_assert((p2->*pf)() == 2);
+static_assert((x4.*pf)() == 4);
+static_assert((p4->*pf)() == 4);
+
+struct AX { constexpr virtual int f() const { return 1; } };
+struct AY : public AX { constexpr virtual int f() const { return 2; } };
+constexpr AX aa[2][1][3];
+constexpr AY ab[3][4];
+static_assert(aa[1][0][1].f() == 1);
+static_assert(ab[2][3].f() == 2);
+
+struct DB { virtual void baz() {} };
+struct DD : DB {};
+constexpr DD dd;
+constexpr DB db;
+constexpr DB* b1 = const_cast<DB*>(&db);
+constexpr DB* b2 = const_cast<DD*>(&dd);
+static_assert(dynamic_cast<DD*>(b1) == nullptr);
+static_assert(dynamic_cast<DD*>(b2) == &dd);
+static_assert(&dynamic_cast<DD&>(*b2) == &dd);
+
+struct NS {
+    constexpr NS() : s(5) {}
+    constexpr NS(int x) : s(x) {}
+    int s;
+};
+constexpr bool testNew() {
+    int r = 0;
+    NS* p = new NS();
+    p->s += 3;
+    r += p->s;
+    delete p;
+    int* q = new int;
+    *q = 25;
+    r += *q;
+    delete q;
+    int* arr = new int[5]{1, 2, 3, 4, 5};
+    r += arr[0] + arr[4];
+    delete[] arr;
+    NS* sarr = new NS[3]{11, 13, 15};
+    r += sarr[0].s + sarr[2].s;
+    delete[] sarr;
+    return r == (8 + 25 + 6 + 26);
+}
+static_assert(testNew());
+
+struct Empty {};
+struct InhFoo {
+    [[no_unique_address]] Empty x;
+    constexpr InhFoo() : x{} {}
+};
+struct InhBar : InhFoo {
+    using InhFoo::InhFoo;
+};
+constexpr InhBar ib{};
+
+consteval int ceFn() { return 42; }
+consteval int ceCall(int (*fn)() = &ceFn) { return fn(); }
+static_assert(ceCall() == 42);
+
+int main() { return 0; }
+)";
+        COMPILER_EXPECT_TRUE(compileHosted(wave2ConstEvalSrc).success);
+    }
+
     return 0;
 }
