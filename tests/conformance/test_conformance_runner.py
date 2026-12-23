@@ -362,6 +362,60 @@ class CrashClassificationTests(unittest.TestCase):
             self.assertEqual(res.status, "FAIL")
             self.assertTrue(res.crash)
 
+    def test_disable_core_dumps_applied_to_compiler_and_run_children(self) -> None:
+        rc = import_runner()
+        proc = subprocess.run(
+            [sys.executable, "-c", "import resource; print(resource.getrlimit(resource.RLIMIT_CORE))"],
+            capture_output=True,
+            text=True,
+            check=True,
+            preexec_fn=rc._disable_core_dumps,
+        )
+        self.assertEqual(proc.stdout.strip(), "(0, 0)")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_dir = pathlib.Path(tmp)
+            cache_dir = tmp_dir / "cache"
+            test_dir = cache_dir / "llvm-project" / "libcxx" / "test" / "std" / "utilities"
+            test_dir.mkdir(parents=True)
+            src_path = test_dir / "abort.pass.cpp"
+            src_path.write_text("int main() { return 0; }\n", encoding="utf-8")
+
+            spec = rc.TestSpec(
+                test_id="libcxx-stdlib[cc23]::utilities/abort.pass.cpp",
+                suite="libcxx-stdlib[cc23]",
+                bucket="utilities",
+                path=src_path,
+                kind="positive_run",
+                mode="cc23",
+            )
+            recorded_preexec: list[tuple[list[str], object]] = []
+
+            def fake_run(cmd, *args, **kwargs):
+                recorded_preexec.append((list(cmd), kwargs.get("preexec_fn")))
+                if "-o" in cmd:
+                    out_file = pathlib.Path(cmd[cmd.index("-o") + 1])
+                    out_file.write_bytes(b"\x7fELF")
+                    return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+                return subprocess.CompletedProcess(args=cmd, returncode=-6, stdout="", stderr="aborted")
+
+            with mock.patch("subprocess.run", side_effect=fake_run):
+                res = rc.execute_single_test(
+                    spec=spec,
+                    cc23=CC23_BIN,
+                    host_cxx=pathlib.Path("/usr/bin/clang++"),
+                    stdlib_dir=ROOT_DIR / "stdlib",
+                    cache_dir=cache_dir,
+                    timeout_s=5.0,
+                )
+
+            self.assertEqual(len(recorded_preexec), 2)
+            self.assertIs(recorded_preexec[0][1], rc._raise_stack_limit)
+            self.assertIs(recorded_preexec[1][1], rc._disable_core_dumps)
+            self.assertEqual(res.status, "FAIL")
+            self.assertFalse(res.crash)
+            self.assertEqual(res.failure_category, "runtime_abort")
+
 
 class NegativeDiagnosticFidelityTests(unittest.TestCase):
     """Verify negative tests check diagnostic phase (syntax vs semantic) and line matching."""

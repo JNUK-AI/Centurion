@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Disable core dumps so intentional abort/crash tests do not trigger desktop crash handlers.
+ulimit -c 0
+export ASAN_OPTIONS="${ASAN_OPTIONS:+${ASAN_OPTIONS}:}disable_coredump=1"
+export UBSAN_OPTIONS="${UBSAN_OPTIONS:+${UBSAN_OPTIONS}:}disable_coredump=1"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"

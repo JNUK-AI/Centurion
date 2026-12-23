@@ -5,13 +5,29 @@ from __future__ import annotations
 
 import pathlib
 import re
+import resource
 import subprocess
 import sys
 import tempfile
 
 
+def _disable_core_dumps() -> None:
+    """Disable core dump generation so crashing smoke test children do not trigger crash handlers."""
+    try:
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except (ValueError, OSError):
+        pass
+
+
 def run_cmd(cmd: list[str], timeout: int = 30) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=timeout)
+    return subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=timeout,
+        preexec_fn=_disable_core_dumps,
+    )
 
 
 def verify_phase0_kernel_object(cc23: pathlib.Path, tmp_dir: pathlib.Path) -> int:
@@ -186,6 +202,7 @@ def verify_phase1_qemu_boot(cc23: pathlib.Path, repo_root: pathlib.Path, tmp_dir
 
 
 def main() -> int:
+    _disable_core_dumps()
     if len(sys.argv) < 2:
         print("Usage: test_freestanding_smoke.py <cc23_path>", file=sys.stderr)
         return 2

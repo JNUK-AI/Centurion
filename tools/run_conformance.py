@@ -16,8 +16,17 @@ import subprocess
 import sys
 import tempfile
 
+def _disable_core_dumps() -> None:
+    """Disable core dump generation so crashing tests do not trigger desktop crash handlers."""
+    try:
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except (ValueError, OSError):
+        pass
+
+
 def _raise_stack_limit() -> None:
-    """Raise subprocess stack limit to 64 MiB for deep self-hosted cc23 frames."""
+    """Disable core dumps and raise subprocess stack limit to 64 MiB for deep self-hosted cc23 frames."""
+    _disable_core_dumps()
     target = 64 * 1024 * 1024
     try:
         soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
@@ -867,6 +876,7 @@ def execute_single_test(
                     timeout=timeout_s,
                     check=False,
                     cwd=tmp_dir,
+                    preexec_fn=_disable_core_dumps,
                 )
                 run_rc = run_proc.returncode
             except subprocess.TimeoutExpired:
@@ -1306,6 +1316,7 @@ def main() -> int:
     parser.add_argument("--bucket", default="", help="Optional substring filter on clause/header bucket")
     parser.add_argument("--max-tests-per-bucket", type=int, default=0, help="Optional per-bucket cap (0 = unlimited)")
     args = parser.parse_args()
+    _disable_core_dumps()
 
     root = pathlib.Path(__file__).resolve().parent.parent
 

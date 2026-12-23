@@ -53,8 +53,17 @@ def collect_sources(repo_root: pathlib.Path) -> list[pathlib.Path]:
     return sorted(srcs)
 
 
+def _disable_core_dumps() -> None:
+    """Disable core dump generation so crashing bootstrap children do not trigger crash handlers."""
+    try:
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except (ValueError, OSError):
+        pass
+
+
 def _raise_stack_limit() -> None:
-    """Raise subprocess stack limit to 64 MiB for deep recursive Sema frames."""
+    """Disable core dumps and raise subprocess stack limit to 64 MiB for deep recursive Sema frames."""
+    _disable_core_dumps()
     target = 64 * 1024 * 1024
     try:
         soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
@@ -223,7 +232,15 @@ def run_smoke_test(cc: pathlib.Path, repo_root: pathlib.Path, work_dir: pathlib.
     )
     if link.returncode != 0:
         raise RuntimeError(f"{label} smoke link failed:\n{link.stderr}")
-    run = subprocess.run([str(exe)], capture_output=True, text=True, errors="replace", timeout=30, check=False)
+    run = subprocess.run(
+        [str(exe)],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=30,
+        check=False,
+        preexec_fn=_disable_core_dumps,
+    )
     if run.returncode != 0:
         raise RuntimeError(f"{label} smoke binary exited with code {run.returncode}")
     print(f"[{label}] C++23 smoke test passed (rc=0)", flush=True)
@@ -248,7 +265,15 @@ def run_bootstrap(stage1: pathlib.Path, work_dir: pathlib.Path, jobs: int) -> in
     s2_bin = work_dir / "cc23-stage2"
     s2_hash = link_compiler(s2_objs, s2_bin, "stage2")
 
-    usage_res = subprocess.run([str(s2_bin)], capture_output=True, text=True, errors="replace", timeout=30, check=False)
+    usage_res = subprocess.run(
+        [str(s2_bin)],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=30,
+        check=False,
+        preexec_fn=_disable_core_dumps,
+    )
     if usage_res.returncode != 2:
         print(
             f"[stage2 usage] expected rc=2, got rc={usage_res.returncode}:\n{usage_res.stderr[:1000]}",
@@ -279,6 +304,7 @@ def run_bootstrap(stage1: pathlib.Path, work_dir: pathlib.Path, jobs: int) -> in
 
 
 def main() -> int:
+    _disable_core_dumps()
     args = parse_args()
     if args.work_dir is not None:
         args.work_dir.mkdir(parents=True, exist_ok=True)

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import pathlib
+import resource
 import subprocess
 import sys
 import tempfile
@@ -1318,11 +1319,20 @@ PHASE10_CASES = [
 ]
 
 
+def _disable_core_dumps() -> None:
+    """Disable core dump generation so crashing differential children do not trigger crash handlers."""
+    try:
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    except (ValueError, OSError):
+        pass
+
+
 def run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(cmd, capture_output=True, text=True, check=False)
+    return subprocess.run(cmd, capture_output=True, text=True, check=False, preexec_fn=_disable_core_dumps)
 
 
 def main() -> int:
+    _disable_core_dumps()
     if len(sys.argv) < 2:
         print("Usage: run_differential.py <cc23_path>", file=sys.stderr)
         return 2

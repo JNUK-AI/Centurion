@@ -7,6 +7,32 @@
 #include <cstdlib>
 #include <iostream>
 
+#if defined(__linux__)
+#include <sys/resource.h>
+
+namespace centurion_test {
+
+/**
+ * @brief Process-lifetime guard that disables core dump generation for test binaries.
+ * @note Prevents systemd-coredump and desktop crash handlers from intercepting intentional abort tests.
+ */
+struct CoreDumpSuppressor {
+    /**
+     * @brief Set both soft and hard RLIMIT_CORE values to zero for this process and its children.
+     */
+    CoreDumpSuppressor() noexcept
+    {
+        const struct rlimit zeroLimit { 0, 0 };
+        (void)::setrlimit(RLIMIT_CORE, &zeroLimit);
+    }
+};
+
+/** @brief Static guard instance executed before main() in every test binary that includes this header. */
+inline const CoreDumpSuppressor kCoreDumpSuppressor { };
+
+} // namespace centurion_test
+#endif
+
 #define COMPILER_EXPECT_TRUE(cond)                                                       \
     do {                                                                                 \
         if (!(cond)) {                                                                   \
