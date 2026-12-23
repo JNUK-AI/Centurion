@@ -821,6 +821,31 @@ def render_html(metrics: dict) -> str:
       <h2 class="panel-title">Open-Source C++23 Conformance Scorecard (Layer 1 + Layer 2)</h2>
       <div class="meta" id="conformanceMeta"></div>
     </div>
+    <div id="conformanceIsoWrap" style="display:none;margin-bottom:16px;">
+      <div class="panel-header" style="margin-top:0;">
+        <h3 class="panel-title" style="font-size:14px;">Pure ISO/IEC 14882:2024 (C++23) Compliance</h3>
+        <div class="meta" id="conformanceIsoMeta"></div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Suite</th>
+            <th>Pure-ISO Eval</th>
+            <th>Passed</th>
+            <th>Pass %</th>
+            <th>Positive Pass</th>
+            <th>Negative Pass (ISO §4.1/2)</th>
+            <th>ICEs</th>
+            <th>Runtime Crashes</th>
+            <th>Excluded Non-ISO</th>
+          </tr>
+        </thead>
+        <tbody id="conformanceIsoBody"></tbody>
+      </table>
+    </div>
+    <div class="panel-header" style="margin-top:0;">
+      <h3 class="panel-title" style="font-size:14px;">Strict Upstream Summary</h3>
+    </div>
     <table style="margin-bottom:16px;">
       <thead>
         <tr>
@@ -832,7 +857,8 @@ def render_html(metrics: dict) -> str:
           <th>Negative Pass</th>
           <th>XFAIL</th>
           <th>Regressions</th>
-          <th>Crashes</th>
+          <th>ICEs</th>
+          <th>Runtime Crashes</th>
           <th>Skipped</th>
         </tr>
       </thead>
@@ -937,13 +963,25 @@ function renderKpis() {{
   ];
   if (METRICS.conformance && METRICS.conformance.totals) {{
     const cf = METRICS.conformance.totals;
+    const cfIces = cf.compiler_crashes || 0;
+    const cfRunCrashes = cf.runtime_crashes || 0;
     cards.push({{
       title: 'C++23 Conformance',
       pct: cf.pass_pct || 0,
-      color: (cf.regressions === 0 && cf.crashes === 0) ? '#14b8a6' : '#ef4444',
+      color: (cf.regressions === 0 && cfIces === 0) ? '#14b8a6' : '#ef4444',
       val: `${{(cf.pass_pct || 0).toFixed(1)}}%`,
-      sub: `${{cf.passed}} / ${{cf.evaluated}} (reg=${{cf.regressions}}, crash=${{cf.crashes}})`
+      sub: `${{cf.passed}} / ${{cf.evaluated}} (reg=${{cf.regressions}}, ice=${{cfIces}}, run_crash=${{cfRunCrashes}})`
     }});
+    if (METRICS.conformance.iso_compliance && METRICS.conformance.iso_compliance.cc23_totals) {{
+      const ic = METRICS.conformance.iso_compliance.cc23_totals;
+      cards.push({{
+        title: 'Pure-ISO C++23 (cc23)',
+        pct: ic.pass_pct || 0,
+        color: (ic.compiler_crashes === 0) ? '#14b8a6' : '#ef4444',
+        val: `${{(ic.pass_pct || 0).toFixed(1)}}%`,
+        sub: `${{ic.passed}} / ${{ic.evaluated}} (ice=${{ic.compiler_crashes}}, excl=${{ic.excluded_non_iso}})`
+      }});
+    }}
   }}
   document.getElementById('kpiGrid').innerHTML = cards.map(k => `
     <div class="kpi-card">
@@ -1130,8 +1168,39 @@ function renderConformance() {{
   }}
   sec.style.display = '';
   const t = conf.totals || {{}};
+  const tIces = t.compiler_crashes ?? 0;
+  const tRunCrashes = t.runtime_crashes ?? 0;
   document.getElementById('conformanceMeta').textContent =
-    `Generated: ${{conf.generated_utc || ''}}  |  Overall: ${{t.passed || 0}}/${{t.evaluated || 0}} (${{(t.pass_pct || 0).toFixed(2)}}%)  |  Positive: ${{t.positive_passed || 0}}/${{t.positive_evaluated || 0}} (${{(t.positive_pass_pct || 0).toFixed(2)}}%)  |  Negative: ${{t.negative_passed || 0}}/${{t.negative_evaluated || 0}} (${{(t.negative_pass_pct || 0).toFixed(2)}}%)  |  Regressions: ${{t.regressions || 0}}  |  Crashes: ${{t.crashes || 0}}`;
+    `Generated: ${{conf.generated_utc || ''}}  |  Overall: ${{t.passed || 0}}/${{t.evaluated || 0}} (${{(t.pass_pct || 0).toFixed(2)}}%)  |  Positive: ${{t.positive_passed || 0}}/${{t.positive_evaluated || 0}} (${{(t.positive_pass_pct || 0).toFixed(2)}}%)  |  Negative: ${{t.negative_passed || 0}}/${{t.negative_evaluated || 0}} (${{(t.negative_pass_pct || 0).toFixed(2)}}%)  |  Regressions: ${{t.regressions || 0}}  |  ICEs: ${{tIces}}  |  Runtime Crashes: ${{tRunCrashes}}`;
+
+  const isoWrap = document.getElementById('conformanceIsoWrap');
+  if (conf.iso_compliance && conf.iso_compliance.suites) {{
+    isoWrap.style.display = '';
+    const ic = conf.iso_compliance.cc23_totals || {{}};
+    document.getElementById('conformanceIsoMeta').textContent =
+      `cc23 Pure-ISO: ${{ic.passed || 0}}/${{ic.evaluated || 0}} (${{(ic.pass_pct || 0).toFixed(2)}}%)  |  ICEs: ${{ic.compiler_crashes || 0}}  |  Runtime Crashes: ${{ic.runtime_crashes || 0}}  |  Excluded Non-ISO: ${{ic.excluded_non_iso || 0}}`;
+    const isoSuites = Object.keys(conf.iso_compliance.suites).sort();
+    document.getElementById('conformanceIsoBody').innerHTML = isoSuites.map(name => {{
+      const s = conf.iso_compliance.suites[name];
+      const posPct = s.positive_pass_pct ?? 0;
+      const negPct = s.negative_pass_pct ?? 0;
+      const posLbl = `${{s.positive_passed ?? 0}}/${{s.positive_evaluated ?? 0}} (${{posPct.toFixed(1)}}%)`;
+      const negLbl = `${{s.negative_passed ?? 0}}/${{s.negative_evaluated ?? 0}} (${{negPct.toFixed(1)}}%)`;
+      return `<tr>
+        <td class="mono" style="font-weight:700;">${{name}}</td>
+        <td class="mono">${{s.evaluated}}</td>
+        <td class="mono">${{s.passed}}</td>
+        <td>${{pctPill(s.pass_pct, s.pass_pct.toFixed(1) + '%')}}</td>
+        <td class="mono">${{pctPill(posPct, posLbl)}}</td>
+        <td class="mono">${{pctPill(negPct, negLbl)}}</td>
+        <td class="mono">${{s.compiler_crashes ?? 0}}</td>
+        <td class="mono">${{s.runtime_crashes ?? 0}}</td>
+        <td class="mono">${{s.excluded_non_iso ?? 0}}</td>
+      </tr>`;
+    }}).join('');
+  }} else {{
+    isoWrap.style.display = 'none';
+  }}
 
   const suiteNames = Object.keys(conf.suites).sort();
   if (!activeConfSuite || !conf.suites[activeConfSuite]) {{
@@ -1153,7 +1222,8 @@ function renderConformance() {{
       <td class="mono">${{pctPill(negPct, negLbl)}}</td>
       <td class="mono">${{s.xfail}}</td>
       <td class="mono">${{s.regressions}}</td>
-      <td class="mono">${{s.crashes}}</td>
+      <td class="mono">${{s.compiler_crashes ?? 0}}</td>
+      <td class="mono">${{s.runtime_crashes ?? 0}}</td>
       <td class="mono">${{s.skipped}}</td>
     </tr>`;
   }}).join('');

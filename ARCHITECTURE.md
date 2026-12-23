@@ -157,7 +157,7 @@ Centurion/
 ├── README.md                       # Project overview, standards & quick-start guide
 ├── AGENTS.md                       # Operating rules for Neon High & Hydrogen High
 ├── ARCHITECTURE.md                 # Sovereign Option C blueprint & UML seeds
-├── PLAN.md                         # SysML v2 formal verification roadmap (Phases 0–10)
+├── PLAN.md                         # SysML v2 formal verification roadmap (Phases 0–18)
 ├── vanguard.toml                   # Declarative SysML, ABI, DAG, STE100, and sanitizer config
 ├── Doxyfile                        # Strict Doxygen config (WARN_AS_ERROR, UML_LOOK, @satisfies/@verifies)
 ├── .clang-format                   # WebKit style configuration
@@ -201,3 +201,4 @@ Centurion/
 4. **Phase 3 — SSA Optimizer, Modules, and Hosted Self-Hosting:** Deliver full SSA optimization passes, C++20/23 modules and coroutines, sovereign hosted C++23 standard library, and `victorios` userspace compilation.
 5. **Phase 4–5 — Formal Verification Closure & Full `victorios` Validation:** Close all `49` `SysML` v2 requirements (`45` verified, `4` audited TCB, `0` planned), compile all `43/43` `../victorios` C++23 translation units (`22/22` linked targets), and pass `test_boot.py`, `test_smp_boot.py`, and `test_xcu_utilities.py` (`89` XCU utilities) in live QEMU.
 6. **Phase 6–10 — Full ISO/IEC 14882:2024 Compliance:** All Phases 0–10 are complete (`84` verified, `4` audited TCB, `0` planned across `88` total `SysML` v2 requirements; **Phases 6–10 complete: `8/8` Phase 6, `11/11` Phase 7, `11/11` Phase 8, `8/8` Phase 9, and `1/1` Phase 10 verified**).
+7. **Phases 11–18 & Zero-ICE Conformance Hardening:** Closed all `107` `SysML` v2 requirements (`103` verified, `4` audited TCB, `0` planned), expanded sovereign `stdlib/` (`106` C++23 + `23` Annex D headers), achieved deterministic 3-stage `cc23` self-hosting across `37/37` TUs at `-O2`, eliminated all compiler ICEs across `16,456` external conformance tests (`0` ICEs, `60` runtime crashes, `0` regressions, `4,705 / 16,456` strict), and added Pure-ISO C++23 compliance reporting (`2,302 / 9,286` `cc23`, `359` non-ISO vendor/warning checks excluded).

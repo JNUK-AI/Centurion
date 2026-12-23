@@ -16,7 +16,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def PreprocessorUnit {
-        doc /* Preprocessor component implementing ISO C++23 Phase 4, #elifdef/#elifndef/#warning, #include_next, macro-expanded __has_include and __has_cpp_attribute, __has_builtin probes, and truthful core __cpp_* feature-test macros. */
+        doc /* Preprocessor component implementing ISO C++23 Phase 4, #elifdef/#elifndef/#warning, #include_next, multi-line function-like macro invocation joining, macro-expanded __has_include and __has_cpp_attribute, __has_builtin and __builtin_coro_* probes, non-throwing #line integer parsing, and truthful core __cpp_* feature-test macros. */
         action expand : ExpandMacrosAndDirectives;
     }
 
@@ -34,7 +34,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ParserUnit {
-        doc /* Recursive-descent parser supporting bit_cast, weak/noreturn attributes, alignas expressions and packs, designators, string encodings, __underlying_type(T), extended type-trait builtins, P2360R0 init-statement alias-declarations, if [!] consteval, if constexpr, [[assume(expr)]], switch leading statements, noexcept(expr), UDL invocations, placement new[], friend templates, ::template dependent template-ids, out-of-line static data member definitions, explicit template instantiations (template/extern template), variable template specializations, destructor trailing requires clauses, global-qualified ::operator new/delete, pointer-to-member-function declarators, conditional throw expressions, and Annex B nesting limits. */
+        doc /* Recursive-descent parser supporting bit_cast, weak/noreturn attributes, alignas expressions and packs, designators, string encodings, __underlying_type(T), extended type-trait builtins, P2360R0 init-statement alias-declarations, if [!] consteval, if constexpr, [[assume(expr)]], switch leading statements, noexcept(expr), UDL invocations, placement new[], friend templates, ::template dependent template-ids, out-of-line static data member definitions, explicit template instantiations (template/extern template), variable template specializations, qualified variable template partial specializations, trailing requires-clause versus compound-body brace disambiguation, decltype(comma) expressions, destructor trailing requires clauses, global-qualified ::operator new/delete, pointer-to-member-function declarators, conditional throw expressions, and Annex B nesting limits. */
         part castKinds : CastKindValues;
         action parse : ParseTranslationUnit;
     }
@@ -53,7 +53,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ScopeGraphUnit {
-        doc /* Hierarchical scope graph and name lookup component supporting inherited static, type, and method lookup, chained using-declaration templates, elaborated type specifiers, class-template hidden-friend ADL, scoped init-statement blockUsings_, ISO 13.8.4.2 two-phase name lookup (Phase-1 definition-point visibility filtering and Phase-2 ADL), global-qualified :: scope isolation, and ISO 8.8 goto/switch initialization-bypass diagnostics. */
+        doc /* Hierarchical scope graph and name lookup component supporting inherited static, type, and method lookup, cycle-safe gatherFunctionsInScope namespace traversal, chained using-declaration templates, elaborated type specifiers, class-template hidden-friend ADL, scoped init-statement blockUsings_, ISO 13.8.4.2 two-phase name lookup (Phase-1 definition-point visibility filtering and Phase-2 ADL), global-qualified :: scope isolation, and ISO 8.8 goto/switch initialization-bypass diagnostics. */
         part scopeKinds : ScopeKindValues;
         action lookup : ResolveQualifiedAndAdlLookup;
     }
@@ -73,7 +73,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def ClassModelUnit {
-        doc /* Class hierarchy, inheritance, access-control, single-TU ODR enforcement, complete-class context lookup (NSDMIs, default arguments, conditional noexcept and explicit), explicit object member functions (deducing this), defaulted operator<=> to operator== synthesis, out-of-line static data members, friend function templates, constrained special-member triviality, extended type-trait evaluation, and [[nodiscard]]/[[deprecated]]/[[noreturn]] attribute semantics. */
+        doc /* Class hierarchy, inheritance, access-control, single-TU ODR enforcement, complete-class context lookup (NSDMIs, default arguments, conditional noexcept and explicit), explicit object member functions (deducing this), defaulted operator<=> to operator== synthesis, out-of-line static data members, friend function templates, constrained special-member triviality, bounded recursive extended type-trait evaluation enforcing at most one user-defined conversion (ISO 12.2.4.2), and [[nodiscard]]/[[deprecated]]/[[noreturn]] attribute semantics. */
         action checkClass : CheckClassHierarchyAndAccess;
     }
 
@@ -82,7 +82,7 @@ package CenturionFrontendArchitecture {
     }
 
     part def TemplateConceptUnit {
-        doc /* Template instantiation, array-reference deduction, parameter decay, long double promotions, self-qualified specialization types, specialization default-argument padding, T[], T[N], const T*, T&&, and R (C::*)() partial specializations, variable template partial/explicit specializations, default/float/class/auto NTTPs, explicit instantiation, concept subsumption, constraint satisfaction caching, lambda init-capture pack expansion, dependent member template substitution, alignas(T...) expansion, explicit deduction guides, and alias CTAD. */
+        doc /* Template instantiation, array-reference deduction, parameter decay, long double promotions, self-qualified specialization types, specialization default-argument padding, T[], T[N], const T*, T&&, and R (C::*)() partial specializations, constrained partial specialization subsumption, variable template partial/explicit specializations, default/float/class/auto NTTPs, non-throwing array and null-member-pointer structural class NTTP materialization, explicit instantiation, concept subsumption, cyclic and depth-bounded constraint satisfaction guards (ISO 13.5.3), CWG 2369 non-dependent parameter viability checks before constraint evaluation, constraint satisfaction caching, lambda init-capture pack expansion, dependent member template substitution, alignas(T...) expansion, explicit deduction guides, and alias CTAD. */
         action instantiate : InstantiateTemplatesAndSubsumption;
     }
 
