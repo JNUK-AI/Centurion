@@ -2382,12 +2382,9 @@ bool Sema::checkTemplateDefinitionPhase1(TemplateDecl* tmpl)
                     return false;
                 }
                 const std::string offStr = ownerKey.substr(specPos + 8u);
-                try {
-                    const size_t specOff = std::stoull(offStr);
-                    return ctd->templatedStruct->location.offset == specOff;
-                } catch (...) {
-                    return false;
-                }
+                size_t specOff = 0u;
+                const auto res = std::from_chars(offStr.data(), offStr.data() + offStr.size(), specOff);
+                return res.ec == std::errc { } && ctd->templatedStruct->location.offset == specOff;
             }
             return ctd->qualifiedName == ownerKey || ctd->templatedStruct->qualifiedName == ownerKey;
         };
@@ -2439,12 +2436,9 @@ bool Sema::checkTemplateDefinitionPhase1(TemplateDecl* tmpl)
                         return false;
                     }
                     const std::string offStr = ownerKey.substr(specPos + 8u);
-                    try {
-                        const size_t specOff = std::stoull(offStr);
-                        return ctd->templatedStruct->location.offset == specOff;
-                    } catch (...) {
-                        return false;
-                    }
+                    size_t specOff = 0u;
+                    const auto res = std::from_chars(offStr.data(), offStr.data() + offStr.size(), specOff);
+                    return res.ec == std::errc { } && ctd->templatedStruct->location.offset == specOff;
                 }
                 return ctd->qualifiedName == ownerKey || ctd->templatedStruct->qualifiedName == ownerKey;
             };
