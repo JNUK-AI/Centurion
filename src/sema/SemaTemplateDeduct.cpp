@@ -1185,10 +1185,29 @@ namespace sema_template_detail {
                 const auto tit = typeBindings.find(ref->name);
                 if (tit != typeBindings.end() && isSymbolicNonTypeArg(tit->second)) {
                     const std::string& sym = tit->second.structName;
+                    auto parseU64Safe = [](std::string_view sv, uint64_t& out) -> bool {
+                        if (sv.empty()) {
+                            return false;
+                        }
+                        const char* begin = sv.data();
+                        const char* end = begin + sv.size();
+                        const auto res = std::from_chars(begin, end, out);
+                        return res.ec == std::errc { } && res.ptr == end;
+                    };
+                    auto parseI64Safe = [](std::string_view sv, int64_t& out) -> bool {
+                        if (sv.empty()) {
+                            return false;
+                        }
+                        const char* begin = sv.data();
+                        const char* end = begin + sv.size();
+                        const auto res = std::from_chars(begin, end, out);
+                        return res.ec == std::errc { } && res.ptr == end;
+                    };
                     // [ISO/IEC 14882:2024 §13.4.3] Materialize floating-point and structural class NTTPs.
                     if (sym.starts_with("__nttp_f:") && sym.size() > 10u) {
                         const bool isF32 = (sym.back() == 'f');
-                        const uint64_t bits = std::stoull(sym.substr(9u, sym.size() - 10u));
+                        uint64_t bits = 0u;
+                        parseU64Safe(std::string_view(sym).substr(9u, sym.size() - 10u), bits);
                         auto fl = std::make_unique<FloatLiteralExpr>();
                         fl->location = ref->location;
                         fl->value = std::bit_cast<double>(bits);
@@ -1197,11 +1216,18 @@ namespace sema_template_detail {
                         fl->inferredType = fl->richType.toTypeKind();
                         return keep(std::move(fl));
                     }
-                    if (sym.starts_with("__nttp_s:")) {
+                    if (sym.starts_with("__nttp_s:") || sym.starts_with("__nttp_a:") || sym == "__nttp_null") {
                         std::function<Expr*(const std::string&)> parseNttp = [&](const std::string& text) -> Expr* {
+                            if (text == "__nttp_null") {
+                                auto nl = std::make_unique<NullLiteralExpr>();
+                                nl->location = ref->location;
+                                nl->richType.base = BaseTypeKind::NullPtr;
+                                return keep(std::move(nl));
+                            }
                             if (text.starts_with("__nttp_f:") && text.size() > 10u) {
                                 const bool isF32 = (text.back() == 'f');
-                                const uint64_t bits = std::stoull(text.substr(9u, text.size() - 10u));
+                                uint64_t bits = 0u;
+                                parseU64Safe(std::string_view(text).substr(9u, text.size() - 10u), bits);
                                 auto fl = std::make_unique<FloatLiteralExpr>();
                                 fl->location = ref->location;
                                 fl->value = std::bit_cast<double>(bits);
@@ -1209,6 +1235,38 @@ namespace sema_template_detail {
                                 fl->richType = Type::fromTypeKind(isF32 ? TypeKind::Float32 : TypeKind::Float64);
                                 fl->inferredType = fl->richType.toTypeKind();
                                 return keep(std::move(fl));
+                            }
+                            if (text.starts_with("__nttp_a:{")) {
+                                const size_t brace = text.find('{');
+                                const size_t endBrace = text.rfind('}');
+                                if (brace != std::string::npos && endBrace != std::string::npos && endBrace >= brace) {
+                                    auto il = std::make_unique<InitListExpr>();
+                                    il->location = ref->location;
+                                    const std::string body = text.substr(brace + 1u, endBrace - brace - 1u);
+                                    size_t pos = 0;
+                                    while (pos < body.size()) {
+                                        size_t depth = 0;
+                                        size_t end = pos;
+                                        while (end < body.size()) {
+                                            if (body[end] == '{') {
+                                                ++depth;
+                                            } else if (body[end] == '}') {
+                                                if (depth > 0) {
+                                                    --depth;
+                                                }
+                                            } else if (body[end] == ',' && depth == 0) {
+                                                break;
+                                            }
+                                            ++end;
+                                        }
+                                        const std::string entry = body.substr(pos, end - pos);
+                                        if (!entry.empty()) {
+                                            il->elements.push_back(parseNttp(entry));
+                                        }
+                                        pos = end + 1u;
+                                    }
+                                    return keep(std::move(il));
+                                }
                             }
                             if (text.starts_with("__nttp_s:")) {
                                 const size_t brace = text.find('{');
@@ -1250,7 +1308,9 @@ namespace sema_template_detail {
                             }
                             auto il = std::make_unique<IntLiteralExpr>();
                             il->location = ref->location;
-                            il->value = std::stoll(text);
+                            int64_t val = 0;
+                            parseI64Safe(text, val);
+                            il->value = val;
                             return keep(std::move(il));
                         };
                         return parseNttp(sym);
@@ -2960,6 +3020,42 @@ bool Sema::resolveFunctionTemplateCall(
         cand.args = cArgs;
 
         if (cand.td->requiresClause != nullptr) {
+            // [ISO/IEC 14882:2024 §13.10.3.2] Check non-dependent parameter conversions before constraints.
+            bool nonDepViable = true;
+            if (cand.td->templatedFunction != nullptr) {
+                for (size_t pi = 0; pi < cand.td->templatedFunction->params.size() && pi < callArgs.size(); ++pi) {
+                    const ParamDecl& p = cand.td->templatedFunction->params[pi];
+                    if (p.isPackExpansion) {
+                        break;
+                    }
+                    const Type& pt = p.richType;
+                    const bool isDependentParam = (pt.base == BaseTypeKind::TemplateParam)
+                        || (pt.base == BaseTypeKind::Auto)
+                        || pt.hasTemplateArgs || !pt.templateArgs.empty()
+                        || !pt.memberTypeName.empty()
+                        || pt.decltypeExpr != nullptr || pt.arrayLengthExpr != nullptr
+                        || !pt.arrayLengthParam.empty()
+                        || pt.base == BaseTypeKind::Function
+                        || pt.base == BaseTypeKind::MemberPointer
+                        || cTypes.contains(pt.structName);
+                    if (isDependentParam || callArgs[pi] == nullptr) {
+                        continue;
+                    }
+                    const Type resolvedParam = resolveType(pt, candTypeLookupNs);
+                    if (resolvedParam.base == BaseTypeKind::TemplateParam) {
+                        continue;
+                    }
+                    const ImplicitConversionSequence ics = buildICS(
+                        callArgs[pi], callArgs[pi]->richType, resolvedParam, true, false, true);
+                    if (!ics.isValid()) {
+                        nonDepViable = false;
+                        break;
+                    }
+                }
+            }
+            if (!nonDepViable) {
+                continue;
+            }
             const auto savedNs = activeNamespaces_;
             const std::string savedStruct = activeStruct_;
             if (!cand.td->scopeNamespaces.empty()) {

@@ -5,6 +5,7 @@
 #include "compiler/lex/Preprocessor.hpp"
 
 #include <cctype>
+#include <charconv>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -1110,8 +1111,13 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
                     ++numEnd;
                 }
                 if (numEnd > 0) {
-                    const int64_t targetLine = std::stoll(std::string(lv.substr(0, numEnd)));
-                    lineDelta_ = targetLine - static_cast<int64_t>(lineEndRawLines[lineIdx] + 1u);
+                    int64_t targetLine = 0;
+                    const char* numBegin = lv.data();
+                    const char* numFinish = numBegin + numEnd;
+                    const auto parsed = std::from_chars(numBegin, numFinish, targetLine);
+                    if (parsed.ec == std::errc { } && parsed.ptr == numFinish) {
+                        lineDelta_ = targetLine - static_cast<int64_t>(lineEndRawLines[lineIdx] + 1u);
+                    }
                     std::string_view fileRest = trimSpaces(lv.substr(numEnd));
                     if (fileRest.size() >= 2 && fileRest.front() == '"' && fileRest.back() == '"') {
                         logicalFile_ = std::string(fileRest.substr(1, fileRest.size() - 2));

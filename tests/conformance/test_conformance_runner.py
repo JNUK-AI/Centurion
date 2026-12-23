@@ -581,6 +581,133 @@ class NegativeDiagnosticFidelityTests(unittest.TestCase):
         self.assertEqual(hist["totals_by_category"]["wrong_diag_line"], 1)
         self.assertEqual(hist["by_bucket"]["clang-cxx"]["expr"]["syntax_error"], 1)
 
+    def test_ice_vs_runtime_crash_and_iso_compliance_reporting(self) -> None:
+        rc = import_runner()
+        neg_spec = rc.TestSpec(
+            test_id="clang-cxx::temp/sem.cpp",
+            suite="clang-cxx",
+            bucket="temp",
+            path=pathlib.Path("sem.cpp"),
+            kind="negative",
+            mode="cc23",
+            expected_error_lines=(20,),
+            allows_syntax_error=False,
+            allows_any_line=False,
+        )
+        out_ice = rc.classify_process_result(
+            neg_spec, compile_rc=-11, run_rc=None, timed_out=False, output_exists=False
+        )
+        self.assertEqual(out_ice.status, "FAIL")
+        self.assertTrue(out_ice.crash)
+        self.assertTrue(out_ice.compiler_crash)
+        self.assertFalse(out_ice.runtime_crash)
+        self.assertEqual(out_ice.failure_category, "compiler_ice")
+        self.assertEqual(out_ice.iso_status, "FAIL")
+
+        out_wrong_line = rc.classify_process_result(
+            neg_spec,
+            compile_rc=1,
+            run_rc=None,
+            timed_out=False,
+            output_exists=False,
+            stderr_text="sem.cpp:3:1: Identifier has no prior declaration in scope. Detail: x.\n",
+        )
+        self.assertEqual(out_wrong_line.status, "FAIL")
+        self.assertEqual(out_wrong_line.failure_category, "wrong_diag_line")
+        self.assertEqual(out_wrong_line.iso_status, "PASS")
+
+        out_syntax_only = rc.classify_process_result(
+            neg_spec,
+            compile_rc=1,
+            run_rc=None,
+            timed_out=False,
+            output_exists=False,
+            stderr_text="sem.cpp:3:1: Parser requires the expected token. Detail: ';'.\n",
+        )
+        self.assertEqual(out_syntax_only.status, "FAIL")
+        self.assertEqual(out_syntax_only.iso_status, "FAIL")
+
+        out_missing = rc.classify_process_result(
+            neg_spec, compile_rc=0, run_rc=None, timed_out=False, output_exists=True
+        )
+        self.assertEqual(out_missing.iso_status, "FAIL")
+
+        run_spec = rc.TestSpec(
+            test_id="gcc-cpp23::cpp23/run.C",
+            suite="gcc-cpp23",
+            bucket="cpp23",
+            path=pathlib.Path("run.C"),
+            kind="positive_run",
+            mode="cc23",
+        )
+        out_run_crash = rc.classify_process_result(
+            run_spec, compile_rc=0, run_rc=-11, timed_out=False, output_exists=True
+        )
+        self.assertEqual(out_run_crash.status, "FAIL")
+        self.assertTrue(out_run_crash.crash)
+        self.assertFalse(out_run_crash.compiler_crash)
+        self.assertTrue(out_run_crash.runtime_crash)
+        self.assertEqual(out_run_crash.failure_category, "runtime_crash")
+        self.assertEqual(out_run_crash.iso_status, "FAIL")
+
+        # ISO purity classification checks.
+        self.assertEqual(
+            rc.classify_iso_purity("clang-cxx", pathlib.Path("a.cpp"), "// RUN: -std=gnu++23\nint x;", "positive_compile"),
+            (False, "gnu_std"),
+        )
+        self.assertEqual(
+            rc.classify_iso_purity("clang-cxx", pathlib.Path("a.cpp"), "// expected-warning {{w}}\nint x;", "positive_compile"),
+            (False, "warning_only"),
+        )
+        self.assertEqual(
+            rc.classify_iso_purity("gcc-cpp23", pathlib.Path("a.C"), "__extension__ int x;", "positive_compile"),
+            (False, "vendor_extension"),
+        )
+        self.assertEqual(
+            rc.classify_iso_purity("libcxx-stdlib[cc23]", pathlib.Path("assert.foo.pass.cpp"), "int main(){}", "positive_run"),
+            (False, "libcxx_hardening"),
+        )
+        self.assertEqual(
+            rc.classify_iso_purity(
+                "libcxx-stdlib[cc23]",
+                pathlib.Path("portable.pass.cpp"),
+                "// _LIBCPP_DISABLE_DEPRECATION_WARNINGS\nLIBCPP_ASSERT(true);\nint main(){}",
+                "positive_run",
+            ),
+            (True, ""),
+        )
+
+        # Report aggregation checks.
+        results = [
+            rc.TestResult("c1", "clang-cxx", "temp", "negative", "cc23", "FAIL", False, False, "missed line", "wrong_diag_line", False, False, True, "PASS", ""),
+            rc.TestResult("c2", "clang-cxx", "temp", "positive_compile", "cc23", "FAIL", True, False, "compiler crash rc=-11", "compiler_ice", True, False, True, "FAIL", ""),
+            rc.TestResult("c3", "clang-cxx", "temp", "positive_compile", "cc23", "FAIL", False, False, "ext", "sema_reject", False, False, False, "FAIL", "vendor_extension"),
+            rc.TestResult("g1", "gcc-cpp23", "cpp23", "positive_run", "cc23", "FAIL", True, False, "runtime crash rc=-11", "runtime_crash", False, True, True, "FAIL", ""),
+            rc.TestResult("h1", "libcxx-stdlib[host-header-audit]", "bit", "positive_run", "host-header-audit", "PASS", False, False, "run ok", "", False, False, True, "PASS", ""),
+        ]
+        report = rc.build_report(results, {}, pathlib.Path("build/cc23"), pathlib.Path(".cache"), ROOT_DIR)
+        self.assertEqual(report["totals"]["compiler_crashes"], 1)
+        self.assertEqual(report["totals"]["runtime_crashes"], 1)
+        self.assertEqual(report["totals"]["crashes"], 2)
+        self.assertEqual(len(report["compiler_crashes"]), 1)
+        self.assertEqual(len(report["runtime_crashes"]), 1)
+        self.assertEqual(report["compiler_crashes"][0]["test_id"], "c2")
+        self.assertEqual(report["runtime_crashes"][0]["test_id"], "g1")
+
+        iso = report["iso_compliance"]
+        self.assertEqual(iso["cc23_totals"]["evaluated"], 3)
+        self.assertEqual(iso["cc23_totals"]["passed"], 1)
+        self.assertEqual(iso["cc23_totals"]["negative_passed"], 1)
+        self.assertEqual(iso["cc23_totals"]["compiler_crashes"], 1)
+        self.assertEqual(iso["cc23_totals"]["runtime_crashes"], 1)
+        self.assertEqual(iso["cc23_totals"]["excluded_non_iso"], 1)
+        self.assertEqual(iso["cc23_totals"]["excluded_by_reason"]["vendor_extension"], 1)
+        self.assertEqual(iso["totals"]["evaluated"], 4)
+        self.assertEqual(iso["totals"]["passed"], 2)
+        md = rc.render_markdown(report)
+        self.assertIn("Pure ISO/IEC 14882:2024 (C++23) Compliance Scorecard", md)
+        self.assertIn("## Compiler ICEs", md)
+
 
 class SyntheticSuiteIntegrationTests(unittest.TestCase):
     """End-to-end integration tests running tools/run_conformance.py against real cc23."""

@@ -290,6 +290,34 @@ bool Sema::satisfiesConstraint(
     if (const auto cit = constraintSatisfactionCache_.find(cacheKey); cit != constraintSatisfactionCache_.end()) {
         return cit->second;
     }
+    // [ISO/IEC 14882:2024 §13.5.3] Reject cyclic or excessively nested constraint satisfaction.
+    if (activeConstraints_.contains(cacheKey)
+        || constraintEvalDepth_ >= TranslationLimits::kMaxTemplateInstantiationDepth) {
+        diagnostics_.emitError(
+            DiagnosticId::ConstraintNotSatisfied,
+            constraint->location,
+            "recursive constraint satisfaction");
+        return false;
+    }
+    struct ActiveConstraintGuard {
+        std::unordered_set<std::string>& active;
+        uint32_t& depth;
+        const std::string& key;
+        ActiveConstraintGuard(std::unordered_set<std::string>& a, uint32_t& d, const std::string& k)
+            : active(a)
+            , depth(d)
+            , key(k)
+        {
+            active.insert(key);
+            ++depth;
+        }
+        ~ActiveConstraintGuard()
+        {
+            active.erase(key);
+            --depth;
+        }
+    };
+    const ActiveConstraintGuard activeGuard(activeConstraints_, constraintEvalDepth_, cacheKey);
     if (const auto* bin = dynamic_cast<const BinaryExpr*>(constraint)) {
         if (bin->op == BinaryOp::LogicalAnd) {
             const bool res = satisfiesConstraint(bin->lhs, typeBindings, valBindings)

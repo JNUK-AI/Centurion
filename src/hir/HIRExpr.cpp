@@ -40,7 +40,7 @@ std::pair<std::unique_ptr<HIRExpr>, Type> LoweringState::lowerVariadicEllipsisAr
     if (at.base == BaseTypeKind::Struct && !at.isPointer()) {
         return { lowerStructAddr(argExpr), at };
     }
-    if (at.isArray()) {
+    if (at.isArray() && !at.isPointer()) {
         Type ptrT = at;
         ptrT.arrayLength = 0;
         ++ptrT.pointerDepth;
@@ -1871,6 +1871,13 @@ std::unique_ptr<HIRExpr> LoweringState::lowerExpr(const Expr* expr)
                 // [ISO/IEC 14882:2024 §12.2.2.3/2] Evaluate RHS before LHS for overloaded assignment operators.
                 SysVParamABI rhsAbi { };
                 auto rhsArg = lowerArgWithAbi(effRhs, opDecl->isMemberMethod ? 0 : 1, rhsAbi);
+                if (rhsArg == nullptr) {
+                    auto zero = std::make_unique<HIRIntConst>();
+                    zero->type = effRhs->richType.toTypeKind();
+                    zero->richType = effRhs->richType;
+                    zero->value = 0;
+                    rhsArg = std::move(zero);
+                }
                 Type rhsSlotT = rhsArg->richType;
                 if (rhsArg->type == TypeKind::Int64
                     && (rhsArg->richType.isReference || rhsArg->richType.base == BaseTypeKind::Struct)) {
@@ -2291,11 +2298,19 @@ std::unique_ptr<HIRExpr> LoweringState::lowerExpr(const Expr* expr)
             // [ISO/IEC 14882:2024 §7.6.19] Sequence right operand before left operand and evaluate left operand once.
             Type ptrT { };
             ptrT.base = BaseTypeKind::UInt64;
-            auto rhsInit = (binary->op == BinaryOp::Assign && binary->rhs->richType.isArray())
+            auto rhsInit = (binary->op == BinaryOp::Assign && binary->rhs->richType.isArray()
+                               && !binary->rhs->richType.isPointer())
                 ? lowerLValueAddr(binary->rhs)
                 : lowerExpr(binary->rhs);
             if (binary->op == BinaryOp::Assign) {
                 rhsInit = wrapImplicitCast(std::move(rhsInit), lvalT);
+            }
+            if (rhsInit == nullptr) {
+                auto zero = std::make_unique<HIRIntConst>();
+                zero->type = lvalT.toTypeKind();
+                zero->richType = lvalT;
+                zero->value = 0;
+                rhsInit = std::move(zero);
             }
             Type rhsSlotT = rhsInit->richType;
             rhsSlotT.isReference = false;

@@ -106,6 +106,8 @@ class TestSpec:
     allows_syntax_error: bool = False
     allows_any_line: bool = False
     split_files: tuple[tuple[str, str], ...] = ()
+    iso_pure: bool = True
+    non_iso_reason: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -117,6 +119,9 @@ class Outcome:
     timeout: bool
     detail: str
     failure_category: str = ""
+    compiler_crash: bool = False
+    runtime_crash: bool = False
+    iso_status: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -133,6 +138,69 @@ class TestResult:
     timeout: bool
     detail: str
     failure_category: str = ""
+    compiler_crash: bool = False
+    runtime_crash: bool = False
+    iso_pure: bool = True
+    iso_status: str = ""
+    non_iso_reason: str = ""
+
+
+def classify_iso_purity(suite: str, path: pathlib.Path, text: str, kind: str) -> tuple[bool, str]:
+    """Classify whether a conformance test targets pure ISO/IEC 14882:2024 C++23."""
+    if suite == "clang-cxx":
+        if re.search(r"-std=gnu\+\+", text) and not re.search(r"-std=c\+\+2[3b]", text):
+            return False, "gnu_std"
+        if re.search(
+            r"-(?:fms-extensions|fms-compatibility|fborland-extensions|fblocks|fobjc|fcuda|fsycl|fopenmp|fconcepts-ts|fcoroutines-ts)\b",
+            text,
+        ):
+            return False, "vendor_flag"
+        if re.search(
+            r"\b(?:__extension__|__typeof__|__label__|__attribute__\s*\(\(|__int128|__float128|__ibm128|_Float128|__builtin_dump_struct)\b",
+            text,
+        ):
+            return False, "vendor_extension"
+        if "expected-warning" in text and not CLANG_CPP23_ERR_RE.search(text):
+            return False, "warning_only"
+        return True, ""
+
+    if suite == "gcc-cpp23":
+        if re.search(r"dg-options[^\n]*-std=gnu\+\+", text):
+            return False, "gnu_std"
+        if re.search(
+            r"dg-options[^\n]*(?:-fgnu|-fms-|-fconcepts-ts|-fopenmp|-fplugin|-fabi-version|-fdump-)",
+            text,
+        ):
+            return False, "vendor_flag"
+        if re.search(
+            r"\b(?:__extension__|__typeof__|__label__|__attribute__\s*\(\(|__int128|__float128|_Float128|__GXX_|__builtin_trap)\b",
+            text,
+        ):
+            return False, "vendor_extension"
+        if "dg-warning" in text and kind != "negative":
+            return False, "warning_only"
+        return True, ""
+
+    if suite.startswith("libcxx-stdlib"):
+        if (
+            path.name.startswith("assert.")
+            or "_LIBCPP_ASSERT_FAILURE" in text
+            or "TEST_LIBCPP_ASSERT_FAILURE" in text
+        ):
+            return False, "libcxx_hardening"
+        if re.search(r"//\s*REQUIRES:[^\n]*\b(?:stdlib=libc\+\+|libcpp-|has-unix-headers)\b", text):
+            return False, "libcxx_specific"
+        if re.search(r"\b(?:__int128|__uint128_t|__float128|_Float16|__bf16)\b", text):
+            return False, "vendor_extension"
+        if (
+            path.name.endswith(".verify.cpp")
+            and "expected-warning" in text
+            and not CLANG_CPP23_ERR_RE.search(text)
+        ):
+            return False, "warning_only"
+        return True, ""
+
+    return True, ""
 
 
 def read_text_lossy(path: pathlib.Path) -> str:
@@ -314,6 +382,7 @@ def parse_clang_test(
             _, allow_syn, _ = extract_clang_expected_errors(text, bkt)
             exp_lines = ()
             allow_any = True
+        iso_pure, non_iso_reason = classify_iso_purity("clang-cxx", path, text, "negative")
         return TestSpec(
             tid,
             "clang-cxx",
@@ -325,9 +394,22 @@ def parse_clang_test(
             allows_syntax_error=allow_syn,
             allows_any_line=allow_any,
             split_files=split_files,
+            iso_pure=iso_pure,
+            non_iso_reason=non_iso_reason,
         )
 
-    return TestSpec(tid, "clang-cxx", bkt, path, "positive_compile", mode, split_files=split_files)
+    iso_pure, non_iso_reason = classify_iso_purity("clang-cxx", path, text, "positive_compile")
+    return TestSpec(
+        tid,
+        "clang-cxx",
+        bkt,
+        path,
+        "positive_compile",
+        mode,
+        split_files=split_files,
+        iso_pure=iso_pure,
+        non_iso_reason=non_iso_reason,
+    )
 
 
 def parse_gcc_test(
@@ -370,6 +452,7 @@ def parse_gcc_test(
 
     if has_active_dg_err:
         exp_lines, allow_syn, allow_any = extract_gcc_expected_errors(text, bkt)
+        iso_pure, non_iso_reason = classify_iso_purity("gcc-cpp23", path, text, "negative")
         return TestSpec(
             tid,
             "gcc-cpp23",
@@ -380,11 +463,22 @@ def parse_gcc_test(
             expected_error_lines=exp_lines,
             allows_syntax_error=allow_syn,
             allows_any_line=allow_any,
+            iso_pure=iso_pure,
+            non_iso_reason=non_iso_reason,
         )
 
-    if do_action == "run":
-        return TestSpec(tid, "gcc-cpp23", bkt, path, "positive_run", mode)
-    return TestSpec(tid, "gcc-cpp23", bkt, path, "positive_compile", mode)
+    kind = "positive_run" if do_action == "run" else "positive_compile"
+    iso_pure, non_iso_reason = classify_iso_purity("gcc-cpp23", path, text, kind)
+    return TestSpec(
+        tid,
+        "gcc-cpp23",
+        bkt,
+        path,
+        kind,
+        mode,
+        iso_pure=iso_pure,
+        non_iso_reason=non_iso_reason,
+    )
 
 
 def parse_libcxx_test(
@@ -408,6 +502,7 @@ def parse_libcxx_test(
 
     if name.endswith(".verify.cpp"):
         exp_lines, allow_syn, allow_any = extract_clang_expected_errors(text, bkt)
+        iso_pure, non_iso_reason = classify_iso_purity(suite_name, path, text, "negative")
         return TestSpec(
             tid,
             suite_name,
@@ -418,12 +513,15 @@ def parse_libcxx_test(
             expected_error_lines=exp_lines,
             allows_syntax_error=allow_syn,
             allows_any_line=allow_any,
+            iso_pure=iso_pure,
+            non_iso_reason=non_iso_reason,
         )
     if name.endswith(".compile.fail.cpp") or name.endswith(".fail.cpp"):
         if CLANG_CPP23_ERR_RE.search(text):
             exp_lines, allow_syn, allow_any = extract_clang_expected_errors(text, bkt)
         else:
             exp_lines, allow_syn, allow_any = (), False, True
+        iso_pure, non_iso_reason = classify_iso_purity(suite_name, path, text, "negative")
         return TestSpec(
             tid,
             suite_name,
@@ -434,11 +532,33 @@ def parse_libcxx_test(
             expected_error_lines=exp_lines,
             allows_syntax_error=allow_syn,
             allows_any_line=allow_any,
+            iso_pure=iso_pure,
+            non_iso_reason=non_iso_reason,
         )
     if name.endswith(".compile.pass.cpp") or name.endswith(".link.pass.cpp"):
-        return TestSpec(tid, suite_name, bkt, path, "positive_compile", mode)
+        iso_pure, non_iso_reason = classify_iso_purity(suite_name, path, text, "positive_compile")
+        return TestSpec(
+            tid,
+            suite_name,
+            bkt,
+            path,
+            "positive_compile",
+            mode,
+            iso_pure=iso_pure,
+            non_iso_reason=non_iso_reason,
+        )
     if name.endswith(".pass.cpp") or name.endswith(".run.pass.cpp"):
-        return TestSpec(tid, suite_name, bkt, path, "positive_run", mode)
+        iso_pure, non_iso_reason = classify_iso_purity(suite_name, path, text, "positive_run")
+        return TestSpec(
+            tid,
+            suite_name,
+            bkt,
+            path,
+            "positive_run",
+            mode,
+            iso_pure=iso_pure,
+            non_iso_reason=non_iso_reason,
+        )
 
     return TestSpec(tid, suite_name, bkt, path, "skip", mode)
 
@@ -638,13 +758,22 @@ def classify_process_result(
 ) -> Outcome:
     """Classify subprocess return codes, treating crashes and timeouts as FAIL."""
     if timed_out:
-        return Outcome("FAIL", crash=False, timeout=True, detail="timeout", failure_category="timeout")
+        return Outcome("FAIL", crash=False, timeout=True, detail="timeout", failure_category="timeout", iso_status="FAIL")
 
     if compile_rc is None:
-        return Outcome("FAIL", crash=False, timeout=False, detail="missing compile exit code", failure_category="crash")
+        return Outcome("FAIL", crash=False, timeout=False, detail="missing compile exit code", failure_category="crash", iso_status="FAIL")
 
     if compile_rc < 0 or compile_rc >= 128:
-        return Outcome("FAIL", crash=True, timeout=False, detail=f"compiler crash rc={compile_rc}", failure_category="crash")
+        return Outcome(
+            "FAIL",
+            crash=True,
+            timeout=False,
+            detail=f"compiler crash rc={compile_rc}",
+            failure_category="compiler_ice",
+            compiler_crash=True,
+            runtime_crash=False,
+            iso_status="FAIL",
+        )
 
     if spec.kind == "negative":
         if compile_rc == 1:
@@ -658,6 +787,7 @@ def classify_process_result(
                             timeout=False,
                             detail="rejected by syntax/lexer error instead of semantic diagnostic",
                             failure_category="syntax_error",
+                            iso_status="FAIL",
                         )
                 if spec.expected_error_lines and not spec.allows_any_line:
                     target_name = spec.path.name
@@ -678,39 +808,50 @@ def classify_process_result(
                             valid_hit = True
                             break
                     if not valid_hit:
+                        # [ISO/IEC 14882:2024 §4.1/2] Any non-syntax diagnostic satisfies an ill-formed test.
                         return Outcome(
                             "FAIL",
                             crash=False,
                             timeout=False,
                             detail=f"diagnostic lines {sorted(set(actual_lines))} missed expected {list(spec.expected_error_lines)}",
                             failure_category="wrong_diag_line",
+                            iso_status="PASS",
                         )
-            return Outcome("PASS", crash=False, timeout=False, detail="expected diagnostic rc=1")
+            return Outcome("PASS", crash=False, timeout=False, detail="expected diagnostic rc=1", iso_status="PASS")
         if compile_rc == 0:
             # Accept [[nodiscard]] and other expected-warning diagnostics emitted with exit code 0 on *.verify.cpp.
             if spec.path.name.endswith(".verify.cpp") and stderr_text.strip():
                 diags = _parse_stderr_diags(stderr_text)
                 if diags and not all(_is_cc23_syntax_diag(msg) for _, _, msg in diags):
-                    return Outcome("PASS", crash=False, timeout=False, detail="expected warning diagnostic rc=0")
-            return Outcome("FAIL", crash=False, timeout=False, detail="unexpected compile success", failure_category="missing_diag")
-        return Outcome("FAIL", crash=False, timeout=False, detail=f"non-diagnostic failure rc={compile_rc}", failure_category="crash")
+                    return Outcome("PASS", crash=False, timeout=False, detail="expected warning diagnostic rc=0", iso_status="PASS")
+            return Outcome("FAIL", crash=False, timeout=False, detail="unexpected compile success", failure_category="missing_diag", iso_status="FAIL")
+        return Outcome("FAIL", crash=False, timeout=False, detail=f"non-diagnostic failure rc={compile_rc}", failure_category="crash", iso_status="FAIL")
 
     if compile_rc != 0 or not output_exists:
         category = _classify_positive_compile_failure(stderr_text, spec.mode)
-        return Outcome("FAIL", crash=False, timeout=False, detail=f"compile failed rc={compile_rc}", failure_category=category)
+        return Outcome("FAIL", crash=False, timeout=False, detail=f"compile failed rc={compile_rc}", failure_category=category, iso_status="FAIL")
 
     if spec.kind == "positive_compile":
-        return Outcome("PASS", crash=False, timeout=False, detail="compile ok")
+        return Outcome("PASS", crash=False, timeout=False, detail="compile ok", iso_status="PASS")
 
     if run_rc is None:
-        return Outcome("FAIL", crash=False, timeout=False, detail="missing runtime exit code", failure_category="runtime_abort")
+        return Outcome("FAIL", crash=False, timeout=False, detail="missing runtime exit code", failure_category="runtime_abort", iso_status="FAIL")
     if run_rc in {-6, 134}:
-        return Outcome("FAIL", crash=False, timeout=False, detail=f"runtime assert abort rc={run_rc}", failure_category="runtime_abort")
+        return Outcome("FAIL", crash=False, timeout=False, detail=f"runtime assert abort rc={run_rc}", failure_category="runtime_abort", iso_status="FAIL")
     if run_rc < 0 or run_rc >= 128:
-        return Outcome("FAIL", crash=True, timeout=False, detail=f"runtime crash rc={run_rc}", failure_category="crash")
+        return Outcome(
+            "FAIL",
+            crash=True,
+            timeout=False,
+            detail=f"runtime crash rc={run_rc}",
+            failure_category="runtime_crash",
+            compiler_crash=False,
+            runtime_crash=True,
+            iso_status="FAIL",
+        )
     if run_rc != 0:
-        return Outcome("FAIL", crash=False, timeout=False, detail=f"runtime exit rc={run_rc}", failure_category="runtime_abort")
-    return Outcome("PASS", crash=False, timeout=False, detail="run ok")
+        return Outcome("FAIL", crash=False, timeout=False, detail=f"runtime exit rc={run_rc}", failure_category="runtime_abort", iso_status="FAIL")
+    return Outcome("PASS", crash=False, timeout=False, detail="run ok", iso_status="PASS")
 
 
 def execute_single_test(
@@ -861,7 +1002,23 @@ def execute_single_test(
             )
         except subprocess.TimeoutExpired:
             out = classify_process_result(spec, None, None, timed_out=True, output_exists=False)
-            return TestResult(spec.test_id, spec.suite, spec.bucket, spec.kind, spec.mode, out.status, out.crash, out.timeout, out.detail, out.failure_category)
+            return TestResult(
+                spec.test_id,
+                spec.suite,
+                spec.bucket,
+                spec.kind,
+                spec.mode,
+                out.status,
+                out.crash,
+                out.timeout,
+                out.detail,
+                out.failure_category,
+                out.compiler_crash,
+                out.runtime_crash,
+                spec.iso_pure,
+                out.iso_status,
+                spec.non_iso_reason,
+            )
 
         run_rc: int | None = None
         timed_out = False
@@ -890,7 +1047,23 @@ def execute_single_test(
             output_exists=out_exists,
             stderr_text=comp_proc.stderr,
         )
-        return TestResult(spec.test_id, spec.suite, spec.bucket, spec.kind, spec.mode, out.status, out.crash, out.timeout, out.detail, out.failure_category)
+        return TestResult(
+            spec.test_id,
+            spec.suite,
+            spec.bucket,
+            spec.kind,
+            spec.mode,
+            out.status,
+            out.crash,
+            out.timeout,
+            out.detail,
+            out.failure_category,
+            out.compiler_crash,
+            out.runtime_crash,
+            spec.iso_pure,
+            out.iso_status,
+            spec.non_iso_reason,
+        )
 
 
 def discover_tests(
@@ -1004,6 +1177,10 @@ def build_report(
     regressions: list[dict] = []
     progressions: list[str] = []
     crashes: list[dict] = []
+    compiler_crash_list: list[dict] = []
+    runtime_crash_list: list[dict] = []
+    iso_suites_acc: dict[str, dict] = {}
+    suite_modes: dict[str, str] = {}
 
     def _empty_kind_stats() -> dict:
         return {
@@ -1013,6 +1190,8 @@ def build_report(
             "regressions": 0,
             "progressions": 0,
             "crashes": 0,
+            "compiler_crashes": 0,
+            "runtime_crashes": 0,
             "timeouts": 0,
             "pass_pct": 0.0,
         }
@@ -1025,6 +1204,8 @@ def build_report(
             "regressions": 0,
             "progressions": 0,
             "crashes": 0,
+            "compiler_crashes": 0,
+            "runtime_crashes": 0,
             "timeouts": 0,
             "skipped": 0,
             "pass_pct": 0.0,
@@ -1041,6 +1222,23 @@ def build_report(
             },
         }
 
+    def _empty_iso_acc() -> dict:
+        return {
+            "evaluated": 0,
+            "passed": 0,
+            "pass_pct": 0.0,
+            "positive_evaluated": 0,
+            "positive_passed": 0,
+            "positive_pass_pct": 0.0,
+            "negative_evaluated": 0,
+            "negative_passed": 0,
+            "negative_pass_pct": 0.0,
+            "compiler_crashes": 0,
+            "runtime_crashes": 0,
+            "excluded_non_iso": 0,
+            "excluded_by_reason": {},
+        }
+
     def ensure_bucket(suite_obj: dict, bucket: str) -> dict:
         buckets = suite_obj["buckets"]
         if bucket not in buckets:
@@ -1052,7 +1250,10 @@ def build_report(
             s_entry = _empty_acc()
             s_entry["buckets"] = {}
             suites_acc[r.suite] = s_entry
+            iso_suites_acc[r.suite] = _empty_iso_acc()
+            suite_modes[r.suite] = r.mode
         s_obj = suites_acc[r.suite]
+        iso_obj = iso_suites_acc[r.suite]
         b_obj = ensure_bucket(s_obj, r.bucket)
 
         if r.status == "SKIP":
@@ -1068,6 +1269,28 @@ def build_report(
         s_kind["evaluated"] += 1
         b_kind["evaluated"] += 1
         base_set = baseline_passing.get(r.suite, set())
+
+        if not r.iso_pure:
+            iso_obj["excluded_non_iso"] += 1
+            reason = r.non_iso_reason or "other"
+            iso_obj["excluded_by_reason"][reason] = iso_obj["excluded_by_reason"].get(reason, 0) + 1
+        else:
+            iso_obj["evaluated"] += 1
+            eff_iso_status = r.iso_status or r.status
+            if r.kind == "negative":
+                iso_obj["negative_evaluated"] += 1
+                if eff_iso_status == "PASS":
+                    iso_obj["passed"] += 1
+                    iso_obj["negative_passed"] += 1
+            else:
+                iso_obj["positive_evaluated"] += 1
+                if eff_iso_status == "PASS":
+                    iso_obj["passed"] += 1
+                    iso_obj["positive_passed"] += 1
+            if r.compiler_crash:
+                iso_obj["compiler_crashes"] += 1
+            if r.runtime_crash:
+                iso_obj["runtime_crashes"] += 1
 
         if r.status == "PASS":
             s_obj["passed"] += 1
@@ -1089,6 +1312,20 @@ def build_report(
                 b_kind["crashes"] += 1
                 if len(crashes) < 50:
                     crashes.append({"test_id": r.test_id, "detail": r.detail})
+            if r.compiler_crash:
+                s_obj["compiler_crashes"] += 1
+                b_obj["compiler_crashes"] += 1
+                s_kind["compiler_crashes"] += 1
+                b_kind["compiler_crashes"] += 1
+                # Keep compiler ICE list uncapped so no ICE is hidden.
+                compiler_crash_list.append({"test_id": r.test_id, "detail": r.detail})
+            if r.runtime_crash:
+                s_obj["runtime_crashes"] += 1
+                b_obj["runtime_crashes"] += 1
+                s_kind["runtime_crashes"] += 1
+                b_kind["runtime_crashes"] += 1
+                if len(runtime_crash_list) < 50:
+                    runtime_crash_list.append({"test_id": r.test_id, "detail": r.detail})
             if r.timeout:
                 s_obj["timeouts"] += 1
                 b_obj["timeouts"] += 1
@@ -1124,18 +1361,73 @@ def build_report(
         acc["negative_passed"] = neg_pa
         acc["negative_pass_pct"] = round((neg_pa / neg_ev) * 100.0, 2) if neg_ev else 0.0
 
+    def _finalize_iso(acc: dict) -> None:
+        ev = acc["evaluated"]
+        acc["pass_pct"] = round((acc["passed"] / ev) * 100.0, 2) if ev else 0.0
+        pos_ev = acc["positive_evaluated"]
+        neg_ev = acc["negative_evaluated"]
+        acc["positive_pass_pct"] = round((acc["positive_passed"] / pos_ev) * 100.0, 2) if pos_ev else 0.0
+        acc["negative_pass_pct"] = round((acc["negative_passed"] / neg_ev) * 100.0, 2) if neg_ev else 0.0
+        acc["excluded_by_reason"] = dict(sorted(acc["excluded_by_reason"].items()))
+
+    def _add_iso_into(dst: dict, src: dict) -> None:
+        for k in (
+            "evaluated",
+            "passed",
+            "positive_evaluated",
+            "positive_passed",
+            "negative_evaluated",
+            "negative_passed",
+            "compiler_crashes",
+            "runtime_crashes",
+            "excluded_non_iso",
+        ):
+            dst[k] += src[k]
+        for rk, rv in src["excluded_by_reason"].items():
+            dst["excluded_by_reason"][rk] = dst["excluded_by_reason"].get(rk, 0) + rv
+
     totals = _empty_acc()
-    for s_obj in suites_acc.values():
+    iso_totals = _empty_iso_acc()
+    iso_cc23_totals = _empty_iso_acc()
+    for sname, s_obj in suites_acc.items():
         _finalize_acc(s_obj)
         for b_obj in s_obj["buckets"].values():
             _finalize_acc(b_obj)
-        for k in ("evaluated", "passed", "xfail", "regressions", "progressions", "crashes", "timeouts", "skipped"):
+        for k in (
+            "evaluated",
+            "passed",
+            "xfail",
+            "regressions",
+            "progressions",
+            "crashes",
+            "compiler_crashes",
+            "runtime_crashes",
+            "timeouts",
+            "skipped",
+        ):
             totals[k] += s_obj[k]
         for kname in ("positive_compile", "positive_run", "negative"):
-            for k in ("evaluated", "passed", "xfail", "regressions", "progressions", "crashes", "timeouts"):
+            for k in (
+                "evaluated",
+                "passed",
+                "xfail",
+                "regressions",
+                "progressions",
+                "crashes",
+                "compiler_crashes",
+                "runtime_crashes",
+                "timeouts",
+            ):
                 totals["by_kind"][kname][k] += s_obj["by_kind"][kname][k]
+        iso_obj = iso_suites_acc[sname]
+        _finalize_iso(iso_obj)
+        _add_iso_into(iso_totals, iso_obj)
+        if suite_modes.get(sname) != "host-header-audit":
+            _add_iso_into(iso_cc23_totals, iso_obj)
 
     _finalize_acc(totals)
+    _finalize_iso(iso_totals)
+    _finalize_iso(iso_cc23_totals)
 
     return {
         "generated_utc": generated_utc,
@@ -1144,9 +1436,16 @@ def build_report(
         "manifest": manifest,
         "totals": totals,
         "suites": suites_acc,
+        "iso_compliance": {
+            "totals": iso_totals,
+            "cc23_totals": iso_cc23_totals,
+            "suites": dict(sorted(iso_suites_acc.items())),
+        },
         "regressions": regressions,
         "progressions": progressions,
         "crashes": crashes,
+        "compiler_crashes": compiler_crash_list,
+        "runtime_crashes": runtime_crash_list,
     }
 
 
@@ -1205,25 +1504,56 @@ def build_failure_histograms(
 def render_markdown(report: dict) -> str:
     """Format a concise Markdown conformance scorecard."""
     t = report["totals"]
+    comp_ices = t.get("compiler_crashes", 0)
+    run_crashes = t.get("runtime_crashes", 0)
     lines: list[str] = [
         "# Open-Source C++23 Conformance Scorecard (Layer 1 + Layer 2)",
         "",
         f"- **Generated (UTC):** {report['generated_utc']}",
         f"- **Git SHA:** `{report['git_sha']}`",
         f"- **Compiler:** `{report['cc23']}`",
-        f"- **Overall Evaluated:** {t['passed']} / {t['evaluated']} ({t['pass_pct']:.2f}%) | Positive Pass: {t['positive_passed']} / {t['positive_evaluated']} ({t['positive_pass_pct']:.2f}%) | Negative Pass: {t['negative_passed']} / {t['negative_evaluated']} ({t['negative_pass_pct']:.2f}%) | XFAIL: {t['xfail']} | Regressions: {t['regressions']} | Crashes: {t['crashes']} | Skipped: {t['skipped']}",
+        f"- **Overall Evaluated:** {t['passed']} / {t['evaluated']} ({t['pass_pct']:.2f}%) | Positive Pass: {t['positive_passed']} / {t['positive_evaluated']} ({t['positive_pass_pct']:.2f}%) | Negative Pass: {t['negative_passed']} / {t['negative_evaluated']} ({t['negative_pass_pct']:.2f}%) | XFAIL: {t['xfail']} | Regressions: {t['regressions']} | ICEs: {comp_ices} | Runtime Crashes: {run_crashes} (Total Crashes: {t['crashes']}) | Skipped: {t['skipped']}",
         "",
-        "## Suite Summary",
-        "",
-        "| Suite | Evaluated | Passed | Pass % | Positive Pass | Negative Pass | XFAIL | Regressions | Crashes | Timeouts | Skipped |",
-        "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
     ]
+
+    iso = report.get("iso_compliance")
+    if iso:
+        ic = iso["cc23_totals"]
+        it = iso["totals"]
+        lines.extend(
+            [
+                "## Pure ISO/IEC 14882:2024 (C++23) Compliance Scorecard",
+                "",
+                f"- **Centurion (`cc23`) Pure-ISO Summary:** {ic['passed']} / {ic['evaluated']} ({ic['pass_pct']:.2f}%) | Positive Pass: {ic['positive_passed']} / {ic['positive_evaluated']} ({ic['positive_pass_pct']:.2f}%) | Negative Pass (ISO §4.1/2): {ic['negative_passed']} / {ic['negative_evaluated']} ({ic['negative_pass_pct']:.2f}%) | ICEs: {ic['compiler_crashes']} | Runtime Crashes: {ic['runtime_crashes']} | Excluded Non-ISO: {ic['excluded_non_iso']}",
+                f"- **All Suites Pure-ISO Summary:** {it['passed']} / {it['evaluated']} ({it['pass_pct']:.2f}%) | Positive Pass: {it['positive_passed']} / {it['positive_evaluated']} ({it['positive_pass_pct']:.2f}%) | Negative Pass (ISO §4.1/2): {it['negative_passed']} / {it['negative_evaluated']} ({it['negative_pass_pct']:.2f}%) | ICEs: {it['compiler_crashes']} | Runtime Crashes: {it['runtime_crashes']} | Excluded Non-ISO: {it['excluded_non_iso']}",
+                "",
+                "| Suite | Pure-ISO Eval | Passed | Pass % | Positive Pass | Negative Pass (ISO §4.1/2) | ICEs | Runtime Crashes | Excluded Non-ISO |",
+                "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        for suite_name, s in sorted(iso["suites"].items()):
+            pos_str = f"{s['positive_passed']}/{s['positive_evaluated']} ({s['positive_pass_pct']:.2f}%)"
+            neg_str = f"{s['negative_passed']}/{s['negative_evaluated']} ({s['negative_pass_pct']:.2f}%)"
+            lines.append(
+                f"| `{suite_name}` | {s['evaluated']} | {s['passed']} | {s['pass_pct']:.2f}% | "
+                f"{pos_str} | {neg_str} | {s['compiler_crashes']} | {s['runtime_crashes']} | {s['excluded_non_iso']} |"
+            )
+        lines.append("")
+
+    lines.extend(
+        [
+            "## Suite Summary",
+            "",
+            "| Suite | Evaluated | Passed | Pass % | Positive Pass | Negative Pass | XFAIL | Regressions | ICEs | Runtime Crashes | Timeouts | Skipped |",
+            "| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+    )
     for suite_name, s in sorted(report["suites"].items()):
         pos_str = f"{s['positive_passed']}/{s['positive_evaluated']} ({s['positive_pass_pct']:.2f}%)"
         neg_str = f"{s['negative_passed']}/{s['negative_evaluated']} ({s['negative_pass_pct']:.2f}%)"
         lines.append(
             f"| `{suite_name}` | {s['evaluated']} | {s['passed']} | {s['pass_pct']:.2f}% | "
-            f"{pos_str} | {neg_str} | {s['xfail']} | {s['regressions']} | {s['crashes']} | {s['timeouts']} | {s['skipped']} |"
+            f"{pos_str} | {neg_str} | {s['xfail']} | {s['regressions']} | {s.get('compiler_crashes', 0)} | {s.get('runtime_crashes', 0)} | {s['timeouts']} | {s['skipped']} |"
         )
 
     for suite_name, s in sorted(report["suites"].items()):
@@ -1243,6 +1573,11 @@ def render_markdown(report: dict) -> str:
                 f"| `{bname}` | {b['evaluated']} | {b['passed']} | {b['pass_pct']:.2f}% | "
                 f"{bpos} | {bneg} | {b['xfail']} | {b['crashes']} | {b['skipped']} |"
             )
+
+    if report.get("compiler_crashes"):
+        lines.extend(["", "## Compiler ICEs", ""])
+        for item in report["compiler_crashes"]:
+            lines.append(f"- `{item['test_id']}` ({item['detail']})")
 
     if report["regressions"]:
         lines.extend(["", "## Regressions (Sample)", ""])
@@ -1363,7 +1698,23 @@ def main() -> int:
 
     active_specs = [s for s in specs if s.kind != "skip"]
     skipped_results = [
-        TestResult(s.test_id, s.suite, s.bucket, s.kind, s.mode, "SKIP", False, False, "skipped")
+        TestResult(
+            s.test_id,
+            s.suite,
+            s.bucket,
+            s.kind,
+            s.mode,
+            "SKIP",
+            False,
+            False,
+            "skipped",
+            "",
+            False,
+            False,
+            s.iso_pure,
+            "SKIP",
+            s.non_iso_reason,
+        )
         for s in specs
         if s.kind == "skip"
     ]
@@ -1401,14 +1752,32 @@ def main() -> int:
         f"Conformance summary: {t['passed']}/{t['evaluated']} passed ({t['pass_pct']:.2f}%), "
         f"pos={t['positive_passed']}/{t['positive_evaluated']} ({t['positive_pass_pct']:.2f}%), "
         f"neg={t['negative_passed']}/{t['negative_evaluated']} ({t['negative_pass_pct']:.2f}%), "
-        f"xfail={t['xfail']}, regressions={t['regressions']}, crashes={t['crashes']}, skipped={t['skipped']}"
+        f"xfail={t['xfail']}, regressions={t['regressions']}, "
+        f"ices={t['compiler_crashes']}, runtime_crashes={t['runtime_crashes']}, "
+        f"crashes={t['crashes']}, skipped={t['skipped']}"
     )
     for sname, sobj in sorted(report["suites"].items()):
         print(
             f"  {sname:34s} | {sobj['passed']:4d}/{sobj['evaluated']:4d} ({sobj['pass_pct']:6.2f}%) "
             f"| pos={sobj['positive_passed']:3d}/{sobj['positive_evaluated']:4d} ({sobj['positive_pass_pct']:5.1f}%) "
             f"| neg={sobj['negative_passed']:3d}/{sobj['negative_evaluated']:3d} ({sobj['negative_pass_pct']:5.1f}%) "
-            f"| xfail={sobj['xfail']:4d} | reg={sobj['regressions']} | crash={sobj['crashes']}"
+            f"| xfail={sobj['xfail']:4d} | reg={sobj['regressions']} | ice={sobj['compiler_crashes']} | run_crash={sobj['runtime_crashes']}"
+        )
+    iso = report["iso_compliance"]
+    ic = iso["cc23_totals"]
+    print(
+        f"Pure-ISO C++23 (cc23): {ic['passed']}/{ic['evaluated']} passed ({ic['pass_pct']:.2f}%), "
+        f"pos={ic['positive_passed']}/{ic['positive_evaluated']} ({ic['positive_pass_pct']:.2f}%), "
+        f"neg={ic['negative_passed']}/{ic['negative_evaluated']} ({ic['negative_pass_pct']:.2f}%), "
+        f"ices={ic['compiler_crashes']}, runtime_crashes={ic['runtime_crashes']}, "
+        f"excluded_non_iso={ic['excluded_non_iso']}"
+    )
+    for sname, iobj in sorted(iso["suites"].items()):
+        print(
+            f"  [ISO] {sname:28s} | {iobj['passed']:4d}/{iobj['evaluated']:4d} ({iobj['pass_pct']:6.2f}%) "
+            f"| pos={iobj['positive_passed']:3d}/{iobj['positive_evaluated']:4d} ({iobj['positive_pass_pct']:5.1f}%) "
+            f"| neg={iobj['negative_passed']:3d}/{iobj['negative_evaluated']:3d} ({iobj['negative_pass_pct']:5.1f}%) "
+            f"| ice={iobj['compiler_crashes']} | run_crash={iobj['runtime_crashes']} | excl={iobj['excluded_non_iso']}"
         )
 
     if args.check_regressions and t["regressions"] > 0:

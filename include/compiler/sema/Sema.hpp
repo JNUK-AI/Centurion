@@ -663,6 +663,10 @@ private:
     int loopDepth_ { 0 }; ///< Current loop nesting depth for break/continue validation.
     int switchDepth_ { 0 }; ///< Current switch nesting depth for break validation.
     uint32_t templateInstantiationDepth_ { 0u }; ///< Active recursive template instantiation depth.
+    uint32_t typeTraitDepth_ { 0u }; ///< Active recursive type trait evaluation depth.
+    bool typeTraitInUserDefined_ { false }; ///< True while testing a user-defined conversion inside a type trait.
+    uint32_t constraintEvalDepth_ { 0u }; ///< Active recursive constraint satisfaction depth.
+    std::unordered_set<std::string> activeConstraints_; ///< Active constraint keys under evaluation.
     std::unordered_set<std::string> functionLabels_; ///< Declared goto labels in active function.
     bool inConstEvalContext_ { false }; ///< True inside consteval or if-consteval blocks.
     bool inUnevaluatedContext_ { false }; ///< True inside unevaluated operands such as sizeof.

@@ -298,6 +298,20 @@ bool Sema::evaluateTypeTrait(
     const Type& rhs,
     const std::vector<Type>& extraArgs)
 {
+    struct TypeTraitDepthGuard {
+        uint32_t& depth;
+        explicit TypeTraitDepthGuard(uint32_t& d)
+            : depth(d)
+        {
+            ++depth;
+        }
+        ~TypeTraitDepthGuard() { --depth; }
+    };
+    const TypeTraitDepthGuard depthGuard(typeTraitDepth_);
+    if (typeTraitDepth_ > 16u) {
+        return false;
+    }
+
     auto isScalarLike = [](const Type& t) -> bool {
         return t.isPointer() || (!t.isReference && (t.isArithmetic() || t.base == BaseTypeKind::Enum || t.base == BaseTypeKind::NullPtr));
     };
@@ -332,7 +346,10 @@ bool Sema::evaluateTypeTrait(
         const auto it = enums_.find(t.structName);
         return (it != enums_.end()) ? it->second : nullptr;
     };
-    auto isTriviallyDestructible = [&](auto&& self, const Type& t) -> bool {
+    auto isTriviallyDestructible = [&](auto&& self, const Type& t, uint32_t depth = 0u) -> bool {
+        if (depth > 32u) {
+            return false;
+        }
         if (t.isReference) {
             return true;
         }
@@ -345,7 +362,7 @@ bool Sema::evaluateTypeTrait(
         if (t.isArray() && !t.isPointer()) {
             Type elem = t;
             elem.arrayLength = 0;
-            return self(self, elem);
+            return self(self, elem, depth + 1u);
         }
         if (isScalarLike(t)) {
             return true;
@@ -364,25 +381,28 @@ bool Sema::evaluateTypeTrait(
             Type baseType;
             baseType.base = BaseTypeKind::Struct;
             baseType.structName = base.baseName;
-            if (!self(self, baseType)) {
+            if (!self(self, baseType, depth + 1u)) {
                 return false;
             }
         }
         for (const StructField& field : sd->fields) {
-            if (!self(self, field.type)) {
+            if (!self(self, field.type, depth + 1u)) {
                 return false;
             }
         }
         return true;
     };
-    auto hasUniqueRepr = [&](auto&& self, const Type& t) -> bool {
+    auto hasUniqueRepr = [&](auto&& self, const Type& t, uint32_t depth = 0u) -> bool {
+        if (depth > 32u) {
+            return false;
+        }
         if (t.isReference || t.isArray()) {
             if (t.isReference) {
                 return false;
             }
             Type elem = t;
             elem.arrayLength = 0;
-            return self(self, elem);
+            return self(self, elem, depth + 1u);
         }
         if (t.isPointer()) {
             return true;
@@ -400,14 +420,17 @@ bool Sema::evaluateTypeTrait(
         }
         uint64_t fieldSum = 0;
         for (const StructField& f : sd->fields) {
-            if (!self(self, f.type)) {
+            if (!self(self, f.type, depth + 1u)) {
                 return false;
             }
             fieldSum += typeSizeAndAlign(f.type).first;
         }
         return fieldSum == sd->sizeBytes;
     };
-    auto isLayoutCompat = [&](auto&& self, const Type& a, const Type& b) -> bool {
+    auto isLayoutCompat = [&](auto&& self, const Type& a, const Type& b, uint32_t depth = 0u) -> bool {
+        if (depth > 32u) {
+            return false;
+        }
         const Type sa = stripCvRef(a);
         const Type sb = stripCvRef(b);
         if (sa == sb) {
@@ -429,7 +452,7 @@ bool Sema::evaluateTypeTrait(
             return false;
         }
         for (size_t i = 0; i < sdA->fields.size(); ++i) {
-            if (!self(self, sdA->fields[i].type, sdB->fields[i].type)) {
+            if (!self(self, sdA->fields[i].type, sdB->fields[i].type, depth + 1u)) {
                 return false;
             }
         }
@@ -792,27 +815,43 @@ bool Sema::evaluateTypeTrait(
                     && fromPlain.pointerDepth == toPlain.pointerDepth;
             }
         }
-        if (const StructDecl* toSd = findRecord(toPlain)) {
-            if (fromPlain.base == BaseTypeKind::Struct && !fromPlain.isPointer()
-                && isDerivedFrom(fromPlain.structName, toSd->qualifiedName)) {
-                return !toSd->copyCtorDeleted || !toSd->moveCtorDeleted;
+        // [ISO/IEC 14882:2024 §12.2.4.2] Implicit conversion permits at most one user-defined conversion.
+        if (!typeTraitInUserDefined_) {
+            struct UserDefinedConvGuard {
+                bool& active;
+                explicit UserDefinedConvGuard(bool& a)
+                    : active(a)
+                {
+                    active = true;
+                }
+                ~UserDefinedConvGuard() { active = false; }
+            };
+            const UserDefinedConvGuard udcGuard(typeTraitInUserDefined_);
+            if (const StructDecl* toSd = findRecord(toPlain)) {
+                if (fromPlain.base == BaseTypeKind::Struct && !fromPlain.isPointer()
+                    && isDerivedFrom(fromPlain.structName, toSd->qualifiedName)) {
+                    return !toSd->copyCtorDeleted || !toSd->moveCtorDeleted;
+                }
+                for (const FunctionDecl* c : toSd->methods) {
+                    if (c == nullptr || !c->isConstructor || c->isExplicit || c->isDeleted || c->params.size() != 1) {
+                        continue;
+                    }
+                    if (stripCvRef(c->params[0].richType) == toPlain) {
+                        continue;
+                    }
+                    if (evaluateTypeTrait(kind, lhs, c->params[0].richType, { })) {
+                        return !needNothrow || c->isNoexcept;
+                    }
+                }
             }
-            for (const FunctionDecl* c : toSd->methods) {
-                if (c == nullptr || !c->isConstructor || c->isExplicit || c->isDeleted || c->params.size() != 1) {
-                    continue;
-                }
-                if (evaluateTypeTrait(kind, lhs, c->params[0].richType, { })) {
-                    return !needNothrow || c->isNoexcept;
-                }
-            }
-        }
-        if (const StructDecl* fromSd = findRecord(fromPlain)) {
-            for (const FunctionDecl* m : fromSd->methods) {
-                if (m == nullptr || m->isExplicit || m->isDeleted || !m->params.empty()) {
-                    continue;
-                }
-                if (m->name.starts_with("operator ") && evaluateTypeTrait(kind, m->returnRichType, rhs, { })) {
-                    return !needNothrow || m->isNoexcept;
+            if (const StructDecl* fromSd = findRecord(fromPlain)) {
+                for (const FunctionDecl* m : fromSd->methods) {
+                    if (m == nullptr || m->isExplicit || m->isDeleted || !m->params.empty()) {
+                        continue;
+                    }
+                    if (m->name.starts_with("operator ") && evaluateTypeTrait(kind, m->returnRichType, rhs, { })) {
+                        return !needNothrow || m->isNoexcept;
+                    }
                 }
             }
         }

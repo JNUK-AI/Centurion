@@ -2482,6 +2482,22 @@ Type Sema::resolveType(Type type, const std::vector<std::string>& scopeNamespace
                 k.push_back('}');
                 return k;
             }
+            if (ap.kind == APValueKind::Array) {
+                std::string k = "__nttp_a:{";
+                for (size_t i = 0u; i < ap.elements.size(); ++i) {
+                    if (i > 0u) {
+                        k.push_back(',');
+                    }
+                    k.append(formatNttpKey(ap.elements[i]));
+                }
+                k.push_back('}');
+                return k;
+            }
+            if (ap.kind == APValueKind::Pointer || ap.kind == APValueKind::MemberPointer) {
+                if (ap.objectId == 0u && ap.memberName.empty() && ap.globalObjectName.empty()) {
+                    return "__nttp_null";
+                }
+            }
             return "__nttp_v";
         };
         if (analyzeExpr(type.nonTypeExpr)) {

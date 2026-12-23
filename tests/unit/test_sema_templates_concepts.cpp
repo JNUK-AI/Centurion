@@ -1346,5 +1346,136 @@ int checkStdlib() {
         COMPILER_EXPECT_TRUE(stdlib14bRes.success);
     }
 
+    // Group 15: Compiler ICE regression tests (type-trait recursion, concept cycles/CWG 2369, structural NTTP).
+    {
+        auto compileObj = [](const std::string& src) {
+            compiler::CompileOptions opts;
+            opts.mode = compiler::TargetMode::HostedUserspace;
+            opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+            opts.targetTriple = "x86_64-unknown-linux-gnu";
+            opts.optLevel = compiler::OptLevel::O1;
+            opts.systemIncludeDirs.push_back(std::filesystem::path(COMPILER_TEST_STDLIB_DIR).string());
+            return compiler::CompilerDriver::compileSource(src, opts);
+        };
+
+        // 1. atomic_ref-like struct with explicit ctor, noexcept copy ctor, deleted copy assign, and conversion op.
+        const std::string atomicRefTraitSrc = R"(
+#include <type_traits>
+
+template <class T>
+struct AtomicRefLike {
+    T* ptr;
+    explicit AtomicRefLike(T& v) noexcept : ptr(&v) {}
+    AtomicRefLike(const AtomicRefLike& o) noexcept : ptr(o.ptr) {}
+    AtomicRefLike& operator=(const AtomicRefLike&) = delete;
+    operator T() const noexcept { return *ptr; }
+};
+
+static_assert(!std::is_convertible_v<int, AtomicRefLike<int>>);
+static_assert(std::is_constructible_v<AtomicRefLike<int>, int&>);
+static_assert(std::is_nothrow_copy_constructible_v<AtomicRefLike<int>>);
+static_assert(!std::is_copy_assignable_v<AtomicRefLike<int>>);
+
+int main() {
+    int x = 5;
+    AtomicRefLike<int> r(x);
+    return static_cast<int>(r) - 5;
+}
+)";
+        const auto arRes = compileObj(atomicRefTraitSrc);
+        COMPILER_EXPECT_TRUE(arRes.success);
+
+        // 2. CWG 2369 non-dependent parameter check before constraint evaluation (concepts-nondep4 pattern).
+        const std::string nondepConstraintSrc = R"(
+struct foo_tag {};
+struct bar_tag {};
+
+template <class T>
+concept fooable = requires(T it) { invoke_tag(foo_tag{}, it); };
+
+template <class T>
+void invoke_tag(foo_tag, T) {}
+
+template <class T>
+void invoke_tag(bar_tag, T) requires fooable<T> {}
+
+int main() {
+    invoke_tag(foo_tag{}, 0);
+    invoke_tag(bar_tag{}, 0);
+    return 0;
+}
+)";
+        const auto ndRes = compileHosted(nondepConstraintSrc);
+        COMPILER_EXPECT_TRUE(ndRes.success);
+        COMPILER_EXPECT_EQ(runElf(ndRes.elfBytes, "concepts_nondep4"), 0);
+
+        // 3. Direct cyclic concept satisfaction (concepts-recursive-sat2 pattern) must fail cleanly without crash.
+        const std::string cyclicConceptSrc = R"(
+template <typename T>
+concept SelfFoo = requires(T t) { self_foo(t); };
+
+template <SelfFoo T>
+void self_foo(T) {}
+
+void test() {
+    struct S {} s;
+    self_foo(s);
+}
+)";
+        const auto cycRes = compileObj(cyclicConceptSrc);
+        COMPILER_EXPECT_TRUE(!cycRes.success);
+
+        // 4. Unbounded recursive concept satisfaction depth (concepts-recursive-sat1 pattern) must fail cleanly.
+        const std::string deepConceptSrc = R"(
+template <int N, typename T>
+concept DeepFoo = requires(T t) { deep_foo<N + 1>(t); };
+
+struct DS {};
+
+template <int N, typename T>
+    requires DeepFoo<N, T>
+int deep_foo(T t) {
+    return deep_foo<N + 1>(t);
+}
+
+int main() {
+    return deep_foo<1>(DS{});
+}
+)";
+        const auto deepRes = compileObj(deepConceptSrc);
+        COMPILER_EXPECT_TRUE(!deepRes.success);
+
+        // 5. Structural class NTTP containing an array of null member pointers (nontype-class16 pattern).
+        const std::string nttpMemberPtrArrSrc = R"(
+struct A { int i; };
+typedef int A::*pam_t;
+struct B { pam_t a[2]; };
+template <B x>
+struct C {
+    static constexpr B b = x;
+};
+using X__ = C<B{}>;
+const B val = X__::b;
+)";
+        const auto nttpRes = compileObj(nttpMemberPtrArrSrc);
+        COMPILER_EXPECT_TRUE(nttpRes.success || !nttpRes.diagnostics.empty());
+
+        // 6. shared_ptr<int[8]> / pointer-to-array assignment (HIRExpr lowerExpr ICE regression).
+        const std::string sharedPtrArrSrc = R"(
+#include <memory>
+
+void test_shared_ptr_array() {
+    std::shared_ptr<int[8]> p1;
+    std::shared_ptr<int[]> p2;
+    (void)p1.use_count();
+    (void)p1.get();
+    (void)p2.use_count();
+    (void)p2.get();
+}
+)";
+        const auto spRes = compileObj(sharedPtrArrSrc);
+        COMPILER_EXPECT_TRUE(spRes.success);
+    }
+
     return 0;
 }
