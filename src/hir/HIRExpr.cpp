@@ -821,6 +821,7 @@ std::unique_ptr<HIRExpr> LoweringState::lowerLValueAddr(const Expr* expr)
     }
     if (const auto* sub = dynamic_cast<const SubscriptExpr*>(expr)) {
         if (sub->resolvedDecl != nullptr || !sub->resolvedOperatorSymbol.empty()) {
+            const bool isStaticSub = (sub->resolvedDecl != nullptr && !sub->resolvedDecl->isMemberMethod);
             auto call = std::make_unique<HIRCallExpr>();
             call->type = TypeKind::Int64;
             call->richType = sub->richType;
@@ -830,8 +831,14 @@ std::unique_ptr<HIRExpr> LoweringState::lowerLValueAddr(const Expr* expr)
                 const auto symIt = symbols_.find(sub->resolvedOperatorSymbol);
                 call->calleeSymbol = (symIt != symbols_.end()) ? symIt->second : sub->resolvedOperatorSymbol;
             }
-            call->args.push_back(lowerLValueAddr(sub->base));
-            call->callArgABIs.push_back(SysVParamABI { });
+            std::unique_ptr<HIRExpr> baseEval;
+            if (isStaticSub) {
+                // [ISO/IEC 14882:2024 §7.6.1.2] Sequence base expression side effects for static operator[].
+                baseEval = lowerStructAddr(sub->base);
+            } else {
+                call->args.push_back(lowerLValueAddr(sub->base));
+                call->callArgABIs.push_back(SysVParamABI { });
+            }
             if (!sub->indices.empty()) {
                 for (size_t i = 0; i < sub->indices.size(); ++i) {
                     appendCallArgWithABI(*call, sub->indices[i], sub->resolvedDecl, i);
@@ -839,7 +846,18 @@ std::unique_ptr<HIRExpr> LoweringState::lowerLValueAddr(const Expr* expr)
             } else if (sub->index != nullptr) {
                 appendCallArgWithABI(*call, sub->index, sub->resolvedDecl, 0u);
             }
-            return wrapCallAggregateReturn(std::move(call), sub->richType);
+            auto wrapped = wrapCallAggregateReturn(std::move(call), sub->richType);
+            if (isStaticSub && baseEval != nullptr) {
+                auto seq = std::make_unique<HIRSeqExpr>();
+                seq->type = wrapped->type;
+                seq->richType = wrapped->richType;
+                auto evalStmt = std::make_unique<HIRExprStmt>();
+                evalStmt->expr = std::move(baseEval);
+                seq->stmts.push_back(std::move(evalStmt));
+                seq->result = std::move(wrapped);
+                return seq;
+            }
+            return wrapped;
         }
         auto basePtr = (sub->base->richType.isArray()
                            || (tu_.typeSystem != nullptr && sub->base->richType.canonicalType.isValid()
@@ -1691,6 +1709,7 @@ std::unique_ptr<HIRExpr> LoweringState::lowerExpr(const Expr* expr)
     }
     if (const auto* sub = dynamic_cast<const SubscriptExpr*>(expr)) {
         if (sub->resolvedDecl != nullptr || !sub->resolvedOperatorSymbol.empty()) {
+            const bool isStaticSub = (sub->resolvedDecl != nullptr && !sub->resolvedDecl->isMemberMethod);
             auto call = std::make_unique<HIRCallExpr>();
             call->type = sub->inferredType;
             call->richType = sub->richType;
@@ -1700,8 +1719,13 @@ std::unique_ptr<HIRExpr> LoweringState::lowerExpr(const Expr* expr)
                 const auto symIt = symbols_.find(sub->resolvedOperatorSymbol);
                 call->calleeSymbol = (symIt != symbols_.end()) ? symIt->second : sub->resolvedOperatorSymbol;
             }
-            call->args.push_back(lowerLValueAddr(sub->base));
-            call->callArgABIs.push_back(SysVParamABI { });
+            std::unique_ptr<HIRExpr> baseEval;
+            if (isStaticSub) {
+                baseEval = lowerStructAddr(sub->base);
+            } else {
+                call->args.push_back(lowerLValueAddr(sub->base));
+                call->callArgABIs.push_back(SysVParamABI { });
+            }
             if (!sub->indices.empty()) {
                 for (size_t i = 0; i < sub->indices.size(); ++i) {
                     appendCallArgWithABI(*call, sub->indices[i], sub->resolvedDecl, i);
@@ -1709,6 +1733,7 @@ std::unique_ptr<HIRExpr> LoweringState::lowerExpr(const Expr* expr)
             } else if (sub->index != nullptr) {
                 appendCallArgWithABI(*call, sub->index, sub->resolvedDecl, 0u);
             }
+            std::unique_ptr<HIRExpr> resultExpr;
             if (sub->richType.isReference
                 && (sub->richType.base != BaseTypeKind::Struct || sub->richType.isPointer())) {
                 Type valT = sub->richType;
@@ -1719,9 +1744,21 @@ std::unique_ptr<HIRExpr> LoweringState::lowerExpr(const Expr* expr)
                 load->address = std::move(call);
                 load->sizeBytes = static_cast<uint8_t>(valT.scalarSizeBytes());
                 load->isSigned = valT.isSigned();
-                return load;
+                resultExpr = std::move(load);
+            } else {
+                resultExpr = wrapCallAggregateReturn(std::move(call), sub->richType);
             }
-            return wrapCallAggregateReturn(std::move(call), sub->richType);
+            if (isStaticSub && baseEval != nullptr) {
+                auto seq = std::make_unique<HIRSeqExpr>();
+                seq->type = resultExpr->type;
+                seq->richType = resultExpr->richType;
+                auto evalStmt = std::make_unique<HIRExprStmt>();
+                evalStmt->expr = std::move(baseEval);
+                seq->stmts.push_back(std::move(evalStmt));
+                seq->result = std::move(resultExpr);
+                return seq;
+            }
+            return resultExpr;
         }
         // [ISO/IEC 14882:2024 §7.3.3] Sub-array subscript decays to pointer to first element.
         if (sub->richType.isArray()) {

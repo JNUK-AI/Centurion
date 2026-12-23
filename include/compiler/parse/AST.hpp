@@ -219,6 +219,7 @@ struct QualifiedRefExpr : Expr {
     bool isConceptId { false }; ///< True when expression evaluates a concept specialization.
     bool conceptValue { false }; ///< Evaluated boolean result of a concept-id expression.
     FunctionDecl* resolvedFuncDecl { nullptr }; ///< Selected overload for function address selection.
+    Expr* scopeDecltypeExpr { nullptr }; ///< Optional leading decltype expression scope qualifier.
 };
 
 /**

@@ -406,6 +406,35 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
         parseAttributes(ignoredPacked, nullptr, &tmplIsWeak, &tmplIsNoReturn, &tmplIsNoDiscard, &tmplIsDeprecated);
     }
 
+    // [ISO/IEC 14882:2024 §13.7.3] Support chained template-heads for out-of-line member templates.
+    while (check(TokenKind::KwTemplate)) {
+        advance();
+        if (check(TokenKind::Less) && peekToken(1).kind == TokenKind::Greater) {
+            advance();
+            advance();
+        } else if (check(TokenKind::Less)) {
+            if (!parseTemplateParamList(tmpl->params, localTypeNames, &implicitConstraint)) {
+                restoreLocalTypes();
+                return false;
+            }
+        } else {
+            restoreLocalTypes();
+            reportError(DiagnosticId::ExpectedToken, current().location, "<");
+            return false;
+        }
+        if (match(TokenKind::KwRequires)) {
+            Expr* innerReq = parseLogicalOr();
+            if (innerReq == nullptr) {
+                restoreLocalTypes();
+                return false;
+            }
+            appendConstraintAnd(innerReq);
+        }
+        tmpl->requiresClause = implicitConstraint;
+        bool ignoredPacked = false;
+        parseAttributes(ignoredPacked, nullptr, &tmplIsWeak, &tmplIsNoReturn, &tmplIsNoDiscard, &tmplIsDeprecated);
+    }
+
     // [ISO/IEC 14882:2024 §11.8.4] Friend template declaration inside a class body.
     if (match(TokenKind::KwFriend)) {
         tmpl->isFriend = true;
@@ -607,8 +636,12 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
     bool isConstexpr = false;
     bool isConsteval = false;
     bool isStatic = false;
+    bool isConstinit = false;
+    bool isThreadLocal = false;
+    bool isExplicitConv = false;
+    Expr* explicitConvCond = nullptr;
     while (check(TokenKind::KwInline) || check(TokenKind::KwConstexpr) || check(TokenKind::KwConsteval)
-        || check(TokenKind::KwStatic)
+        || check(TokenKind::KwStatic) || check(TokenKind::KwConstinit) || check(TokenKind::KwThreadLocal)
         || (!enclosingStructName.empty() && check(TokenKind::KwExplicit))) {
         if (match(TokenKind::KwInline)) {
             isInline = true;
@@ -618,9 +651,114 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
             isConsteval = true;
         } else if (match(TokenKind::KwStatic)) {
             isStatic = true;
+        } else if (match(TokenKind::KwConstinit)) {
+            isConstinit = true;
+        } else if (match(TokenKind::KwThreadLocal)) {
+            isThreadLocal = true;
         } else {
             advance();
+            isExplicitConv = true;
+            if (match(TokenKind::LParen)) {
+                explicitConvCond = parseExpression();
+                if (explicitConvCond == nullptr || !expect(TokenKind::RParen, ")")) {
+                    restoreLocalTypes();
+                    return false;
+                }
+            }
         }
+    }
+
+    // [ISO/IEC 14882:2024 §11.4.8.3] Parse conversion operator templates inside class definitions.
+    if (!enclosingStructName.empty() && check(TokenKind::Identifier) && current().lexeme == "operator") {
+        const size_t savedConv = cursor_;
+        const SourceLocation convLoc = current().location;
+        advance(); // "operator"
+        Type convTarget;
+        const bool oldProbe = silentProbe_;
+        silentProbe_ = true;
+        bool parsedConvType = parseType(convTarget);
+        if (parsedConvType) {
+            if (check(TokenKind::Identifier) && peekToken(1).kind == TokenKind::ColonColon
+                && peekToken(2).kind == TokenKind::Star) {
+                advance();
+                advance();
+                advance();
+                convTarget.base = BaseTypeKind::MemberPointer;
+            }
+            while (match(TokenKind::KwConst) || match(TokenKind::KwVolatile)) {
+            }
+            parsedConvType = check(TokenKind::LParen);
+        }
+        silentProbe_ = oldProbe;
+        if (parsedConvType) {
+            auto* conv = context_.create<FunctionDecl>();
+            conv->location = convLoc;
+            conv->name = "operator " + (convTarget.canonicalType.isValid() ? context_.types().formatType(convTarget.canonicalType) : convTarget.structName);
+            conv->qualifiedName = qualifyName(enclosingStructName + "::" + conv->name);
+            conv->returnRichType = convTarget;
+            conv->returnType = convTarget.toTypeKind();
+            conv->isConstexpr = isConstexpr;
+            conv->isConsteval = isConsteval;
+            conv->isInline = isInline;
+            conv->isExplicit = isExplicitConv;
+            conv->explicitCond = explicitConvCond;
+            conv->isMemberMethod = true;
+            conv->ownerStruct = qualifyName(enclosingStructName);
+            conv->scopeNamespaces = tmpl->scopeNamespaces;
+            conv->scopeNamespaces.push_back(conv->ownerStruct);
+            if (!expect(TokenKind::LParen, "(") || !expect(TokenKind::RParen, ")")) {
+                restoreLocalTypes();
+                return false;
+            }
+            while (check(TokenKind::KwConst) || check(TokenKind::KwVolatile) || check(TokenKind::KwNoexcept)
+                || check(TokenKind::KwThrow) || check(TokenKind::KwOverride) || check(TokenKind::KwFinal)
+                || check(TokenKind::Amp) || check(TokenKind::AmpAmp)) {
+                if (match(TokenKind::KwConst)) {
+                    conv->isConstMethod = true;
+                } else if (match(TokenKind::KwVolatile)) {
+                    conv->isVolatileMethod = true;
+                } else if (check(TokenKind::KwNoexcept) || check(TokenKind::KwThrow)) {
+                    if (!parseNoexceptSpecifier(conv->isNoexcept, &conv->noexceptExpr)) {
+                        restoreLocalTypes();
+                        return false;
+                    }
+                } else if (match(TokenKind::KwOverride)) {
+                    conv->isOverride = true;
+                    conv->isVirtual = true;
+                } else if (match(TokenKind::KwFinal)) {
+                    conv->isFinal = true;
+                } else if (match(TokenKind::AmpAmp)) {
+                    conv->refQualifier = RefQualifier::RValue;
+                } else if (match(TokenKind::Amp)) {
+                    conv->refQualifier = RefQualifier::LValue;
+                }
+            }
+            if (match(TokenKind::KwRequires)) {
+                const bool savedReq = inRequiresClause_;
+                inRequiresClause_ = true;
+                conv->requiresClause = parseLogicalOr();
+                inRequiresClause_ = savedReq;
+                if (conv->requiresClause == nullptr) {
+                    restoreLocalTypes();
+                    return false;
+                }
+                appendConstraintAnd(conv->requiresClause);
+            }
+            if (!parseFunctionBodyOrEnding(conv, true, true)) {
+                restoreLocalTypes();
+                return false;
+            }
+            restoreLocalTypes();
+            conv->requiresClause = tmpl->requiresClause = implicitConstraint;
+            tmpl->name = conv->name;
+            tmpl->qualifiedName = conv->qualifiedName;
+            tmpl->isExported = parsingExport_;
+            conv->isExported = parsingExport_;
+            tmpl->templatedFunction = conv;
+            tu->templates.push_back(tmpl);
+            return true;
+        }
+        cursor_ = savedConv;
     }
 
     if (!enclosingStructName.empty() && check(TokenKind::Identifier)
@@ -812,6 +950,12 @@ bool Parser::parseTemplateDecl(TranslationUnit* tu, const std::string& enclosing
     }
     if (!scratch.globals.empty()) {
         GlobalVarDecl* gv = scratch.globals[0];
+        if (isConstinit) {
+            gv->isConstinit = true;
+        }
+        if (isThreadLocal) {
+            gv->isThreadLocal = true;
+        }
         tmpl->name = gv->name;
         tmpl->qualifiedName = gv->qualifiedName;
         tmpl->isExported = parsingExport_;
@@ -956,7 +1100,7 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
     }
 
     // Handle template specialization syntax: struct is_same<T, T> { ... } or struct conditional<false, T, F> { ... }.
-    if (match(TokenKind::Less)) {
+    auto parseSpecArgList = [&](std::vector<Type>& outArgs) -> bool {
         while (!check(TokenKind::Greater) && !check(TokenKind::EndOfFile)) {
             Type argType;
             if (check(TokenKind::KwTrue) || check(TokenKind::KwFalse) || check(TokenKind::IntLiteral)) {
@@ -966,17 +1110,32 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                     ? "true"
                     : (tok.kind == TokenKind::KwFalse ? "false" : std::to_string(tok.intValue));
             } else if (!parseTypeId(argType)) {
-                return nullptr;
+                return false;
             }
             if (match(TokenKind::Ellipsis)) {
                 argType.isPackExpansion = true;
             }
-            sd->templateSpecArgs.push_back(std::move(argType));
+            outArgs.push_back(std::move(argType));
             if (!match(TokenKind::Comma)) {
                 break;
             }
         }
-        if (!expectTemplateGreater()) {
+        return expectTemplateGreater();
+    };
+    if (match(TokenKind::Less) && !parseSpecArgList(sd->templateSpecArgs)) {
+        return nullptr;
+    }
+    // [ISO/IEC 14882:2024 §13.7.3] Support out-of-line nested class definitions like Outer<T>::Inner.
+    while (match(TokenKind::ColonColon)) {
+        qualPrefix.append(sd->name);
+        qualPrefix.append("::");
+        sd->templateSpecArgs.clear();
+        if (!check(TokenKind::Identifier)) {
+            reportError(DiagnosticId::ExpectedToken, current().location, "nested class name");
+            return nullptr;
+        }
+        sd->name = advance().lexeme;
+        if (match(TokenKind::Less) && !parseSpecArgList(sd->templateSpecArgs)) {
             return nullptr;
         }
     }
@@ -1339,6 +1498,8 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
         bool isStatic = false;
         bool isConstexpr = false;
         bool isConsteval = false;
+        bool isConstinit = false;
+        bool isThreadLocal = false;
         bool isInline = false;
         bool isVirtual = false;
         bool isMutable = false;
@@ -1349,7 +1510,8 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
         // Parse leading C++11/23 attributes before member specifiers (e.g. [[nodiscard]] constexpr bool empty()).
         parseAttributes(ignoredMemberPacked, &memberNoUnique, &isMemberWeak, &isMemberNoReturn, &isMemberNoDiscard, &isMemberDeprecated);
         while (check(TokenKind::KwFriend) || check(TokenKind::KwStatic) || check(TokenKind::KwConstexpr)
-            || check(TokenKind::KwConsteval) || check(TokenKind::KwInline) || check(TokenKind::KwVirtual)
+            || check(TokenKind::KwConsteval) || check(TokenKind::KwConstinit) || check(TokenKind::KwThreadLocal)
+            || check(TokenKind::KwInline) || check(TokenKind::KwVirtual)
             || check(TokenKind::KwMutable) || check(TokenKind::KwExplicit) || check(TokenKind::KwAlignas)) {
             if (match(TokenKind::KwFriend)) {
                 isFriend = true;
@@ -1359,6 +1521,10 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                 isConstexpr = true;
             } else if (match(TokenKind::KwConsteval)) {
                 isConsteval = true;
+            } else if (match(TokenKind::KwConstinit)) {
+                isConstinit = true;
+            } else if (match(TokenKind::KwThreadLocal)) {
+                isThreadLocal = true;
             } else if (match(TokenKind::KwInline)) {
                 isInline = true;
             } else if (match(TokenKind::KwVirtual)) {
@@ -1379,6 +1545,24 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                 }
             }
             parseAttributes(ignoredMemberPacked, &memberNoUnique, &isMemberWeak, &isMemberNoReturn, &isMemberNoDiscard, &isMemberDeprecated);
+        }
+
+        // [ISO/IEC 14882:2024 §11.5.2] Allow static anonymous union member declarations.
+        if (isStatic && check(TokenKind::KwUnion) && peekToken(1).kind == TokenKind::LBrace) {
+            namespaceStack_.push_back(baseName);
+            StructDecl* nested = parseStructDecl(false, true, true);
+            namespaceStack_.pop_back();
+            if (nested == nullptr) {
+                return nullptr;
+            }
+            pendingStructs_.push_back(nested);
+            StructField anonField;
+            anonField.type.base = BaseTypeKind::Struct;
+            anonField.type.structName = nested->qualifiedName;
+            anonField.type.canonicalType = context_.types().getRecordType(nested->qualifiedName);
+            anonField.access = currentAccess;
+            sd->fields.push_back(std::move(anonField));
+            continue;
         }
 
         // [ISO/IEC 14882:2024 §11.8.4] Friend type or template declaration inside a class.
@@ -1422,7 +1606,19 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
             Type convTarget;
             const bool oldProbe = silentProbe_;
             silentProbe_ = true;
-            const bool parsedConvType = parseType(convTarget) && check(TokenKind::LParen);
+            bool parsedConvType = parseType(convTarget);
+            if (parsedConvType) {
+                if (check(TokenKind::Identifier) && peekToken(1).kind == TokenKind::ColonColon
+                    && peekToken(2).kind == TokenKind::Star) {
+                    advance();
+                    advance();
+                    advance();
+                    convTarget.base = BaseTypeKind::MemberPointer;
+                }
+                while (match(TokenKind::KwConst) || match(TokenKind::KwVolatile)) {
+                }
+                parsedConvType = check(TokenKind::LParen);
+            }
             silentProbe_ = oldProbe;
             if (parsedConvType) {
                 auto* conv = context_.create<FunctionDecl>();
@@ -1464,6 +1660,15 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                         conv->refQualifier = RefQualifier::RValue;
                     } else if (match(TokenKind::Amp)) {
                         conv->refQualifier = RefQualifier::LValue;
+                    }
+                }
+                if (match(TokenKind::KwRequires)) {
+                    const bool savedReq = inRequiresClause_;
+                    inRequiresClause_ = true;
+                    conv->requiresClause = parseLogicalOr();
+                    inRequiresClause_ = savedReq;
+                    if (conv->requiresClause == nullptr) {
+                        return nullptr;
                     }
                 }
                 if (!parseFunctionBodyOrEnding(conv, true, true)) {
@@ -1864,6 +2069,8 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
                 sc->initializer = mInit;
                 sc->isStatic = true;
                 sc->isConstexpr = isConstexpr;
+                sc->isConstinit = isConstinit;
+                sc->isThreadLocal = isThreadLocal;
                 sc->alignAsBytes = memberAlign;
                 sd->staticConstants.push_back(sc);
             } else {
@@ -2684,6 +2891,11 @@ bool Parser::parseParamList(std::vector<ParamDecl>& outParams, bool allowExplici
             }
             if (match(TokenKind::Ellipsis)) {
                 param.isPackExpansion = true;
+            }
+            {
+                // [ISO/IEC 14882:2024 §9.12] Allow post-declarator parameter attributes.
+                bool ignoredPacked = false;
+                parseAttributes(ignoredPacked);
             }
             applyDeclaratorChunks(param.richType, paramChunks);
             // [ISO/IEC 14882:2024 §9.3.4.6] Adjust array-of-T parameter to pointer-to-T.
@@ -3698,6 +3910,9 @@ bool Parser::parseDeclarator(
     std::vector<DeclaratorChunk> postfixChunks;
     const bool enableFuncSuffix = allowFuncSuffix || hasGrouped;
     while (true) {
+        if (check(TokenKind::LBracket) && peekToken(1).kind == TokenKind::LBracket) {
+            break;
+        }
         if (match(TokenKind::LBracket)) {
             DeclaratorChunk arr;
             arr.kind = DeclaratorChunkKind::Array;
@@ -4287,6 +4502,20 @@ bool Parser::parseOperatorName(std::string& outName)
         }
         reportError(DiagnosticId::ExpectedToken, current().location, "literal suffix identifier");
         return false;
+    }
+    {
+        // [ISO/IEC 14882:2024 §11.4.8.3] Fallback to conversion-function-id (e.g. operator int).
+        const size_t savedConv = cursor_;
+        const bool oldProbe = silentProbe_;
+        silentProbe_ = true;
+        Type convT;
+        const bool okConv = parseType(convT);
+        silentProbe_ = oldProbe;
+        if (okConv) {
+            outName = "operator " + (convT.canonicalType.isValid() ? context_.types().formatType(convT.canonicalType) : convT.structName);
+            return true;
+        }
+        cursor_ = savedConv;
     }
     reportError(DiagnosticId::ExpectedToken, current().location, "operator symbol");
     return false;

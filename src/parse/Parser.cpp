@@ -620,6 +620,17 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
         }
     }
 
+    // [ISO/IEC 14882:2024 §11.5.2] Allow namespace-scope static anonymous union declarations.
+    if (isStatic && check(TokenKind::KwUnion) && peekToken(1).kind == TokenKind::LBrace) {
+        StructDecl* sd = parseStructDecl(false, true, true);
+        if (sd == nullptr) {
+            return false;
+        }
+        sd->isExported = parsingExport_;
+        tu->structs.push_back(sd);
+        return true;
+    }
+
     // Out-of-line constructor or destructor definition: [Ns::]*ClassName::[~]ClassName(...)
     if (check(TokenKind::Identifier) && peekToken(1).kind == TokenKind::ColonColon) {
         const size_t savedCtor = cursor_;

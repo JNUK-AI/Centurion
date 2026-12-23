@@ -1331,6 +1331,7 @@ namespace sema_template_detail {
         }
         if (const auto* qref = dynamic_cast<const QualifiedRefExpr*>(expr)) {
             auto n = std::make_unique<QualifiedRefExpr>(*qref);
+            n->scopeDecltypeExpr = cloneExpr(qref->scopeDecltypeExpr, typeBindings, valBindings, owner, packBindings);
             n->resolvedQualifiedName.clear();
             n->isConceptId = false;
             n->conceptValue = false;

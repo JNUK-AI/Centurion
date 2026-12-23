@@ -5357,6 +5357,11 @@ bool Sema::analyzeExpr(Expr* expr)
     }
 
     if (auto* init = dynamic_cast<InitListExpr*>(expr)) {
+        if (init->richType.base == BaseTypeKind::Auto) {
+            // [ISO/IEC 14882:2024 §9.2.9.4] decltype(auto) is invalid in list-initialization.
+            diagnostics_.emitError(DiagnosticId::TypeMismatch, init->location, "decltype(auto) initializer");
+            return false;
+        }
         for (Expr* elem : init->elements) {
             if (!analyzeExpr(elem)) {
                 return false;
@@ -5755,6 +5760,22 @@ bool Sema::analyzeExpr(Expr* expr)
     }
 
     if (auto* qref = dynamic_cast<QualifiedRefExpr*>(expr)) {
+        if (qref->scopeDecltypeExpr != nullptr && qref->scopes.empty()) {
+            // [ISO/IEC 14882:2024 §9.2.9.5] Resolve decltype(expr)::member scope in unevaluated context.
+            const bool savedUneval = inUnevaluatedContext_;
+            inUnevaluatedContext_ = true;
+            const bool okDt = analyzeExpr(qref->scopeDecltypeExpr);
+            inUnevaluatedContext_ = savedUneval;
+            if (!okDt) {
+                return false;
+            }
+            const Type dt = resolveType(qref->scopeDecltypeExpr->richType, activeNamespaces_);
+            if ((dt.base == BaseTypeKind::Struct || dt.base == BaseTypeKind::Enum) && !dt.structName.empty()) {
+                qref->scopes.push_back(dt.structName);
+                qref->scopeHasTemplateArgs.push_back(false);
+                qref->scopeTemplateArgs.emplace_back();
+            }
+        }
         // Resolve template struct scope like std::is_same<A, B>::value.
         std::string scopeStr;
         for (size_t i = 0; i < qref->scopes.size(); ++i) {
@@ -6044,6 +6065,21 @@ bool Sema::analyzeExpr(Expr* expr)
         };
         if (unary->op == UnaryOp::AddressOf) {
             if (auto* qref = dynamic_cast<QualifiedRefExpr*>(unary->operand)) {
+                if (qref->scopeDecltypeExpr != nullptr && qref->scopes.empty()) {
+                    const bool savedUneval = inUnevaluatedContext_;
+                    inUnevaluatedContext_ = true;
+                    const bool okDt = analyzeExpr(qref->scopeDecltypeExpr);
+                    inUnevaluatedContext_ = savedUneval;
+                    if (!okDt) {
+                        return false;
+                    }
+                    const Type dt = resolveType(qref->scopeDecltypeExpr->richType, activeNamespaces_);
+                    if ((dt.base == BaseTypeKind::Struct || dt.base == BaseTypeKind::Enum) && !dt.structName.empty()) {
+                        qref->scopes.push_back(dt.structName);
+                        qref->scopeHasTemplateArgs.push_back(false);
+                        qref->scopeTemplateArgs.emplace_back();
+                    }
+                }
                 std::string clsName;
                 for (size_t i = 0; i < qref->scopes.size(); ++i) {
                     if (i > 0) {
@@ -6420,6 +6456,11 @@ bool Sema::analyzeExpr(Expr* expr)
     }
 
     if (auto* cast = dynamic_cast<CastExpr*>(expr)) {
+        if (cast->targetType.base == BaseTypeKind::Auto) {
+            // [ISO/IEC 14882:2024 §9.2.9.4] decltype(auto) is invalid in cast target.
+            diagnostics_.emitError(DiagnosticId::TypeMismatch, cast->location, "decltype(auto) cast");
+            return false;
+        }
         if (!analyzeExpr(cast->expr)) {
             return false;
         }

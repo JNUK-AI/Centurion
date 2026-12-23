@@ -1198,5 +1198,171 @@ int f() {
         COMPILER_EXPECT_TRUE(narrowNeg.diagnostics.front().id == compiler::DiagnosticId::NarrowingConversion);
     }
 
+    // Wave 1 Core C++23 (§5-§15) TDD tests: void(), decltype::, conversion operators,
+    // chained template-heads, constinit ordering, parameter attributes, static union, static operator[].
+    {
+        // 1. void(expr) and void() functional-style casts (ISO §7.6.1.4).
+        const std::string voidCastSrc = R"(
+int main() {
+    int a = 3;
+    void();
+    void(a + 2);
+    void(a == 3);
+    return a - 3;
+}
+)";
+        const auto vcRes = compileHosted(voidCastSrc);
+        COMPILER_EXPECT_TRUE(vcRes.success);
+        COMPILER_EXPECT_EQ(runElf(vcRes.elfBytes, "wave1_void_cast"), 0);
+
+        // 2. decltype(expr)::member and &decltype(lam)::operator() (ISO §9.2.9.5).
+        const std::string decltypeQualSrc = R"(
+enum class Mode { Ready = 7 };
+int main() {
+    Mode m = Mode::Ready;
+    auto lam = [](int x) { return x + 1; };
+    auto fp = &decltype(lam)::operator();
+    (void)fp;
+    return static_cast<int>(decltype(m)::Ready) - 7;
+}
+)";
+        const auto dqRes = compileHosted(decltypeQualSrc);
+        COMPILER_EXPECT_TRUE(dqRes.success);
+        COMPILER_EXPECT_EQ(runElf(dqRes.elfBytes, "wave1_decltype_qual"), 0);
+
+        // decltype(auto){x} must fail with a semantic diagnostic (not a syntax error).
+        const auto daRes = compileHosted("int main() { int x = 1; auto y = decltype(auto){x}; return y; }\n");
+        COMPILER_EXPECT_FALSE(daRes.success);
+        COMPILER_EXPECT_TRUE(!daRes.diagnostics.empty());
+        COMPILER_EXPECT_TRUE(daRes.diagnostics.front().id == compiler::DiagnosticId::TypeMismatch);
+
+        // 3. Conversion operator templates, using Base::operator int, operator int* const, and operator int A::*.
+        const std::string convOpSrc = R"(
+struct A {};
+struct BaseConv {
+    operator int() const { return 11; }
+};
+struct DerivedConv : BaseConv {
+    using BaseConv::operator int;
+};
+struct PolyConv {
+    int v;
+    explicit PolyConv(int x) : v(x) {}
+    template <class T>
+    operator T() const { return static_cast<T>(v); }
+    operator int* const() const { return nullptr; }
+    operator int A::*() const { return nullptr; }
+};
+)";
+        auto coOut = parseSnippet(convOpSrc);
+        COMPILER_EXPECT_FALSE(coOut->diag.hasErrors());
+        COMPILER_EXPECT_TRUE(coOut->tu != nullptr);
+
+        // 4. Chained template<...> template<...> out-of-line member templates & nested classes.
+        const std::string chainedTmplSrc = R"(
+template <typename T>
+struct Outer {
+    template <typename U>
+    int f(U);
+    struct Inner;
+};
+template <typename T>
+template <typename U>
+int Outer<T>::f(U u) {
+    return static_cast<int>(u);
+}
+template <typename T>
+struct Outer<T>::Inner {
+    int v;
+};
+template <>
+struct Outer<int>::Inner {
+    int v;
+};
+)";
+        auto ctOut = parseSnippet(chainedTmplSrc);
+        COMPILER_EXPECT_FALSE(ctOut->diag.hasErrors());
+        COMPILER_EXPECT_TRUE(ctOut->tu != nullptr);
+
+        // 5. constinit specifier ordering on class static members and variable templates.
+        const std::string constinitSrc = R"(
+struct CInit {
+    static constinit int a;
+    constinit static inline int b = 7;
+};
+template <typename T>
+constinit T g_ci = 42;
+)";
+        auto ciOut = parseSnippet(constinitSrc);
+        COMPILER_EXPECT_FALSE(ciOut->diag.hasErrors());
+        COMPILER_EXPECT_TRUE(ciOut->tu != nullptr);
+
+        // 6. Post-declarator parameter attributes & static union (ISO §9.12 / §11.5).
+        const std::string paramAttrSrc = R"(
+int fn_attr(int x [[maybe_unused]]) {
+    return x;
+}
+int main() {
+    return fn_attr(9) - 9;
+}
+)";
+        const auto paRes = compileHosted(paramAttrSrc);
+        COMPILER_EXPECT_TRUE(paRes.success);
+        COMPILER_EXPECT_EQ(runElf(paRes.elfBytes, "wave1_param_attr"), 0);
+
+        const std::string staticUnionSrc = R"(
+static union {
+    int a;
+    double b;
+};
+struct WithStaticUnion {
+    static union {
+        int x;
+        double y;
+    };
+};
+)";
+        auto suOut = parseSnippet(staticUnionSrc);
+        COMPILER_EXPECT_FALSE(suOut->diag.hasErrors());
+        COMPILER_EXPECT_TRUE(suOut->tu != nullptr);
+
+        // 7. C++23 static operator[] runtime execution & base side-effect sequencing (P2589R1).
+        const std::string staticSubSrc = R"(
+struct SubS {
+    static int& operator[](int x) {
+        static int a[2];
+        return a[x];
+    }
+};
+struct SubU {
+    static int& operator[](int x, int y) {
+        static int a[4];
+        return a[x + y];
+    }
+};
+static int g_sub_calls = 0;
+SubS& touch(SubS& s) {
+    ++g_sub_calls;
+    return s;
+}
+int main() {
+    SubS::operator[](0) = 1;
+    SubU::operator[](1, 1) = 2;
+    SubS s;
+    SubU u;
+    s[0]++;
+    touch(s)[0]++;
+    u[1, 1]++;
+    if (SubS::operator[](0) != 3) return 1;
+    if (SubU::operator[](1, 1) != 3) return 2;
+    if (g_sub_calls != 1) return 3;
+    return 0;
+}
+)";
+        const auto ssRes = compileHosted(staticSubSrc);
+        COMPILER_EXPECT_TRUE(ssRes.success);
+        COMPILER_EXPECT_EQ(runElf(ssRes.elfBytes, "wave1_static_subscript"), 0);
+    }
+
     return 0;
 }

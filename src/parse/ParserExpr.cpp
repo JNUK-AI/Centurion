@@ -1507,7 +1507,93 @@ Expr* Parser::parsePrimary()
         return ad;
     }
 
-    if (check(TokenKind::KwBool) || check(TokenKind::KwChar) || check(TokenKind::KwChar8)
+    if (check(TokenKind::KwDecltype)) {
+        // [ISO/IEC 14882:2024 §9.2.9.5] Support decltype(expr)::member and decltype(expr)(...) in expressions.
+        const SourceLocation loc = current().location;
+        Type dt;
+        if (!parseType(dt)) {
+            return nullptr;
+        }
+        if (match(TokenKind::ColonColon)) {
+            auto* qref = context_.create<QualifiedRefExpr>();
+            qref->location = loc;
+            qref->scopeDecltypeExpr = dt.decltypeExpr;
+            if (check(TokenKind::Identifier) && current().lexeme == "operator") {
+                if (!parseOperatorName(qref->name)) {
+                    return nullptr;
+                }
+            } else if (check(TokenKind::Identifier)) {
+                qref->name = advance().lexeme;
+            } else {
+                reportError(DiagnosticId::ExpectedToken, current().location, "qualified identifier");
+                return nullptr;
+            }
+            if (check(TokenKind::Less)) {
+                const size_t savedArgs = cursor_;
+                const bool oldProbe = silentProbe_;
+                silentProbe_ = true;
+                advance();
+                std::vector<Type> parsedArgs;
+                bool okArgs = true;
+                while (!check(TokenKind::Greater) && !check(TokenKind::EndOfFile)) {
+                    Type argT;
+                    if (!parseTypeId(argT)) {
+                        okArgs = false;
+                        break;
+                    }
+                    parsedArgs.push_back(std::move(argT));
+                    if (!match(TokenKind::Comma)) {
+                        break;
+                    }
+                }
+                if (okArgs && expectTemplateGreater()) {
+                    qref->hasTemplateArgs = true;
+                    qref->templateArgs = std::move(parsedArgs);
+                } else {
+                    cursor_ = savedArgs;
+                }
+                silentProbe_ = oldProbe;
+            }
+            return qref;
+        }
+        const bool isBraced = match(TokenKind::LBrace);
+        if (!isBraced && !expect(TokenKind::LParen, "(")) {
+            return nullptr;
+        }
+        const TokenKind closeKind = isBraced ? TokenKind::RBrace : TokenKind::RParen;
+        const char* closeDetail = isBraced ? "}" : ")";
+        std::vector<Expr*> args;
+        if (!check(closeKind)) {
+            while (true) {
+                Expr* arg = parseAssignment();
+                if (arg == nullptr) {
+                    return nullptr;
+                }
+                args.push_back(arg);
+                if (!match(TokenKind::Comma)) {
+                    break;
+                }
+            }
+        }
+        if (!expect(closeKind, closeDetail)) {
+            return nullptr;
+        }
+        if (!isBraced && args.size() == 1u) {
+            auto* castExpr = context_.create<CastExpr>();
+            castExpr->location = loc;
+            castExpr->kind = CastKind::Static;
+            castExpr->targetType = dt;
+            castExpr->expr = args[0];
+            return castExpr;
+        }
+        auto* il = context_.create<InitListExpr>();
+        il->location = loc;
+        il->richType = dt;
+        il->elements = std::move(args);
+        return il;
+    }
+
+    if (check(TokenKind::KwVoid) || check(TokenKind::KwBool) || check(TokenKind::KwChar) || check(TokenKind::KwChar8)
         || check(TokenKind::KwChar16) || check(TokenKind::KwChar32) || check(TokenKind::KwWchar)
         || check(TokenKind::KwShort) || check(TokenKind::KwInt) || check(TokenKind::KwLong)
         || check(TokenKind::KwSigned) || check(TokenKind::KwUnsigned) || check(TokenKind::KwFloat)
@@ -1524,6 +1610,18 @@ Expr* Parser::parsePrimary()
         const TokenKind closeKind = isBraced ? TokenKind::RBrace : TokenKind::RParen;
         const char* closeDetail = isBraced ? "}" : ")";
         if (match(closeKind)) {
+            if (castType.base == BaseTypeKind::Void && !castType.isPointer()) {
+                // [ISO/IEC 14882:2024 §7.6.1.4] Functional-style cast to cv-void discards operand.
+                auto* dummy = context_.create<IntLiteralExpr>();
+                dummy->location = loc;
+                dummy->value = 0;
+                auto* castExpr = context_.create<CastExpr>();
+                castExpr->location = loc;
+                castExpr->kind = CastKind::Static;
+                castExpr->targetType = castType;
+                castExpr->expr = dummy;
+                return castExpr;
+            }
             if (castType.isFloatingPoint()) {
                 auto* fl = context_.create<FloatLiteralExpr>();
                 fl->location = loc;
