@@ -24,15 +24,15 @@ namespace {
  * @param src Source code text.
  * @return CompileResult from CompilerDriver.
  */
-compiler::CompileResult compileHosted(const std::string& src)
+compiler::driver::CompileResult compileHosted(const std::string& src)
 {
-    compiler::CompileOptions opts;
-    opts.mode = compiler::TargetMode::HostedUserspace;
-    opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+    compiler::driver::CompileOptions opts;
+    opts.mode         = compiler::target::TargetMode::HostedUserspace;
+    opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
     opts.targetTriple = "x86_64-unknown-linux-gnu";
-    opts.optLevel = compiler::OptLevel::O1;
+    opts.optLevel     = compiler::target::OptLevel::O1;
     opts.includeDirs.push_back(std::filesystem::path(COMPILER_TEST_STDLIB_DIR).string());
-    return compiler::CompilerDriver::compileSource(src, opts);
+    return compiler::driver::CompilerDriver::compileSource(src, opts);
 }
 
 /**
@@ -43,9 +43,9 @@ compiler::CompileResult compileHosted(const std::string& src)
  */
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_m32_" + tag + "_" + std::to_string(getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_m32_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = std::system(tmpExe.c_str());
@@ -119,7 +119,7 @@ int main() {
     return 55;
 }
 )";
-        const auto resLayout = compileHosted(layoutSrc);
+        const auto resLayout        = compileHosted(layoutSrc);
         COMPILER_EXPECT_TRUE(resLayout.success);
         COMPILER_EXPECT_EQ(runElf(resLayout.elfBytes, "layout"), 55);
     }
@@ -182,7 +182,7 @@ int main() {
     return 77;
 }
 )";
-        const auto resMulti = compileHosted(multiSrc);
+        const auto resMulti        = compileHosted(multiSrc);
         COMPILER_EXPECT_TRUE(resMulti.success);
         COMPILER_EXPECT_EQ(runElf(resMulti.elfBytes, "multi_diamond"), 77);
     }
@@ -219,7 +219,7 @@ int main() {
     return (readVault(v) == 41 && ins.read(v) == 41 && k.peek(v) == 42) ? 42 : 1;
 }
 )";
-        const auto resFriend = compileHosted(friendOkSrc);
+        const auto resFriend          = compileHosted(friendOkSrc);
         COMPILER_EXPECT_TRUE(resFriend.success);
         COMPILER_EXPECT_EQ(runElf(resFriend.elfBytes, "friend_ok"), 42);
 
@@ -235,7 +235,7 @@ int main() {
     return b.x;
 }
 )";
-        const auto resPrivErr = compileHosted(privErrSrc);
+        const auto resPrivErr        = compileHosted(privErrSrc);
         COMPILER_EXPECT_TRUE(!resPrivErr.success);
 
         const std::string ambigDiamondSrc = R"(
@@ -247,7 +247,7 @@ int main() {
     return d.x;
 }
 )";
-        const auto resAmbig = compileHosted(ambigDiamondSrc);
+        const auto resAmbig               = compileHosted(ambigDiamondSrc);
         COMPILER_EXPECT_TRUE(!resAmbig.success);
     }
 
@@ -302,7 +302,7 @@ int main() {
     return drv.x + drv.y + dlg.a + dlg.b + in.v + helperA() + helperB();
 }
 )";
-        const auto resCtor = compileHosted(ctorSrc);
+        const auto resCtor        = compileHosted(ctorSrc);
         COMPILER_EXPECT_TRUE(resCtor.success);
         // 10 + 20 + 12 + 30 + 5 + 11 + 22 = 110.
         COMPILER_EXPECT_EQ(runElf(resCtor.elfBytes, "ctors_local"), 110);
@@ -319,7 +319,7 @@ int main() {
     return sink(m);
 }
 )";
-        const auto resMoveDel = compileHosted(moveDeletesCopySrc);
+        const auto resMoveDel                = compileHosted(moveDeletesCopySrc);
         COMPILER_EXPECT_TRUE(!resMoveDel.success);
     }
 
@@ -341,7 +341,7 @@ int main() {
     return 0;
 }
 )";
-        const auto resPartlyPure = compileHosted(partlyPureSrc);
+        const auto resPartlyPure        = compileHosted(partlyPureSrc);
         COMPILER_EXPECT_TRUE(!resPartlyPure.success);
 
         const std::string nonPureOnePathSrc = R"(
@@ -360,7 +360,7 @@ int main() {
     return d.f();
 }
 )";
-        const auto resNonPure = compileHosted(nonPureOnePathSrc);
+        const auto resNonPure               = compileHosted(nonPureOnePathSrc);
         COMPILER_EXPECT_TRUE(resNonPure.success);
         COMPILER_EXPECT_EQ(runElf(resNonPure.elfBytes, "non_pure_one_path"), 17);
 
@@ -379,7 +379,7 @@ int main() {
     return 0;
 }
 )";
-        const auto resSecondaryPure = compileHosted(secondaryPureSrc);
+        const auto resSecondaryPure        = compileHosted(secondaryPureSrc);
         COMPILER_EXPECT_TRUE(!resSecondaryPure.success);
 
         const std::string multiNsShadowSrc = R"(
@@ -412,7 +412,7 @@ void g() {
 }
 }
 )";
-        const auto resMultiNsShadow = compileHosted(multiNsShadowSrc);
+        const auto resMultiNsShadow        = compileHosted(multiNsShadowSrc);
         COMPILER_EXPECT_TRUE(!resMultiNsShadow.success);
     }
 
@@ -484,7 +484,7 @@ int main() {
     return c.get() + c.add(2) + c.nsdmi_ + tc.mix(3) + TmplComplete<int>::make(1) + tc.initVal;
 }
 )";
-        const auto resComplete = compileHosted(completeClassSrc);
+        const auto resComplete             = compileHosted(completeClassSrc);
         COMPILER_EXPECT_TRUE(resComplete.success);
         COMPILER_EXPECT_EQ(runElf(resComplete.elfBytes, "complete_class_ctx"), 67);
 
@@ -539,20 +539,31 @@ int main() {
         + std_like::char_traits<int>::k + idFn<int>(5);
 }
 )";
-        const auto resRedecl = compileHosted(validRedeclSrc);
+        const auto resRedecl             = compileHosted(validRedeclSrc);
         COMPILER_EXPECT_TRUE(resRedecl.success);
         COMPILER_EXPECT_EQ(runElf(resRedecl.elfBytes, "valid_redecls"), 49);
 
         // 3. ODR violation negative diagnostics (ISO §6.3).
-        COMPILER_EXPECT_FALSE(compileHosted("struct Dup { int a; };\nstruct Dup { int b; };\nint main() { return 0; }\n").success);
-        COMPILER_EXPECT_FALSE(compileHosted("enum DupE { A = 1 };\nenum DupE { B = 2 };\nint main() { return 0; }\n").success);
+        COMPILER_EXPECT_FALSE(
+            compileHosted("struct Dup { int a; };\nstruct Dup { int b; };\nint main() { return 0; }\n").success);
+        COMPILER_EXPECT_FALSE(
+            compileHosted("enum DupE { A = 1 };\nenum DupE { B = 2 };\nint main() { return 0; }\n").success);
         COMPILER_EXPECT_FALSE(compileHosted("int gDup = 1;\nint gDup = 2;\nint main() { return gDup; }\n").success);
-        COMPILER_EXPECT_FALSE(compileHosted("template <typename T> struct DupT { T a; };\ntemplate <typename T> struct DupT { T b; };\nint main() { return 0; }\n").success);
-        COMPILER_EXPECT_FALSE(compileHosted("template <typename T> constexpr int v = 1;\ntemplate <typename T> constexpr int v = 2;\nint main() { return v<int>; }\n").success);
-        COMPILER_EXPECT_FALSE(compileHosted("using BadT = int;\nusing BadT = double;\nint main() { return 0; }\n").success);
+        COMPILER_EXPECT_FALSE(compileHosted("template <typename T> struct DupT { T a; };\ntemplate <typename T> struct "
+                                            "DupT { T b; };\nint main() { return 0; }\n")
+                .success);
+        COMPILER_EXPECT_FALSE(compileHosted("template <typename T> constexpr int v = 1;\ntemplate <typename T> "
+                                            "constexpr int v = 2;\nint main() { return v<int>; }\n")
+                .success);
+        COMPILER_EXPECT_FALSE(
+            compileHosted("using BadT = int;\nusing BadT = double;\nint main() { return 0; }\n").success);
         COMPILER_EXPECT_FALSE(compileHosted("struct BadF { int a; int a; };\nint main() { return 0; }\n").success);
-        COMPILER_EXPECT_FALSE(compileHosted("int dup(int x) { return x; }\nint dup(int x) { return x + 1; }\nint main() { return dup(1); }\n").success);
-        COMPILER_EXPECT_FALSE(compileHosted("struct S { int f() { return 1; } int f() { return 2; } };\nint main() { return 0; }\n").success);
+        COMPILER_EXPECT_FALSE(compileHosted(
+            "int dup(int x) { return x; }\nint dup(int x) { return x + 1; }\nint main() { return dup(1); }\n")
+                .success);
+        COMPILER_EXPECT_FALSE(
+            compileHosted("struct S { int f() { return 1; } int f() { return 2; } };\nint main() { return 0; }\n")
+                .success);
     }
 
     // REQ-CPP23-9-01: constinit, thread_local, inline variables, CTAD, structured bindings,
@@ -574,24 +585,25 @@ int main() {
     return gVal + gInline + gInline2 + Counter::count + localTls;
 }
 )";
-        const auto declRes = compileHosted(declSrc);
+        const auto declRes        = compileHosted(declSrc);
         COMPILER_EXPECT_TRUE(declRes.success);
         // 43 + 10 + 5 + 3 + 3 = 64.
         COMPILER_EXPECT_EQ(runElf(declRes.elfBytes, "constinit_inline_tls"), 64);
 
         // Negative: non-constant constinit initializer must fail.
-        COMPILER_EXPECT_FALSE(compileHosted("int dyn() { return 5; }\nconstinit int gBad = dyn();\nint main() { return gBad; }\n").success);
+        COMPILER_EXPECT_FALSE(
+            compileHosted("int dyn() { return 5; }\nconstinit int gBad = dyn();\nint main() { return gBad; }\n")
+                .success);
 
         // Global thread_local emits .tdata/.tbss in a relocatable ELF object.
         {
-            compiler::CompileOptions objOpts;
-            objOpts.mode = compiler::TargetMode::HostedUserspace;
-            objOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+            compiler::driver::CompileOptions objOpts;
+            objOpts.mode         = compiler::target::TargetMode::HostedUserspace;
+            objOpts.outputKind   = compiler::x64::ELFOutputKind::RelocatableObject;
             objOpts.targetTriple = "x86_64-unknown-linux-gnu";
-            objOpts.optLevel = compiler::OptLevel::O1;
-            const auto tlsObj = compiler::CompilerDriver::compileSource(
-                "thread_local int gTls = 7;\nint main() { gTls += 1; return gTls; }\n",
-                objOpts);
+            objOpts.optLevel     = compiler::target::OptLevel::O1;
+            const auto tlsObj    = compiler::driver::CompilerDriver::compileSource(
+                "thread_local int gTls = 7;\nint main() { gTls += 1; return gTls; }\n", objOpts);
             COMPILER_EXPECT_TRUE(tlsObj.success);
         }
 
@@ -645,7 +657,7 @@ int main() {
         + bx.v + p.first + p.second + p2.first + p2.second + sp.first + sp.second;
 }
 )";
-        const auto ctadRes = compileHosted(ctadSrc);
+        const auto ctadRes        = compileHosted(ctadSrc);
         COMPILER_EXPECT_TRUE(ctadRes.success);
         // 11 + 5 + 8 + 4 + 3 + 4 + 5 + 6 + 7 + 8 = 61.
         COMPILER_EXPECT_EQ(runElf(ctadRes.elfBytes, "ctad_all"), 61);
@@ -705,7 +717,7 @@ int main() {
     return (a + b) + (arr[0] + rb) + (pt.x + py) + (mx + my) + (sx + sy) + (tx + ty) + fn();
 }
 )";
-        const auto sbRes = compileHosted(sbSrc);
+        const auto sbRes        = compileHosted(sbSrc);
         COMPILER_EXPECT_TRUE(sbRes.success);
         // 7 + 17 + 12 + 30 + 3 + 5 + 9 = 83.
         COMPILER_EXPECT_EQ(runElf(sbRes.elfBytes, "sb_all"), 83);
@@ -723,7 +735,7 @@ int main() {
         + c_add(3, 4) + c_mul(2, 5);
 }
 )";
-        const auto enumCRes = compileHosted(enumCSrc);
+        const auto enumCRes        = compileHosted(enumCSrc);
         COMPILER_EXPECT_TRUE(enumCRes.success);
         // 7 + 7 + 10 = 24.
         COMPILER_EXPECT_EQ(runElf(enumCRes.elfBytes, "using_enum_extern_c"), 24);
@@ -743,7 +755,7 @@ int main() {
     return takeFalse(6) + x;
 }
 )";
-        const auto expOkRes = compileHosted(expOkSrc);
+        const auto expOkRes        = compileHosted(expOkSrc);
         COMPILER_EXPECT_TRUE(expOkRes.success);
         COMPILER_EXPECT_EQ(runElf(expOkRes.elfBytes, "explicit_false"), 11);
 
@@ -794,10 +806,10 @@ int main() {
 }
 )");
         COMPILER_EXPECT_TRUE(warnRes.success);
-        uint32_t nodiscardWarns = 0u;
+        uint32_t nodiscardWarns  = 0u;
         uint32_t deprecatedWarns = 0u;
         for (const auto& d : warnRes.diagnostics) {
-            if (d.severity == compiler::DiagnosticSeverity::Warning) {
+            if (d.severity == compiler::diag::DiagnosticSeverity::Warning) {
                 if (d.message.find("nodiscard") != std::string::npos) {
                     ++nodiscardWarns;
                 }
@@ -820,7 +832,7 @@ int main() {
         COMPILER_EXPECT_TRUE(supRes.success);
         uint32_t supWarns = 0u;
         for (const auto& d : supRes.diagnostics) {
-            if (d.severity == compiler::DiagnosticSeverity::Warning
+            if (d.severity == compiler::diag::DiagnosticSeverity::Warning
                 && d.message.find("nodiscard") != std::string::npos) {
                 ++supWarns;
             }
@@ -1071,8 +1083,10 @@ int main() { D d; (void)d; return 0; }
                 .success);
 
         // 9e. Unnamed bit-field cv-qualifier rejection & excess aggregate init (§11.4.10).
-        COMPILER_EXPECT_FALSE(compileHosted("struct B { const int : 0; };\nint main() { B b; (void)b; return 0; }\n").success);
-        COMPILER_EXPECT_FALSE(compileHosted("struct A { private: int : 0; };\nA a = { 1 };\nint main() { return 0; }\n").success);
+        COMPILER_EXPECT_FALSE(
+            compileHosted("struct B { const int : 0; };\nint main() { B b; (void)b; return 0; }\n").success);
+        COMPILER_EXPECT_FALSE(
+            compileHosted("struct A { private: int : 0; };\nA a = { 1 };\nint main() { return 0; }\n").success);
     }
 
     return 0;

@@ -51,7 +51,7 @@ constexpr bool string_view_test()
     ok = ok && v == std::string_view("worl");
     char buf[8];
     size_t n = v.copy(buf, 4);
-    ok = ok && n == 4 && buf[0] == 'w';
+    ok       = ok && n == 4 && buf[0] == 'w';
     return ok;
 }
 static_assert(string_view_test());
@@ -64,7 +64,7 @@ constexpr bool string_basic_test()
 {
     std::string a("hello");
     std::string b = a + " " + std::string("world");
-    bool ok = b == "hello world" && b.size() == 11;
+    bool ok       = b == "hello world" && b.size() == 11;
     std::string c(100, 'q'); // forces heap
     ok = ok && c.size() == 100 && c.capacity() >= 100;
     c.resize(3);
@@ -86,7 +86,7 @@ constexpr bool string_range_test()
     std::string e { 'a', 'b', 'c' };
     bool ok = e == "abc";
     std::string f(e.begin(), e.end());
-    ok = ok && f == "abc";
+    ok         = ok && f == "abc";
     int arr[3] = { 1, 2, 3 };
     std::string g;
     g.append_range(arr); // appends chars 1,2,3
@@ -109,13 +109,13 @@ static_assert(std::to_string(42UL) == "42");
 
 constexpr bool conversions_test()
 {
-    bool ok = std::stoi("42") == 42 && std::stoll("1234567890123") == 1234567890123LL;
-    size_t idx = 0;
-    int v = std::stoi("42abc", &idx);
-    ok = ok && v == 42 && idx == 2;
-    ok = ok && std::to_string(255) == "255";
+    bool ok       = std::stoi("42") == 42 && std::stoll("1234567890123") == 1234567890123LL;
+    size_t idx    = 0;
+    int v         = std::stoi("42abc", &idx);
+    ok            = ok && v == 42 && idx == 2;
+    ok            = ok && std::to_string(255) == "255";
     std::string d = std::stod("3.5") == 3.5 ? "ok" : "bad";
-    ok = ok && d == "ok";
+    ok            = ok && d == "ok";
     return ok;
 }
 static_assert(conversions_test());
@@ -124,7 +124,7 @@ static_assert(conversions_test());
 constexpr bool erase_test()
 {
     std::string s("a,b,c");
-    auto n = std::erase(s, ',');
+    auto n  = std::erase(s, ',');
     bool ok = n == 2 && s == "abc";
     std::erase_if(s, [](char c) { return c == 'b'; });
     ok = ok && s == "ac";
@@ -137,7 +137,7 @@ constexpr bool string_move_test()
 {
     std::string a("hello");
     std::string b = std::move(a);
-    bool ok = b == "hello" && a.empty();
+    bool ok       = b == "hello" && a.empty();
     std::string c("xyz");
     swap(b, c);
     ok = ok && b == "xyz" && c == "hello";
@@ -163,7 +163,7 @@ static_assert(rao_test());
 
 // --- hash (runtime; hash is not constexpr-usable with loops pre-C++26 in tests) ---
 #if !defined(__CENTURION__)
-static_assert(std::is_same_v<decltype(std::hash<std::string_view> { }("abc")), size_t>);
+static_assert(std::is_same_v<decltype(std::hash<std::string_view> {}("abc")), size_t>);
 #endif
 
 // --- wide string ---------------------------------------------------------------
@@ -171,15 +171,15 @@ static_assert(std::wstring(L"ab").size() == 2);
 
 int main()
 {
-    bool ok = string_view_test() && string_basic_test() && string_range_test() && conversions_test()
-        && erase_test() && string_move_test() && rao_test();
+    bool ok = string_view_test() && string_basic_test() && string_range_test() && conversions_test() && erase_test()
+        && string_move_test() && rao_test();
 #if !defined(__CENTURION__)
     try {
         std::string("ab").at(5);
         ok = false;
     } catch (const std::out_of_range&) {
     }
-    ok = ok && std::hash<std::string_view> { }("abc") == std::hash<std::string_view> { }("abc");
+    ok = ok && std::hash<std::string_view> {}("abc") == std::hash<std::string_view> {}("abc");
 #endif
     return ok ? 0 : 1;
 }

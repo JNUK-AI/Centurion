@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>__PROJECT__ — Doxygen &amp; Test Coverage Dashboard</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --surface: #111827;
+    --surface-2: #1e293b;
+    --border: #283548;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --blue: #3b82f6;
+    --teal: #14b8a6;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --purple: #a855f7;
+    --red: #ef4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  [data-theme="light"] {
+    --bg: #f4f6fb;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+  .container {
+    max-width: 1360px;
+    margin: 0 auto;
+    padding: 20px 24px 48px;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    padding: 18px 22px;
+    background: linear-gradient(135deg, #0f172a 0%, #172554 100%);
+    color: #f8fafc;
+    border-radius: 12px;
+    border: 1px solid #1e3a8a;
+    margin-bottom: 20px;
+  }
+  .eyebrow {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #93c5fd;
+    text-transform: uppercase;
+  }
+  h1 {
+    margin: 4px 0;
+    font-size: 22px;
+    font-weight: 700;
+  }
+  .meta {
+    font-size: 12px;
+    color: #cbd5e1;
+    font-family: var(--mono);
+  }
+  .header-actions {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .btn {
+    padding: 8px 13px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    background: rgba(15, 23, 42, 0.65);
+    color: #f8fafc;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .btn:hover {
+    border-color: #60a5fa;
+  }
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+  .kpi-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .kpi-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+  }
+  .kpi-val {
+    font-size: 22px;
+    font-weight: 700;
+    margin: 2px 0;
+  }
+  .kpi-sub {
+    font-size: 12px;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+    margin-bottom: 18px;
+  }
+  .panel-header {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .panel-title {
+    font-size: 15px;
+    font-weight: 700;
+    margin: 0;
+  }
+  .two-col {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+  @media (max-width: 960px) {
+    .two-col { grid-template-columns: 1fr; }
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th, td {
+    padding: 9px 10px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+  }
+  th {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    cursor: pointer;
+    user-select: none;
+  }
+  th:hover { color: var(--text); }
+  tr.clickable:hover { background: var(--surface-2); cursor: pointer; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    font-family: var(--mono);
+  }
+  .pill-ok { background: rgba(34,197,94,0.16); color: var(--green); }
+  .pill-warn { background: rgba(245,158,11,0.16); color: var(--amber); }
+  .pill-bad { background: rgba(239,68,68,0.16); color: var(--red); }
+  .pill-na { background: rgba(148,163,184,0.16); color: var(--muted); }
+  .bar-track {
+    width: 100%;
+    height: 9px;
+    background: var(--surface-2);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  input[type="search"] {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 6px 10px;
+    font-size: 12px;
+    min-width: 220px;
+  }
+  .filter-chip {
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .filter-chip.active {
+    background: var(--blue);
+    color: #ffffff;
+    border-color: var(--blue);
+  }
+  .mod-bar-row {
+    display: grid;
+    grid-template-columns: 74px 1fr 1fr 1fr;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 10px;
+  }
+  .detail-row {
+    background: var(--surface-2);
+  }
+  .detail-box {
+    padding: 8px 12px;
+    font-size: 12px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  a { color: #60a5fa; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <div>
+      <div class="eyebrow">GOAL.md Governance &amp; Verification Telemetry</div>
+      <h1>__PROJECT__ — Doxygen &amp; Coverage Dashboard</h1>
+      <div class="meta">Target: __TRIPLE__ &nbsp;|&nbsp; Commit: __GIT_SHA__ &nbsp;|&nbsp; Generated: __GEN_UTC__</div>
+    </div>
+    <div class="header-actions">
+      <a class="btn" href="../../build/docs/doxygen/html/index.html" target="_blank" rel="noopener">Open Doxygen HTML</a>
+      <button class="btn" id="themeBtn" type="button">Toggle Light/Dark</button>
+    </div>
+  </header>
+
+  <section class="kpi-grid" id="kpiGrid"></section>
+
+  <section class="panel">
+    <div class="panel-header">
+      <h2 class="panel-title">Module-by-Module Doxygen &amp; GCC Coverage (Strict DAG Layers)</h2>
+      <div class="meta">Doxygen 1.16.1 XML + GCC gcov JSON v2 (lines, functions, logical branches; C++ EH throw edges excluded via -fno-exceptions &amp; throw filter)</div>
+    </div>
+    <div id="moduleBars" style="margin-bottom:16px;"></div>
+    <table>
+      <thead>
+        <tr>
+          <th data-msort="module">Module</th>
+          <th data-msort="files">Files</th>
+          <th data-msort="doxy_pct">Doxygen Docs</th>
+          <th data-msort="lines_pct">Line Coverage</th>
+          <th data-msort="functions_pct">Function Coverage</th>
+          <th data-msort="branches_pct">Branch Coverage</th>
+        </tr>
+      </thead>
+      <tbody id="moduleTableBody"></tbody>
+    </table>
+  </section>
+
+  <section class="two-col">
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Doxygen Entity Coverage &amp; ASD-STE100 Audit</h2>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Entity Kind</th><th>Documented</th><th>Total</th><th>Coverage</th></tr>
+        </thead>
+        <tbody id="doxyKindBody"></tbody>
+      </table>
+      <div id="steSummary" class="meta" style="margin-top:12px;"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2 class="panel-title">CTest Verification Suites</h2>
+      </div>
+      <table>
+        <thead>
+          <tr><th>Suite</th><th>Status</th><th>Duration</th></tr>
+        </thead>
+        <tbody id="ctestBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-header">
+      <h2 class="panel-title">Per-File Documentation &amp; Test Coverage Explorer</h2>
+      <div class="controls">
+        <input type="search" id="fileSearch" placeholder="Filter file path (e.g. X64Encoder)..." />
+        <div id="moduleChips" class="controls"></div>
+      </div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th data-fsort="file">File</th>
+          <th data-fsort="module">Module</th>
+          <th data-fsort="doxy_pct">Doxygen</th>
+          <th data-fsort="lines_pct">Lines</th>
+          <th data-fsort="functions_pct">Functions</th>
+          <th data-fsort="branches_pct">Branches</th>
+        </tr>
+      </thead>
+      <tbody id="fileTableBody"></tbody>
+    </table>
+  </section>
+
+  <section class="panel" id="conformanceSection" style="display:none;">
+    <div class="panel-header">
+      <h2 class="panel-title">Open-Source C++23 Conformance Scorecard (Layer 1 + Layer 2)</h2>
+      <div class="meta" id="conformanceMeta"></div>
+    </div>
+    <div id="conformanceIsoWrap" style="display:none;margin-bottom:16px;">
+      <div class="panel-header" style="margin-top:0;">
+        <h3 class="panel-title" style="font-size:14px;">Pure ISO/IEC 14882:2024 (C++23) Compliance</h3>
+        <div class="meta" id="conformanceIsoMeta"></div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Suite</th>
+            <th>Pure-ISO Eval</th>
+            <th>Passed</th>
+            <th>Pass %</th>
+            <th>Positive Pass</th>
+            <th>Negative Pass (ISO §4.1/2)</th>
+            <th>ICEs</th>
+            <th>Runtime Crashes</th>
+            <th>Excluded Non-ISO</th>
+          </tr>
+        </thead>
+        <tbody id="conformanceIsoBody"></tbody>
+      </table>
+    </div>
+    <div class="panel-header" style="margin-top:0;">
+      <h3 class="panel-title" style="font-size:14px;">Strict Upstream Summary</h3>
+    </div>
+    <table style="margin-bottom:16px;">
+      <thead>
+        <tr>
+          <th>Suite</th>
+          <th>Evaluated</th>
+          <th>Passed</th>
+          <th>Pass %</th>
+          <th>Positive Pass</th>
+          <th>Negative Pass</th>
+          <th>XFAIL</th>
+          <th>Regressions</th>
+          <th>ICEs</th>
+          <th>Runtime Crashes</th>
+          <th>Skipped</th>
+        </tr>
+      </thead>
+      <tbody id="conformanceSuiteBody"></tbody>
+    </table>
+    <div class="panel-header" style="margin-top:8px;">
+      <h3 class="panel-title" style="font-size:14px;">Clause &amp; Header Breakdown</h3>
+      <div id="conformanceSuiteChips" class="controls"></div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Bucket (ISO Clause / stdlib Header)</th>
+          <th>Evaluated</th>
+          <th>Passed</th>
+          <th>Pass %</th>
+          <th>Positive Pass</th>
+          <th>Negative Pass</th>
+          <th>XFAIL</th>
+          <th>Crashes</th>
+          <th>Skipped</th>
+        </tr>
+      </thead>
+      <tbody id="conformanceBucketBody"></tbody>
+    </table>
+  </section>
+</div>
+
+<script>
+const METRICS = __DATA_JSON__;
+
+function pctPill(pct, label) {
+  if (pct === null || pct === undefined) {
+    return '<span class="pill pill-na">Header</span>';
+  }
+  const cls = pct >= 90 ? 'pill-ok' : (pct >= 70 ? 'pill-warn' : 'pill-bad');
+  return `<span class="pill ${cls}">${label ?? pct.toFixed(1) + '%'}</span>`;
+}
+
+function donutSvg(pct, color) {
+  const r = 22;
+  const c = 2 * Math.PI * r;
+  const clamped = Math.max(0, Math.min(100, pct));
+  const offset = c - (clamped / 100) * c;
+  return `<svg width="56" height="56" viewBox="0 0 56 56">
+    <circle cx="28" cy="28" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="6"></circle>
+    <circle cx="28" cy="28" r="${r}" fill="none" stroke="${color}" stroke-width="6"
+      stroke-dasharray="${c.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}"
+      stroke-linecap="round" transform="rotate(-90 28 28)"></circle>
+    <text x="28" y="32" text-anchor="middle" fill="var(--text)" font-size="11" font-weight="700">${clamped.toFixed(0)}%</text>
+  </svg>`;
+}
+
+function renderKpis() {
+  const d = METRICS.summary.doxygen;
+  const c = METRICS.summary.coverage;
+  const t = METRICS.summary.ctest;
+  const ste = d.ste100;
+  const cards = [
+    {
+      title: 'Doxygen Coverage',
+      pct: d.pct,
+      color: '#14b8a6',
+      val: `${d.pct.toFixed(1)}%`,
+      sub: `${d.documented} / ${d.total} entities`
+    },
+    {
+      title: 'Line Coverage',
+      pct: c.lines_pct,
+      color: '#3b82f6',
+      val: `${c.lines_pct.toFixed(1)}%`,
+      sub: `${c.lines_covered} / ${c.lines_total} lines`
+    },
+    {
+      title: 'Function Coverage',
+      pct: c.functions_pct,
+      color: '#a855f7',
+      val: `${c.functions_pct.toFixed(1)}%`,
+      sub: `${c.functions_covered} / ${c.functions_total} funcs`
+    },
+    {
+      title: 'Branch Coverage',
+      pct: c.branches_pct,
+      color: '#f59e0b',
+      val: `${c.branches_pct.toFixed(1)}%`,
+      sub: `${c.branches_covered} / ${c.branches_total} branches`
+    },
+    {
+      title: 'ASD-STE100 Linter',
+      pct: ste.violations === 0 ? 100 : 0,
+      color: ste.violations === 0 ? '#22c55e' : '#ef4444',
+      val: `${ste.violations} violations`,
+      sub: `${ste.descriptions} desc, ${ste.diagnostics} diag`
+    },
+    {
+      title: 'CTest Suites',
+      pct: t.total ? (t.passed / t.total) * 100 : 0,
+      color: t.failed === 0 ? '#22c55e' : '#ef4444',
+      val: `${t.passed} / ${t.total}`,
+      sub: `${t.duration_s}s total runtime`
+    }
+  ];
+  if (METRICS.conformance && METRICS.conformance.totals) {
+    const cf = METRICS.conformance.totals;
+    const cfIces = cf.compiler_crashes || 0;
+    const cfRunCrashes = cf.runtime_crashes || 0;
+    cards.push({
+      title: 'C++23 Conformance',
+      pct: cf.pass_pct || 0,
+      color: (cf.regressions === 0 && cfIces === 0) ? '#14b8a6' : '#ef4444',
+      val: `${(cf.pass_pct || 0).toFixed(1)}%`,
+      sub: `${cf.passed} / ${cf.evaluated} (reg=${cf.regressions}, ice=${cfIces}, run_crash=${cfRunCrashes})`
+    });
+    if (METRICS.conformance.iso_compliance && METRICS.conformance.iso_compliance.ccc_totals) {
+      const ic = METRICS.conformance.iso_compliance.ccc_totals;
+      cards.push({
+        title: 'Pure-ISO C++23 (ccc)',
+        pct: ic.pass_pct || 0,
+        color: (ic.compiler_crashes === 0) ? '#14b8a6' : '#ef4444',
+        val: `${(ic.pass_pct || 0).toFixed(1)}%`,
+        sub: `${ic.passed} / ${ic.evaluated} (ice=${ic.compiler_crashes}, excl=${ic.excluded_non_iso})`
+      });
+    }
+  }
+  document.getElementById('kpiGrid').innerHTML = cards.map(k => `
+    <div class="kpi-card">
+      ${donutSvg(k.pct, k.color)}
+      <div>
+        <div class="kpi-title">${k.title}</div>
+        <div class="kpi-val">${k.val}</div>
+        <div class="kpi-sub">${k.sub}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+let modSort = { key: null, dir: 1 };
+function renderModules() {
+  let rows = [...METRICS.modules];
+  if (modSort.key) {
+    rows.sort((a, b) => {
+      const va = a[modSort.key], vb = b[modSort.key];
+      return (va < vb ? -1 : va > vb ? 1 : 0) * modSort.dir;
+    });
+  }
+  document.getElementById('moduleBars').innerHTML = rows.map(m => `
+    <div class="mod-bar-row">
+      <div class="mono" style="font-weight:700;">${m.module}</div>
+      <div>
+        <div class="meta" style="display:flex;justify-content:space-between;"><span>Docs</span><span>${m.doxy_pct.toFixed(0)}%</span></div>
+        <div class="bar-track"><div class="bar-fill" style="width:${m.doxy_pct}%;background:var(--teal);"></div></div>
+      </div>
+      <div>
+        <div class="meta" style="display:flex;justify-content:space-between;"><span>Lines</span><span>${m.lines_pct.toFixed(1)}%</span></div>
+        <div class="bar-track"><div class="bar-fill" style="width:${m.lines_pct}%;background:var(--blue);"></div></div>
+      </div>
+      <div>
+        <div class="meta" style="display:flex;justify-content:space-between;"><span>Branches</span><span>${m.branches_pct.toFixed(1)}%</span></div>
+        <div class="bar-track"><div class="bar-fill" style="width:${m.branches_pct}%;background:var(--amber);"></div></div>
+      </div>
+    </div>
+  `).join('');
+
+  document.getElementById('moduleTableBody').innerHTML = rows.map(m => `
+    <tr>
+      <td class="mono" style="font-weight:700;">${m.module}</td>
+      <td class="mono">${m.files}</td>
+      <td>${pctPill(m.doxy_pct, m.doxy_pct.toFixed(1) + '%')} <span class="mono" style="color:var(--muted);">(${m.doxy_documented}/${m.doxy_total})</span></td>
+      <td>${pctPill(m.lines_pct, m.lines_pct.toFixed(1) + '%')} <span class="mono" style="color:var(--muted);">(${m.lines_covered}/${m.lines_total})</span></td>
+      <td>${pctPill(m.functions_pct, m.functions_pct.toFixed(1) + '%')} <span class="mono" style="color:var(--muted);">(${m.functions_covered}/${m.functions_total})</span></td>
+      <td>${pctPill(m.branches_pct, m.branches_pct.toFixed(1) + '%')} <span class="mono" style="color:var(--muted);">(${m.branches_covered}/${m.branches_total})</span></td>
+    </tr>
+  `).join('');
+}
+
+function renderDoxyAndCtest() {
+  const kinds = Object.entries(METRICS.summary.doxygen.by_kind).sort((a, b) => b[1].total - a[1].total);
+  document.getElementById('doxyKindBody').innerHTML = kinds.map(([k, v]) => {
+    const pct = v.total ? (v.documented / v.total) * 100 : 100;
+    return `<tr>
+      <td class="mono">${k}</td>
+      <td class="mono">${v.documented}</td>
+      <td class="mono">${v.total}</td>
+      <td>${pctPill(pct, pct.toFixed(1) + '%')}</td>
+    </tr>`;
+  }).join('');
+  const ste = METRICS.summary.doxygen.ste100;
+  document.getElementById('steSummary').textContent =
+    `UML SVG graphs: ${METRICS.summary.doxygen.uml_svg_count}  |  XML files: ${ste.xml_files}  |  STE100 descriptions: ${ste.descriptions}  |  Diagnostics: ${ste.diagnostics}  |  Violations: ${ste.violations}`;
+
+  document.getElementById('ctestBody').innerHTML = METRICS.summary.ctest.tests.map(t => `
+    <tr>
+      <td class="mono">${t.name}</td>
+      <td>${pctPill(t.status === 'PASS' ? 100 : 0, t.status)}</td>
+      <td class="mono">${t.time_s.toFixed(3)}s</td>
+    </tr>
+  `).join('');
+}
+
+let activeModule = 'all';
+let fileSort = { key: 'file', dir: 1 };
+const expandedFiles = new Set();
+
+function renderChips() {
+  const mods = ['all', ...METRICS.modules.map(m => m.module)];
+  document.getElementById('moduleChips').innerHTML = mods.map(m =>
+    `<button type="button" class="filter-chip ${m === activeModule ? 'active' : ''}" data-mod="${m}">${m}</button>`
+  ).join('');
+  document.querySelectorAll('.filter-chip').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeModule = btn.dataset.mod;
+      renderChips();
+      renderFiles();
+    });
+  });
+}
+
+function renderFiles() {
+  const q = document.getElementById('fileSearch').value.trim().toLowerCase();
+  let rows = METRICS.files.filter(f => {
+    if (activeModule !== 'all' && f.module !== activeModule) return false;
+    if (q && !f.file.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  rows.sort((a, b) => {
+    let va = a[fileSort.key], vb = b[fileSort.key];
+    if (va === null) va = -1;
+    if (vb === null) vb = -1;
+    return (va < vb ? -1 : va > vb ? 1 : 0) * fileSort.dir;
+  });
+
+  const htmlRows = [];
+  for (const f of rows) {
+    const isExp = expandedFiles.has(f.file);
+    htmlRows.push(`
+      <tr class="clickable" data-file="${f.file}">
+        <td class="mono">${isExp ? '▾' : '▸'} ${f.file}</td>
+        <td class="mono">${f.module}</td>
+        <td>${pctPill(f.doxy_pct)} <span class="mono" style="color:var(--muted);">(${f.doxy_documented}/${f.doxy_total})</span></td>
+        <td>${f.has_gcov ? pctPill(f.lines_pct) + ` <span class="mono" style="color:var(--muted);">(${f.lines_covered}/${f.lines_total})</span>` : pctPill(null)}</td>
+        <td>${f.has_gcov ? pctPill(f.functions_pct) + ` <span class="mono" style="color:var(--muted);">(${f.functions_covered}/${f.functions_total})</span>` : pctPill(null)}</td>
+        <td>${f.has_gcov ? pctPill(f.branches_pct) + ` <span class="mono" style="color:var(--muted);">(${f.branches_covered}/${f.branches_total})</span>` : pctPill(null)}</td>
+      </tr>
+    `);
+    if (isExp) {
+      const docLink = f.doxygen_link ? `<a href="${f.doxygen_link}" target="_blank" rel="noopener">View Doxygen Page</a>` : 'N/A';
+      htmlRows.push(`
+        <tr class="detail-row">
+          <td colspan="6">
+            <div class="detail-box">
+              <div><strong>Uncovered Lines:</strong> <span class="mono">${f.uncovered_ranges}</span></div>
+              <div><strong>Doxygen:</strong> ${docLink}</div>
+            </div>
+          </td>
+        </tr>
+      `);
+    }
+  }
+  document.getElementById('fileTableBody').innerHTML = htmlRows.join('');
+  document.querySelectorAll('tr.clickable').forEach(tr => {
+    tr.addEventListener('click', () => {
+      const f = tr.dataset.file;
+      if (expandedFiles.has(f)) expandedFiles.delete(f);
+      else expandedFiles.add(f);
+      renderFiles();
+    });
+  });
+}
+
+document.querySelectorAll('th[data-msort]').forEach(th => {
+  th.addEventListener('click', () => {
+    const k = th.dataset.msort;
+    modSort.dir = (modSort.key === k) ? -modSort.dir : -1;
+    modSort.key = k;
+    renderModules();
+  });
+});
+
+document.querySelectorAll('th[data-fsort]').forEach(th => {
+  th.addEventListener('click', () => {
+    const k = th.dataset.fsort;
+    fileSort.dir = (fileSort.key === k) ? -fileSort.dir : 1;
+    fileSort.key = k;
+    renderFiles();
+  });
+});
+
+document.getElementById('fileSearch').addEventListener('input', renderFiles);
+
+const themeBtn = document.getElementById('themeBtn');
+const savedTheme = localStorage.getItem('centurion_dash_theme');
+if (savedTheme) document.documentElement.setAttribute('data-theme', savedTheme);
+themeBtn.addEventListener('click', () => {
+  const cur = document.documentElement.getAttribute('data-theme');
+  const nxt = cur === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', nxt);
+  localStorage.setItem('centurion_dash_theme', nxt);
+});
+
+let activeConfSuite = null;
+function renderConformance() {
+  const conf = METRICS.conformance;
+  const sec = document.getElementById('conformanceSection');
+  if (!conf || !conf.suites) {
+    sec.style.display = 'none';
+    return;
+  }
+  sec.style.display = '';
+  const t = conf.totals || {};
+  const tIces = t.compiler_crashes ?? 0;
+  const tRunCrashes = t.runtime_crashes ?? 0;
+  document.getElementById('conformanceMeta').textContent =
+    `Generated: ${conf.generated_utc || ''}  |  Overall: ${t.passed || 0}/${t.evaluated || 0} (${(t.pass_pct || 0).toFixed(2)}%)  |  Positive: ${t.positive_passed || 0}/${t.positive_evaluated || 0} (${(t.positive_pass_pct || 0).toFixed(2)}%)  |  Negative: ${t.negative_passed || 0}/${t.negative_evaluated || 0} (${(t.negative_pass_pct || 0).toFixed(2)}%)  |  Regressions: ${t.regressions || 0}  |  ICEs: ${tIces}  |  Runtime Crashes: ${tRunCrashes}`;
+
+  const isoWrap = document.getElementById('conformanceIsoWrap');
+  if (conf.iso_compliance && conf.iso_compliance.suites) {
+    isoWrap.style.display = '';
+    const ic = conf.iso_compliance.ccc_totals || {};
+    document.getElementById('conformanceIsoMeta').textContent =
+      `ccc Pure-ISO: ${ic.passed || 0}/${ic.evaluated || 0} (${(ic.pass_pct || 0).toFixed(2)}%)  |  ICEs: ${ic.compiler_crashes || 0}  |  Runtime Crashes: ${ic.runtime_crashes || 0}  |  Excluded Non-ISO: ${ic.excluded_non_iso || 0}`;
+    const isoSuites = Object.keys(conf.iso_compliance.suites).sort();
+    document.getElementById('conformanceIsoBody').innerHTML = isoSuites.map(name => {
+      const s = conf.iso_compliance.suites[name];
+      const posPct = s.positive_pass_pct ?? 0;
+      const negPct = s.negative_pass_pct ?? 0;
+      const posLbl = `${s.positive_passed ?? 0}/${s.positive_evaluated ?? 0} (${posPct.toFixed(1)}%)`;
+      const negLbl = `${s.negative_passed ?? 0}/${s.negative_evaluated ?? 0} (${negPct.toFixed(1)}%)`;
+      return `<tr>
+        <td class="mono" style="font-weight:700;">${name}</td>
+        <td class="mono">${s.evaluated}</td>
+        <td class="mono">${s.passed}</td>
+        <td>${pctPill(s.pass_pct, s.pass_pct.toFixed(1) + '%')}</td>
+        <td class="mono">${pctPill(posPct, posLbl)}</td>
+        <td class="mono">${pctPill(negPct, negLbl)}</td>
+        <td class="mono">${s.compiler_crashes ?? 0}</td>
+        <td class="mono">${s.runtime_crashes ?? 0}</td>
+        <td class="mono">${s.excluded_non_iso ?? 0}</td>
+      </tr>`;
+    }).join('');
+  } else {
+    isoWrap.style.display = 'none';
+  }
+
+  const suiteNames = Object.keys(conf.suites).sort();
+  if (!activeConfSuite || !conf.suites[activeConfSuite]) {
+    activeConfSuite = suiteNames[0] || null;
+  }
+
+  document.getElementById('conformanceSuiteBody').innerHTML = suiteNames.map(name => {
+    const s = conf.suites[name];
+    const posPct = s.positive_pass_pct ?? 0;
+    const negPct = s.negative_pass_pct ?? 0;
+    const posLbl = `${s.positive_passed ?? 0}/${s.positive_evaluated ?? 0} (${posPct.toFixed(1)}%)`;
+    const negLbl = `${s.negative_passed ?? 0}/${s.negative_evaluated ?? 0} (${negPct.toFixed(1)}%)`;
+    return `<tr>
+      <td class="mono" style="font-weight:700;">${name}</td>
+      <td class="mono">${s.evaluated}</td>
+      <td class="mono">${s.passed}</td>
+      <td>${pctPill(s.pass_pct, s.pass_pct.toFixed(1) + '%')}</td>
+      <td class="mono">${pctPill(posPct, posLbl)}</td>
+      <td class="mono">${pctPill(negPct, negLbl)}</td>
+      <td class="mono">${s.xfail}</td>
+      <td class="mono">${s.regressions}</td>
+      <td class="mono">${s.compiler_crashes ?? 0}</td>
+      <td class="mono">${s.runtime_crashes ?? 0}</td>
+      <td class="mono">${s.skipped}</td>
+    </tr>`;
+  }).join('');
+
+  document.getElementById('conformanceSuiteChips').innerHTML = suiteNames.map(name =>
+    `<button type="button" class="filter-chip conf-chip ${name === activeConfSuite ? 'active' : ''}" data-csuite="${name}">${name}</button>`
+  ).join('');
+  document.querySelectorAll('.conf-chip').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activeConfSuite = btn.dataset.csuite;
+      renderConformance();
+    });
+  });
+
+  const bMap = (activeConfSuite && conf.suites[activeConfSuite] && conf.suites[activeConfSuite].buckets) || {};
+  const bRows = Object.entries(bMap).sort((a, b) => a[0].localeCompare(b[0]));
+  document.getElementById('conformanceBucketBody').innerHTML = bRows.map(([bname, b]) => {
+    const bPosPct = b.positive_pass_pct ?? 0;
+    const bNegPct = b.negative_pass_pct ?? 0;
+    const bPosLbl = `${b.positive_passed ?? 0}/${b.positive_evaluated ?? 0} (${bPosPct.toFixed(1)}%)`;
+    const bNegLbl = `${b.negative_passed ?? 0}/${b.negative_evaluated ?? 0} (${bNegPct.toFixed(1)}%)`;
+    return `
+    <tr>
+      <td class="mono">${bname}</td>
+      <td class="mono">${b.evaluated}</td>
+      <td class="mono">${b.passed}</td>
+      <td>${pctPill(b.pass_pct, b.pass_pct.toFixed(1) + '%')}</td>
+      <td class="mono">${pctPill(bPosPct, bPosLbl)}</td>
+      <td class="mono">${pctPill(bNegPct, bNegLbl)}</td>
+      <td class="mono">${b.xfail}</td>
+      <td class="mono">${b.crashes}</td>
+      <td class="mono">${b.skipped}</td>
+    </tr>
+  `;
+  }).join('');
+}
+
+renderKpis();
+renderModules();
+renderDoxyAndCtest();
+renderChips();
+renderFiles();
+renderConformance();
+</script>
+</body>
+</html>

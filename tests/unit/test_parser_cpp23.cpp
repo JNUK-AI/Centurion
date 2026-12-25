@@ -31,10 +31,10 @@ namespace {
  * @brief Result bundle for isolated parser unit checks.
  */
 struct ParseOutcome {
-    compiler::SourceManager sm; ///< Source manager holding the input snippet.
-    compiler::DiagnosticsEngine diag; ///< Diagnostic sink for lex/parse errors.
-    compiler::ASTContext ctx; ///< Arena owning parsed AST nodes and TypeSystem.
-    compiler::TranslationUnit* tu { nullptr }; ///< Parsed TranslationUnit pointer, or nullptr on failure.
+    compiler::diag::SourceManager sm; ///< Source manager holding the input snippet.
+    compiler::diag::DiagnosticsEngine diag; ///< Diagnostic sink for lex/parse errors.
+    compiler::parse::ASTContext ctx; ///< Arena owning parsed AST nodes and TypeSystem.
+    compiler::parse::TranslationUnit* tu { nullptr }; ///< Parsed TranslationUnit pointer, or nullptr on failure.
 };
 
 /**
@@ -44,17 +44,17 @@ struct ParseOutcome {
  */
 std::unique_ptr<ParseOutcome> parseSnippet(const std::string& code)
 {
-    auto out = std::make_unique<ParseOutcome>();
+    auto out           = std::make_unique<ParseOutcome>();
     const uint32_t fid = out->sm.addFile("<test_parser_cpp23>", code);
-    compiler::Lexer lexer(out->sm, out->diag, fid);
-    const std::vector<compiler::Token> tokens = lexer.tokenize();
+    compiler::lex::Lexer lexer(out->sm, out->diag, fid);
+    const std::vector<compiler::lex::Token> tokens = lexer.tokenize();
     if (out->diag.hasErrors()) {
         return out;
     }
-    compiler::Parser parser(tokens, out->ctx, out->diag);
+    compiler::parse::Parser parser(tokens, out->ctx, out->diag);
     out->tu = parser.parseTranslationUnit();
     if (out->tu != nullptr) {
-        if (!compiler::ASTVerifier::verify(out->tu, out->diag)) {
+        if (!compiler::parse::ASTVerifier::verify(out->tu, out->diag)) {
             out->tu = nullptr;
         }
     }
@@ -69,9 +69,9 @@ std::unique_ptr<ParseOutcome> parseSnippet(const std::string& code)
  */
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_parser_cpp23_" + tag + "_" + std::to_string(getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_parser_cpp23_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = ::system(tmpExe.string().c_str());
@@ -88,14 +88,14 @@ int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
  * @param src Source text containing main().
  * @return Driver compilation result.
  */
-compiler::CompileResult compileHosted(const std::string& src)
+compiler::driver::CompileResult compileHosted(const std::string& src)
 {
-    compiler::CompileOptions opts;
-    opts.mode = compiler::TargetMode::HostedUserspace;
+    compiler::driver::CompileOptions opts;
+    opts.mode         = compiler::target::TargetMode::HostedUserspace;
     opts.targetTriple = "x86_64-unknown-linux-gnu";
-    opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-    opts.optLevel = compiler::OptLevel::O1;
-    return compiler::CompilerDriver::compileSource(src, opts);
+    opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+    opts.optLevel     = compiler::target::OptLevel::O1;
+    return compiler::driver::CompilerDriver::compileSource(src, opts);
 }
 
 } // namespace
@@ -134,47 +134,63 @@ void applyCallback(int (*)(int), int (&refArr)[4]) {
     (void)localMat;
 }
 )";
-        auto out = parseSnippet(src);
+        auto out              = parseSnippet(src);
         COMPILER_EXPECT_FALSE(out->diag.hasErrors());
         COMPILER_EXPECT_TRUE(out->tu != nullptr);
-        const compiler::TypeSystem& ts = out->ctx.types();
+        const compiler::parse::TypeSystem& ts = out->ctx.types();
 
         // Global declarator canonical types.
         COMPILER_EXPECT_EQ(out->tu->globals.size(), 5U);
-        COMPILER_EXPECT_TRUE(ts.kindOf(out->tu->globals[0]->type.canonicalType) == compiler::TypeNodeKind::Pointer);
-        COMPILER_EXPECT_TRUE(ts.kindOf(ts.pointeeOf(out->tu->globals[0]->type.canonicalType)) == compiler::TypeNodeKind::Function);
+        COMPILER_EXPECT_TRUE(
+            ts.kindOf(out->tu->globals[0]->type.canonicalType) == compiler::parse::TypeNodeKind::Pointer);
+        COMPILER_EXPECT_TRUE(ts.kindOf(ts.pointeeOf(out->tu->globals[0]->type.canonicalType))
+            == compiler::parse::TypeNodeKind::Function);
         COMPILER_EXPECT_EQ(ts.formatType(out->tu->globals[0]->type.canonicalType), std::string("int(int, double)*"));
 
-        COMPILER_EXPECT_TRUE(ts.kindOf(out->tu->globals[1]->type.canonicalType) == compiler::TypeNodeKind::Pointer);
-        COMPILER_EXPECT_TRUE(ts.kindOf(ts.pointeeOf(out->tu->globals[1]->type.canonicalType)) == compiler::TypeNodeKind::Array);
+        COMPILER_EXPECT_TRUE(
+            ts.kindOf(out->tu->globals[1]->type.canonicalType) == compiler::parse::TypeNodeKind::Pointer);
+        COMPILER_EXPECT_TRUE(
+            ts.kindOf(ts.pointeeOf(out->tu->globals[1]->type.canonicalType)) == compiler::parse::TypeNodeKind::Array);
         COMPILER_EXPECT_EQ(ts.nodeOf(ts.pointeeOf(out->tu->globals[1]->type.canonicalType).id).arrayLength, 4U);
 
-        COMPILER_EXPECT_TRUE(ts.kindOf(out->tu->globals[2]->type.canonicalType) == compiler::TypeNodeKind::Array);
+        COMPILER_EXPECT_TRUE(
+            ts.kindOf(out->tu->globals[2]->type.canonicalType) == compiler::parse::TypeNodeKind::Array);
         const auto& outerArr = ts.nodeOf(out->tu->globals[2]->type.canonicalType.id);
         COMPILER_EXPECT_EQ(outerArr.arrayLength, 3U);
-        COMPILER_EXPECT_TRUE(ts.kindOf(outerArr.elementType) == compiler::TypeNodeKind::Array);
+        COMPILER_EXPECT_TRUE(ts.kindOf(outerArr.elementType) == compiler::parse::TypeNodeKind::Array);
         COMPILER_EXPECT_EQ(ts.nodeOf(outerArr.elementType.id).arrayLength, 4U);
 
-        COMPILER_EXPECT_TRUE(ts.kindOf(out->tu->globals[3]->type.canonicalType) == compiler::TypeNodeKind::MemberPointer);
-        COMPILER_EXPECT_TRUE(ts.kindOf(out->tu->globals[4]->type.canonicalType) == compiler::TypeNodeKind::MemberPointer);
-        COMPILER_EXPECT_TRUE(ts.kindOf(ts.nodeOf(out->tu->globals[4]->type.canonicalType.id).memberType) == compiler::TypeNodeKind::Function);
+        COMPILER_EXPECT_TRUE(
+            ts.kindOf(out->tu->globals[3]->type.canonicalType) == compiler::parse::TypeNodeKind::MemberPointer);
+        COMPILER_EXPECT_TRUE(
+            ts.kindOf(out->tu->globals[4]->type.canonicalType) == compiler::parse::TypeNodeKind::MemberPointer);
+        COMPILER_EXPECT_TRUE(ts.kindOf(ts.nodeOf(out->tu->globals[4]->type.canonicalType.id).memberType)
+            == compiler::parse::TypeNodeKind::Function);
 
         // Aliases with abstract declarators.
         COMPILER_EXPECT_EQ(out->tu->aliases.size(), 4U);
-        COMPILER_EXPECT_EQ(ts.formatType(out->tu->aliases[0]->targetType.canonicalType), std::string("int(int, double)*"));
-        COMPILER_EXPECT_TRUE(ts.kindOf(ts.pointeeOf(out->tu->aliases[1]->targetType.canonicalType)) == compiler::TypeNodeKind::Array);
-        COMPILER_EXPECT_TRUE(ts.kindOf(out->tu->aliases[2]->targetType.canonicalType) == compiler::TypeNodeKind::Array);
-        COMPILER_EXPECT_TRUE(ts.kindOf(out->tu->aliases[3]->targetType.canonicalType) == compiler::TypeNodeKind::MemberPointer);
+        COMPILER_EXPECT_EQ(
+            ts.formatType(out->tu->aliases[0]->targetType.canonicalType), std::string("int(int, double)*"));
+        COMPILER_EXPECT_TRUE(ts.kindOf(ts.pointeeOf(out->tu->aliases[1]->targetType.canonicalType))
+            == compiler::parse::TypeNodeKind::Array);
+        COMPILER_EXPECT_TRUE(
+            ts.kindOf(out->tu->aliases[2]->targetType.canonicalType) == compiler::parse::TypeNodeKind::Array);
+        COMPILER_EXPECT_TRUE(
+            ts.kindOf(out->tu->aliases[3]->targetType.canonicalType) == compiler::parse::TypeNodeKind::MemberPointer);
 
         // Trailing return types and default arguments.
         COMPILER_EXPECT_EQ(out->tu->functions.size(), 3U);
         COMPILER_EXPECT_TRUE(out->tu->functions[0]->hasTrailingReturn);
-        COMPILER_EXPECT_TRUE(out->tu->functions[0]->returnType == compiler::TypeKind::Int32);
+        COMPILER_EXPECT_TRUE(out->tu->functions[0]->returnType == compiler::parse::TypeKind::Int32);
         COMPILER_EXPECT_TRUE(out->tu->functions[0]->params[1].defaultValue != nullptr);
-        COMPILER_EXPECT_TRUE(ts.kindOf(out->tu->functions[1]->returnRichType.canonicalType) == compiler::TypeNodeKind::Pointer);
-        COMPILER_EXPECT_TRUE(ts.kindOf(ts.pointeeOf(out->tu->functions[1]->returnRichType.canonicalType)) == compiler::TypeNodeKind::Function);
-        COMPILER_EXPECT_TRUE(ts.kindOf(out->tu->functions[2]->params[0].richType.canonicalType) == compiler::TypeNodeKind::Pointer);
-        COMPILER_EXPECT_TRUE(ts.kindOf(out->tu->functions[2]->params[1].richType.canonicalType) == compiler::TypeNodeKind::LValueRef);
+        COMPILER_EXPECT_TRUE(
+            ts.kindOf(out->tu->functions[1]->returnRichType.canonicalType) == compiler::parse::TypeNodeKind::Pointer);
+        COMPILER_EXPECT_TRUE(ts.kindOf(ts.pointeeOf(out->tu->functions[1]->returnRichType.canonicalType))
+            == compiler::parse::TypeNodeKind::Function);
+        COMPILER_EXPECT_TRUE(ts.kindOf(out->tu->functions[2]->params[0].richType.canonicalType)
+            == compiler::parse::TypeNodeKind::Pointer);
+        COMPILER_EXPECT_TRUE(ts.kindOf(out->tu->functions[2]->params[1].richType.canonicalType)
+            == compiler::parse::TypeNodeKind::LValueRef);
     }
 
     // 2. Namespaces (inline, nested, anonymous, alias) and using declarations/directives.
@@ -203,13 +219,13 @@ int main() {
     return anonHelper();
 }
 )";
-        auto out = parseSnippet(src);
+        auto out              = parseSnippet(src);
         COMPILER_EXPECT_FALSE(out->diag.hasErrors());
         COMPILER_EXPECT_TRUE(out->tu != nullptr);
         COMPILER_EXPECT_TRUE(out->tu->inlineNamespaces.size() >= 2U);
         COMPILER_EXPECT_TRUE(out->tu->usingDecls.size() >= 2U);
 
-        const compiler::CompileResult res = compileHosted(src);
+        const compiler::driver::CompileResult res = compileHosted(src);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "anon_ns"), 7);
     }
@@ -263,13 +279,13 @@ int main() {
     return sizeof(DataUnion) + u.i;
 }
 )";
-        auto out = parseSnippet(src);
+        auto out              = parseSnippet(src);
         COMPILER_EXPECT_FALSE(out->diag.hasErrors());
         COMPILER_EXPECT_TRUE(out->tu != nullptr);
 
-        const compiler::StructDecl* complexDecl = nullptr;
-        const compiler::StructDecl* unionDecl = nullptr;
-        for (const compiler::StructDecl* sd : out->tu->structs) {
+        const compiler::parse::StructDecl* complexDecl = nullptr;
+        const compiler::parse::StructDecl* unionDecl   = nullptr;
+        for (const compiler::parse::StructDecl* sd : out->tu->structs) {
             if (sd->name == "Complex") {
                 complexDecl = sd;
             } else if (sd->name == "DataUnion") {
@@ -282,14 +298,14 @@ int main() {
         COMPILER_EXPECT_EQ(complexDecl->alignAsBytes, 16U);
         COMPILER_EXPECT_EQ(complexDecl->bases.size(), 2U);
         COMPILER_EXPECT_TRUE(complexDecl->bases[0].isVirtual);
-        COMPILER_EXPECT_TRUE(complexDecl->bases[1].access == compiler::AccessSpecifier::Protected);
+        COMPILER_EXPECT_TRUE(complexDecl->bases[1].access == compiler::parse::AccessSpecifier::Protected);
         COMPILER_EXPECT_TRUE(complexDecl->friendDecls.size() >= 2U);
         COMPILER_EXPECT_TRUE(complexDecl->fields[0].noUniqueAddress);
         COMPILER_EXPECT_TRUE(complexDecl->fields[1].isMutable);
         COMPILER_EXPECT_TRUE(complexDecl->fields[2].bitfieldWidth != nullptr);
-        COMPILER_EXPECT_TRUE(complexDecl->fields[4].access == compiler::AccessSpecifier::Protected);
+        COMPILER_EXPECT_TRUE(complexDecl->fields[4].access == compiler::parse::AccessSpecifier::Protected);
 
-        const compiler::CompileResult res = compileHosted(src);
+        const compiler::driver::CompileResult res = compileHosted(src);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "union_layout"), 20);
     }
@@ -356,11 +372,11 @@ int main() {
     return testStatements(p);
 }
 )";
-        auto out = parseSnippet(src);
+        auto out              = parseSnippet(src);
         COMPILER_EXPECT_FALSE(out->diag.hasErrors());
         COMPILER_EXPECT_TRUE(out->tu != nullptr);
 
-        const std::string execSrc = R"(
+        const std::string execSrc                 = R"(
 struct Pair {
     int first;
     int second;
@@ -401,7 +417,7 @@ int main() {
     return testStatements(p);
 }
 )";
-        const compiler::CompileResult res = compileHosted(execSrc);
+        const compiler::driver::CompileResult res = compileHosted(execSrc);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "stmts_bindings"), 27);
     }
@@ -509,12 +525,12 @@ int main() {
     return idxVal + decayVal + bonus;
 }
 )";
-        auto out = parseSnippet(src);
+        auto out              = parseSnippet(src);
         COMPILER_EXPECT_FALSE(out->diag.hasErrors());
         COMPILER_EXPECT_TRUE(out->tu != nullptr);
 
         // Compile and run executable subset verifying multi-dim [], comma, auto(x), unary +, <=>, ::call, int(2.5).
-        const std::string execSrc = R"(
+        const std::string execSrc                 = R"(
 struct Matrix {
     int factor;
     int operator[](int r, int c) {
@@ -534,7 +550,7 @@ int main() {
     return idxVal + decayVal + bonus;
 }
 )";
-        const compiler::CompileResult res = compileHosted(execSrc);
+        const compiler::driver::CompileResult res = compileHosted(execSrc);
         COMPILER_EXPECT_TRUE(res.success);
         // idxVal = 25, commaVal = 5, decayVal = 5 + 2 + 3 = 10, bonus = 1 -> 36.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "expr_cpp23"), 36);
@@ -551,13 +567,14 @@ int main() {
         auto neg3 = parseSnippet("template <int... X> void f() { [[assume(X)...]]; }");
         COMPILER_EXPECT_TRUE(neg3->diag.hasErrors() || neg3->tu == nullptr);
 
-        const compiler::CompileResult negRawSub = compileHosted("int main() { int a[4] = {1,2,3,4}; return a[1, 2]; }");
+        const compiler::driver::CompileResult negRawSub
+            = compileHosted("int main() { int a[4] = {1,2,3,4}; return a[1, 2]; }");
         COMPILER_EXPECT_FALSE(negRawSub.success);
     }
 
     // 7. REQ-CPP23-8-01: P2360R0 init-statement alias-declarations.
     {
-        const std::string p2360Src = R"(
+        const std::string p2360Src                = R"(
 template <typename T>
 T tmplAliasInit(T x) {
     if (using U = T; U v = x) {
@@ -608,7 +625,7 @@ int main() {
     return acc;
 }
 )";
-        const compiler::CompileResult res = compileHosted(p2360Src);
+        const compiler::driver::CompileResult res = compileHosted(p2360Src);
         COMPILER_EXPECT_TRUE(res.success);
         // 1 + 5 + 2 + 3 + 4 + 3 + 10 + 3 = 31.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "p2360_init_alias"), 31);
@@ -619,7 +636,8 @@ int main() {
                                    "namespace N; x == 1) return 1; return 0; }";
         COMPILER_EXPECT_FALSE(compileHosted(negDir).success);
 
-        const std::string negUsingDecl = "namespace N { int x = 1; }\nint main() { if (using N::x; x == 1) return 1; return 0; }";
+        const std::string negUsingDecl
+            = "namespace N { int x = 1; }\nint main() { if (using N::x; x == 1) return 1; return 0; }";
         COMPILER_EXPECT_FALSE(compileHosted(negUsingDecl).success);
 
         const std::string negForDir = "namespace N { int x = 1; }\nint main() { for ("
@@ -643,7 +661,7 @@ int main() {
 
     // 8. REQ-CPP23-8-01: P2718R2 range-based for temporary lifetime extension.
     {
-        const std::string p2718Src = R"(
+        const std::string p2718Src                = R"(
 int gDtorCount = 0;
 int gMakeCount = 0;
 int gDtorOrder[4] = { 0, 0, 0, 0 };
@@ -738,7 +756,7 @@ int main() {
     return sum + sum2;
 }
 )";
-        const compiler::CompileResult res = compileHosted(p2718Src);
+        const compiler::driver::CompileResult res = compileHosted(p2718Src);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "p2718_range_for_lifetime"), 18);
     }
@@ -765,14 +783,20 @@ skip:
 )")
                 .success);
         // Reject: goto into try block.
-        COMPILER_EXPECT_FALSE(compileHosted("int main() { goto into_try; try { into_try: return 1; } catch (...) {} return 0; }").success);
+        COMPILER_EXPECT_FALSE(
+            compileHosted("int main() { goto into_try; try { into_try: return 1; } catch (...) {} return 0; }")
+                .success);
         // Reject: switch case bypassing direct initialized local.
-        COMPILER_EXPECT_FALSE(compileHosted("int f(int k) { switch (k) { case 1: int x = 10; return x; case 2: return 3; } return 0; } int main() { return f(2); }").success);
+        COMPILER_EXPECT_FALSE(compileHosted("int f(int k) { switch (k) { case 1: int x = 10; return x; case 2: return "
+                                            "3; } return 0; } int main() { return f(2); }")
+                .success);
         // Reject: switch case bypassing pre-case initialized local.
-        COMPILER_EXPECT_FALSE(compileHosted("int f(int k) { switch (k) { int x = 10; case 1: return x; } return 0; } int main() { return f(1); }").success);
+        COMPILER_EXPECT_FALSE(compileHosted(
+            "int f(int k) { switch (k) { int x = 10; case 1: return x; } return 0; } int main() { return f(1); }")
+                .success);
 
         // Accept: uninitialized trivial scalar, backward jump, jump out of scope, scoped/uninit switch cases.
-        const std::string validBypassSrc = R"(
+        const std::string validBypassSrc               = R"(
 int testGoto() {
     goto skip;
     int x;
@@ -813,7 +837,7 @@ int main() {
     return testGoto() + testSwitch(1) + testSwitch(2);
 }
 )";
-        const compiler::CompileResult validRes = compileHosted(validBypassSrc);
+        const compiler::driver::CompileResult validRes = compileHosted(validBypassSrc);
         COMPILER_EXPECT_TRUE(validRes.success);
         // (7 + 3) + 10 + 4 = 24.
         COMPILER_EXPECT_EQ(runElf(validRes.elfBytes, "valid_goto_switch"), 24);
@@ -821,7 +845,7 @@ int main() {
 
     // 10. REQ-CPP23-8-01: if [!] consteval, template if constexpr discarding, and [[assume(expr)]].
     {
-        const std::string stmtSrc = R"(
+        const std::string stmtSrc                 = R"(
 struct WithField {
     int val;
 };
@@ -877,7 +901,7 @@ int main() {
     return pickConsteval() + pickNotConsteval() + readVal(wf) + readVal(wof);
 }
 )";
-        const compiler::CompileResult res = compileHosted(stmtSrc);
+        const compiler::driver::CompileResult res = compileHosted(stmtSrc);
         COMPILER_EXPECT_TRUE(res.success);
         // 20 + 3 + 5 + 9 = 37.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "consteval_constexpr_assume"), 37);
@@ -885,7 +909,7 @@ int main() {
 
     // 11. REQ-CPP23-7-02: noexcept(expr) operator and specifier.
     {
-        const std::string nxSrc = R"(
+        const std::string nxSrc                   = R"(
 void safeFn(int) noexcept {}
 void throwingFn(int) {}
 
@@ -913,7 +937,7 @@ int main() {
     return a + b + c;
 }
 )";
-        const compiler::CompileResult res = compileHosted(nxSrc);
+        const compiler::driver::CompileResult res = compileHosted(nxSrc);
         COMPILER_EXPECT_TRUE(res.success);
         // 10 + 2 + 3 = 15.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "noexcept_expr"), 15);
@@ -921,7 +945,7 @@ int main() {
 
     // 12. REQ-CPP23-7-02: UDL operator declarations and invocations.
     {
-        const std::string udlSrc = R"(
+        const std::string udlSrc                  = R"(
 unsigned long long operator""_kb(unsigned long long n) { return n * 1024ULL; }
 unsigned long long operator"" _mb(unsigned long long n) { return n * 1024ULL * 1024ULL; }
 int operator""_scale(long double v) { return static_cast<int>(v * 10.0); }
@@ -940,7 +964,7 @@ int main() {
     return s + l;
 }
 )";
-        const compiler::CompileResult res = compileHosted(udlSrc);
+        const compiler::driver::CompileResult res = compileHosted(udlSrc);
         COMPILER_EXPECT_TRUE(res.success);
         // 15 + 5 = 20.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "udl_operators"), 20);
@@ -951,7 +975,7 @@ int main() {
 
     // 13. REQ-CPP23-7-02: Placement new (scalar and array) and value-initialized new T[n]().
     {
-        const std::string newSrc = R"(
+        const std::string newSrc                  = R"(
 using size_t = unsigned long;
 void* operator new(size_t, void* p) noexcept { return p; }
 void* operator new[](size_t, void* p) noexcept { return p; }
@@ -976,14 +1000,14 @@ int main() {
     return r;
 }
 )";
-        const compiler::CompileResult res = compileHosted(newSrc);
+        const compiler::driver::CompileResult res = compileHosted(newSrc);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "placement_new"), 11);
     }
 
     // 14. REQ-CPP23-7-02: Friend templates inside a class definition.
     {
-        const std::string friendSrc = R"(
+        const std::string friendSrc               = R"(
 struct Host {
 private:
     int secret = 9;
@@ -1009,14 +1033,14 @@ int main() {
     return readSecret<int>(h) + FriendBox<int>::get(h) + inlineFriend<int>(h);
 }
 )";
-        const compiler::CompileResult res = compileHosted(friendSrc);
+        const compiler::driver::CompileResult res = compileHosted(friendSrc);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "friend_templates"), 27);
     }
 
     // 15. REQ-CPP23-7-02: ::template / .template / ->template, typename decl, and static operator().
     {
-        const std::string depSrc = R"(
+        const std::string depSrc                  = R"(
 struct Outer {
     template <typename U>
     struct Inner {
@@ -1053,7 +1077,7 @@ int main() {
     return useDep(o) + g[1, 2] + Grid::operator()(a, b);
 }
 )";
-        const compiler::CompileResult res = compileHosted(depSrc);
+        const compiler::driver::CompileResult res = compileHosted(depSrc);
         COMPILER_EXPECT_TRUE(res.success);
         // (4 + 4 + 2 + 1) + 12 + 10 = 33.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "dependent_template_ids"), 33);
@@ -1061,7 +1085,7 @@ int main() {
 
     // 16. REQ-CPP23-7-02: Pack expansions in braced-init, lambda init-capture, alignas(Ts...), explicit(bool), attrs.
     {
-        const std::string packSrc = R"(
+        const std::string packSrc                 = R"(
 template <typename... Ts>
 struct alignas(Ts...) Aligned {
     int x = 1;
@@ -1118,7 +1142,7 @@ int main() {
     return al.x + sumBraced(1, 2, 3) + initCapPack(4, 5) + static_cast<int>(bx) + idFn(r);
 }
 )";
-        const compiler::CompileResult res = compileHosted(packSrc);
+        const compiler::driver::CompileResult res = compileHosted(packSrc);
         COMPILER_EXPECT_TRUE(res.success);
         // 1 + 6 + 9 + 2 + 6 = 24.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "pack_expansions_attrs"), 24);
@@ -1127,7 +1151,7 @@ int main() {
     // 14. REQ-CPP23-7-03 & REQ-CPP23-9-03: Enum constant expressions, parenthesized requires,
     // inline named struct members, __typeof, and recovery past bad statements.
     {
-        const std::string p12Src = R"(
+        const std::string p12Src                  = R"(
 enum class Flags : unsigned {
     None = 0u,
     A = 1u << 0,
@@ -1165,37 +1189,38 @@ int main() {
     return passthrough(static_cast<int>(sum)) + static_cast<int>(Flags::Both);
 }
 )";
-        const compiler::CompileResult res = compileHosted(p12Src);
+        const compiler::driver::CompileResult res = compileHosted(p12Src);
         COMPILER_EXPECT_TRUE(res.success);
         // 7 + (1 | 4) = 12.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "phase12_part1"), 12);
 
         // Error recovery must report both statement errors without crashing.
-        const std::string badSrc = R"(
+        const std::string badSrc                     = R"(
 int f() {
     int a = ;
     int b = ;
     return 0;
 }
 )";
-        const compiler::CompileResult badRes = compileHosted(badSrc);
+        const compiler::driver::CompileResult badRes = compileHosted(badSrc);
         COMPILER_EXPECT_FALSE(badRes.success);
         COMPILER_EXPECT_TRUE(badRes.diagnostics.size() >= 2u);
 
         // [ISO/IEC 14882:2024 §9.4.5] List-initialization rejects narrowing conversions.
-        const compiler::CompileResult okBrace = compileHosted("int main() { int ok { 7 }; return ok; }\n");
+        const compiler::driver::CompileResult okBrace = compileHosted("int main() { int ok { 7 }; return ok; }\n");
         COMPILER_EXPECT_TRUE(okBrace.success);
         COMPILER_EXPECT_EQ(runElf(okBrace.elfBytes, "phase12_brace_ok"), 7);
 
-        const compiler::CompileResult narrowFloat = compileHosted("int main() { int x { 2.5 }; return x; }\n");
+        const compiler::driver::CompileResult narrowFloat = compileHosted("int main() { int x { 2.5 }; return x; }\n");
         COMPILER_EXPECT_FALSE(narrowFloat.success);
         COMPILER_EXPECT_TRUE(!narrowFloat.diagnostics.empty());
-        COMPILER_EXPECT_TRUE(narrowFloat.diagnostics.front().id == compiler::DiagnosticId::NarrowingConversion);
+        COMPILER_EXPECT_TRUE(narrowFloat.diagnostics.front().id == compiler::diag::DiagnosticId::NarrowingConversion);
 
-        const compiler::CompileResult narrowNeg = compileHosted("int main() { unsigned u { -1 }; return static_cast<int>(u); }\n");
+        const compiler::driver::CompileResult narrowNeg
+            = compileHosted("int main() { unsigned u { -1 }; return static_cast<int>(u); }\n");
         COMPILER_EXPECT_FALSE(narrowNeg.success);
         COMPILER_EXPECT_TRUE(!narrowNeg.diagnostics.empty());
-        COMPILER_EXPECT_TRUE(narrowNeg.diagnostics.front().id == compiler::DiagnosticId::NarrowingConversion);
+        COMPILER_EXPECT_TRUE(narrowNeg.diagnostics.front().id == compiler::diag::DiagnosticId::NarrowingConversion);
     }
 
     // Wave 1 Core C++23 (§5-§15) TDD tests: void(), decltype::, conversion operators,
@@ -1211,7 +1236,7 @@ int main() {
     return a - 3;
 }
 )";
-        const auto vcRes = compileHosted(voidCastSrc);
+        const auto vcRes              = compileHosted(voidCastSrc);
         COMPILER_EXPECT_TRUE(vcRes.success);
         COMPILER_EXPECT_EQ(runElf(vcRes.elfBytes, "wave1_void_cast"), 0);
 
@@ -1226,7 +1251,7 @@ int main() {
     return static_cast<int>(decltype(m)::Ready) - 7;
 }
 )";
-        const auto dqRes = compileHosted(decltypeQualSrc);
+        const auto dqRes                  = compileHosted(decltypeQualSrc);
         COMPILER_EXPECT_TRUE(dqRes.success);
         COMPILER_EXPECT_EQ(runElf(dqRes.elfBytes, "wave1_decltype_qual"), 0);
 
@@ -1234,7 +1259,7 @@ int main() {
         const auto daRes = compileHosted("int main() { int x = 1; auto y = decltype(auto){x}; return y; }\n");
         COMPILER_EXPECT_FALSE(daRes.success);
         COMPILER_EXPECT_TRUE(!daRes.diagnostics.empty());
-        COMPILER_EXPECT_TRUE(daRes.diagnostics.front().id == compiler::DiagnosticId::TypeMismatch);
+        COMPILER_EXPECT_TRUE(daRes.diagnostics.front().id == compiler::diag::DiagnosticId::TypeMismatch);
 
         // 3. Conversion operator templates, using Base::operator int, operator int* const, and operator int A::*.
         const std::string convOpSrc = R"(
@@ -1254,7 +1279,7 @@ struct PolyConv {
     operator int A::*() const { return nullptr; }
 };
 )";
-        auto coOut = parseSnippet(convOpSrc);
+        auto coOut                  = parseSnippet(convOpSrc);
         COMPILER_EXPECT_FALSE(coOut->diag.hasErrors());
         COMPILER_EXPECT_TRUE(coOut->tu != nullptr);
 
@@ -1280,7 +1305,7 @@ struct Outer<int>::Inner {
     int v;
 };
 )";
-        auto ctOut = parseSnippet(chainedTmplSrc);
+        auto ctOut                       = parseSnippet(chainedTmplSrc);
         COMPILER_EXPECT_FALSE(ctOut->diag.hasErrors());
         COMPILER_EXPECT_TRUE(ctOut->tu != nullptr);
 
@@ -1293,7 +1318,7 @@ struct CInit {
 template <typename T>
 constinit T g_ci = 42;
 )";
-        auto ciOut = parseSnippet(constinitSrc);
+        auto ciOut                     = parseSnippet(constinitSrc);
         COMPILER_EXPECT_FALSE(ciOut->diag.hasErrors());
         COMPILER_EXPECT_TRUE(ciOut->tu != nullptr);
 
@@ -1306,7 +1331,7 @@ int main() {
     return fn_attr(9) - 9;
 }
 )";
-        const auto paRes = compileHosted(paramAttrSrc);
+        const auto paRes               = compileHosted(paramAttrSrc);
         COMPILER_EXPECT_TRUE(paRes.success);
         COMPILER_EXPECT_EQ(runElf(paRes.elfBytes, "wave1_param_attr"), 0);
 
@@ -1322,7 +1347,7 @@ struct WithStaticUnion {
     };
 };
 )";
-        auto suOut = parseSnippet(staticUnionSrc);
+        auto suOut                       = parseSnippet(staticUnionSrc);
         COMPILER_EXPECT_FALSE(suOut->diag.hasErrors());
         COMPILER_EXPECT_TRUE(suOut->tu != nullptr);
 
@@ -1359,7 +1384,7 @@ int main() {
     return 0;
 }
 )";
-        const auto ssRes = compileHosted(staticSubSrc);
+        const auto ssRes               = compileHosted(staticSubSrc);
         COMPILER_EXPECT_TRUE(ssRes.success);
         COMPILER_EXPECT_EQ(runElf(ssRes.elfBytes, "wave1_static_subscript"), 0);
     }
@@ -1427,7 +1452,7 @@ int main() {
     return 0;
 }
 )";
-        const auto w2Res = compileHosted(wave2ParenSrc);
+        const auto w2Res                = compileHosted(wave2ParenSrc);
         COMPILER_EXPECT_TRUE(w2Res.success);
         COMPILER_EXPECT_EQ(runElf(w2Res.elfBytes, "wave2_paren_init"), 0);
     }

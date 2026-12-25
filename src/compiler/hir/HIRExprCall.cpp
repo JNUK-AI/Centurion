@@ -1,0 +1,504 @@
+/**
+ * @file HIRExprCall.cpp
+ * @brief Virtual, constructor, member, direct, and consteval call lowering.
+ */
+#include "HIRExprInternal.hpp"
+#include <type_traits>
+
+/// @cond INTERNAL
+namespace compiler::hir {
+namespace detail {
+namespace {
+
+std::unique_ptr<HIRExpr> lowerCallTypeInfoName(ExprCtx& ctx, const compiler::parse::CallExpr* call)
+{
+    const auto* mem = dynamic_cast<const compiler::parse::MemberExpr*>(call->calleeExpr);
+    if (mem == nullptr) {
+        return nullptr;
+    }
+    std::unique_ptr<HIRExpr> rttiPtr = (mem->isArrow || mem->base->richType.isReference)
+        ? ctx.self->lowerExpr(mem->base)
+        : ctx.self->lowerLValueAddr(mem->base);
+    if (mem->isArrow) {
+        rttiPtr = ctx.self->derefScalarOrPtrRef(std::move(rttiPtr));
+    }
+    return exprLoadMem(exprPtrPlusOff(std::move(rttiPtr), 8u), call->richType, 8u, false);
+}
+
+const compiler::parse::FunctionDecl* findVirtualTargetMethod(
+    const ExprCtx& ctx, const compiler::parse::CallExpr* call, const std::string& targetName)
+{
+    if (call->resolvedDecl != nullptr) {
+        return call->resolvedDecl;
+    }
+    for (const compiler::parse::StructDecl* sd : ctx.tu->structs) {
+        for (const compiler::parse::FunctionDecl* m : sd->methods) {
+            if (m->qualifiedName == targetName) {
+                return m;
+            }
+        }
+    }
+    return nullptr;
+}
+
+std::unique_ptr<HIRExpr> makeMemberBasePtr(ExprCtx& ctx, const compiler::parse::MemberExpr* mem)
+{
+    if (mem->resolvedDecl != nullptr) {
+        std::unique_ptr<HIRCallExpr> ac
+            = exprCall(ctx.abi->mangleItaniumSymbol(*mem->resolvedDecl), mem->resolvedDecl->returnRichType);
+        ac->type     = compiler::parse::TypeKind::Int64;
+        const bool h = mem->base->richType.isReference
+            && (dynamic_cast<const compiler::parse::SubscriptExpr*>(mem->base) == nullptr);
+        ac->args.push_back(h ? ctx.self->lowerExpr(mem->base) : ctx.self->lowerLValueAddr(mem->base));
+        return ac;
+    }
+    std::unique_ptr<HIRExpr> bp = ctx.self->lowerExpr(mem->base);
+    if (mem->isArrow) {
+        return ctx.self->derefScalarOrPtrRef(std::move(bp));
+    }
+    return bp;
+}
+
+struct MethodCallArgsBuf {
+    std::vector<std::unique_ptr<HIRExpr>>* args = nullptr;
+    std::vector<SysVParamABI>* argABIs          = nullptr;
+    size_t paramOffset                          = 0u;
+};
+
+void appendMethodCallArgs(ExprCtx& ctx, const MethodCallArgsBuf& buf, const compiler::parse::CallExpr* call,
+    const compiler::parse::FunctionDecl* targetMethod)
+{
+    for (size_t idx = 0u; idx < call->args.size(); ++idx) {
+        const compiler::parse::Expr* arg = call->args[idx];
+        const size_t paramIdx            = idx + buf.paramOffset;
+        if ((targetMethod != nullptr) && (paramIdx < targetMethod->params.size())) {
+            const compiler::parse::Type& pT = targetMethod->params[paramIdx].richType;
+            buf.args->push_back(ctx.self->lowerArgForParam(arg, pT));
+            buf.argABIs->push_back(ctx.self->classifyCallArgABI(pT));
+        } else {
+            std::pair<std::unique_ptr<HIRExpr>, compiler::parse::Type> prom = ctx.self->lowerVariadicEllipsisArg(arg);
+            buf.args->push_back(std::move(prom.first));
+            buf.argABIs->push_back(ctx.abi->classifySysVType(prom.second, ctx.tu));
+        }
+    }
+}
+
+bool setupVirtualCallAggRet(ExprCtx& ctx, HIRCallIndirectExpr& icall, const compiler::parse::Type& retType,
+    std::unique_ptr<HIRExpr>& outerDest, uint32_t& outAggSlot)
+{
+    if (icall.callHasSret && (outerDest != nullptr)) {
+        icall.args.push_back(std::move(outerDest));
+        icall.callArgABIs.push_back(SysVParamABI {});
+        *ctx.directStructConsumed = true;
+        return false;
+    }
+    compiler::parse::Type retObjT = retType;
+    retObjT.isReference           = false;
+    outAggSlot                    = declareExprTemp(ctx, "__vcall_ret_", retObjT);
+    ctx.self->registerTempDestructorIfExtended(outAggSlot, retObjT);
+    if (icall.callHasSret) {
+        icall.args.push_back(exprAddrOfLocal(outAggSlot));
+        icall.callArgABIs.push_back(SysVParamABI {});
+    } else {
+        icall.aggRetDest = exprAddrOfLocal(outAggSlot);
+    }
+    return true;
+}
+
+std::unique_ptr<HIRExpr> tryLowerVirtualCall(ExprCtx& ctx, const compiler::parse::CallExpr* call,
+    const std::string& targetName, std::unique_ptr<HIRExpr>& outerDest)
+{
+    const auto* mem = dynamic_cast<const compiler::parse::MemberExpr*>(call->calleeExpr);
+    if (mem == nullptr) {
+        return nullptr;
+    }
+    const bool isRefNonSub = mem->base->richType.isReference
+        && (dynamic_cast<const compiler::parse::SubscriptExpr*>(mem->base) == nullptr);
+    if (!mem->isArrow && !isRefNonSub) {
+        return nullptr;
+    }
+    const compiler::parse::FunctionDecl* targetMethod = findVirtualTargetMethod(ctx, call, targetName);
+    if ((targetMethod == nullptr) || (targetMethod->vtableSlot < 0)
+        || (mem->memberName.find("::") != std::string::npos)) {
+        return nullptr;
+    }
+    std::unique_ptr<HIRExpr> vtableBase = exprLoadMem(makeMemberBasePtr(ctx, mem), exprU64Type(), 8u, false);
+    const uint64_t slotOff              = static_cast<uint64_t>(targetMethod->vtableSlot) * 8u;
+    std::unique_ptr<HIRExpr> fnPtr
+        = exprLoadMem(exprPtrPlusOff(std::move(vtableBase), slotOff), exprU64Type(), 8u, false);
+    std::unique_ptr<HIRCallIndirectExpr> icall = std::make_unique<HIRCallIndirectExpr>();
+    icall->type                                = call->inferredType;
+    icall->richType                            = call->richType;
+    icall->calleeAddr                          = std::move(fnPtr);
+    const SysVAggregateABI retAggABI           = exprToAggABI(ctx.abi->classifySysVType(call->richType, ctx.tu));
+    icall->callReturnABI                       = retAggABI;
+    icall->callHasSret                         = retAggABI.isAggregate && retAggABI.isMemory;
+    icall->callIsVariadic                      = targetMethod->isVariadic;
+    uint32_t aggRetSlot                        = 0u;
+    const bool hasAggRet
+        = retAggABI.isAggregate && setupVirtualCallAggRet(ctx, *icall, call->richType, outerDest, aggRetSlot);
+    icall->args.push_back(makeMemberBasePtr(ctx, mem));
+    icall->callArgABIs.push_back(SysVParamABI {});
+    MethodCallArgsBuf argBuf;
+    argBuf.args    = &icall->args;
+    argBuf.argABIs = &icall->callArgABIs;
+    appendMethodCallArgs(ctx, argBuf, call, targetMethod);
+    if (!hasAggRet) {
+        return icall;
+    }
+    std::unique_ptr<HIRSeqExpr> seq = std::make_unique<HIRSeqExpr>();
+    seq->type                       = compiler::parse::TypeKind::Int64;
+    seq->richType                   = call->richType;
+    seq->stmts.push_back(exprVarDecl(aggRetSlot, call->richType));
+    seq->stmts.push_back(exprStmt(std::move(icall)));
+    seq->result = exprAddrOfLocal(aggRetSlot);
+    return seq;
+}
+
+std::unique_ptr<HIRExpr> lowerCtorCallIntoOuterDest(ExprCtx& ctx, const compiler::parse::CallExpr* call,
+    const compiler::parse::FunctionDecl* calleeDecl, bool isImplicitCopy, std::unique_ptr<HIRExpr> outerDest)
+{
+    if (calleeDecl != nullptr) {
+        std::unique_ptr<HIRCallExpr> ccall = exprCall(ctx.abi->mangleItaniumSymbol(*calleeDecl), exprVoidType());
+        ccall->args.push_back(std::move(outerDest));
+        ccall->callArgABIs.push_back(SysVParamABI {});
+        for (size_t idx = 0u; idx < call->args.size(); ++idx) {
+            ctx.self->appendCallArgWithABI(*ccall, call->args[idx], calleeDecl, idx);
+        }
+        *ctx.directStructConsumed = true;
+        return ccall;
+    }
+    const compiler::parse::StructDecl* cSd = findStructDecl(*ctx.tu, call->richType.structName);
+    if (isImplicitCopy) {
+        std::unique_ptr<HIRSeqExpr> seq = std::make_unique<HIRSeqExpr>();
+        seq->type                       = compiler::parse::TypeKind::Int32;
+        seq->richType                   = exprI32Type();
+        if ((cSd != nullptr) && ctx.abi->isNonTrivialForCalls(cSd, ctx.tu)) {
+            const bool preferMove = !call->args[0]->isLValue || call->args[0]->richType.isRvalueRef;
+            ctx.self->emitStructCopyOrMove(
+                cSd, std::move(outerDest), ctx.self->lowerStructAddr(call->args[0]), preferMove, seq->stmts);
+        } else {
+            ctx.self->emitCopyBytes(std::move(outerDest), ctx.self->lowerStructAddr(call->args[0]),
+                ctx.self->sizeOfType(call->richType), seq->stmts);
+        }
+        seq->result               = exprIntConst(0, exprI32Type());
+        *ctx.directStructConsumed = true;
+        return seq;
+    }
+    if ((cSd != nullptr) && call->args.empty()) {
+        const compiler::parse::Type ptrT = exprU64Type();
+        const uint32_t dstPtrSlot        = declareExprTemp(ctx, "__dst_ctor_", ptrT);
+        std::unique_ptr<HIRSeqExpr> seq  = std::make_unique<HIRSeqExpr>();
+        seq->type                        = compiler::parse::TypeKind::Int32;
+        seq->richType                    = exprI32Type();
+        seq->stmts.push_back(exprVarDecl(dstPtrSlot, ptrT, std::move(outerDest)));
+        ctx.self->emitZeroBytes(exprLocalRef(dstPtrSlot, ptrT), ctx.self->sizeOfType(call->richType), seq->stmts);
+        ctx.self->emitStructDefaultMemberInits(cSd, dstPtrSlot, 0u, {}, true, seq->stmts, true);
+        seq->result               = exprIntConst(0, exprI32Type());
+        *ctx.directStructConsumed = true;
+        return seq;
+    }
+    *ctx.directStructConsumed = true;
+    return exprIntConst(0, exprI32Type());
+}
+
+std::unique_ptr<HIRExpr> lowerCallCtor(ExprCtx& ctx, const compiler::parse::CallExpr* call,
+    const compiler::parse::FunctionDecl* calleeDecl, const std::string& targetName, std::unique_ptr<HIRExpr> outerDest)
+{
+    const bool isImplicitCopy = targetName.starts_with("__ctor_copy:") && !call->args.empty();
+    if (outerDest != nullptr) {
+        return lowerCtorCallIntoOuterDest(ctx, call, calleeDecl, isImplicitCopy, std::move(outerDest));
+    }
+    const uint32_t tmpSlot = declareExprTemp(ctx, "__tmp_ctor_", call->richType);
+    ctx.self->registerTempDestructorIfExtended(tmpSlot, call->richType);
+    std::unique_ptr<HIRSeqExpr> seq = std::make_unique<HIRSeqExpr>();
+    seq->type                       = call->inferredType;
+    seq->richType                   = call->richType;
+    seq->stmts.push_back(exprVarDecl(tmpSlot, call->richType));
+    const compiler::parse::StructDecl* cSd = findStructDecl(*ctx.tu, call->richType.structName);
+    if (calleeDecl != nullptr) {
+        std::unique_ptr<HIRCallExpr> ccall = exprCall(ctx.abi->mangleItaniumSymbol(*calleeDecl), exprVoidType());
+        ccall->args.push_back(exprAddrOfLocal(tmpSlot));
+        ccall->callArgABIs.push_back(SysVParamABI {});
+        for (size_t idx = 0u; idx < call->args.size(); ++idx) {
+            ctx.self->appendCallArgWithABI(*ccall, call->args[idx], calleeDecl, idx);
+        }
+        seq->stmts.push_back(exprStmt(std::move(ccall)));
+    } else if (isImplicitCopy) {
+        if ((cSd != nullptr) && ctx.abi->isNonTrivialForCalls(cSd, ctx.tu)) {
+            const bool preferMove = !call->args[0]->isLValue || call->args[0]->richType.isRvalueRef;
+            ctx.self->emitStructCopyOrMove(
+                cSd, exprAddrOfLocal(tmpSlot), ctx.self->lowerStructAddr(call->args[0]), preferMove, seq->stmts);
+        } else {
+            ctx.self->emitCopyBytes(exprAddrOfLocal(tmpSlot), ctx.self->lowerStructAddr(call->args[0]),
+                ctx.self->sizeOfType(call->richType), seq->stmts);
+        }
+    } else if ((cSd != nullptr) && call->args.empty()) {
+        ctx.self->emitZeroBytes(exprAddrOfLocal(tmpSlot), ctx.self->sizeOfType(call->richType), seq->stmts);
+        ctx.self->emitStructDefaultMemberInits(cSd, tmpSlot, 0u, {}, true, seq->stmts);
+    } else {
+        // Default-initialised temporary with no user constructor.
+    }
+    std::unique_ptr<HIRAddrOfLocalExpr> outAddr = exprAddrOfLocal(tmpSlot);
+    outAddr->richType                           = call->richType;
+    seq->result                                 = std::move(outAddr);
+    return seq;
+}
+
+struct MemberCallTarget {
+    const compiler::parse::CallExpr* call           = nullptr;
+    const compiler::parse::MemberExpr* mem          = nullptr;
+    const compiler::parse::FunctionDecl* calleeDecl = nullptr;
+};
+
+std::unique_ptr<HIRExpr> computeMemberReceiverPtr(
+    ExprCtx& ctx, const MemberCallTarget& tgt, compiler::parse::Type& recPtrT, std::unique_ptr<HIRSeqExpr>& lamSeq)
+{
+    const compiler::parse::MemberExpr* mem = tgt.mem;
+    if (mem->resolvedDecl != nullptr) {
+        recPtrT = mem->resolvedDecl->returnRichType;
+        return makeMemberBasePtr(ctx, mem);
+    }
+    const bool isRefNonSub = mem->base->richType.isReference
+        && (dynamic_cast<const compiler::parse::SubscriptExpr*>(mem->base) == nullptr);
+    if (mem->isArrow || isRefNonSub) {
+        std::unique_ptr<HIRExpr> recPtr = ctx.self->lowerExpr(mem->base);
+        if (mem->isArrow) {
+            return ctx.self->derefScalarOrPtrRef(std::move(recPtr));
+        }
+        return recPtr;
+    }
+    if (mem->base->isLValue) {
+        return ctx.self->lowerLValueAddr(mem->base);
+    }
+    const bool isStructVal
+        = (mem->base->richType.base == compiler::parse::BaseTypeKind::Struct) && !mem->base->richType.isPointer();
+    if (isStructVal) {
+        return ctx.self->lowerExpr(mem->base);
+    }
+    compiler::parse::Type tmpT = mem->base->richType;
+    tmpT.isReference           = false;
+    const uint32_t tmpSlot     = declareExprTemp(ctx, "__mem_tmp_", tmpT);
+    lamSeq                     = std::make_unique<HIRSeqExpr>();
+    lamSeq->type               = tgt.call->inferredType;
+    lamSeq->richType           = tgt.call->richType;
+    lamSeq->stmts.push_back(exprVarDecl(tmpSlot, tmpT, ctx.self->lowerExpr(mem->base)));
+    std::unique_ptr<HIRAddrOfLocalExpr> selfAddr = exprAddrOfLocal(tmpSlot);
+    selfAddr->richType                           = recPtrT;
+    return selfAddr;
+}
+
+void attachMemberCallReceiver(
+    ExprCtx& ctx, const MemberCallTarget& tgt, HIRCallExpr& node, std::unique_ptr<HIRSeqExpr>& lamSeq)
+{
+    const bool isStaticMemberCall
+        = (tgt.calleeDecl != nullptr) && (tgt.calleeDecl->isStatic || !tgt.calleeDecl->isMemberMethod);
+    if (isStaticMemberCall) {
+        return;
+    }
+    compiler::parse::Type recPtrT = tgt.mem->base->richType;
+    recPtrT.isReference           = false;
+
+    const uint8_t nextDepth         = static_cast<uint8_t>(recPtrT.pointerDepth + 1u);
+    recPtrT.pointerDepth            = recPtrT.isPointer() ? recPtrT.pointerDepth : nextDepth;
+    std::unique_ptr<HIRExpr> recPtr = computeMemberReceiverPtr(ctx, tgt, recPtrT, lamSeq);
+    if ((tgt.call->resolvedDecl != nullptr) && !tgt.call->resolvedDecl->ownerStruct.empty()) {
+        compiler::parse::Type ownerPtrT {};
+        ownerPtrT.base         = compiler::parse::BaseTypeKind::Struct;
+        ownerPtrT.structName   = tgt.call->resolvedDecl->ownerStruct;
+        ownerPtrT.pointerDepth = 1;
+        recPtr                 = ctx.self->adjustStructPtrConversion(std::move(recPtr), recPtrT, ownerPtrT, false);
+    }
+    node.args.push_back(std::move(recPtr));
+    node.callArgABIs.push_back(SysVParamABI {});
+}
+
+void attachNonMemberCallReceiver(ExprCtx& ctx, const compiler::parse::CallExpr* call,
+    const compiler::parse::FunctionDecl* calleeDecl, HIRCallExpr& node, std::unique_ptr<HIRSeqExpr>& lamSeq)
+{
+    const auto* lamCallee = dynamic_cast<const compiler::parse::LambdaExpr*>(call->calleeExpr);
+    if (lamCallee != nullptr) {
+        const uint32_t lamSlot = ctx.self->declareLocal(
+            "__lambda_call_" + std::to_string(ctx.func->localTypes.size()), lamCallee->richType);
+        lamSeq           = std::make_unique<HIRSeqExpr>();
+        lamSeq->type     = call->inferredType;
+        lamSeq->richType = call->richType;
+        lamSeq->stmts.push_back(exprVarDecl(lamSlot, lamCallee->richType));
+        ctx.self->emitLambdaCaptures(lamCallee, lamSlot, lamSeq->stmts);
+        node.args.push_back(exprAddrOfLocal(lamSlot));
+        node.callArgABIs.push_back(SysVParamABI {});
+        return;
+    }
+    const auto* refCallee = dynamic_cast<const compiler::parse::DeclRefExpr*>(call->calleeExpr);
+    if (refCallee != nullptr) {
+        if ((calleeDecl != nullptr) && calleeDecl->isMemberMethod) {
+            node.args.push_back(ctx.self->lowerLValueAddr(refCallee));
+            node.callArgABIs.push_back(SysVParamABI {});
+        }
+        return;
+    }
+    if ((call->calleeExpr == nullptr) || (calleeDecl == nullptr) || !calleeDecl->isMemberMethod) {
+        return;
+    }
+    if (call->calleeExpr->isLValue) {
+        node.args.push_back(ctx.self->lowerLValueAddr(call->calleeExpr));
+        node.callArgABIs.push_back(SysVParamABI {});
+        return;
+    }
+    compiler::parse::Type tmpT = call->calleeExpr->richType;
+    tmpT.isReference           = false;
+    const uint32_t tmpSlot     = declareExprTemp(ctx, "__functor_tmp_", tmpT);
+    lamSeq                     = std::make_unique<HIRSeqExpr>();
+    lamSeq->type               = call->inferredType;
+    lamSeq->richType           = call->richType;
+    lamSeq->stmts.push_back(exprVarDecl(tmpSlot, tmpT, ctx.self->lowerExpr(call->calleeExpr)));
+    node.args.push_back(exprAddrOfLocal(tmpSlot));
+    node.callArgABIs.push_back(SysVParamABI {});
+}
+
+std::string resolveDirectCallSymbol(
+    const ExprCtx& ctx, const compiler::parse::CallExpr* call, const std::string& targetName)
+{
+    if (call->resolvedDecl != nullptr) {
+        return ctx.abi->mangleItaniumSymbol(*call->resolvedDecl);
+    }
+    const std::unordered_map<std::string, std::string>::const_iterator symIt = ctx.symbols->find(targetName);
+    return (symIt != ctx.symbols->end()) ? symIt->second : targetName;
+}
+
+struct DirectCallAggOut {
+    std::unique_ptr<HIRSeqExpr> lamSeq;
+    uint32_t aggRetSlot = 0u;
+};
+
+void setupDirectCallAggRet(ExprCtx& ctx, HIRCallExpr& node, const compiler::parse::Type& callRetT,
+    std::unique_ptr<HIRExpr>& outerDest, DirectCallAggOut& out)
+{
+    if (node.callHasSret && (outerDest != nullptr)) {
+        node.args.push_back(std::move(outerDest));
+        node.callArgABIs.push_back(SysVParamABI {});
+        *ctx.directStructConsumed = true;
+        return;
+    }
+    compiler::parse::Type retObjT = callRetT;
+    retObjT.isReference           = false;
+    out.aggRetSlot                = declareExprTemp(ctx, "__call_ret_", retObjT);
+    ctx.self->registerTempDestructorIfExtended(out.aggRetSlot, retObjT);
+    out.lamSeq           = std::make_unique<HIRSeqExpr>();
+    out.lamSeq->type     = compiler::parse::TypeKind::Int64;
+    out.lamSeq->richType = callRetT;
+    out.lamSeq->stmts.push_back(exprVarDecl(out.aggRetSlot, retObjT));
+    if (node.callHasSret) {
+        node.args.push_back(exprAddrOfLocal(out.aggRetSlot));
+        node.callArgABIs.push_back(SysVParamABI {});
+    } else {
+        node.aggRetDest = exprAddrOfLocal(out.aggRetSlot);
+    }
+}
+
+void attachDirectCallReceiver(ExprCtx& ctx, const compiler::parse::CallExpr* call,
+    const compiler::parse::FunctionDecl* calleeDecl, HIRCallExpr& node, std::unique_ptr<HIRSeqExpr>& lamSeq)
+{
+    const auto* mem = dynamic_cast<const compiler::parse::MemberExpr*>(call->calleeExpr);
+    if (mem != nullptr) {
+        MemberCallTarget tgt;
+        tgt.call       = call;
+        tgt.mem        = mem;
+        tgt.calleeDecl = calleeDecl;
+        attachMemberCallReceiver(ctx, tgt, node, lamSeq);
+    } else {
+        attachNonMemberCallReceiver(ctx, call, calleeDecl, node, lamSeq);
+    }
+}
+
+std::unique_ptr<HIRExpr> lowerCallDirect(ExprCtx& ctx, const compiler::parse::CallExpr* call,
+    const compiler::parse::FunctionDecl* calleeDecl, const std::string& targetName, std::unique_ptr<HIRExpr> outerDest)
+{
+    const bool useDeclRet = (call->richType.base == compiler::parse::BaseTypeKind::Auto) && (calleeDecl != nullptr)
+        && (calleeDecl->returnRichType.base != compiler::parse::BaseTypeKind::Auto);
+    const compiler::parse::Type& callRetT = useDeclRet ? calleeDecl->returnRichType : call->richType;
+    std::unique_ptr<HIRCallExpr> node     = exprCall(resolveDirectCallSymbol(ctx, call, targetName), callRetT);
+    const SysVAggregateABI retAggABI      = exprToAggABI(ctx.abi->classifySysVType(callRetT, ctx.tu));
+    node->callReturnABI                   = retAggABI;
+    node->callHasSret                     = retAggABI.isAggregate && retAggABI.isMemory;
+    node->callIsVariadic                  = (calleeDecl != nullptr) && calleeDecl->isVariadic;
+    DirectCallAggOut aggOut;
+    if (retAggABI.isAggregate) {
+        setupDirectCallAggRet(ctx, *node, callRetT, outerDest, aggOut);
+    }
+    attachDirectCallReceiver(ctx, call, calleeDecl, *node, aggOut.lamSeq);
+    MethodCallArgsBuf argBuf;
+    argBuf.args    = &node->args;
+    argBuf.argABIs = &node->callArgABIs;
+    const bool hasExplicitObj
+        = (calleeDecl != nullptr) && !calleeDecl->params.empty() && calleeDecl->params[0].isExplicitObject;
+    argBuf.paramOffset = hasExplicitObj ? 1u : 0u;
+    appendMethodCallArgs(ctx, argBuf, call, calleeDecl);
+    if (aggOut.lamSeq == nullptr) {
+        return node;
+    }
+    if (retAggABI.isAggregate) {
+        aggOut.lamSeq->stmts.push_back(exprStmt(std::move(node)));
+        aggOut.lamSeq->result = exprAddrOfLocal(aggOut.aggRetSlot);
+    } else {
+        aggOut.lamSeq->result = std::move(node);
+    }
+    return std::move(aggOut.lamSeq);
+}
+
+std::unique_ptr<HIRExpr> tryLowerConstevalCall(const compiler::parse::CallExpr* call)
+{
+    if (call->hasConstevalValue) {
+        std::unique_ptr<HIRIntConst> c = exprIntConst(call->constevalValue, call->richType);
+        c->type                        = call->inferredType;
+        return c;
+    }
+    if (call->hasConstevalFloat) {
+        std::unique_ptr<HIRFloatConst> fc = std::make_unique<HIRFloatConst>();
+        fc->type                          = call->inferredType;
+        fc->richType                      = call->richType;
+        fc->value                         = call->constevalFloat;
+        fc->isFloat32                     = (call->richType.base == compiler::parse::BaseTypeKind::Float32);
+        return fc;
+    }
+    return nullptr;
+}
+
+} // namespace
+
+std::unique_ptr<HIRExpr> lowerExprCall(ExprCtx& ctx, const compiler::parse::CallExpr* call)
+{
+    std::unique_ptr<HIRExpr> outerDest = std::move(*ctx.directStructDest);
+    std::unique_ptr<HIRExpr> ceRes     = tryLowerConstevalCall(call);
+    if (ceRes != nullptr) {
+        return ceRes;
+    }
+    const std::string& targetName       = !call->resolvedCallee.empty() ? call->resolvedCallee : call->callee;
+    std::unique_ptr<HIRExpr> builtinRes = tryLowerCallAllBuiltins(ctx, call, targetName);
+    if (builtinRes != nullptr) {
+        return builtinRes;
+    }
+    if (targetName == "std::type_info::name") {
+        std::unique_ptr<HIRExpr> tiName = lowerCallTypeInfoName(ctx, call);
+        if (tiName != nullptr) {
+            return tiName;
+        }
+    }
+    std::unique_ptr<HIRExpr> vcall = tryLowerVirtualCall(ctx, call, targetName, outerDest);
+    if (vcall != nullptr) {
+        return vcall;
+    }
+    const compiler::parse::FunctionDecl* calleeDecl
+        = (call->resolvedDecl != nullptr) ? call->resolvedDecl : findFunctionDecl(*ctx.tu, targetName);
+    const bool isCtor = ((calleeDecl != nullptr) && calleeDecl->isConstructor)
+        || targetName.starts_with("__ctor_default:") || targetName.starts_with("__ctor_copy:");
+    if (isCtor) {
+        return lowerCallCtor(ctx, call, calleeDecl, targetName, std::move(outerDest));
+    }
+    return lowerCallDirect(ctx, call, calleeDecl, targetName, std::move(outerDest));
+}
+
+} // namespace detail
+
+} // namespace compiler::hir
+/// @endcond

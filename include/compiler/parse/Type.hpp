@@ -4,11 +4,12 @@
  */
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
 
-namespace compiler {
+namespace compiler::parse {
 
 struct Expr;
 
@@ -24,7 +25,7 @@ inline constexpr TypeId kInvalidTypeId = 0;
 
 /**
  * @brief Orthogonal cv-qualifiers applied to a QualType.
- * @satisfies REQ-CPP23-6.8-01
+ * @satisfies REQ-CPP23-6.8-01-L01
  */
 struct CVQualifiers {
     bool isConst { false }; ///< Const qualification flag.
@@ -33,7 +34,7 @@ struct CVQualifiers {
     /**
      * @brief Check if neither const nor volatile is set.
      * @return True when both qualifier flags are false.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L01
      */
     bool empty() const
     {
@@ -44,7 +45,7 @@ struct CVQualifiers {
      * @brief Combine this qualifier set with another qualifier set.
      * @param other Qualifiers to merge.
      * @return Union of both qualifier sets.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L01
      */
     CVQualifiers merge(const CVQualifiers& other) const
     {
@@ -55,14 +56,17 @@ struct CVQualifiers {
      * @brief Compare two CVQualifiers values for equality.
      * @param other Right-hand qualifier set.
      * @return True when both flags match.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L01
      */
-    bool operator==(const CVQualifiers& other) const = default;
+    bool operator==(const CVQualifiers& other) const
+    {
+        return (isConst == other.isConst) && (isVolatile == other.isVolatile);
+    }
 };
 
 /**
  * @brief Compact descriptor pairing a canonical TypeId with cv-qualifiers.
- * @satisfies REQ-CPP23-6.8-01
+ * @satisfies REQ-CPP23-6.8-01-L01
  */
 struct QualType {
     TypeId id { kInvalidTypeId }; ///< Interned TypeSystem node index.
@@ -71,7 +75,7 @@ struct QualType {
     /**
      * @brief Check if this descriptor references a valid TypeSystem node.
      * @return True when id is not kInvalidTypeId.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L01
      */
     bool isValid() const
     {
@@ -81,11 +85,11 @@ struct QualType {
     /**
      * @brief Return a copy with const qualification enabled.
      * @return Qualified QualType descriptor.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L01
      */
     QualType withConst() const
     {
-        QualType copy = *this;
+        QualType copy      = *this;
         copy.quals.isConst = true;
         return copy;
     }
@@ -93,11 +97,11 @@ struct QualType {
     /**
      * @brief Return a copy with volatile qualification enabled.
      * @return Qualified QualType descriptor.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L02
      */
     QualType withVolatile() const
     {
-        QualType copy = *this;
+        QualType copy         = *this;
         copy.quals.isVolatile = true;
         return copy;
     }
@@ -105,25 +109,28 @@ struct QualType {
     /**
      * @brief Return a copy with top-level cv-qualifiers cleared.
      * @return Unqualified QualType descriptor.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L02
      */
     QualType unqualified() const
     {
-        return QualType { id, CVQualifiers { } };
+        return QualType { id, CVQualifiers {} };
     }
 
     /**
      * @brief Compare two QualType descriptors for canonical equality.
      * @param other Right-hand QualType.
      * @return True when both id and qualifiers match.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L02
      */
-    bool operator==(const QualType& other) const = default;
+    bool operator==(const QualType& other) const
+    {
+        return (id == other.id) && (quals == other.quals);
+    }
 };
 
 /**
  * @brief Fundamental built-in C++23 scalar and void types.
- * @satisfies REQ-CPP23-6.8-01
+ * @satisfies REQ-CPP23-6.8-01-L02
  */
 enum class BuiltinTypeKind {
     Void, ///< Void type.
@@ -151,7 +158,7 @@ enum class BuiltinTypeKind {
 
 /**
  * @brief Member function ref-qualifier kind.
- * @satisfies REQ-CPP23-6.8-01
+ * @satisfies REQ-CPP23-6.8-01-L02
  */
 enum class RefQualifier {
     None, ///< No ref-qualifier present.
@@ -161,7 +168,7 @@ enum class RefQualifier {
 
 /**
  * @brief Phase 0 scalar type kind retained for backward compatibility.
- * @satisfies REQ-CPP23-6.8-01
+ * @satisfies REQ-CPP23-6.8-01-L02
  */
 enum class TypeKind {
     Void, ///< Void type.
@@ -174,7 +181,7 @@ enum class TypeKind {
 
 /**
  * @brief Fundamental base type kinds in the C++23 type system.
- * @satisfies REQ-CPP23-6.8-01
+ * @satisfies REQ-CPP23-6.8-01-L02
  */
 enum class BaseTypeKind {
     Void, ///< Void type.
@@ -205,8 +212,8 @@ enum class BaseTypeKind {
 
 /**
  * @brief Complete qualified type descriptor under LP64 rules.
- * @satisfies REQ-CPP23-6.8-01
- * @satisfies REQ-CPP23-6.5-02
+ * @satisfies REQ-CPP23-6.8-01-L03
+ * @satisfies REQ-CPP23-6.5-02-L01
  */
 struct Type {
     BaseTypeKind base { BaseTypeKind::Int32 }; ///< Fundamental base type kind.
@@ -241,11 +248,11 @@ struct Type {
      * @brief Convert a Phase 0 TypeKind into a full Type value.
      * @param kind Phase 0 TypeKind enumerator.
      * @return Equivalent Type descriptor.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L03
      */
     static Type fromTypeKind(TypeKind kind)
     {
-        Type t { };
+        Type t {};
         switch (kind) {
         case TypeKind::Void:
             t.base = BaseTypeKind::Void;
@@ -265,6 +272,8 @@ struct Type {
         case TypeKind::Float64:
             t.base = BaseTypeKind::Float64;
             break;
+        default:
+            break;
         }
         return t;
     }
@@ -272,87 +281,94 @@ struct Type {
     /**
      * @brief Map this Type back to the closest Phase 0 TypeKind.
      * @return Closest TypeKind enumerator.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L03
      */
     TypeKind toTypeKind() const
     {
-        if (pointerDepth > 0 || isReference || base == BaseTypeKind::NullPtr
-            || base == BaseTypeKind::Function || base == BaseTypeKind::MemberPointer) {
+        if ((pointerDepth > 0) || isReference) {
             return TypeKind::Int64;
         }
-        switch (base) {
-        case BaseTypeKind::Void:
-            return TypeKind::Void;
-        case BaseTypeKind::Bool:
-            return TypeKind::Bool;
-        case BaseTypeKind::Int64:
-        case BaseTypeKind::UInt64:
-            return TypeKind::Int64;
-        case BaseTypeKind::Float32:
-            return TypeKind::Float32;
-        case BaseTypeKind::Float64:
-        case BaseTypeKind::LongDouble:
-            return TypeKind::Float64;
-        case BaseTypeKind::Enum:
-            return (enumUnderlyingBase == BaseTypeKind::Int64 || enumUnderlyingBase == BaseTypeKind::UInt64)
+        if (base == BaseTypeKind::Enum) {
+            return ((enumUnderlyingBase == BaseTypeKind::Int64) || (enumUnderlyingBase == BaseTypeKind::UInt64))
                 ? TypeKind::Int64
                 : TypeKind::Int32;
-        default:
-            return TypeKind::Int32;
         }
+        static constexpr std::array<TypeKind, 24> kKindMap = {
+            TypeKind::Void, // Void
+            TypeKind::Bool, // Bool
+            TypeKind::Int32, // Int8
+            TypeKind::Int32, // UInt8
+            TypeKind::Int32, // Int16
+            TypeKind::Int32, // UInt16
+            TypeKind::Int32, // Int32
+            TypeKind::Int32, // UInt32
+            TypeKind::Int64, // Int64
+            TypeKind::Int64, // UInt64
+            TypeKind::Float32, // Float32
+            TypeKind::Float64, // Float64
+            TypeKind::Int64, // NullPtr
+            TypeKind::Int32, // Struct
+            TypeKind::Int32, // Enum
+            TypeKind::Int32, // TemplateParam
+            TypeKind::Int32, // Auto
+            TypeKind::Int32, // Char8
+            TypeKind::Int32, // Char16
+            TypeKind::Int32, // Char32
+            TypeKind::Int32, // Wchar
+            TypeKind::Float64, // LongDouble
+            TypeKind::Int64, // Function
+            TypeKind::Int64, // MemberPointer
+        };
+        const size_t idx = static_cast<size_t>(base);
+        return (idx < kKindMap.size()) ? kKindMap[idx] : TypeKind::Int32;
     }
 
     /**
      * @brief Return scalar or pointer storage size in bytes under LP64.
      * @return Byte size (1, 2, 4, 8, or 16; 0 for Void).
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L03
      */
     uint64_t scalarSizeBytes() const
     {
-        if (pointerDepth > 0 || isReference || base == BaseTypeKind::NullPtr) {
+        if ((pointerDepth > 0) || isReference) {
             return 8;
         }
-        switch (base) {
-        case BaseTypeKind::Void:
-            return 0;
-        case BaseTypeKind::Bool:
-        case BaseTypeKind::Int8:
-        case BaseTypeKind::UInt8:
-        case BaseTypeKind::Char8:
-            return 1;
-        case BaseTypeKind::Int16:
-        case BaseTypeKind::UInt16:
-        case BaseTypeKind::Char16:
-            return 2;
-        case BaseTypeKind::Int32:
-        case BaseTypeKind::UInt32:
-        case BaseTypeKind::Float32:
-        case BaseTypeKind::Char32:
-        case BaseTypeKind::Wchar:
-            return 4;
-        case BaseTypeKind::Enum: {
-            // [ISO/IEC 14882:2024 §9.7.1] Enumeration storage size matches its underlying integer type.
-            Type u { };
-            u.base = enumUnderlyingBase;
-            return u.scalarSizeBytes();
-        }
-        case BaseTypeKind::Int64:
-        case BaseTypeKind::UInt64:
-        case BaseTypeKind::Float64:
-        case BaseTypeKind::Function:
-        case BaseTypeKind::MemberPointer:
-            return 8;
-        case BaseTypeKind::LongDouble:
-            return 16;
-        default:
-            return 8;
-        }
+        static constexpr std::array<uint64_t, 24> kSizeMap = {
+            0, // Void
+            1, // Bool
+            1, // Int8
+            1, // UInt8
+            2, // Int16
+            2, // UInt16
+            4, // Int32
+            4, // UInt32
+            8, // Int64
+            8, // UInt64
+            4, // Float32
+            8, // Float64
+            8, // NullPtr
+            8, // Struct
+            8, // Enum
+            8, // TemplateParam
+            8, // Auto
+            1, // Char8
+            2, // Char16
+            4, // Char32
+            4, // Wchar
+            16, // LongDouble
+            8, // Function
+            8, // MemberPointer
+        };
+        // [ISO/IEC 14882:2024 §9.7.1] Enumeration storage size matches its underlying integer type.
+        const BaseTypeKind effective = (base == BaseTypeKind::Enum) ? enumUnderlyingBase : base;
+        const size_t idx             = static_cast<size_t>(effective);
+        return (idx < kSizeMap.size()) ? kSizeMap[idx] : 8;
     }
 
     /**
      * @brief Return scalar or pointer alignment in bytes under LP64.
      * @return Alignment in bytes.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L03
      */
     uint64_t scalarAlignBytes() const
     {
@@ -363,60 +379,61 @@ struct Type {
     /**
      * @brief Check if this type is a signed scalar integer.
      * @return True for signed integer and wide character values.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L03
      */
     bool isSigned() const
     {
-        if (pointerDepth > 0 || isReference || arrayLength > 0) {
+        if ((pointerDepth > 0) || isReference || (arrayLength > 0)) {
             return false;
         }
         const BaseTypeKind eff = (base == BaseTypeKind::Enum) ? enumUnderlyingBase : base;
-        return eff == BaseTypeKind::Int8 || eff == BaseTypeKind::Int16 || eff == BaseTypeKind::Int32
-            || eff == BaseTypeKind::Int64 || eff == BaseTypeKind::Wchar;
+        return (eff == BaseTypeKind::Int8) || (eff == BaseTypeKind::Int16) || (eff == BaseTypeKind::Int32)
+            || (eff == BaseTypeKind::Int64) || (eff == BaseTypeKind::Wchar);
     }
 
     /**
      * @brief Check if this type is an unsigned scalar integer.
      * @return True for unsigned integer and UTF character values.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L03
      */
     bool isUnsigned() const
     {
-        if (pointerDepth > 0 || isReference || arrayLength > 0) {
+        if ((pointerDepth > 0) || isReference || (arrayLength > 0)) {
             return false;
         }
         const BaseTypeKind eff = (base == BaseTypeKind::Enum) ? enumUnderlyingBase : base;
-        return eff == BaseTypeKind::UInt8 || eff == BaseTypeKind::UInt16 || eff == BaseTypeKind::UInt32
-            || eff == BaseTypeKind::UInt64 || eff == BaseTypeKind::Char8
-            || eff == BaseTypeKind::Char16 || eff == BaseTypeKind::Char32;
+        return (eff == BaseTypeKind::UInt8) || (eff == BaseTypeKind::UInt16) || (eff == BaseTypeKind::UInt32)
+            || (eff == BaseTypeKind::UInt64) || (eff == BaseTypeKind::Char8) || (eff == BaseTypeKind::Char16)
+            || (eff == BaseTypeKind::Char32);
     }
 
     /**
      * @brief Check if this type is any integral or boolean scalar.
      * @return True for bool and signed/unsigned integer types.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L04
      */
     bool isIntegral() const
     {
-        return pointerDepth == 0 && !isReference && arrayLength == 0 && base != BaseTypeKind::Enum
-            && (base == BaseTypeKind::Bool || isSigned() || isUnsigned());
+        return (pointerDepth == 0) && !isReference && (arrayLength == 0) && (base != BaseTypeKind::Enum)
+            && ((base == BaseTypeKind::Bool) || isSigned() || isUnsigned());
     }
 
     /**
      * @brief Check if this type is a floating-point scalar.
      * @return True for float, double, and long double types.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L04
      */
     bool isFloatingPoint() const
     {
-        return pointerDepth == 0 && !isReference && arrayLength == 0
-            && (base == BaseTypeKind::Float32 || base == BaseTypeKind::Float64 || base == BaseTypeKind::LongDouble);
+        return (pointerDepth == 0) && !isReference && (arrayLength == 0)
+            && ((base == BaseTypeKind::Float32) || (base == BaseTypeKind::Float64)
+                || (base == BaseTypeKind::LongDouble));
     }
 
     /**
      * @brief Check if this type is an integral or floating-point arithmetic type.
      * @return True for integral and floating-point scalar types.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L04
      */
     bool isArithmetic() const
     {
@@ -426,7 +443,7 @@ struct Type {
     /**
      * @brief Check if this type is a pointer.
      * @return True when pointerDepth > 0.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L04
      */
     bool isPointer() const
     {
@@ -436,7 +453,7 @@ struct Type {
     /**
      * @brief Check if this type is a fixed-length array.
      * @return True when arrayLength > 0.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L04
      */
     bool isArray() const
     {
@@ -447,19 +464,50 @@ struct Type {
      * @brief Compare two types for structural equality.
      * @param other Right-hand type.
      * @return True when all structural fields match.
-     * @satisfies REQ-CPP23-6.8-01
+     * @satisfies REQ-CPP23-6.8-01-L04
      */
     bool operator==(const Type& other) const
     {
-        return base == other.base && isLongLong == other.isLongLong && pointerDepth == other.pointerDepth && isReference == other.isReference
-            && isRvalueRef == other.isRvalueRef && isConst == other.isConst && isVolatile == other.isVolatile
-            && isPointeeConst == other.isPointeeConst && isPointeeVolatile == other.isPointeeVolatile
-            && structName == other.structName && memberTypeName == other.memberTypeName
-            && templateArgs == other.templateArgs && hasTemplateArgs == other.hasTemplateArgs
-            && isPackExpansion == other.isPackExpansion && arrayLength == other.arrayLength
-            && isUnboundedArray == other.isUnboundedArray
-            && arrayLengthParam == other.arrayLengthParam && isUnderlyingType == other.isUnderlyingType;
+        const std::array<uint64_t, 14> lhsScalars = {
+            static_cast<uint64_t>(base),
+            static_cast<uint64_t>(isLongLong),
+            static_cast<uint64_t>(pointerDepth),
+            static_cast<uint64_t>(isReference),
+            static_cast<uint64_t>(isRvalueRef),
+            static_cast<uint64_t>(isConst),
+            static_cast<uint64_t>(isVolatile),
+            static_cast<uint64_t>(isPointeeConst),
+            static_cast<uint64_t>(isPointeeVolatile),
+            static_cast<uint64_t>(hasTemplateArgs),
+            static_cast<uint64_t>(isPackExpansion),
+            arrayLength,
+            static_cast<uint64_t>(isUnboundedArray),
+            static_cast<uint64_t>(isUnderlyingType),
+        };
+        const std::array<uint64_t, 14> rhsScalars = {
+            static_cast<uint64_t>(other.base),
+            static_cast<uint64_t>(other.isLongLong),
+            static_cast<uint64_t>(other.pointerDepth),
+            static_cast<uint64_t>(other.isReference),
+            static_cast<uint64_t>(other.isRvalueRef),
+            static_cast<uint64_t>(other.isConst),
+            static_cast<uint64_t>(other.isVolatile),
+            static_cast<uint64_t>(other.isPointeeConst),
+            static_cast<uint64_t>(other.isPointeeVolatile),
+            static_cast<uint64_t>(other.hasTemplateArgs),
+            static_cast<uint64_t>(other.isPackExpansion),
+            other.arrayLength,
+            static_cast<uint64_t>(other.isUnboundedArray),
+            static_cast<uint64_t>(other.isUnderlyingType),
+        };
+        for (size_t i = 0u; i < lhsScalars.size(); ++i) {
+            if (lhsScalars[i] != rhsScalars[i]) {
+                return false;
+            }
+        }
+        return (structName == other.structName) && (memberTypeName == other.memberTypeName)
+            && (arrayLengthParam == other.arrayLengthParam) && (templateArgs == other.templateArgs);
     }
 };
 
-} // namespace compiler
+} // namespace compiler::parse

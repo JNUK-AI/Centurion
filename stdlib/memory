@@ -1077,7 +1077,7 @@ struct allocator_traits {
     using allocator_type = A; ///< Allocator type.
     using value_type = typename A::value_type; ///< Element type.
 #if defined(__CENTURION__)
-    // [gap] Keep direct typedefs for self-hosted cc23 until member SFINAE detectors resolve cleanly.
+    // [gap] Keep direct typedefs for self-hosted ccc until member SFINAE detectors resolve cleanly.
     using pointer = value_type*; ///< Pointer type.
     using const_pointer = const value_type*; ///< Const pointer type.
     using void_pointer = void*; ///< Void pointer type.

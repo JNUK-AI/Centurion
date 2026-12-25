@@ -24,12 +24,9 @@
 
 namespace {
 
-struct Base {
-};
-struct Derived : Base {
-};
-struct Empty {
-};
+struct Base { };
+struct Derived : Base { };
+struct Empty { };
 struct Functor {
     constexpr int operator()(int x) const
     {
@@ -166,8 +163,8 @@ static_assert(strong_ordering::equal == 0);
 static_assert(partial_ordering::unordered != 0);
 static_assert(!(partial_ordering::unordered < 0));
 
-constexpr strong_ordering so = strong_ordering::less;
-constexpr weak_ordering wo = so; // strong -> weak implicit conversion
+constexpr strong_ordering so  = strong_ordering::less;
+constexpr weak_ordering wo    = so; // strong -> weak implicit conversion
 constexpr partial_ordering po = wo; // weak -> partial implicit conversion
 static_assert(wo == weak_ordering::less);
 static_assert(po == partial_ordering::less);
@@ -212,7 +209,7 @@ static_assert(std::is_destructible_v<PubDerivedAgg>);
 
 static_assert(std::is_same_v<std::integral_constant<int, 7>::type, std::integral_constant<int, 7>>);
 #if !defined(__VICTORIOS_KERNEL__)
-static_assert(std::integral_constant<int, 7> { }() == 7);
+static_assert(std::integral_constant<int, 7> {}() == 7);
 #endif
 static_assert(std::is_same_v<std::bool_constant<true>, std::true_type>);
 static_assert(std::is_same_v<std::true_type, std::integral_constant<bool, true>>);
@@ -228,17 +225,23 @@ constexpr bool testExchangeNoexcept()
     return noexcept(std::exchange(x, 1));
 }
 static_assert(testExchangeNoexcept());
-static_assert(std::divides<> { }(10, 2) == 5);
+static_assert(std::divides<> {}(10, 2) == 5);
+static_assert(std::size(std::initializer_list<int> { 1, 2 }) == 2);
+#if !defined(__GNUC__) || defined(__clang__) || __GNUC__ >= 15
 static_assert(std::data(std::initializer_list<int> { 1, 2 }) != nullptr);
+#endif
 static_assert(std::is_same_v<std::views::all_t<int (&)[3]>, std::ranges::ref_view<int[3]>>);
 
 } // namespace
 
 /**
  * @brief Phase 5.1b entry point: all checks above are compile-time.
- * @return 0 always; any failure is a compile error.
+ * @return 0 on pass, 1 on runtime data() check failure.
  */
 int main()
 {
+    if (std::data(std::initializer_list<int> { 1, 2 }) == nullptr) {
+        return 1;
+    }
     return 0;
 }

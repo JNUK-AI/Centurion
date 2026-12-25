@@ -10,6 +10,7 @@
 #include "compiler/driver/CompilerDriver.hpp"
 #include "compiler/x64/ELF64Writer.hpp"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -37,18 +38,16 @@ std::string findStdlibPath()
  * @param opt Optimization level.
  * @return CompileResult from CompilerDriver.
  */
-compiler::CompileResult compileHosted(
-    const std::string& src,
-    compiler::ELFOutputKind kind,
-    compiler::OptLevel opt = compiler::OptLevel::O1)
+compiler::driver::CompileResult compileHosted(const std::string& src, compiler::x64::ELFOutputKind kind,
+    compiler::target::OptLevel opt = compiler::target::OptLevel::O1)
 {
-    compiler::CompileOptions opts;
-    opts.mode = compiler::TargetMode::HostedUserspace;
+    compiler::driver::CompileOptions opts;
+    opts.mode         = compiler::target::TargetMode::HostedUserspace;
     opts.targetTriple = "x86_64-unknown-linux-gnu";
-    opts.outputKind = kind;
-    opts.optLevel = opt;
+    opts.outputKind   = kind;
+    opts.optLevel     = opt;
     opts.includeDirs.push_back(findStdlibPath());
-    return compiler::CompilerDriver::compileSource(src, opts);
+    return compiler::driver::CompilerDriver::compileSource(src, opts);
 }
 
 /**
@@ -59,12 +58,26 @@ compiler::CompileResult compileHosted(
  */
 int runElfRawStatus(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_m42_" + tag + "_" + std::to_string(::getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_m42_" + tag + "_" + std::to_string(::getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
-    const int status = std::system(tmpExe.string().c_str());
+    std::string pathStr = tmpExe.string();
+    const pid_t pid     = ::fork();
+    int status          = -1;
+    if (pid == 0) {
+        char* argv[] = { pathStr.data(), nullptr };
+        ::execv(pathStr.c_str(), argv);
+        ::_exit(127);
+    } else if (pid > 0) {
+        while (::waitpid(pid, &status, 0) < 0) {
+            if (errno != EINTR) {
+                status = -1;
+                break;
+            }
+        }
+    }
     std::error_code ec;
     std::filesystem::remove(tmpExe, ec);
     return status;
@@ -94,13 +107,13 @@ int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
  */
 std::string runReadelf(const std::vector<uint8_t>& objBytes, const std::string& flags, const std::string& tag)
 {
-    const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
-        / ("cc23_m42_obj_" + tag + "_" + std::to_string(::getpid()) + ".o");
-    if (!compiler::ELF64Writer::writeToFile(tmpObj.string(), objBytes, false)) {
+    const std::filesystem::path tmpObj
+        = std::filesystem::temp_directory_path() / ("ccc_m42_obj_" + tag + "_" + std::to_string(::getpid()) + ".o");
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpObj.string(), objBytes, false)) {
         return "";
     }
     const std::string cmd = "readelf " + flags + " " + tmpObj.string() + " 2>&1";
-    FILE* pipe = ::popen(cmd.c_str(), "r");
+    FILE* pipe            = ::popen(cmd.c_str(), "r");
     std::string out;
     if (pipe != nullptr) {
         char buf[512];
@@ -148,7 +161,7 @@ int main()
                 return tmpl_try(0) + regular_try(-1);
             }
         )";
-        const auto res = compileHosted(objSrc, compiler::ELFOutputKind::RelocatableObject);
+        const auto res           = compileHosted(objSrc, compiler::x64::ELFOutputKind::RelocatableObject);
         COMPILER_EXPECT_TRUE(res.success);
 
         const std::string secOut = runReadelf(res.elfBytes, "-S -g", "sec");
@@ -227,7 +240,7 @@ int main()
                 return acc;
             }
         )";
-        const auto res = compileHosted(multiSrc, compiler::ELFOutputKind::StaticExecutable);
+        const auto res             = compileHosted(multiSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "multi_catch"), 46);
     }
@@ -284,11 +297,13 @@ int main()
                 return (gTrace == 4321 && gPart == 10) ? 77 : 1;
             }
         )";
-        const auto resO0 = compileHosted(raiiSrc, compiler::ELFOutputKind::StaticExecutable, compiler::OptLevel::O0);
+        const auto resO0
+            = compileHosted(raiiSrc, compiler::x64::ELFOutputKind::StaticExecutable, compiler::target::OptLevel::O0);
         COMPILER_EXPECT_TRUE(resO0.success);
         COMPILER_EXPECT_EQ(runElf(resO0.elfBytes, "raii_o0"), 77);
 
-        const auto resO2 = compileHosted(raiiSrc, compiler::ELFOutputKind::StaticExecutable, compiler::OptLevel::O2);
+        const auto resO2
+            = compileHosted(raiiSrc, compiler::x64::ELFOutputKind::StaticExecutable, compiler::target::OptLevel::O2);
         COMPILER_EXPECT_TRUE(resO2.success);
         COMPILER_EXPECT_EQ(runElf(resO2.elfBytes, "raii_o2"), 77);
     }
@@ -366,7 +381,7 @@ int main()
                 return acc;
             }
         )";
-        const auto res = compileHosted(ftbSrc, compiler::ELFOutputKind::StaticExecutable);
+        const auto res           = compileHosted(ftbSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "rethrow_ftb"), 34);
     }
@@ -385,7 +400,7 @@ int main()
                 return 0;
             }
         )";
-        const auto res = compileHosted(noexcSrc, compiler::ELFOutputKind::StaticExecutable);
+        const auto res             = compileHosted(noexcSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         const int raw = runElfRawStatus(res.elfBytes, "noexcept_abort");
         COMPILER_EXPECT_TRUE(raw >= 0);
@@ -403,7 +418,7 @@ int main()
                 return 0;
             }
         )";
-        const auto resTerm = compileHosted(termSrc, compiler::ELFOutputKind::StaticExecutable);
+        const auto resTerm        = compileHosted(termSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(resTerm.success);
         COMPILER_EXPECT_EQ(runElf(resTerm.elfBytes, "set_terminate"), 77);
     }
@@ -450,7 +465,7 @@ int main()
                 return (u0 == 0 && gUncaughtInDtor == 1) ? res : 1;
             }
         )";
-        const auto res = compileHosted(eptrSrc, compiler::ELFOutputKind::StaticExecutable);
+        const auto res            = compileHosted(eptrSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "exception_ptr"), 33);
     }
@@ -464,7 +479,7 @@ int main()
                 return fp(20, 22);
             }
         )";
-        const auto resFn = compileHosted(noexcFnTypeSrc, compiler::ELFOutputKind::StaticExecutable);
+        const auto resFn = compileHosted(noexcFnTypeSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(resFn.success);
         COMPILER_EXPECT_EQ(runElf(resFn.elfBytes, "noexcept_fn_type"), 42);
 
@@ -479,7 +494,7 @@ int main()
                 return b.get() + 1;
             }
         )";
-        auto checkNoEhRuntime = [&](const std::vector<uint8_t>& elfBytes) -> bool {
+        auto checkNoEhRuntime        = [&](const std::vector<uint8_t>& elfBytes) -> bool {
             const std::string elfStr(reinterpret_cast<const char*>(elfBytes.data()), elfBytes.size());
             return elfStr.find("__cxa_throw") == std::string::npos
                 && elfStr.find("__cxa_begin_catch") == std::string::npos
@@ -489,23 +504,23 @@ int main()
                 && elfStr.find(".L__centurion_eh_reg") == std::string::npos;
         };
 
-        compiler::CompileOptions noEhOpts;
-        noEhOpts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions noEhOpts;
+        noEhOpts.mode         = compiler::target::TargetMode::HostedUserspace;
         noEhOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        noEhOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        noEhOpts.outputKind   = compiler::x64::ELFOutputKind::RelocatableObject;
         noEhOpts.noExceptions = true;
-        noEhOpts.noRtti = true;
-        const auto noEhObj = compiler::CompilerDriver::compileSource(hygieneSrc, noEhOpts);
+        noEhOpts.noRtti       = true;
+        const auto noEhObj    = compiler::driver::CompilerDriver::compileSource(hygieneSrc, noEhOpts);
         COMPILER_EXPECT_TRUE(noEhObj.success);
         COMPILER_EXPECT_TRUE(checkNoEhRuntime(noEhObj.elfBytes));
 
-        compiler::CompileOptions fsOpts;
-        fsOpts.mode = compiler::TargetMode::FreestandingKernel;
+        compiler::driver::CompileOptions fsOpts;
+        fsOpts.mode         = compiler::target::TargetMode::FreestandingKernel;
         fsOpts.targetTriple = "x86_64-unknown-victorios";
-        fsOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        fsOpts.outputKind   = compiler::x64::ELFOutputKind::RelocatableObject;
         fsOpts.noExceptions = true;
-        fsOpts.noRtti = true;
-        const auto fsObj = compiler::CompilerDriver::compileSource(hygieneSrc, fsOpts);
+        fsOpts.noRtti       = true;
+        const auto fsObj    = compiler::driver::CompilerDriver::compileSource(hygieneSrc, fsOpts);
         COMPILER_EXPECT_TRUE(fsObj.success);
         COMPILER_EXPECT_TRUE(checkNoEhRuntime(fsObj.elfBytes));
     }
@@ -525,7 +540,7 @@ int main()
                 return 17;
             }
         )cpp";
-        const auto res = compileHosted(dynSpecSrc, compiler::ELFOutputKind::StaticExecutable);
+        const auto res               = compileHosted(dynSpecSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "phase16_exc_spec"), 17);
 
@@ -538,7 +553,7 @@ int main()
             };
             int main() { return 0; }
         )cpp";
-        const auto badRes = compileHosted(badOverrideSrc, compiler::ELFOutputKind::RelocatableObject);
+        const auto badRes = compileHosted(badOverrideSrc, compiler::x64::ELFOutputKind::RelocatableObject);
         COMPILER_EXPECT_TRUE(!badRes.success);
     }
 

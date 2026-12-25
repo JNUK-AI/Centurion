@@ -2,6 +2,7 @@
 #include "compiler/x64/X64Machine.hpp"
 
 #include <stdint.h>
+#include "compiler/x64/MIRVerifier.hpp"
 
 extern "C" {
 /// @brief Symbolic boolean supplied by the model checker.
@@ -84,8 +85,8 @@ static void verifyFunctionAndRelocRules()
     if (isAddTpoff32) {
         CENTURION_VERIFY_ASSERT(isTpoff32);
     }
-    CENTURION_VERIFY_ASSERT(static_cast<uint8_t>(compiler::X64Register::RSP) == 4U);
-    CENTURION_VERIFY_ASSERT(static_cast<uint8_t>(compiler::X64Register::RBP) == 5U);
+    CENTURION_VERIFY_ASSERT(static_cast<uint8_t>(compiler::x64::X64Register::RSP) == 4U);
+    CENTURION_VERIFY_ASSERT(static_cast<uint8_t>(compiler::x64::X64Register::RBP) == 5U);
 }
 
 /// @brief Bounded model checking entry point for MIRVerifier invariants.
@@ -95,7 +96,7 @@ int main()
     verifyMemoryOperandRules();
     verifyFunctionAndRelocRules();
 #ifdef CENTURION_BMC_VACUITY_PROBE
-    CENTURION_VERIFY_ASSERT(false);
+    __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif
     return 0;
 }

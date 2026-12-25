@@ -90,7 +90,10 @@ bool launder_test()
 static_assert(std::is_base_of_v<std::exception, std::bad_exception>);
 static_assert(std::is_nothrow_default_constructible_v<std::exception_ptr>);
 static_assert(std::is_copy_constructible_v<std::exception_ptr>);
-bool uncaught_test() { return std::uncaught_exceptions() == 0; }
+bool uncaught_test()
+{
+    return std::uncaught_exceptions() == 0;
+}
 static_assert(std::is_same_v<decltype(std::set_terminate(nullptr)), std::terminate_handler>);
 static_assert(std::is_base_of_v<std::nested_exception, std::nested_exception>);
 static_assert(std::is_nothrow_default_constructible_v<std::nested_exception>);
@@ -148,18 +151,31 @@ bool stdexcept_test()
 
 // --- <typeinfo> / <typeindex> ---------------------------------------------------
 static_assert(std::is_same_v<decltype(typeid(int)), const std::type_info&>);
-bool typeid_test() { return typeid(int) == typeid(int) && typeid(int) != typeid(double); }
+bool typeid_test()
+{
+    return typeid(int) == typeid(int) && typeid(int) != typeid(double);
+}
 static_assert(std::is_base_of_v<std::exception, std::bad_cast>);
 static_assert(std::is_base_of_v<std::exception, std::bad_typeid>);
 static_assert(std::is_copy_constructible_v<std::type_index>);
-bool typeindex_test() { return std::type_index(typeid(int)) == std::type_index(typeid(int)) && std::type_index(typeid(int)) != std::type_index(typeid(char)); }
-bool hash_test() { return std::hash<std::type_index> { }(std::type_index(typeid(int))) == std::type_index(typeid(int)).hash_code(); }
+bool typeindex_test()
+{
+    return std::type_index(typeid(int)) == std::type_index(typeid(int))
+        && std::type_index(typeid(int)) != std::type_index(typeid(char));
+}
+bool hash_test()
+{
+    return std::hash<std::type_index> {}(std::type_index(typeid(int))) == std::type_index(typeid(int)).hash_code();
+}
 
 // --- <system_error> --------------------------------------------------------------
 static_assert(std::is_error_code_enum_v<std::errc>);
 static_assert(!std::is_error_code_enum_v<int>);
 static_assert(std::is_error_condition_enum_v<std::errc>);
-bool errc_value_test() { return std::error_code(2, std::generic_category()).value() == 2; }
+bool errc_value_test()
+{
+    return std::error_code(2, std::generic_category()).value() == 2;
+}
 static_assert(std::is_base_of_v<std::runtime_error, std::system_error>);
 bool syserr_test()
 {

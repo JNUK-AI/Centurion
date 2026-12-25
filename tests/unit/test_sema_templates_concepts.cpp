@@ -24,15 +24,15 @@ namespace {
  * @param src Source code text.
  * @return CompileResult from CompilerDriver.
  */
-compiler::CompileResult compileHosted(const std::string& src)
+compiler::driver::CompileResult compileHosted(const std::string& src)
 {
-    compiler::CompileOptions opts;
-    opts.mode = compiler::TargetMode::HostedUserspace;
-    opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+    compiler::driver::CompileOptions opts;
+    opts.mode         = compiler::target::TargetMode::HostedUserspace;
+    opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
     opts.targetTriple = "x86_64-unknown-linux-gnu";
-    opts.optLevel = compiler::OptLevel::O1;
+    opts.optLevel     = compiler::target::OptLevel::O1;
     opts.includeDirs.push_back(std::filesystem::path(COMPILER_TEST_STDLIB_DIR).string());
-    return compiler::CompilerDriver::compileSource(src, opts);
+    return compiler::driver::CompilerDriver::compileSource(src, opts);
 }
 
 /**
@@ -43,9 +43,9 @@ compiler::CompileResult compileHosted(const std::string& src)
  */
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_m33_" + tag + "_" + std::to_string(getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_m33_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = std::system(tmpExe.c_str());
@@ -155,7 +155,7 @@ int main() {
     return s1 + s2 + c1 + c2 + fL + fR + o1 + o2 - 150;
 }
 )";
-        const auto res = compileHosted(sfinaeSrc);
+        const auto res              = compileHosted(sfinaeSrc);
         COMPILER_EXPECT_TRUE(res.success);
         // 11 + 7 + 20 + 12 + 10 + 20 + 101 + 30 - 150 = 61.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "sfinae_fwd"), 61);
@@ -220,7 +220,7 @@ int main() {
     return rankFn(x) + rankFn(&x) + rankFn(b) + wrapSize(b) + Scaled<5>::val;
 }
 )";
-        const auto res = compileHosted(partialOrderSrc);
+        const auto res                    = compileHosted(partialOrderSrc);
         COMPILER_EXPECT_TRUE(res.success);
         // 1 + 10 + 20 + 4 + 10 = 45.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "partial_order"), 45);
@@ -240,7 +240,7 @@ struct Clash<T, U*> {
 };
 static_assert(Clash<int*, double*>::v == 1, "ambig");
 )";
-        const auto resAmbigPartial = compileHosted(ambigPartialSrc);
+        const auto resAmbigPartial        = compileHosted(ambigPartialSrc);
         COMPILER_EXPECT_TRUE(!resAmbigPartial.success);
     }
 
@@ -309,7 +309,7 @@ int main() {
         + (*pa)(4) + (*pb)(6) + countTypes(1, 2, 3);
 }
 )";
-        const auto res = compileHosted(foldsPacksSrc);
+        const auto res                  = compileHosted(foldsPacksSrc);
         COMPILER_EXPECT_TRUE(res.success);
         // 5 + 9 + 70 + 8 + 5 + 0 + 5 + 12 + 3 = 117.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "folds_packs"), 117);
@@ -369,7 +369,7 @@ int main() {
     return h.v + pb.first + pb.second + cg.v + twoPhaseCall(tag);
 }
 )";
-        const auto res = compileHosted(ctadSrc);
+        const auto res            = compileHosted(ctadSrc);
         COMPILER_EXPECT_TRUE(res.success);
         // 12 + 8 + 9 + 4 + 17 = 50.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "ctad_p2593"), 50);
@@ -382,7 +382,7 @@ int badFn(T x) {
 }
 int main() { return badFn(3); }
 )";
-        const auto resFalse = compileHosted(triggerFalseSrc);
+        const auto resFalse               = compileHosted(triggerFalseSrc);
         COMPILER_EXPECT_TRUE(!resFalse.success);
 
         const std::string badPhase1Src = R"(
@@ -392,7 +392,7 @@ int usesUndeclared(T x) {
 }
 int main() { return 0; }
 )";
-        const auto resBadP1 = compileHosted(badPhase1Src);
+        const auto resBadP1            = compileHosted(badPhase1Src);
         COMPILER_EXPECT_TRUE(!resBadP1.success);
     }
 
@@ -473,7 +473,7 @@ int main() {
     return pickConcept(10) + abbrevAdd(3, 4) + (b1 ? 2 : 0) + (b2 ? 50 : 0) + (c1 ? 8 : 0) + (c2 ? 60 : 0) + gi.get();
 }
 )";
-        const auto res = compileHosted(conceptsSrc);
+        const auto res                = compileHosted(conceptsSrc);
         COMPILER_EXPECT_TRUE(res.success);
         // 25 + 7 + 2 + 0 + 8 + 0 + 15 = 57.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "concepts_abbrev"), 57);
@@ -506,7 +506,7 @@ int choose(T) { return 2; }
 
 int main() { return choose(5); }
 )";
-        const auto resNonSub = compileHosted(nonSubsumingMapSrc);
+        const auto resNonSub                 = compileHosted(nonSubsumingMapSrc);
         COMPILER_EXPECT_TRUE(!resNonSub.success);
     }
 
@@ -655,7 +655,7 @@ int main() {
     return k + x + c.data[0] + takeRVal(3) + evalSelfRefPrvalue() + tern;
 }
 )";
-        const auto res = compileHosted(stdlibFeaturesSrc);
+        const auto res                      = compileHosted(stdlibFeaturesSrc);
         COMPILER_EXPECT_TRUE(res.success);
         // k=10, x=5, c.data[0]=6, takeRVal(3)=4, evalSelfRefPrvalue()=13, tern=3 -> 41.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "stdlib_features"), 41);
@@ -724,7 +724,7 @@ int main() {
     return cb->ping() + h.run(3) + *p2 + *p3;
 }
 )";
-        const auto res = compileHosted(smartPtrPatternsSrc);
+        const auto res                        = compileHosted(smartPtrPatternsSrc);
         COMPILER_EXPECT_TRUE(res.success);
         // (1+5) + (10+3) + 7 + 7 = 33.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "smart_ptr_patterns"), 33);
@@ -778,7 +778,7 @@ int main() {
     return selfOk + a.first() + b.first() + TempView(4, 7).sum();
 }
 )";
-        const auto res = compileHosted(copyElisionSrc);
+        const auto res                   = compileHosted(copyElisionSrc);
         COMPILER_EXPECT_TRUE(res.success);
         // 10 + 9 + 11 + 11 = 41.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "copy_elision_sret"), 41);
@@ -875,12 +875,13 @@ int main() {
     return ptrRes + defRes + baseRes + boxRes + rqL + rqR;
 }
 )";
-        const auto res = compileHosted(group8Src);
+        const auto res              = compileHosted(group8Src);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "group8_regressions"), 66);
     }
 
-    // Group 9 (G5-035 + ISO §13.7.6): Self-qualified nested types in explicit and partial specializations with primary defaults.
+    // Group 9 (G5-035 + ISO §13.7.6): Self-qualified nested types in explicit and partial specializations with primary
+    // defaults.
     {
         const std::string explSelfQualSrc = R"(
 template <typename T>
@@ -895,7 +896,7 @@ int main() {
     return v.get() ? 19 : 0;
 }
 )";
-        const auto resExpl = compileHosted(explSelfQualSrc);
+        const auto resExpl                = compileHosted(explSelfQualSrc);
         COMPILER_EXPECT_TRUE(resExpl.success);
         COMPILER_EXPECT_EQ(runElf(resExpl.elfBytes, "expl_self_qual"), 19);
 
@@ -912,7 +913,7 @@ int main() {
     return v.get() ? 23 : 0;
 }
 )";
-        const auto resPart = compileHosted(partSelfQualSrc);
+        const auto resPart                = compileHosted(partSelfQualSrc);
         COMPILER_EXPECT_TRUE(resPart.success);
         COMPILER_EXPECT_EQ(runElf(resPart.elfBytes, "part_self_qual"), 23);
     }
@@ -941,7 +942,7 @@ int main() {
     return Kind<int[]>::v + Kind<int[4]>::v + Kind<const int*>::v + Kind<int&&>::v + Kind<int (S::*)()>::v;
 }
 )";
-        const auto psRes = compileHosted(psSrc);
+        const auto psRes        = compileHosted(psSrc);
         COMPILER_EXPECT_TRUE(psRes.success);
         COMPILER_EXPECT_EQ(runElf(psRes.elfBytes, "partial_specs_all"), 15);
 
@@ -958,7 +959,7 @@ int main() {
     return tag<double> + tag<double*> + tag<int> + def_v<>;
 }
 )";
-        const auto vtRes = compileHosted(vtSrc);
+        const auto vtRes        = compileHosted(vtSrc);
         COMPILER_EXPECT_TRUE(vtRes.success);
         COMPILER_EXPECT_EQ(runElf(vtRes.elfBytes, "var_tmpl_specs"), 24);
 
@@ -974,7 +975,7 @@ int main() {
     return sum_p<Pt{3, 4}>() + scaled<2.5>() + echo_v<9>();
 }
 )";
-        const auto nttpRes = compileHosted(nttpSrc);
+        const auto nttpRes        = compileHosted(nttpSrc);
         COMPILER_EXPECT_TRUE(nttpRes.success);
         COMPILER_EXPECT_EQ(runElf(nttpRes.elfBytes, "nttp_class_float_auto"), 21);
 
@@ -993,7 +994,7 @@ int main() {
     return add1(w.inner.get());
 }
 )";
-        const auto eiRes = compileHosted(eiSrc);
+        const auto eiRes        = compileHosted(eiSrc);
         COMPILER_EXPECT_TRUE(eiRes.success);
         COMPILER_EXPECT_EQ(runElf(eiRes.elfBytes, "explicit_inst_all"), 42);
     }
@@ -1021,7 +1022,7 @@ int main() {
     return call_g(3.5) * 10 + call_h(adl_ns::Tag {});
 }
 )";
-        const auto tpRes = compileHosted(twoPhaseSrc);
+        const auto tpRes              = compileHosted(twoPhaseSrc);
         COMPILER_EXPECT_TRUE(tpRes.success);
         COMPILER_EXPECT_EQ(runElf(tpRes.elfBytes, "two_phase_lookup"), 17);
 
@@ -1054,7 +1055,7 @@ int main() {
     return test_dep(c) + pick(x) + pick(&x);
 }
 )";
-        const auto depRes = compileHosted(depSrc);
+        const auto depRes        = compileHosted(depSrc);
         COMPILER_EXPECT_TRUE(depRes.success);
         // (6 - (-6)) + 1 + 2 = 15.
         COMPILER_EXPECT_EQ(runElf(depRes.elfBytes, "dep_ops_and_ordering"), 15);
@@ -1135,7 +1136,7 @@ int main() {
     return testBuiltins(1);
 }
 )";
-        const auto trRes = compileHosted(traitsSrc);
+        const auto trRes            = compileHosted(traitsSrc);
         COMPILER_EXPECT_TRUE(trRes.success);
         COMPILER_EXPECT_EQ(runElf(trRes.elfBytes, "p14a_traits_builtins"), 43);
     }
@@ -1143,13 +1144,13 @@ int main() {
     // Group 14B: Wave 14B self-host conformance regressions.
     {
         auto compileObj = [](const std::string& src) {
-            compiler::CompileOptions opts;
-            opts.mode = compiler::TargetMode::HostedUserspace;
-            opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+            compiler::driver::CompileOptions opts;
+            opts.mode         = compiler::target::TargetMode::HostedUserspace;
+            opts.outputKind   = compiler::x64::ELFOutputKind::RelocatableObject;
             opts.targetTriple = "x86_64-unknown-linux-gnu";
-            opts.optLevel = compiler::OptLevel::O1;
+            opts.optLevel     = compiler::target::OptLevel::O1;
             opts.includeDirs.push_back(std::filesystem::path(COMPILER_TEST_STDLIB_DIR).string());
-            return compiler::CompilerDriver::compileSource(src, opts);
+            return compiler::driver::CompilerDriver::compileSource(src, opts);
         };
 
         // 1. Void return of void expression, enum ADL operators, unscoped enum type,
@@ -1286,11 +1287,13 @@ int main() {
     return out + static_cast<int>(p) + pl.code + fmtVal + r.v + rngSum + sw + cp + al + ma + a2.x + a2.y;
 }
 )";
-        const auto core14bRes = compileHosted(core14bSrc);
+        const auto core14bRes        = compileHosted(core14bSrc);
         COMPILER_EXPECT_TRUE(core14bRes.success);
-        COMPILER_EXPECT_EQ(runElf(core14bRes.elfBytes, "p14b_core"), 5 + 3 + 11 + 2 + 11 + 10 + 10 + 0 + 7 + 17 + 2 + 3);
+        COMPILER_EXPECT_EQ(
+            runElf(core14bRes.elfBytes, "p14b_core"), 5 + 3 + 11 + 2 + 11 + 10 + 10 + 0 + 7 + 17 + 2 + 3);
 
-        // 2. Stdlib integration: <chrono>, <functional>, <queue>, <vector>, <algorithm>, <sstream>, <charconv>, <type_traits>.
+        // 2. Stdlib integration: <chrono>, <functional>, <queue>, <vector>, <algorithm>, <sstream>, <charconv>,
+        // <type_traits>.
         const std::string stdlib14bSrc = R"(
 #include <algorithm>
 #include <charconv>
@@ -1342,20 +1345,20 @@ int checkStdlib() {
     return vs + static_cast<int>(oss.str().size());
 }
 )";
-        const auto stdlib14bRes = compileObj(stdlib14bSrc);
+        const auto stdlib14bRes        = compileObj(stdlib14bSrc);
         COMPILER_EXPECT_TRUE(stdlib14bRes.success);
     }
 
     // Group 15: Compiler ICE regression tests (type-trait recursion, concept cycles/CWG 2369, structural NTTP).
     {
         auto compileObj = [](const std::string& src) {
-            compiler::CompileOptions opts;
-            opts.mode = compiler::TargetMode::HostedUserspace;
-            opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+            compiler::driver::CompileOptions opts;
+            opts.mode         = compiler::target::TargetMode::HostedUserspace;
+            opts.outputKind   = compiler::x64::ELFOutputKind::RelocatableObject;
             opts.targetTriple = "x86_64-unknown-linux-gnu";
-            opts.optLevel = compiler::OptLevel::O1;
+            opts.optLevel     = compiler::target::OptLevel::O1;
             opts.systemIncludeDirs.push_back(std::filesystem::path(COMPILER_TEST_STDLIB_DIR).string());
-            return compiler::CompilerDriver::compileSource(src, opts);
+            return compiler::driver::CompilerDriver::compileSource(src, opts);
         };
 
         // 1. atomic_ref-like struct with explicit ctor, noexcept copy ctor, deleted copy assign, and conversion op.
@@ -1382,7 +1385,7 @@ int main() {
     return static_cast<int>(r) - 5;
 }
 )";
-        const auto arRes = compileObj(atomicRefTraitSrc);
+        const auto arRes                    = compileObj(atomicRefTraitSrc);
         COMPILER_EXPECT_TRUE(arRes.success);
 
         // 2. CWG 2369 non-dependent parameter check before constraint evaluation (concepts-nondep4 pattern).
@@ -1405,7 +1408,7 @@ int main() {
     return 0;
 }
 )";
-        const auto ndRes = compileHosted(nondepConstraintSrc);
+        const auto ndRes                      = compileHosted(nondepConstraintSrc);
         COMPILER_EXPECT_TRUE(ndRes.success);
         COMPILER_EXPECT_EQ(runElf(ndRes.elfBytes, "concepts_nondep4"), 0);
 
@@ -1422,7 +1425,7 @@ void test() {
     self_foo(s);
 }
 )";
-        const auto cycRes = compileObj(cyclicConceptSrc);
+        const auto cycRes                  = compileObj(cyclicConceptSrc);
         COMPILER_EXPECT_TRUE(!cycRes.success);
 
         // 4. Unbounded recursive concept satisfaction depth (concepts-recursive-sat1 pattern) must fail cleanly.
@@ -1442,7 +1445,7 @@ int main() {
     return deep_foo<1>(DS{});
 }
 )";
-        const auto deepRes = compileObj(deepConceptSrc);
+        const auto deepRes               = compileObj(deepConceptSrc);
         COMPILER_EXPECT_TRUE(!deepRes.success);
 
         // 5. Structural class NTTP containing an array of null member pointers (nontype-class16 pattern).
@@ -1457,7 +1460,7 @@ struct C {
 using X__ = C<B{}>;
 const B val = X__::b;
 )";
-        const auto nttpRes = compileObj(nttpMemberPtrArrSrc);
+        const auto nttpRes                    = compileObj(nttpMemberPtrArrSrc);
         COMPILER_EXPECT_TRUE(nttpRes.success || !nttpRes.diagnostics.empty());
 
         // 6. shared_ptr<int[8]> / pointer-to-array assignment (HIRExpr lowerExpr ICE regression).
@@ -1473,7 +1476,7 @@ void test_shared_ptr_array() {
     (void)p2.get();
 }
 )";
-        const auto spRes = compileObj(sharedPtrArrSrc);
+        const auto spRes                  = compileObj(sharedPtrArrSrc);
         COMPILER_EXPECT_TRUE(spRes.success);
     }
 

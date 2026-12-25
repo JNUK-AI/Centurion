@@ -20,8 +20,7 @@ namespace {
 /**
  * @brief Empty helper type used to prove empty-base optimization.
  */
-struct Empty {
-};
+struct Empty { };
 
 /**
  * @brief Type that deletes operator& to prove addressof bypasses it.

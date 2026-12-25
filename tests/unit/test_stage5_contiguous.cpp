@@ -28,12 +28,12 @@ constexpr bool array_test()
     bool ok = a[0] == 7 && a[2] == 7;
     std::array b { 1, 2, 3 };
     a.swap(b);
-    ok = ok && a[0] == 1 && b[0] == 7;
+    ok     = ok && a[0] == 1 && b[0] == 7;
     auto t = std::to_array({ 4, 5, 6 });
-    ok = ok && std::tuple_size_v<decltype(t)> == 3 && std::get<1>(t) == 5;
+    ok     = ok && std::tuple_size_v<decltype(t)> == 3 && std::get<1>(t) == 5;
     std::array c { 1, 2, 3 };
     ok = ok && (c <=> b) < 0 && (b <=> c) > 0 && (b <=> b) == 0;
-    std::array<int, 0> z { };
+    std::array<int, 0> z {};
     ok = ok && z.empty() && z.size() == 0;
     return ok;
 }
@@ -69,7 +69,7 @@ constexpr bool vector_test()
     std::vector<int> mv(std::move(cp));
     ok = ok && mv == v && cp.empty();
     std::vector<int> il { 5, 6, 7 };
-    ok = ok && il.size() == 3 && il[0] == 5;
+    ok        = ok && il.size() == 3 && il[0] == 5;
     int raw[] = { 10, 20, 30 };
     std::vector<int> rg(raw, raw + 3);
     ok = ok && rg.size() == 3 && rg[2] == 30;
@@ -90,8 +90,8 @@ constexpr bool vbool_test()
 {
     std::vector<bool> vb(4, true);
     bool ok = vb.size() == 4 && vb[0] && vb[3];
-    vb[1] = false;
-    ok = ok && !vb[1];
+    vb[1]   = false;
+    ok      = ok && !vb[1];
     vb.flip();
     ok = ok && vb[0] == false && vb[1] == true;
     std::vector<bool> other { true, false };
@@ -109,17 +109,17 @@ constexpr bool span_test()
 {
     int a[] = { 1, 2, 3, 4, 5 };
     std::span<int> s(a);
-    bool ok = s.size() == 5 && s[2] == 3 && s.front() == 1 && s.back() == 5;
-    auto f = s.first(2);
-    ok = ok && f.size() == 2 && f[1] == 2;
-    auto l = s.last(2);
-    ok = ok && l[0] == 4;
+    bool ok  = s.size() == 5 && s[2] == 3 && s.front() == 1 && s.back() == 5;
+    auto f   = s.first(2);
+    ok       = ok && f.size() == 2 && f[1] == 2;
+    auto l   = s.last(2);
+    ok       = ok && l[0] == 4;
     auto sub = s.subspan(1, 3);
-    ok = ok && sub.size() == 3 && sub[0] == 2;
+    ok       = ok && sub.size() == 3 && sub[0] == 2;
     std::span<int, 3> st(a, 3);
-    ok = ok && st.size() == 3 && st.extent == 3;
+    ok                      = ok && st.size() == 3 && st.extent == 3;
     std::span<const int> cs = s;
-    ok = ok && cs[0] == 1;
+    ok                      = ok && cs[0] == 1;
     std::array arr { 9, 8, 7 };
     std::span<int> from_arr(arr);
     ok = ok && from_arr.size() == 3 && from_arr[0] == 9;

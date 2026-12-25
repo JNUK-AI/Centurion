@@ -28,7 +28,7 @@ int main()
         return 4;
     }
 
-    const fs::path root = fs::temp_directory_path() / ("cc23_p9_fs_" + std::to_string(static_cast<long>(getpid())));
+    const fs::path root = fs::temp_directory_path() / ("ccc_p9_fs_" + std::to_string(static_cast<long>(getpid())));
     std::error_code ec;
     fs::remove_all(root, ec);
 

@@ -1,8 +1,12 @@
-// @esbmc-sources: src/target/TargetInfo.cpp
+// @esbmc-extra-flags: -D__ESBMC__=1
+// @esbmc-sources: src/compiler/target/TargetInfo.cpp
 #include "compiler/target/TargetInfo.hpp"
 #include "compiler/x64/ELF64Writer.hpp"
 
 #include <stdint.h>
+#include "compiler/driver/CompilerDriver.hpp"
+#include "compiler/parse/Parser.hpp"
+#include "compiler/sema/Sema.hpp"
 
 extern "C" {
 /// @brief Symbolic boolean supplied by the model checker.
@@ -48,20 +52,20 @@ static void verifyDriverOptionInvariants()
     const uint8_t optRaw = __VERIFIER_nondet_uchar();
     CENTURION_VERIFY_ASSUME(optRaw <= 2U);
 
-    const compiler::TargetMode mode = isKernel ? compiler::TargetMode::FreestandingKernel : compiler::TargetMode::HostedUserspace;
-    const compiler::ELFOutputKind outKind = sharedFlag ? compiler::ELFOutputKind::SharedLibrary : compiler::ELFOutputKind::StaticExecutable;
+    const compiler::target::TargetMode mode = isKernel ? compiler::target::TargetMode::FreestandingKernel : compiler::target::TargetMode::HostedUserspace;
+    const compiler::x64::ELFOutputKind outKind = sharedFlag ? compiler::x64::ELFOutputKind::SharedLibrary : compiler::x64::ELFOutputKind::StaticExecutable;
     const bool isPic = sharedFlag;
     const bool effectiveNoRedZone = isKernel || disableRedZoneOpt;
-    const compiler::CodeModel model = (isKernel || kernelModelOpt) ? compiler::CodeModel::Kernel : compiler::CodeModel::Small;
+    const compiler::target::CodeModel model = (isKernel || kernelModelOpt) ? compiler::target::CodeModel::Kernel : compiler::target::CodeModel::Small;
 
-    if (mode == compiler::TargetMode::FreestandingKernel) {
+    if (mode == compiler::target::TargetMode::FreestandingKernel) {
         CENTURION_VERIFY_ASSERT(effectiveNoRedZone);
-        CENTURION_VERIFY_ASSERT(model == compiler::CodeModel::Kernel);
+        CENTURION_VERIFY_ASSERT(model == compiler::target::CodeModel::Kernel);
     }
-    if (outKind == compiler::ELFOutputKind::SharedLibrary) {
+    if (outKind == compiler::x64::ELFOutputKind::SharedLibrary) {
         CENTURION_VERIFY_ASSERT(isPic);
     }
-    const compiler::DataLayout layout = compiler::DataLayout::lp64(effectiveNoRedZone);
+    const compiler::target::DataLayout layout = compiler::target::DataLayout::lp64(effectiveNoRedZone);
     CENTURION_VERIFY_ASSERT(layout.redZoneBytes == (effectiveNoRedZone ? 0U : 128U));
     CENTURION_VERIFY_ASSERT(layout.stackAlignBytes == 16U);
     CENTURION_VERIFY_ASSERT(optRaw == 0U || optRaw == 1U || optRaw == 2U);
@@ -133,7 +137,7 @@ int main()
     verifyPhase6ComplianceInvariants();
     verifyHostedSysrootIsolation();
 #ifdef CENTURION_BMC_VACUITY_PROBE
-    CENTURION_VERIFY_ASSERT(false);
+    __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif
     return 0;
 }

@@ -40,15 +40,15 @@ std::string findStdlibPath()
  * @param kind Output artifact kind.
  * @return CompileResult from CompilerDriver.
  */
-compiler::CompileResult compileHosted(const std::string& src, compiler::ELFOutputKind kind)
+compiler::driver::CompileResult compileHosted(const std::string& src, compiler::x64::ELFOutputKind kind)
 {
-    compiler::CompileOptions opts;
-    opts.mode = compiler::TargetMode::HostedUserspace;
+    compiler::driver::CompileOptions opts;
+    opts.mode         = compiler::target::TargetMode::HostedUserspace;
     opts.targetTriple = "x86_64-unknown-linux-gnu";
-    opts.outputKind = kind;
-    opts.optLevel = compiler::OptLevel::O1;
+    opts.outputKind   = kind;
+    opts.optLevel     = compiler::target::OptLevel::O1;
     opts.includeDirs.push_back(findStdlibPath());
-    return compiler::CompilerDriver::compileSource(src, opts);
+    return compiler::driver::CompilerDriver::compileSource(src, opts);
 }
 
 /**
@@ -59,9 +59,9 @@ compiler::CompileResult compileHosted(const std::string& src, compiler::ELFOutpu
  */
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_m41_" + tag + "_" + std::to_string(::getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_m41_" + tag + "_" + std::to_string(::getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = std::system(tmpExe.string().c_str());
@@ -115,21 +115,21 @@ int main()
                 ~NonTrivial() {}
             };
         )";
-        compiler::SourceManager sm;
-        compiler::DiagnosticsEngine diag;
+        compiler::diag::SourceManager sm;
+        compiler::diag::DiagnosticsEngine diag;
         const uint32_t fid = sm.addFile("classify.cpp", src);
-        compiler::Lexer lex(sm, diag, fid);
+        compiler::lex::Lexer lex(sm, diag, fid);
         const auto toks = lex.tokenize();
-        compiler::ASTContext ctx;
-        compiler::Parser parser(toks, ctx, diag);
-        compiler::TranslationUnit* tu = parser.parseTranslationUnit();
+        compiler::parse::ASTContext ctx;
+        compiler::parse::Parser parser(toks, ctx, diag);
+        compiler::parse::TranslationUnit* tu = parser.parseTranslationUnit();
         COMPILER_EXPECT_TRUE(tu != nullptr);
-        const compiler::TargetInfo target = compiler::TargetInfo::forLinuxHost();
-        compiler::Sema sema(target, diag);
+        const compiler::target::TargetInfo target = compiler::target::TargetInfo::forLinuxHost();
+        compiler::sema::Sema sema(target, diag);
         COMPILER_EXPECT_TRUE(sema.analyze(tu));
-        const compiler::ABIInfo abi(target);
+        const compiler::hir::ABIInfo abi(target);
 
-        auto findStruct = [&](const std::string& name) -> const compiler::StructDecl* {
+        auto findStruct = [&](const std::string& name) -> const compiler::parse::StructDecl* {
             for (const auto* sd : tu->structs) {
                 if (sd->name == name) {
                     return sd;
@@ -141,24 +141,24 @@ int main()
         const auto c1 = abi.classifySysVStruct(findStruct("S1"), tu);
         COMPILER_EXPECT_FALSE(c1.isMemory);
         COMPILER_EXPECT_EQ(c1.eightbyteCount, 1u);
-        COMPILER_EXPECT_TRUE(c1.eightbytes[0] == compiler::SysVArgClass::Integer);
+        COMPILER_EXPECT_TRUE(c1.eightbytes[0] == compiler::hir::SysVArgClass::Integer);
 
         const auto c8 = abi.classifySysVStruct(findStruct("S8"), tu);
         COMPILER_EXPECT_FALSE(c8.isMemory);
         COMPILER_EXPECT_EQ(c8.eightbyteCount, 1u);
-        COMPILER_EXPECT_TRUE(c8.eightbytes[0] == compiler::SysVArgClass::Integer);
+        COMPILER_EXPECT_TRUE(c8.eightbytes[0] == compiler::hir::SysVArgClass::Integer);
 
         const auto c16is = abi.classifySysVStruct(findStruct("S16IntSse"), tu);
         COMPILER_EXPECT_FALSE(c16is.isMemory);
         COMPILER_EXPECT_EQ(c16is.eightbyteCount, 2u);
-        COMPILER_EXPECT_TRUE(c16is.eightbytes[0] == compiler::SysVArgClass::Integer);
-        COMPILER_EXPECT_TRUE(c16is.eightbytes[1] == compiler::SysVArgClass::SSE);
+        COMPILER_EXPECT_TRUE(c16is.eightbytes[0] == compiler::hir::SysVArgClass::Integer);
+        COMPILER_EXPECT_TRUE(c16is.eightbytes[1] == compiler::hir::SysVArgClass::SSE);
 
         const auto c16f4 = abi.classifySysVStruct(findStruct("S16Float4"), tu);
         COMPILER_EXPECT_FALSE(c16f4.isMemory);
         COMPILER_EXPECT_EQ(c16f4.eightbyteCount, 2u);
-        COMPILER_EXPECT_TRUE(c16f4.eightbytes[0] == compiler::SysVArgClass::SSE);
-        COMPILER_EXPECT_TRUE(c16f4.eightbytes[1] == compiler::SysVArgClass::SSE);
+        COMPILER_EXPECT_TRUE(c16f4.eightbytes[0] == compiler::hir::SysVArgClass::SSE);
+        COMPILER_EXPECT_TRUE(c16f4.eightbytes[1] == compiler::hir::SysVArgClass::SSE);
 
         const auto c24 = abi.classifySysVStruct(findStruct("S24"), tu);
         COMPILER_EXPECT_TRUE(c24.isMemory);
@@ -166,16 +166,16 @@ int main()
         const auto cNest = abi.classifySysVStruct(findStruct("Nested"), tu);
         COMPILER_EXPECT_FALSE(cNest.isMemory);
         COMPILER_EXPECT_EQ(cNest.eightbyteCount, 2u);
-        COMPILER_EXPECT_TRUE(cNest.eightbytes[0] == compiler::SysVArgClass::Integer);
-        COMPILER_EXPECT_TRUE(cNest.eightbytes[1] == compiler::SysVArgClass::SSE);
+        COMPILER_EXPECT_TRUE(cNest.eightbytes[0] == compiler::hir::SysVArgClass::Integer);
+        COMPILER_EXPECT_TRUE(cNest.eightbytes[1] == compiler::hir::SysVArgClass::SSE);
 
         const auto cUnion = abi.classifySysVStruct(findStruct("U16"), tu);
         COMPILER_EXPECT_FALSE(cUnion.isMemory);
         COMPILER_EXPECT_EQ(cUnion.eightbyteCount, 1u);
-        COMPILER_EXPECT_TRUE(cUnion.eightbytes[0] == compiler::SysVArgClass::Integer);
+        COMPILER_EXPECT_TRUE(cUnion.eightbytes[0] == compiler::hir::SysVArgClass::Integer);
 
         const auto cLd = abi.classifySysVStruct(findStruct("SLongDouble"), tu);
-        COMPILER_EXPECT_TRUE(cLd.eightbytes[0] == compiler::SysVArgClass::X87);
+        COMPILER_EXPECT_TRUE(cLd.eightbytes[0] == compiler::hir::SysVArgClass::X87);
 
         const auto* ntSd = findStruct("NonTrivial");
         COMPILER_EXPECT_TRUE(abi.isNonTrivialForCalls(ntSd, tu));
@@ -206,21 +206,21 @@ int main()
                 return id<int>(1) + add<int>(1, 2) + scale<int, 3>(4) + a.f() + b.f();
             }
         )";
-        compiler::SourceManager sm;
-        compiler::DiagnosticsEngine diag;
+        compiler::diag::SourceManager sm;
+        compiler::diag::DiagnosticsEngine diag;
         const uint32_t fid = sm.addFile("mangle.cpp", src);
-        compiler::Lexer lex(sm, diag, fid);
+        compiler::lex::Lexer lex(sm, diag, fid);
         const auto toks = lex.tokenize();
-        compiler::ASTContext ctx;
-        compiler::Parser parser(toks, ctx, diag);
-        compiler::TranslationUnit* tu = parser.parseTranslationUnit();
+        compiler::parse::ASTContext ctx;
+        compiler::parse::Parser parser(toks, ctx, diag);
+        compiler::parse::TranslationUnit* tu = parser.parseTranslationUnit();
         COMPILER_EXPECT_TRUE(tu != nullptr);
-        const compiler::TargetInfo target = compiler::TargetInfo::forLinuxHost();
-        compiler::Sema sema(target, diag);
+        const compiler::target::TargetInfo target = compiler::target::TargetInfo::forLinuxHost();
+        compiler::sema::Sema sema(target, diag);
         COMPILER_EXPECT_TRUE(sema.analyze(tu));
-        const compiler::ABIInfo abi(target);
+        const compiler::hir::ABIInfo abi(target);
 
-        auto findFn = [&](const std::string& substr) -> const compiler::FunctionDecl* {
+        auto findFn = [&](const std::string& substr) -> const compiler::parse::FunctionDecl* {
             for (const auto* fn : tu->functions) {
                 if (fn->name.find(substr) != std::string::npos || fn->qualifiedName.find(substr) != std::string::npos) {
                     return fn;
@@ -249,7 +249,7 @@ int main()
         COMPILER_EXPECT_TRUE(scaleFn != nullptr);
         COMPILER_EXPECT_EQ(abi.mangleItaniumSymbol(*scaleFn), std::string("_Z5scaleIiLi3EET_S0_"));
 
-        const compiler::StructDecl* aSd = nullptr;
+        const compiler::parse::StructDecl* aSd = nullptr;
         for (const auto* sd : tu->structs) {
             if (sd->name == "A") {
                 aSd = sd;
@@ -258,12 +258,17 @@ int main()
         COMPILER_EXPECT_TRUE(aSd != nullptr);
         for (const auto* m : aSd->methods) {
             if (m->isConstructor) {
-                COMPILER_EXPECT_EQ(abi.mangleCtorSymbol(*m, compiler::CtorDtorVariant::Complete), std::string("_ZN1AC1Ei"));
-                COMPILER_EXPECT_EQ(abi.mangleCtorSymbol(*m, compiler::CtorDtorVariant::Base), std::string("_ZN1AC2Ei"));
+                COMPILER_EXPECT_EQ(
+                    abi.mangleCtorSymbol(*m, compiler::hir::CtorDtorVariant::Complete), std::string("_ZN1AC1Ei"));
+                COMPILER_EXPECT_EQ(
+                    abi.mangleCtorSymbol(*m, compiler::hir::CtorDtorVariant::Base), std::string("_ZN1AC2Ei"));
             } else if (m->isDestructor) {
-                COMPILER_EXPECT_EQ(abi.mangleDtorSymbol(*m, compiler::CtorDtorVariant::Complete), std::string("_ZN1AD1Ev"));
-                COMPILER_EXPECT_EQ(abi.mangleDtorSymbol(*m, compiler::CtorDtorVariant::Base), std::string("_ZN1AD2Ev"));
-                COMPILER_EXPECT_EQ(abi.mangleDtorSymbol(*m, compiler::CtorDtorVariant::Deleting), std::string("_ZN1AD0Ev"));
+                COMPILER_EXPECT_EQ(
+                    abi.mangleDtorSymbol(*m, compiler::hir::CtorDtorVariant::Complete), std::string("_ZN1AD1Ev"));
+                COMPILER_EXPECT_EQ(
+                    abi.mangleDtorSymbol(*m, compiler::hir::CtorDtorVariant::Base), std::string("_ZN1AD2Ev"));
+                COMPILER_EXPECT_EQ(
+                    abi.mangleDtorSymbol(*m, compiler::hir::CtorDtorVariant::Deleting), std::string("_ZN1AD0Ev"));
             }
         }
         COMPILER_EXPECT_EQ(abi.mangleVttSymbol("A"), std::string("_ZTT1A"));
@@ -333,7 +338,7 @@ int main()
                 return sum;
             }
         )";
-        const auto res = compileHosted(aggSrc, compiler::ELFOutputKind::StaticExecutable);
+        const auto res           = compileHosted(aggSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "agg"), 128);
     }
@@ -378,7 +383,7 @@ int main()
                 return a + b;
             }
         )";
-        const auto res = compileHosted(vaSrc, compiler::ELFOutputKind::StaticExecutable);
+        const auto res          = compileHosted(vaSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "va"), 88);
     }
@@ -421,7 +426,7 @@ int main()
                 return val;
             }
         )";
-        const auto res = compileHosted(diamondSrc, compiler::ELFOutputKind::StaticExecutable);
+        const auto res               = compileHosted(diamondSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "diamond"), 140);
     }
@@ -451,7 +456,7 @@ int main()
                 return gLog + gDyn + a + b;
             }
         )";
-        const auto res = compileHosted(initSrc, compiler::ELFOutputKind::StaticExecutable);
+        const auto res            = compileHosted(initSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "init_array"), 76);
     }
@@ -471,15 +476,16 @@ int main()
                 return comdat_fn(1) + comdat_tmpl<int>(2) + p.v() + gDynVal;
             }
         )";
-        const auto objRes = compileHosted(tuSrc, compiler::ELFOutputKind::RelocatableObject);
+        const auto objRes       = compileHosted(tuSrc, compiler::x64::ELFOutputKind::RelocatableObject);
         COMPILER_EXPECT_TRUE(objRes.success);
-        const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
-            / ("cc23_m41_comdat_" + std::to_string(::getpid()) + ".o");
-        COMPILER_EXPECT_TRUE(compiler::ELF64Writer::writeToFile(tmpObj.string(), objRes.elfBytes, false));
+        const std::filesystem::path tmpObj
+            = std::filesystem::temp_directory_path() / ("ccc_m41_comdat_" + std::to_string(::getpid()) + ".o");
+        COMPILER_EXPECT_TRUE(compiler::x64::ELF64Writer::writeToFile(tmpObj.string(), objRes.elfBytes, false));
 
         std::string readelfOut;
         COMPILER_EXPECT_TRUE(runCmdCapture("readelf -g -S " + tmpObj.string(), readelfOut));
-        COMPILER_EXPECT_TRUE(readelfOut.find("COMDAT group section") != std::string::npos || readelfOut.find("GROUP") != std::string::npos);
+        COMPILER_EXPECT_TRUE(readelfOut.find("COMDAT group section") != std::string::npos
+            || readelfOut.find("GROUP") != std::string::npos);
         COMPILER_EXPECT_TRUE(readelfOut.find(".init_array") != std::string::npos);
         COMPILER_EXPECT_TRUE(readelfOut.find("INIT_ARRAY") != std::string::npos);
         std::error_code ec;

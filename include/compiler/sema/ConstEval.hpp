@@ -7,19 +7,21 @@
 #include "compiler/parse/AST.hpp"
 #include "compiler/parse/Type.hpp"
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
-namespace compiler {
+namespace compiler::sema {
 
 /**
  * @brief Discriminator for compile-time object and scalar values.
- * @satisfies REQ-CPP23-7.7-01
+ * @satisfies REQ-CPP23-7.7-01-L01
  */
 enum class APValueKind {
-    Uninitialized, ///< Value has not received an initialization write.
+    Uninitialized, ///< Value has not received an initialisation write.
     Void, ///< Empty void result.
     Int, ///< Signed, unsigned, character, enum, or boolean integer value.
     Float, ///< IEEE-754 float or double constant value.
@@ -31,7 +33,7 @@ enum class APValueKind {
 
 /**
  * @brief Subobject projection step kind inside a ConstEval object path.
- * @satisfies REQ-CPP23-7.7-01
+ * @satisfies REQ-CPP23-7.7-01-L01
  */
 enum class SubobjectStepKind {
     ArrayIndex, ///< Indexing into an array element.
@@ -41,7 +43,7 @@ enum class SubobjectStepKind {
 
 /**
  * @brief Single step in an object subobject address path.
- * @satisfies REQ-CPP23-7.7-01
+ * @satisfies REQ-CPP23-7.7-01-L01
  */
 struct SubobjectStep {
     SubobjectStepKind kind { SubobjectStepKind::ArrayIndex }; ///< Step projection kind.
@@ -52,17 +54,17 @@ struct SubobjectStep {
      * @brief Compare two subobject steps for path equality.
      * @param other Right-hand subobject step.
      * @return True when both steps select the same subobject.
-     * @satisfies REQ-CPP23-7.7-01
+     * @satisfies REQ-CPP23-7.7-01-L01
      */
     bool operator==(const SubobjectStep& other) const
     {
-        return kind == other.kind && index == other.index && fieldName == other.fieldName;
+        return (kind == other.kind) && (index == other.index) && (fieldName == other.fieldName);
     }
 };
 
 /**
  * @brief Unified compile-time value representation for the ConstEval VM.
- * @satisfies REQ-CPP23-7.7-01
+ * @satisfies REQ-CPP23-7.7-01-L01
  */
 struct APValue {
     APValueKind kind { APValueKind::Uninitialized }; ///< Active value category.
@@ -75,38 +77,42 @@ struct APValue {
     std::string globalObjectName; ///< Canonical global key for cross-VM pointer identity.
     std::vector<SubobjectStep> path; ///< Subobject path inside target object.
     bool isFunctionPtr { false }; ///< True when Pointer targets a function.
-    FunctionDecl* fnTarget { nullptr }; ///< Target function when isFunctionPtr is true.
+    compiler::parse::FunctionDecl* fnTarget { nullptr }; ///< Target function when isFunctionPtr is true.
     std::string memberOwner; ///< Owning class name for MemberPointer values.
     std::string memberName; ///< Target member name for MemberPointer (empty for null).
     std::vector<APValue> elements; ///< Array element values.
     std::string dynamicStructName; ///< Most-derived dynamic class name for virtual dispatch.
     bool isUnion { false }; ///< True when Struct value represents a union.
     std::string activeUnionMember; ///< Active union field name for lifetime checks.
+#if defined(__ESBMC__)
+    std::vector<std::pair<std::string, APValue*>> fields; ///< ESBMC-safe field map placeholder.
+#else
     std::unordered_map<std::string, APValue> fields; ///< Struct or union member values.
-    Type valueType; ///< Resolved C++23 type descriptor for this value.
+#endif
+    compiler::parse::Type valueType; ///< Resolved C++23 type descriptor for this value.
 
     /**
      * @brief Create an uninitialized value sentinel.
      * @return Uninitialized APValue instance.
-     * @satisfies REQ-CPP23-7.7-01
+     * @satisfies REQ-CPP23-7.7-01-L01
      */
     static APValue makeUninitialized()
     {
         APValue v;
-        v.valueType.base = BaseTypeKind::Void;
+        v.valueType.base = compiler::parse::BaseTypeKind::Void;
         return v;
     }
 
     /**
      * @brief Create a void result value.
      * @return Void APValue instance.
-     * @satisfies REQ-CPP23-7.7-01
+     * @satisfies REQ-CPP23-7.7-01-L01
      */
     static APValue makeVoid()
     {
         APValue v;
-        v.kind = APValueKind::Void;
-        v.valueType = Type::fromTypeKind(TypeKind::Void);
+        v.kind      = APValueKind::Void;
+        v.valueType = compiler::parse::Type::fromTypeKind(compiler::parse::TypeKind::Void);
         return v;
     }
 
@@ -117,14 +123,14 @@ struct APValue {
      * @param bits Storage bit width.
      * @param ty Resolved integer type.
      * @return Integer APValue instance.
-     * @satisfies REQ-CPP23-7.7-01
+     * @satisfies REQ-CPP23-7.7-01-L02
      */
-    static APValue makeInt(int64_t val, bool isUns, uint8_t bits, const Type& ty)
+    static APValue makeInt(int64_t val, bool isUns, uint8_t bits, const compiler::parse::Type& ty)
     {
         APValue v;
-        v.kind = APValueKind::Int;
+        v.kind       = APValueKind::Int;
         v.isUnsigned = isUns;
-        v.bitWidth = bits;
+        v.bitWidth   = bits;
         if (bits == 1) {
             v.intVal = (val != 0) ? 1 : 0;
         } else if (bits == 8) {
@@ -147,11 +153,11 @@ struct APValue {
      * @brief Create a boolean APValue.
      * @param flag Boolean value.
      * @return Boolean Int APValue instance.
-     * @satisfies REQ-CPP23-7.7-01
+     * @satisfies REQ-CPP23-7.7-01-L02
      */
     static APValue makeBool(bool flag)
     {
-        return makeInt(flag ? 1 : 0, true, 1, Type::fromTypeKind(TypeKind::Bool));
+        return makeInt(flag ? 1 : 0, true, 1, compiler::parse::Type::fromTypeKind(compiler::parse::TypeKind::Bool));
     }
 
     /**
@@ -160,14 +166,14 @@ struct APValue {
      * @param single True for 32-bit float precision.
      * @param ty Resolved floating-point type.
      * @return Float APValue instance.
-     * @satisfies REQ-CPP23-7.7-01
+     * @satisfies REQ-CPP23-7.7-01-L02
      */
-    static APValue makeFloat(double val, bool single, const Type& ty)
+    static APValue makeFloat(double val, bool single, const compiler::parse::Type& ty)
     {
         APValue v;
-        v.kind = APValueKind::Float;
+        v.kind      = APValueKind::Float;
         v.isFloat32 = single;
-        v.floatVal = single ? static_cast<double>(static_cast<float>(val)) : val;
+        v.floatVal  = single ? static_cast<double>(static_cast<float>(val)) : val;
         v.valueType = ty;
         return v;
     }
@@ -176,13 +182,13 @@ struct APValue {
      * @brief Create a null pointer APValue.
      * @param ty Pointer or nullptr_t type.
      * @return Null Pointer APValue instance.
-     * @satisfies REQ-CPP23-7.7-01
+     * @satisfies REQ-CPP23-7.7-01-L02
      */
-    static APValue makeNullPtr(const Type& ty)
+    static APValue makeNullPtr(const compiler::parse::Type& ty)
     {
         APValue v;
-        v.kind = APValueKind::Pointer;
-        v.objectId = 0;
+        v.kind      = APValueKind::Pointer;
+        v.objectId  = 0;
         v.valueType = ty;
         return v;
     }
@@ -193,14 +199,14 @@ struct APValue {
      * @param subPath Subobject path steps inside target object.
      * @param ty Pointer type.
      * @return Pointer APValue instance.
-     * @satisfies REQ-CPP23-7.7-01
+     * @satisfies REQ-CPP23-7.7-01-L02
      */
-    static APValue makePointer(uint64_t objId, std::vector<SubobjectStep> subPath, const Type& ty)
+    static APValue makePointer(uint64_t objId, std::vector<SubobjectStep> subPath, const compiler::parse::Type& ty)
     {
         APValue v;
-        v.kind = APValueKind::Pointer;
-        v.objectId = objId;
-        v.path = std::move(subPath);
+        v.kind      = APValueKind::Pointer;
+        v.objectId  = objId;
+        v.path      = std::move(subPath);
         v.valueType = ty;
         return v;
     }
@@ -210,14 +216,18 @@ struct APValue {
      * @param fn Target FunctionDecl pointer, or nullptr for null function pointer.
      * @param ty Function pointer type.
      * @return Function Pointer APValue instance.
-     * @satisfies REQ-CPP23-7.7-01
+     * @satisfies REQ-CPP23-7.7-01-L02
      */
-    static APValue makeFuncPtr(FunctionDecl* fn, const Type& ty)
+    static APValue makeFuncPtr(compiler::parse::FunctionDecl* fn, const compiler::parse::Type& ty)
     {
         APValue v;
-        v.kind = APValueKind::Pointer;
+        v.kind          = APValueKind::Pointer;
         v.isFunctionPtr = true;
+#if defined(__ESBMC__)
         v.fnTarget = fn;
+#else
+        v.fnTarget = std::exchange(fn, nullptr);
+#endif
         v.valueType = ty;
         return v;
     }
@@ -228,15 +238,15 @@ struct APValue {
      * @param member Field name, or empty for null member pointer.
      * @param ty MemberPointer type.
      * @return MemberPointer APValue instance.
-     * @satisfies REQ-CPP23-7.7-01
+     * @satisfies REQ-CPP23-7.7-01-L02
      */
-    static APValue makeMemberPointer(std::string owner, std::string member, const Type& ty)
+    static APValue makeMemberPointer(std::string owner, std::string member, const compiler::parse::Type& ty)
     {
         APValue v;
-        v.kind = APValueKind::MemberPointer;
+        v.kind        = APValueKind::MemberPointer;
         v.memberOwner = std::move(owner);
-        v.memberName = std::move(member);
-        v.valueType = ty;
+        v.memberName  = std::move(member);
+        v.valueType   = ty;
         return v;
     }
 
@@ -245,13 +255,13 @@ struct APValue {
      * @param elems Ordered array element values.
      * @param ty Array type.
      * @return Array APValue instance.
-     * @satisfies REQ-CPP23-7.7-01
+     * @satisfies REQ-CPP23-7.7-01-L03
      */
-    static APValue makeArray(std::vector<APValue> elems, const Type& ty)
+    static APValue makeArray(std::vector<APValue> elems, const compiler::parse::Type& ty)
     {
         APValue v;
-        v.kind = APValueKind::Array;
-        v.elements = std::move(elems);
+        v.kind      = APValueKind::Array;
+        v.elements  = std::move(elems);
         v.valueType = ty;
         return v;
     }
@@ -262,15 +272,15 @@ struct APValue {
      * @param unionFlag True for union aggregates.
      * @param ty Struct or union type.
      * @return Struct APValue instance.
-     * @satisfies REQ-CPP23-7.7-01
+     * @satisfies REQ-CPP23-7.7-01-L03
      */
-    static APValue makeStruct(std::string dynStruct, bool unionFlag, const Type& ty)
+    static APValue makeStruct(std::string dynStruct, bool unionFlag, const compiler::parse::Type& ty)
     {
         APValue v;
-        v.kind = APValueKind::Struct;
+        v.kind              = APValueKind::Struct;
         v.dynamicStructName = std::move(dynStruct);
-        v.isUnion = unionFlag;
-        v.valueType = ty;
+        v.isUnion           = unionFlag;
+        v.valueType         = ty;
         return v;
     }
 
@@ -278,7 +288,7 @@ struct APValue {
      * @brief Convert an integer value into a signed 64-bit integer.
      * @param out Receives signed 64-bit value when kind is Int.
      * @return True when kind is Int.
-     * @satisfies REQ-CPP23-7.7-01
+     * @satisfies REQ-CPP23-7.7-01-L03
      */
     bool toInt64(int64_t& out) const
     {
@@ -293,7 +303,7 @@ struct APValue {
      * @brief Convert scalar, float, pointer, or member-pointer values to bool.
      * @param out Receives boolean truth value.
      * @return True when conversion succeeds.
-     * @satisfies REQ-CPP23-7.7-01
+     * @satisfies REQ-CPP23-7.7-01-L03
      */
     bool toBool(bool& out) const
     {
@@ -302,7 +312,7 @@ struct APValue {
             return true;
         }
         if (kind == APValueKind::Float) {
-            out = (floatVal != 0.0);
+            out = std::isnan(floatVal) || (floatVal < 0.0) || (floatVal > 0.0);
             return true;
         }
         if (kind == APValueKind::Pointer) {
@@ -319,12 +329,12 @@ struct APValue {
 
 /**
  * @brief Storage slot representing one automatic, static, or heap object during constant evaluation.
- * @satisfies REQ-CPP23-7.7-01
+ * @satisfies REQ-CPP23-7.7-01-L03
  */
 struct ConstEvalObject {
     uint64_t id { 0 }; ///< Unique non-zero object identifier.
     APValue value; ///< Stored value tree for this object.
-    Type declaredType; ///< Declared object or array type.
+    compiler::parse::Type declaredType; ///< Declared object or array type.
     bool isHeapAllocated { false }; ///< True when allocated by constexpr new or new[].
     bool isArrayAllocation { false }; ///< True when allocated by array new[].
     bool isAlive { true }; ///< False once scope exits or delete frees the object.
@@ -336,7 +346,7 @@ struct ConstEvalObject {
 
 /**
  * @brief Mutable designator addressing an object or subobject inside ConstEvalVM.
- * @satisfies REQ-CPP23-7.7-01
+ * @satisfies REQ-CPP23-7.7-01-L03
  */
 struct ConstEvalLValue {
     uint64_t objectId { 0 }; ///< Target object identifier (zero denotes null).
@@ -344,4 +354,4 @@ struct ConstEvalLValue {
     bool isConstAccess { false }; ///< True when accessed through a const path.
 };
 
-} // namespace compiler
+} // namespace compiler::sema

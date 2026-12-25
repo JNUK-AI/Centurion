@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Deterministic 3-stage self-hosting bootstrap verification for Centurion (cc23).
+"""Deterministic 3-stage self-hosting bootstrap verification for Centurion (ccc).
 
-Stage 1: Prebuilt host-compiled cc23 binary passed via --stage1.
-Stage 2: Stage 1 compiles all Centurion C++23 translation units at -O2 and links cc23-stage2.
-Stage 3: Stage 2 compiles the identical source list and flags at -O2 and links cc23-stage3.
-Fixed-point proof: Assert SHA-256(cc23-stage2) == SHA-256(cc23-stage3) and run a C++23 smoke test.
+Stage 1: Prebuilt host-compiled ccc binary passed via --stage1.
+Stage 2: Stage 1 compiles all Centurion C++23 translation units at -O2 and links ccc-stage2.
+Stage 3: Stage 2 compiles the identical source list and flags at -O2 and links ccc-stage3.
+Fixed-point proof: Assert SHA-256(ccc-stage2) == SHA-256(ccc-stage3) and run a C++23 smoke test.
 """
 
 from __future__ import annotations
@@ -24,12 +24,12 @@ import time
 
 def parse_args() -> argparse.Namespace:
     repo_root = pathlib.Path(__file__).resolve().parents[2]
-    parser = argparse.ArgumentParser(description="Verify deterministic 3-stage cc23 self-hosting.")
+    parser = argparse.ArgumentParser(description="Verify deterministic 3-stage ccc self-hosting.")
     parser.add_argument(
         "--stage1",
         type=pathlib.Path,
-        default=repo_root / "build" / "cc23",
-        help="Path to the Stage-1 cc23 compiler executable.",
+        default=repo_root / "build" / "ccc",
+        help="Path to the Stage-1 ccc compiler executable.",
     )
     parser.add_argument(
         "--work-dir",
@@ -47,7 +47,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def collect_sources(repo_root: pathlib.Path) -> list[pathlib.Path]:
-    srcs = [pathlib.Path(p) for p in glob.glob(str(repo_root / "src" / "*" / "*.cpp"))]
+    srcs = [pathlib.Path(p) for p in glob.glob(str(repo_root / "src" / "compiler" / "*" / "*.cpp"))]
     runtime_src = repo_root / "runtime" / "cxxabi_runtime.cpp"
     srcs.append(runtime_src)
     return sorted(srcs)
@@ -210,7 +210,7 @@ def run_smoke_test(cc: pathlib.Path, repo_root: pathlib.Path, work_dir: pathlib.
     )
     if comp.returncode != 0:
         raise RuntimeError(f"{label} smoke compile failed:\n{comp.stderr}")
-    runtime_obj = repo_root / "build" / "cc23_cxxabi.o"
+    runtime_obj = repo_root / "build" / "ccc_cxxabi.o"
     link = subprocess.run(
         [
             "/usr/bin/clang++",
@@ -250,9 +250,9 @@ def run_bootstrap(stage1: pathlib.Path, work_dir: pathlib.Path, jobs: int) -> in
     repo_root = pathlib.Path(__file__).resolve().parents[2]
     stage1 = stage1.resolve()
     work_dir = work_dir.resolve()
-    runtime_obj = stage1.parent / "cc23_cxxabi.o"
+    runtime_obj = stage1.parent / "ccc_cxxabi.o"
     if not runtime_obj.exists():
-        runtime_obj = repo_root / "build" / "cc23_cxxabi.o"
+        runtime_obj = repo_root / "build" / "ccc_cxxabi.o"
 
     if not stage1.exists():
         print(f"Stage-1 compiler not found: {stage1}", file=sys.stderr)
@@ -262,7 +262,7 @@ def run_bootstrap(stage1: pathlib.Path, work_dir: pathlib.Path, jobs: int) -> in
     print(f"Discovered {len(srcs)} Centurion C++23 translation units", flush=True)
 
     s2_objs = compile_stage(stage1, repo_root, runtime_obj, srcs, work_dir / "stage2_objs", jobs, "stage2")
-    s2_bin = work_dir / "cc23-stage2"
+    s2_bin = work_dir / "ccc-stage2"
     s2_hash = link_compiler(s2_objs, s2_bin, "stage2")
 
     usage_res = subprocess.run(
@@ -284,7 +284,7 @@ def run_bootstrap(stage1: pathlib.Path, work_dir: pathlib.Path, jobs: int) -> in
     run_smoke_test(s2_bin, repo_root, work_dir, "stage2")
 
     s3_objs = compile_stage(s2_bin, repo_root, runtime_obj, srcs, work_dir / "stage3_objs", jobs, "stage3")
-    s3_bin = work_dir / "cc23-stage3"
+    s3_bin = work_dir / "ccc-stage3"
     s3_hash = link_compiler(s3_objs, s3_bin, "stage3")
 
     if s2_hash != s3_hash:
@@ -298,7 +298,7 @@ def run_bootstrap(stage1: pathlib.Path, work_dir: pathlib.Path, jobs: int) -> in
                 break
         return 3
 
-    print(f"[FIXED-POINT PASS] SHA-256(cc23-stage2) == SHA-256(cc23-stage3) == {s2_hash}", flush=True)
+    print(f"[FIXED-POINT PASS] SHA-256(ccc-stage2) == SHA-256(ccc-stage3) == {s2_hash}", flush=True)
     run_smoke_test(s3_bin, repo_root, work_dir, "stage3")
     return 0
 
@@ -309,7 +309,7 @@ def main() -> int:
     if args.work_dir is not None:
         args.work_dir.mkdir(parents=True, exist_ok=True)
         return run_bootstrap(args.stage1, args.work_dir, args.jobs)
-    with tempfile.TemporaryDirectory(prefix="cc23_3stage_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="ccc_3stage_") as tmp:
         return run_bootstrap(args.stage1, pathlib.Path(tmp), args.jobs)
 
 

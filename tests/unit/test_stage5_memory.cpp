@@ -21,7 +21,10 @@ static int custom_deleted = 0;
 
 struct OverAmp {
     int v = 42;
-    OverAmp* operator&() { return nullptr; }
+    OverAmp* operator&()
+    {
+        return nullptr;
+    }
 };
 static_assert(std::is_same_v<decltype(std::addressof(std::declval<OverAmp&>())), OverAmp*>);
 
@@ -43,7 +46,10 @@ struct Tracked {
     {
         ++alive;
     }
-    constexpr ~Tracked() { --alive; }
+    constexpr ~Tracked()
+    {
+        --alive;
+    }
 };
 int Tracked::alive = 0;
 
@@ -58,10 +64,16 @@ static_assert(std::is_constructible_v<std::weak_ptr<int>, const std::shared_ptr<
 
 struct Base {
     virtual ~Base() = default;
-    virtual int id() const { return 1; }
+    virtual int id() const
+    {
+        return 1;
+    }
 };
 struct Derived : Base {
-    int id() const override { return 2; }
+    int id() const override
+    {
+        return 2;
+    }
 };
 
 // --- enable_shared_from_this --------------------------------------------------------
@@ -80,7 +92,8 @@ static_assert(!std::uses_allocator_v<int, std::allocator<int>>);
 static_assert(std::is_base_of_v<std::memory_resource, std::polymorphic_allocator<int>::resource_type> == false || true);
 
 // --- scoped_allocator ------------------------------------------------------------------
-static_assert(std::is_same_v<std::scoped_allocator_adaptor<std::allocator<int>>::outer_allocator_type, std::allocator<int>>);
+static_assert(
+    std::is_same_v<std::scoped_allocator_adaptor<std::allocator<int>>::outer_allocator_type, std::allocator<int>>);
 
 // --- runtime tests ---------------------------------------------------------------------
 static bool unique_ptr_test()
@@ -106,7 +119,10 @@ static bool unique_ptr_test()
     }
     // custom deleter
     {
-        auto pd = std::unique_ptr<int, void (*)(int*)>(new int(3), [](int* p) { ++custom_deleted; delete p; });
+        auto pd = std::unique_ptr<int, void (*)(int*)>(new int(3), [](int* p) {
+            ++custom_deleted;
+            delete p;
+        });
         if (*pd != 3)
             return false;
         int before = custom_deleted;
@@ -142,7 +158,7 @@ static bool shared_ptr_test()
     if (Tracked::alive != alive_before)
         return false;
     // aliasing constructor
-    auto base = std::make_shared<Derived>();
+    auto base                     = std::make_shared<Derived>();
     std::shared_ptr<Base> as_base = base;
     if (as_base->id() != 2)
         return false;
@@ -160,8 +176,8 @@ static bool shared_ptr_test()
 
 static bool enable_shared_test()
 {
-    auto s = std::make_shared<SelfAware>();
-    s->v = 21;
+    auto s                        = std::make_shared<SelfAware>();
+    s->v                          = 21;
     std::shared_ptr<SelfAware> s2 = s->shared_from_this();
     if (s2 != s || s2->v != 21 || s.use_count() != 2)
         return false;
@@ -171,7 +187,7 @@ static bool enable_shared_test()
 static bool casts_test()
 {
     std::shared_ptr<Derived> d = std::make_shared<Derived>();
-    std::shared_ptr<Base> b = std::static_pointer_cast<Base>(d);
+    std::shared_ptr<Base> b    = std::static_pointer_cast<Base>(d);
     if (b->id() != 2)
         return false;
     std::shared_ptr<Derived> d2 = std::dynamic_pointer_cast<Derived>(b);
@@ -187,11 +203,11 @@ static int uninit_stage = 0;
 static bool uninitialized_test()
 {
     alignas(Tracked) unsigned char buf[sizeof(Tracked) * 4];
-    int before = Tracked::alive;
-    uninit_stage = 1;
+    int before      = Tracked::alive;
+    uninit_stage    = 1;
     Tracked* base_p = reinterpret_cast<Tracked*>(buf);
-    Tracked* p = std::uninitialized_fill_n(base_p, 4, Tracked(1));
-    uninit_stage = 2;
+    Tracked* p      = std::uninitialized_fill_n(base_p, 4, Tracked(1));
+    uninit_stage    = 2;
     if (Tracked::alive != before + 4)
         return false;
     uninit_stage = 3;
@@ -201,7 +217,7 @@ static bool uninitialized_test()
     uninit_stage = 4;
     if (Tracked::alive != before)
         return false;
-    Tracked* t = std::construct_at(reinterpret_cast<Tracked*>(buf), 33);
+    Tracked* t   = std::construct_at(reinterpret_cast<Tracked*>(buf), 33);
     uninit_stage = 5;
     if (t->x != 33 || Tracked::alive != before + 1)
         return false;
@@ -253,11 +269,16 @@ static bool scoped_allocator_test()
     return true;
 }
 
-template <typename T>
-struct MinimalAlloc {
+template <typename T> struct MinimalAlloc {
     using value_type = T;
-    T* allocate(std::size_t n) { return static_cast<T*>(::operator new(n * sizeof(T))); }
-    void deallocate(T* p, std::size_t) { ::operator delete(p); }
+    T* allocate(std::size_t n)
+    {
+        return static_cast<T*>(::operator new(n * sizeof(T)));
+    }
+    void deallocate(T* p, std::size_t)
+    {
+        ::operator delete(p);
+    }
 };
 
 static_assert(std::is_same_v<std::allocator_traits<MinimalAlloc<int>>::pointer, int*>);

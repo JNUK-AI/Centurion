@@ -12,11 +12,11 @@
 #include <string>
 #include <string_view>
 
-namespace compiler {
+namespace compiler::hir {
 
 /**
  * @brief System V AMD64 parameter and eightbyte classification.
- * @satisfies REQ-SYSV-3.2.3-01
+ * @satisfies REQ-SYSV-3.2.3-01-L01
  */
 enum class SysVArgClass {
     Integer, ///< Passed in general-purpose integer registers.
@@ -28,7 +28,7 @@ enum class SysVArgClass {
 
 /**
  * @brief Itanium C++ ABI constructor and destructor entry-point variant.
- * @satisfies REQ-ITAN-2.5-01
+ * @satisfies REQ-ITAN-2.5-01-L01
  */
 enum class CtorDtorVariant {
     Complete, ///< Complete object variant (C1 / D1).
@@ -38,7 +38,7 @@ enum class CtorDtorVariant {
 
 /**
  * @brief System V AMD64 classification result for an aggregate type.
- * @satisfies REQ-SYSV-3.2.3-01
+ * @satisfies REQ-SYSV-3.2.3-01-L01
  */
 struct SysVAggregateABI {
     bool isAggregate { false }; ///< True when the type is a struct, class, or union.
@@ -52,7 +52,7 @@ struct SysVAggregateABI {
 
 /**
  * @brief System V AMD64 classification result for one function parameter.
- * @satisfies REQ-SYSV-3.2.3-01
+ * @satisfies REQ-SYSV-3.2.3-01-L01
  */
 struct SysVParamABI {
     SysVArgClass argClass { SysVArgClass::Integer }; ///< Scalar class when not an aggregate.
@@ -67,7 +67,7 @@ struct SysVParamABI {
 
 /**
  * @brief Size and alignment of a lowered type in bytes.
- * @satisfies REQ-ITAN-2.5-01
+ * @satisfies REQ-ITAN-2.5-01-L01
  */
 struct TypeLayout {
     uint64_t sizeBytes { 0 }; ///< Storage size in bytes.
@@ -76,117 +76,121 @@ struct TypeLayout {
 
 /**
  * @brief Computes ABI layouts, SysV eightbyte classifications, and Itanium C++ mangled names.
- * @satisfies REQ-SYSV-3.2.3-01
- * @satisfies REQ-ITAN-2.5-01
+ * @satisfies REQ-SYSV-3.2.3-01-L01
+ * @satisfies REQ-ITAN-2.5-01-L01
  */
 class ABIInfo {
 public:
     /**
      * @brief Construct ABIInfo bound to a TargetInfo instance.
      * @param target Target ABI configuration.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L01
      */
-    explicit ABIInfo(const TargetInfo& target);
+    explicit ABIInfo(const compiler::target::TargetInfo& target);
 
     /**
      * @brief Return the active target configuration.
      * @return Reference to the active TargetInfo.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L01
      */
-    const TargetInfo& target() const { return target_; }
+    const compiler::target::TargetInfo& target() const
+    {
+        return target_;
+    }
 
     /**
      * @brief Compute Itanium ABI size and alignment for a Phase 0 scalar type.
      * @param type Scalar type kind.
      * @return Byte size and alignment under LP64.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L01
      */
-    TypeLayout computeItaniumLayout(TypeKind type) const;
+    TypeLayout computeItaniumLayout(compiler::parse::TypeKind type) const;
 
     /**
      * @brief Compute Itanium ABI size and alignment for a full Type.
      * @param type Full C++23 Type descriptor.
      * @return Byte size and alignment under LP64.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L01
      */
-    TypeLayout computeItaniumLayout(const Type& type) const;
+    TypeLayout computeItaniumLayout(const compiler::parse::Type& type) const;
 
     /**
      * @brief Compute Itanium ABI size and alignment for a canonical QualType.
      * @param type Canonical QualType descriptor.
      * @param types Owning TypeSystem arena.
      * @return Byte size and alignment under LP64.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L02
      */
-    TypeLayout computeItaniumLayout(QualType type, const TypeSystem& types) const;
+    TypeLayout computeItaniumLayout(compiler::parse::QualType type, const compiler::parse::TypeSystem& types) const;
 
     /**
      * @brief Check if a record type is non-trivial for calls under Itanium C++ ABI §3.1.1.
      * @param sd Struct declaration to inspect.
      * @param tu Enclosing TranslationUnit for recursive base and field lookup.
      * @return True when passed and returned by invisible reference.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L02
      */
-    bool isNonTrivialForCalls(const StructDecl* sd, const TranslationUnit* tu) const;
+    bool isNonTrivialForCalls(const compiler::parse::StructDecl* sd, const compiler::parse::TranslationUnit* tu) const;
 
     /**
      * @brief Classify a struct or union under System V AMD64 ABI §3.2.3.
      * @param sd Struct declaration to classify.
      * @param tu Enclosing TranslationUnit for nested field and base lookup.
      * @return Eightbyte and memory classification descriptor.
-     * @satisfies REQ-SYSV-3.2.3-01
+     * @satisfies REQ-SYSV-3.2.3-01-L01
      */
-    SysVAggregateABI classifySysVStruct(const StructDecl* sd, const TranslationUnit* tu) const;
+    SysVAggregateABI classifySysVStruct(
+        const compiler::parse::StructDecl* sd, const compiler::parse::TranslationUnit* tu) const;
 
     /**
      * @brief Classify any C++23 parameter or return Type under System V AMD64 ABI §3.2.3.
      * @param type Type descriptor to classify.
      * @param tu Enclosing TranslationUnit for record lookup.
      * @return Complete parameter ABI descriptor.
-     * @satisfies REQ-SYSV-3.2.3-01
+     * @satisfies REQ-SYSV-3.2.3-01-L01
      */
-    SysVParamABI classifySysVType(const Type& type, const TranslationUnit* tu) const;
+    SysVParamABI classifySysVType(const compiler::parse::Type& type, const compiler::parse::TranslationUnit* tu) const;
 
     /**
      * @brief Mangle one canonical QualType under Itanium C++ ABI rules.
      * @param type Canonical QualType descriptor.
      * @param types Owning TypeSystem arena.
      * @return Itanium-encoded type substring.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L02
      */
-    std::string mangleCanonicalType(QualType type, const TypeSystem& types) const;
+    std::string mangleCanonicalType(compiler::parse::QualType type, const compiler::parse::TypeSystem& types) const;
 
     /**
      * @brief Mangle a function name according to Itanium C++ ABI rules.
      * @param func Function declaration metadata.
      * @return Mangled ELF symbol name, or unmangled name for main and extern "C".
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L02
      */
-    std::string mangleItaniumSymbol(const FunctionDecl& func) const;
+    std::string mangleItaniumSymbol(const compiler::parse::FunctionDecl& func) const;
 
     /**
      * @brief Mangle a constructor symbol (C1 or C2) under Itanium C++ ABI §5.1.4.
      * @param func Constructor declaration metadata.
      * @param variant Complete (C1) or Base (C2) constructor variant.
      * @return Mangled constructor ELF symbol name.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L02
      */
-    std::string mangleCtorSymbol(const FunctionDecl& func, CtorDtorVariant variant) const;
+    std::string mangleCtorSymbol(const compiler::parse::FunctionDecl& func, CtorDtorVariant variant) const;
 
     /**
      * @brief Mangle a destructor symbol (D0, D1, or D2) under Itanium C++ ABI §5.1.4.
      * @param func Destructor declaration metadata.
      * @param variant Complete (D1), Base (D2), or Deleting (D0) destructor variant.
      * @return Mangled destructor ELF symbol name.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L02
      */
-    std::string mangleDtorSymbol(const FunctionDecl& func, CtorDtorVariant variant) const;
+    std::string mangleDtorSymbol(const compiler::parse::FunctionDecl& func, CtorDtorVariant variant) const;
 
     /**
      * @brief Mangle a class virtual table symbol (_ZTV...) under Itanium C++ ABI §2.5.2.
      * @param qualifiedName Qualified struct or class name.
      * @return Mangled _ZTV symbol name.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L02
      */
     std::string mangleVtableSymbol(std::string_view qualifiedName) const;
 
@@ -194,7 +198,7 @@ public:
      * @brief Mangle a class VTT symbol (_ZTT...) under Itanium C++ ABI §2.6.2.
      * @param qualifiedName Qualified struct or class name.
      * @return Mangled _ZTT symbol name.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L03
      */
     std::string mangleVttSymbol(std::string_view qualifiedName) const;
 
@@ -202,7 +206,7 @@ public:
      * @brief Mangle a class RTTI type_info object symbol (_ZTI...) under Itanium C++ ABI §2.9.5.
      * @param qualifiedName Qualified struct or class name.
      * @return Mangled _ZTI symbol name.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L03
      */
     std::string mangleTypeInfoSymbol(std::string_view qualifiedName) const;
 
@@ -210,7 +214,7 @@ public:
      * @brief Mangle a class RTTI type_info name string symbol (_ZTS...) under Itanium C++ ABI §2.9.5.
      * @param qualifiedName Qualified struct or class name.
      * @return Mangled _ZTS symbol name.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L03
      */
     std::string mangleTypeInfoNameSymbol(std::string_view qualifiedName) const;
 
@@ -219,7 +223,7 @@ public:
      * @param thisDelta Signed byte adjustment applied to this.
      * @param targetMangled Mangled target function symbol starting with _Z.
      * @return Mangled _ZTh symbol name.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L03
      */
     std::string mangleNonVirtualThunkSymbol(int64_t thisDelta, std::string_view targetMangled) const;
 
@@ -229,12 +233,9 @@ public:
      * @param vcallOffset Signed vcall offset inside the virtual table.
      * @param targetMangled Mangled target function symbol starting with _Z.
      * @return Mangled _ZTv symbol name.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L03
      */
-    std::string mangleVirtualThunkSymbol(
-        int64_t thisDelta,
-        int64_t vcallOffset,
-        std::string_view targetMangled) const;
+    std::string mangleVirtualThunkSymbol(int64_t thisDelta, int64_t vcallOffset, std::string_view targetMangled) const;
 
     /**
      * @brief Mangle a static local variable (_ZZ...E...) under Itanium C++ ABI §5.1.7.
@@ -242,12 +243,10 @@ public:
      * @param varName Local variable identifier.
      * @param disambiguator Zero-based disambiguator for repeated local names.
      * @return Mangled static local ELF symbol name.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L03
      */
     std::string mangleStaticLocalSymbol(
-        const FunctionDecl& func,
-        std::string_view varName,
-        uint32_t disambiguator = 0) const;
+        const compiler::parse::FunctionDecl& func, std::string_view varName, uint32_t disambiguator = 0) const;
 
     /**
      * @brief Mangle a static local guard variable (_ZGVZ...E...) under Itanium C++ ABI §5.1.7.
@@ -255,39 +254,37 @@ public:
      * @param varName Local variable identifier.
      * @param disambiguator Zero-based disambiguator for repeated local names.
      * @return Mangled guard variable ELF symbol name.
-     * @satisfies REQ-ITAN-2.5-01
+     * @satisfies REQ-ITAN-2.5-01-L03
      */
     std::string mangleGuardSymbol(
-        const FunctionDecl& func,
-        std::string_view varName,
-        uint32_t disambiguator = 0) const;
+        const compiler::parse::FunctionDecl& func, std::string_view varName, uint32_t disambiguator = 0) const;
 
     /**
      * @brief Classify a scalar parameter under the System V AMD64 ABI.
      * @param type Parameter type.
      * @return SysV parameter class.
-     * @satisfies REQ-SYSV-3.2.3-01
+     * @satisfies REQ-SYSV-3.2.3-01-L01
      */
-    SysVArgClass classifySysVArg(TypeKind type) const;
+    SysVArgClass classifySysVArg(compiler::parse::TypeKind type) const;
 
     /**
      * @brief Return the SysV integer argument register index (0..5) or -1 for stack.
      * @param paramIndex Zero-based parameter index.
-     * @return Register slot index from 0 to 5, or -1 if passed on stack.
-     * @satisfies REQ-SYSV-3.2.3-01
+     * @return Register slot index from 0 to 5, or -1 on stack.
+     * @satisfies REQ-SYSV-3.2.3-01-L02
      */
     static int sysVParamRegisterIndex(size_t paramIndex);
 
     /**
      * @brief Return the SysV SSE argument register index (0..7) or -1 for stack.
      * @param fpIndex Zero-based floating-point parameter index.
-     * @return Register slot index from 0 to 7, or -1 if passed on stack.
-     * @satisfies REQ-SYSV-3.2.3-01
+     * @return Register slot index from 0 to 7, or -1 on stack.
+     * @satisfies REQ-SYSV-3.2.3-01-L02
      */
     static int sysVFloatParamRegisterIndex(size_t fpIndex);
 
 private:
-    const TargetInfo& target_; ///< Active target configuration.
+    const compiler::target::TargetInfo& target_; ///< Active target configuration.
 };
 
-} // namespace compiler
+} // namespace compiler::hir

@@ -23,7 +23,7 @@ static_assert(sizeof(Gdtr) == 10);
 static_assert(std::is_same_v<std::remove_const_t<const std::uint64_t>, std::uint64_t>);
 static_assert(std::endian::native == std::endian::little);
 
-constexpr std::uint16_t kCom1Base = 0x3F8U; ///< COM1 serial I/O base port.
+constexpr std::uint16_t kCom1Base         = 0x3F8U; ///< COM1 serial I/O base port.
 constexpr std::uint16_t kIsaDebugExitPort = 0xF4U; ///< QEMU isa-debug-exit I/O port.
 constexpr std::uint32_t kExpectedCheckSum = 0x5AU; ///< Expected freestanding self-test accumulator.
 
@@ -143,9 +143,9 @@ extern "C" void kernel_main()
     }
 
     const bool pagingOk = (cr0 & 0x80000001UL) == 0x80000001UL;
-    const bool cr3Ok = cr3 != 0UL;
-    const bool gdtOk = gdtr.limit >= 23U;
-    const bool bssOk = (acc == victorios::kExpectedCheckSum);
+    const bool cr3Ok    = cr3 != 0UL;
+    const bool gdtOk    = gdtr.limit >= 23U;
+    const bool bssOk    = (acc == victorios::kExpectedCheckSum);
 
     if (pagingOk && cr3Ok && gdtOk && bssOk) {
         victorios::serial_write("VICTORIOS PHASE1 KERNEL BOOT OK\n");

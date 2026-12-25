@@ -22,13 +22,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
         return 0;
     }
     const bool isFreestanding = (data[0] & 1U) != 0U;
-    size_t bodyLen = size - 1U;
+    size_t bodyLen            = size - 1U;
     if (bodyLen > 512U) {
         bodyLen = 512U;
     }
     const std::string input(reinterpret_cast<const char*>(data + 1U), bodyLen);
-    compiler::DiagnosticsEngine diag;
-    compiler::Preprocessor pp(diag, isFreestanding);
+    compiler::diag::DiagnosticsEngine diag;
+    compiler::lex::Preprocessor pp(diag, isFreestanding);
     (void)pp.preprocess("<fuzz>", input);
     return 0;
 }

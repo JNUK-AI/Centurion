@@ -1,6 +1,7 @@
 /**
  * @file test_coverage_boost.cpp
- * @brief Comprehensive unit tests targeting uncovered edge paths across Lexer, Preprocessor, Parser, Verifiers, Sema, HIR, ABIInfo, X64, and Driver.
+ * @brief Comprehensive unit tests targeting uncovered edge paths across Lexer, Preprocessor, Parser, Verifiers, Sema,
+ * HIR, ABIInfo, X64, and Driver.
  */
 
 #include "TestHarness.hpp"
@@ -40,9 +41,9 @@ std::string findStdlibPath()
  */
 int runElfExecutable(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_cov_" + tag + "_" + std::to_string(getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_cov_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = std::system(tmpExe.string().c_str());
@@ -62,27 +63,27 @@ int main()
 
     // 1. Direct ABIInfo::computeItaniumLayout(const Type&) coverage across all scalar/pointer kinds.
     {
-        const compiler::TargetInfo target = compiler::TargetInfo::forVictoriosUserspace();
-        const compiler::ABIInfo abi(target);
+        const compiler::target::TargetInfo target = compiler::target::TargetInfo::forVictoriosUserspace();
+        const compiler::hir::ABIInfo abi(target);
 
-        compiler::Type tVoid;
-        tVoid.base = compiler::BaseTypeKind::Void;
+        compiler::parse::Type tVoid;
+        tVoid.base = compiler::parse::BaseTypeKind::Void;
         COMPILER_EXPECT_EQ(abi.computeItaniumLayout(tVoid).sizeBytes, 0ULL);
 
-        compiler::Type tInt8;
-        tInt8.base = compiler::BaseTypeKind::Int8;
+        compiler::parse::Type tInt8;
+        tInt8.base = compiler::parse::BaseTypeKind::Int8;
         COMPILER_EXPECT_EQ(abi.computeItaniumLayout(tInt8).sizeBytes, 1ULL);
 
-        compiler::Type tUInt16;
-        tUInt16.base = compiler::BaseTypeKind::UInt16;
+        compiler::parse::Type tUInt16;
+        tUInt16.base = compiler::parse::BaseTypeKind::UInt16;
         COMPILER_EXPECT_EQ(abi.computeItaniumLayout(tUInt16).sizeBytes, 2ULL);
 
-        compiler::Type tEnum;
-        tEnum.base = compiler::BaseTypeKind::Enum;
+        compiler::parse::Type tEnum;
+        tEnum.base = compiler::parse::BaseTypeKind::Enum;
         COMPILER_EXPECT_EQ(abi.computeItaniumLayout(tEnum).sizeBytes, 4ULL);
 
-        compiler::Type tPtr;
-        tPtr.base = compiler::BaseTypeKind::Int8;
+        compiler::parse::Type tPtr;
+        tPtr.base         = compiler::parse::BaseTypeKind::Int8;
         tPtr.pointerDepth = 1;
         COMPILER_EXPECT_EQ(abi.computeItaniumLayout(tPtr).sizeBytes, 8ULL);
         COMPILER_EXPECT_EQ(abi.sysVParamRegisterIndex(0), 0);
@@ -130,15 +131,16 @@ int main()
                 return run_ops();
             }
         )cpp";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions opts;
+        opts.mode         = compiler::target::TargetMode::HostedUserspace;
         opts.targetTriple = "x86_64-unknown-linux-gnu";
-        opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        opts.optLevel = compiler::OptLevel::O1;
+        opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+        opts.optLevel     = compiler::target::OptLevel::O1;
 
-        const compiler::CompileResult res = compiler::CompilerDriver::compileSource(src, opts);
+        const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(res.success);
-        // x: 20->25->22->44->11->4->12->12->15->60->30; a.val: 10->16->14->42->6; u: (300%17+12=11+12=23)>>1=11 => 30+6+11=47.
+        // x: 20->25->22->44->11->4->12->12->15->60->30; a.val: 10->16->14->42->6; u: (300%17+12=11+12=23)>>1=11 =>
+        // 30+6+11=47.
         COMPILER_EXPECT_EQ(runElfExecutable(res.elfBytes, "compound_assign"), 47);
     }
 
@@ -207,11 +209,11 @@ int main()
                 return clone_rich<int>(10) + w.eval(3);
             }
         )cpp";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
-        opts.targetTriple = "x86_64-unknown-linux-gnu";
-        opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        const compiler::CompileResult res = compiler::CompilerDriver::compileSource(src, opts);
+        compiler::driver::CompileOptions opts;
+        opts.mode                                 = compiler::target::TargetMode::HostedUserspace;
+        opts.targetTriple                         = "x86_64-unknown-linux-gnu";
+        opts.outputKind                           = compiler::x64::ELFOutputKind::StaticExecutable;
+        const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(res.success);
         // 10 + (4 + 1) + (4 + 3) = 22.
         COMPILER_EXPECT_EQ(runElfExecutable(res.elfBytes, "sema_clone_ce"), 22);
@@ -227,9 +229,10 @@ int main()
                 }
             }
         )cpp";
-        compiler::CompileOptions baseOpts;
+        compiler::driver::CompileOptions baseOpts;
         baseOpts.emitBmi = true;
-        const compiler::CompileResult baseRes = compiler::CompilerDriver::compileSource(baseMod, baseOpts);
+        const compiler::driver::CompileResult baseRes
+            = compiler::driver::CompilerDriver::compileSource(baseMod, baseOpts);
         COMPILER_EXPECT_TRUE(baseRes.success);
 
         const std::string reexportMod = R"cpp(
@@ -237,10 +240,11 @@ int main()
             export import base.mod;
             export int mid_mul(int x) { return x * 2; }
         )cpp";
-        compiler::CompileOptions midOpts;
-        midOpts.emitBmi = true;
+        compiler::driver::CompileOptions midOpts;
+        midOpts.emitBmi                     = true;
         midOpts.inMemoryModules["base.mod"] = baseRes.bmiContent;
-        const compiler::CompileResult midRes = compiler::CompilerDriver::compileSource(reexportMod, midOpts);
+        const compiler::driver::CompileResult midRes
+            = compiler::driver::CompilerDriver::compileSource(reexportMod, midOpts);
         COMPILER_EXPECT_TRUE(midRes.success);
 
         const std::string partSrc = R"cpp(
@@ -248,7 +252,8 @@ int main()
             int part_helper() { return 5; }
             int main() { return part_helper(); }
         )cpp";
-        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(partSrc, compiler::CompileOptions { }).success);
+        COMPILER_EXPECT_TRUE(
+            compiler::driver::CompilerDriver::compileSource(partSrc, compiler::driver::CompileOptions {}).success);
 
         const std::string coroFlow = R"cpp(
             #include <coroutine>
@@ -294,12 +299,13 @@ int main()
                 return t.val();
             }
         )cpp";
-        compiler::CompileOptions coroOpts;
-        coroOpts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions coroOpts;
+        coroOpts.mode         = compiler::target::TargetMode::HostedUserspace;
         coroOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        coroOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        coroOpts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
         coroOpts.systemIncludeDirs.push_back(stdlibDir);
-        const compiler::CompileResult coroRes = compiler::CompilerDriver::compileSource(coroFlow, coroOpts);
+        const compiler::driver::CompileResult coroRes
+            = compiler::driver::CompilerDriver::compileSource(coroFlow, coroOpts);
         COMPILER_EXPECT_TRUE(coroRes.success);
         // i=1 (+1), i=2 (continue), i=3 (+3), i=4 (break) => acc=4 => co_return 14.
         COMPILER_EXPECT_EQ(runElfExecutable(coroRes.elfBytes, "coro_ctrl_flow"), 14);
@@ -341,11 +347,11 @@ int main()
                 return acc;
             }
         )cpp";
-        compiler::CompileOptions ehOpts;
-        ehOpts.mode = compiler::TargetMode::HostedUserspace;
-        ehOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        ehOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        const compiler::CompileResult ehRes = compiler::CompilerDriver::compileSource(ehSrc, ehOpts);
+        compiler::driver::CompileOptions ehOpts;
+        ehOpts.mode                                 = compiler::target::TargetMode::HostedUserspace;
+        ehOpts.targetTriple                         = "x86_64-unknown-linux-gnu";
+        ehOpts.outputKind                           = compiler::x64::ELFOutputKind::StaticExecutable;
+        const compiler::driver::CompileResult ehRes = compiler::driver::CompilerDriver::compileSource(ehSrc, ehOpts);
         COMPILER_EXPECT_TRUE(ehRes.success);
         COMPILER_EXPECT_EQ(runElfExecutable(ehRes.elfBytes, "eh_multicatch"), 29);
 
@@ -376,67 +382,66 @@ int main()
                 asm volatile("pause; nop; sti");
             }
         )cpp";
-        compiler::CompileOptions kernOpts;
-        kernOpts.mode = compiler::TargetMode::FreestandingKernel;
-        kernOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        kernOpts.disableRedZone = true;
-        kernOpts.useKernelCodeModel = true;
-        kernOpts.noExceptions = true;
-        kernOpts.noRtti = true;
-        const compiler::CompileResult kRes = compiler::CompilerDriver::compileSource(kernAsm, kernOpts);
+        compiler::driver::CompileOptions kernOpts;
+        kernOpts.mode                              = compiler::target::TargetMode::FreestandingKernel;
+        kernOpts.outputKind                        = compiler::x64::ELFOutputKind::RelocatableObject;
+        kernOpts.disableRedZone                    = true;
+        kernOpts.useKernelCodeModel                = true;
+        kernOpts.noExceptions                      = true;
+        kernOpts.noRtti                            = true;
+        const compiler::driver::CompileResult kRes = compiler::driver::CompilerDriver::compileSource(kernAsm, kernOpts);
         COMPILER_EXPECT_TRUE(kRes.success);
     }
 
     // 6. Negative tests for ASTVerifier, HIRVerifier, Lexer, Preprocessor, Parser, and CompilerDriver.
     {
-        compiler::DiagnosticsEngine diag;
-        COMPILER_EXPECT_TRUE(!compiler::ASTVerifier::verify(nullptr, diag));
+        compiler::diag::DiagnosticsEngine diag;
+        COMPILER_EXPECT_TRUE(!compiler::parse::ASTVerifier::verify(nullptr, diag));
 
-        compiler::TranslationUnit badTu;
+        compiler::parse::TranslationUnit badTu;
         badTu.functions.push_back(nullptr);
-        COMPILER_EXPECT_TRUE(!compiler::ASTVerifier::verify(&badTu, diag));
+        COMPILER_EXPECT_TRUE(!compiler::parse::ASTVerifier::verify(&badTu, diag));
 
-        compiler::TranslationUnit badStructTu;
+        compiler::parse::TranslationUnit badStructTu;
         badStructTu.structs.push_back(nullptr);
-        COMPILER_EXPECT_TRUE(!compiler::ASTVerifier::verify(&badStructTu, diag));
+        COMPILER_EXPECT_TRUE(!compiler::parse::ASTVerifier::verify(&badStructTu, diag));
 
-        compiler::HIRModule badHir;
-        compiler::HIRFunction badFn;
-        badFn.hasBody = true;
+        compiler::hir::HIRModule badHir;
+        compiler::hir::HIRFunction badFn;
+        badFn.hasBody    = true;
         badFn.symbolName = "bad_fn";
         badFn.body.push_back(nullptr);
         badHir.functions.push_back(std::move(badFn));
-        compiler::DiagnosticsEngine hDiag;
-        COMPILER_EXPECT_TRUE(!compiler::HIRVerifier::verify(badHir, hDiag));
+        compiler::diag::DiagnosticsEngine hDiag;
+        COMPILER_EXPECT_TRUE(!compiler::hir::HIRVerifier::verify(badHir, hDiag));
 
-        compiler::HIRModule badSlotHir;
-        compiler::HIRFunction badSlotFn;
-        badSlotFn.hasBody = true;
+        compiler::hir::HIRModule badSlotHir;
+        compiler::hir::HIRFunction badSlotFn;
+        badSlotFn.hasBody    = true;
         badSlotFn.symbolName = "bad_slot";
-        auto retBad = std::make_unique<compiler::HIRReturnStmt>();
-        auto lrefBad = std::make_unique<compiler::HIRLocalRef>();
-        lrefBad->localIndex = 99U;
-        retBad->value = std::move(lrefBad);
+        auto retBad          = std::make_unique<compiler::hir::HIRReturnStmt>();
+        auto lrefBad         = std::make_unique<compiler::hir::HIRLocalRef>();
+        lrefBad->localIndex  = 99U;
+        retBad->value        = std::move(lrefBad);
         badSlotFn.body.push_back(std::move(retBad));
         badSlotHir.functions.push_back(std::move(badSlotFn));
-        COMPILER_EXPECT_TRUE(!compiler::HIRVerifier::verify(badSlotHir, hDiag));
+        COMPILER_EXPECT_TRUE(!compiler::hir::HIRVerifier::verify(badSlotHir, hDiag));
 
         // Lexer literals + error tokens.
         const std::string lexSrc = "0x1A 0b1010 077 'a' '\\n' @ /* unterminated";
-        compiler::SourceManager sm;
+        compiler::diag::SourceManager sm;
         const uint32_t fid = sm.addFile("lex_edge.cpp", lexSrc);
-        compiler::DiagnosticsEngine lDiag;
-        compiler::Lexer lexer(sm, lDiag, fid);
-        const std::vector<compiler::Token> toks = lexer.tokenize();
+        compiler::diag::DiagnosticsEngine lDiag;
+        compiler::lex::Lexer lexer(sm, lDiag, fid);
+        const std::vector<compiler::lex::Token> toks = lexer.tokenize();
         COMPILER_EXPECT_TRUE(!toks.empty());
         COMPILER_EXPECT_TRUE(lDiag.hasErrors());
 
         // Preprocessor directives: #ifndef, #undef, #elif, object macro, missing include, #error.
-        compiler::DiagnosticsEngine ppDiag;
-        compiler::Preprocessor pp(ppDiag, false);
+        compiler::diag::DiagnosticsEngine ppDiag;
+        compiler::lex::Preprocessor pp(ppDiag, false);
         pp.defineMacro("FLAG", "1");
-        const std::string ppOut = pp.preprocess(
-            "pp_edge.cpp",
+        const std::string ppOut = pp.preprocess("pp_edge.cpp",
             "#define VAL 42\n"
             "#undef FLAG\n"
             "#ifndef FLAG\n"
@@ -458,16 +463,17 @@ int main()
                  "int main() { asm volatile(123); }",
                  "template <typename T> requires int f(T x) { return 0; }",
              }) {
-            const compiler::CompileResult badRes = compiler::CompilerDriver::compileSource(badSrc, compiler::CompileOptions { });
+            const compiler::driver::CompileResult badRes
+                = compiler::driver::CompilerDriver::compileSource(badSrc, compiler::driver::CompileOptions {});
             COMPILER_EXPECT_TRUE(!badRes.success);
         }
 
-        compiler::CompileOptions missingOpts;
-        missingOpts.inputPath = "/tmp/nonexistent_cc23_file_xyz.cpp";
-        COMPILER_EXPECT_TRUE(!compiler::CompilerDriver::compileFile(missingOpts).success);
+        compiler::driver::CompileOptions missingOpts;
+        missingOpts.inputPath = "/tmp/nonexistent_ccc_file_xyz.cpp";
+        COMPILER_EXPECT_TRUE(!compiler::driver::CompilerDriver::compileFile(missingOpts).success);
 
-        compiler::ModuleInterface dummyMod;
-        COMPILER_EXPECT_TRUE(!compiler::ModuleInterface::deserialize("BAD_MAGIC", dummyMod));
+        compiler::driver::ModuleInterface dummyMod;
+        COMPILER_EXPECT_TRUE(!compiler::driver::ModuleInterface::deserialize("BAD_MAGIC", dummyMod));
     }
 
     return 0;

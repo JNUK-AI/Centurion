@@ -34,7 +34,7 @@ LIBCXX_SPARSE_PATHS: list[str] = [
     "libcxx/test/std/input.output",
     "libcxx/test/std/iterators",
     "libcxx/test/std/language.support",
-    "libcxx/test/std/localization",
+    "libcxx/test/std/localization",  # uk-compat: upstream libc++ path
     "libcxx/test/std/numerics/bit",
     "libcxx/test/std/numerics/c.math",
     "libcxx/test/std/numerics/cfenv",
@@ -171,76 +171,70 @@ def print_status(cache_dir: pathlib.Path) -> int:
     return 0
 
 
-def main() -> int:
-    """Parse CLI arguments and fetch or inspect external conformance suites."""
+def _build_parser() -> argparse.ArgumentParser:
+    """Create the CLI argument parser for conformance suite fetching."""
     parser = argparse.ArgumentParser(description="Fetch external open-source C++23 conformance suites")
     parser.add_argument("--cache-dir", default=".conformance-cache", help="Target cache directory (git-ignored)")
-    parser.add_argument(
-        "--suites",
-        default="all",
-        help="Comma-separated suites to fetch: clang,gcc,libcxx or all",
-    )
+    parser.add_argument("--suites", default="all", help="Comma-separated suites to fetch: clang,gcc,libcxx or all")
     parser.add_argument("--llvm-ref", default="llvmorg-20.1.0", help="LLVM git tag or branch")
     parser.add_argument("--gcc-ref", default="releases/gcc-15.2.0", help="GCC git tag or branch")
     parser.add_argument("--force", action="store_true", help="Remove and re-clone selected repositories")
     parser.add_argument("--status", action="store_true", help="Show cache status and manifest without fetching")
-    args = parser.parse_args()
+    return parser
 
-    root = pathlib.Path(__file__).resolve().parent.parent
-    cache_dir = pathlib.Path(args.cache_dir)
-    if not cache_dir.is_absolute():
-        cache_dir = (root / cache_dir).resolve()
 
-    if args.status:
-        return print_status(cache_dir)
-
+def _load_manifest(manifest_path: pathlib.Path) -> dict:
+    """Load an existing manifest JSON dictionary or return an empty dict."""
+    if not manifest_path.exists():
+        return {}
     try:
-        suites = parse_suites_arg(args.suites)
-    except ValueError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
-        return 2
+        return json.loads(manifest_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
 
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    manifest_path = cache_dir / "manifest.json"
-    manifest: dict = {}
-    if manifest_path.exists():
-        try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            manifest = {}
 
+def _sync_requested_suites(args: argparse.Namespace, suites: set[str], cache_dir: pathlib.Path, manifest: dict) -> None:
+    """Fetch requested LLVM and GCC sparse repositories into cache_dir."""
     llvm_paths: list[str] = []
     if "clang" in suites:
         llvm_paths.append("clang/test/CXX")
     if "libcxx" in suites:
         llvm_paths.extend(LIBCXX_SPARSE_PATHS)
+    if llvm_paths:
+        print(f"Fetching LLVM sparse paths ({args.llvm_ref})...")
+        manifest["llvm"] = sync_sparse_repo(
+            url=LLVM_URL, ref=args.llvm_ref, dest=cache_dir / "llvm-project", sparse_paths=llvm_paths, force=args.force
+        )
+        print(f"  LLVM commit: {manifest['llvm']['commit']}")
+    if "gcc" in suites:
+        print(f"Fetching GCC sparse paths ({args.gcc_ref})...")
+        manifest["gcc"] = sync_sparse_repo(
+            url=GCC_URL, ref=args.gcc_ref, dest=cache_dir / "gcc", sparse_paths=GCC_SPARSE_PATHS, force=args.force
+        )
+        print(f"  GCC commit:  {manifest['gcc']['commit']}")
 
+
+def main() -> int:
+    """Parse CLI arguments and fetch or inspect external conformance suites."""
+    args = _build_parser().parse_args()
+    root = pathlib.Path(__file__).resolve().parent.parent
+    raw_cache = pathlib.Path(args.cache_dir)
+    cache_dir = raw_cache if raw_cache.is_absolute() else (root / raw_cache).resolve()
+    if args.status:
+        return print_status(cache_dir)
     try:
-        if llvm_paths:
-            print(f"Fetching LLVM sparse paths ({args.llvm_ref})...")
-            manifest["llvm"] = sync_sparse_repo(
-                url=LLVM_URL,
-                ref=args.llvm_ref,
-                dest=cache_dir / "llvm-project",
-                sparse_paths=llvm_paths,
-                force=args.force,
-            )
-            print(f"  LLVM commit: {manifest['llvm']['commit']}")
-
-        if "gcc" in suites:
-            print(f"Fetching GCC sparse paths ({args.gcc_ref})...")
-            manifest["gcc"] = sync_sparse_repo(
-                url=GCC_URL,
-                ref=args.gcc_ref,
-                dest=cache_dir / "gcc",
-                sparse_paths=GCC_SPARSE_PATHS,
-                force=args.force,
-            )
-            print(f"  GCC commit:  {manifest['gcc']['commit']}")
+        suites = parse_suites_arg(args.suites)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 2
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = cache_dir / "manifest.json"
+    manifest = _load_manifest(manifest_path)
+    try:
+        _sync_requested_suites(args, suites, cache_dir, manifest)
     except RuntimeError as exc:
         print(f"Fetch failed: {exc}", file=sys.stderr)
         return 1
-
     manifest["suites_requested"] = sorted(suites)
     manifest["generated_utc"] = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")

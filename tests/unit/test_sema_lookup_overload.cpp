@@ -23,15 +23,15 @@ namespace {
  * @param src Source code text.
  * @return CompileResult from CompilerDriver.
  */
-compiler::CompileResult compileHosted(const std::string& src)
+compiler::driver::CompileResult compileHosted(const std::string& src)
 {
-    compiler::CompileOptions opts;
-    opts.mode = compiler::TargetMode::HostedUserspace;
-    opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+    compiler::driver::CompileOptions opts;
+    opts.mode         = compiler::target::TargetMode::HostedUserspace;
+    opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
     opts.targetTriple = "x86_64-unknown-linux-gnu";
-    opts.optLevel = compiler::OptLevel::O1;
+    opts.optLevel     = compiler::target::OptLevel::O1;
     opts.includeDirs.push_back(std::filesystem::path(COMPILER_TEST_STDLIB_DIR).string());
-    return compiler::CompilerDriver::compileSource(src, opts);
+    return compiler::driver::CompilerDriver::compileSource(src, opts);
 }
 
 /**
@@ -42,9 +42,9 @@ compiler::CompileResult compileHosted(const std::string& src)
  */
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_m31_" + tag + "_" + std::to_string(getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_m31_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = ::system(tmpExe.string().c_str());
@@ -62,7 +62,7 @@ int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
  * @param id Expected diagnostic identifier.
  * @return True if found.
  */
-bool hasDiagnostic(const compiler::CompileResult& res, compiler::DiagnosticId id)
+bool hasDiagnostic(const compiler::driver::CompileResult& res, compiler::diag::DiagnosticId id)
 {
     for (const auto& d : res.diagnostics) {
         if (d.id == id) {
@@ -112,7 +112,7 @@ int main() {
     return testBlockUsing() + testDirective();
 }
 )";
-        const auto res = compileHosted(src);
+        const auto res        = compileHosted(src);
         COMPILER_EXPECT_TRUE(res.success);
         // testBlockUsing() = helper(7) = 11; testDirective() = probe({5}) + helper(2) = 15 + 6 = 21; sum = 32.
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "scope_graph"), 32);
@@ -165,7 +165,7 @@ int main() {
     return testAll();
 }
 )";
-        const auto resOk = compileHosted(adlOk);
+        const auto resOk        = compileHosted(adlOk);
         COMPILER_EXPECT_TRUE(resOk.success);
         // 12 + 2 + 10 + 8 + 27 = 59.
         COMPILER_EXPECT_EQ(runElf(resOk.elfBytes, "adl_ok"), 59);
@@ -183,7 +183,7 @@ int main() {
     return N::hiddenOnly(it);
 }
 )";
-        const auto resQualReject = compileHosted(adlQualReject);
+        const auto resQualReject        = compileHosted(adlQualReject);
         COMPILER_EXPECT_FALSE(resQualReject.success);
     }
 
@@ -218,9 +218,10 @@ int main() {
     return pickInt(s) + pickPtr(&d) + pickVarArgs(1, d) + pickCvPtr(ppRaw);
 }
 )";
-        const auto resIcs = compileHosted(icsSrc);
+        const auto resIcs        = compileHosted(icsSrc);
         COMPILER_EXPECT_TRUE(resIcs.success);
-        // pickInt(short -> int promo)=10 + pickPtr(Derived* -> Base* depth 1)=1 + pickVarArgs(ellipsis)=6 + pickCvPtr(int** -> const int* const*)=7 => 24.
+        // pickInt(short -> int promo)=10 + pickPtr(Derived* -> Base* depth 1)=1 + pickVarArgs(ellipsis)=6 +
+        // pickCvPtr(int** -> const int* const*)=7 => 24.
         COMPILER_EXPECT_EQ(runElf(resIcs.elfBytes, "ics_rank"), 24);
     }
 
@@ -235,7 +236,7 @@ int main() {
     return f(ppx);
 }
 )";
-        const auto resBadCv = compileHosted(badMultiCv);
+        const auto resBadCv          = compileHosted(badMultiCv);
         COMPILER_EXPECT_FALSE(resBadCv.success);
 
         const std::string badLvalRefToRval = R"(
@@ -244,7 +245,7 @@ int main() {
     return f(42);
 }
 )";
-        const auto resBadRef = compileHosted(badLvalRefToRval);
+        const auto resBadRef               = compileHosted(badLvalRefToRval);
         COMPILER_EXPECT_FALSE(resBadRef.success);
 
         const std::string refRankSrc = R"(
@@ -259,7 +260,7 @@ int main() {
     return bindRef(a) + bindRef(b) + bindRef(Obj { 3 });
 }
 )";
-        const auto resRefRank = compileHosted(refRankSrc);
+        const auto resRefRank        = compileHosted(refRankSrc);
         COMPILER_EXPECT_TRUE(resRefRank.success);
         // 1 + 2 + 4 = 7.
         COMPILER_EXPECT_EQ(runElf(resRefRank.elfBytes, "ref_rank"), 7);
@@ -315,7 +316,7 @@ int main() {
     return a + b + c + d + e;
 }
 )";
-        const auto resUdc = compileHosted(udcSrc);
+        const auto resUdc        = compileHosted(udcSrc);
         COMPILER_EXPECT_TRUE(resUdc.success);
         // 17 + 3 + 27 + 23 + 15 = 85.
         COMPILER_EXPECT_EQ(runElf(resUdc.elfBytes, "udc_initlist"), 85);
@@ -328,7 +329,7 @@ struct Strict {
 int g(Strict s) { return s.x; }
 int main() { return g(5); }
 )";
-        const auto resBadExp = compileHosted(badExplicit);
+        const auto resBadExp          = compileHosted(badExplicit);
         COMPILER_EXPECT_FALSE(resBadExp.success);
 
         const std::string ambigSrc = R"(
@@ -336,18 +337,18 @@ int f(int, double) { return 1; }
 int f(double, int) { return 2; }
 int main() { return f(1, 2); }
 )";
-        const auto resAmbig = compileHosted(ambigSrc);
+        const auto resAmbig        = compileHosted(ambigSrc);
         COMPILER_EXPECT_FALSE(resAmbig.success);
-        COMPILER_EXPECT_TRUE(hasDiagnostic(resAmbig, compiler::DiagnosticId::AmbiguousOverload));
+        COMPILER_EXPECT_TRUE(hasDiagnostic(resAmbig, compiler::diag::DiagnosticId::AmbiguousOverload));
 
         const std::string delSrc = R"(
 void f(int) = delete;
 void f(double) {}
 int main() { f(1); return 0; }
 )";
-        const auto resDel = compileHosted(delSrc);
+        const auto resDel        = compileHosted(delSrc);
         COMPILER_EXPECT_FALSE(resDel.success);
-        COMPILER_EXPECT_TRUE(hasDiagnostic(resDel, compiler::DiagnosticId::DeletedFunctionCall));
+        COMPILER_EXPECT_TRUE(hasDiagnostic(resDel, compiler::diag::DiagnosticId::DeletedFunctionCall));
     }
 
     // 6. C++20/23 Rewritten & Synthesized Comparisons (§12.2.2.3) + defaulted operator== / operator<=>.
@@ -404,7 +405,7 @@ int main() {
     return score;
 }
 )";
-        const auto resCmp = compileHosted(cmpSrc);
+        const auto resCmp        = compileHosted(cmpSrc);
         COMPILER_EXPECT_TRUE(resCmp.success);
         // 1 + 2 + 4 + 8 + 16 + 32 + 64 + 100 = 227.
         COMPILER_EXPECT_EQ(runElf(resCmp.elfBytes, "rewritten_cmp"), 227);
@@ -426,7 +427,7 @@ int main() {
     return 0;
 }
 )";
-        const auto resHide = compileHosted(hiddenSrc);
+        const auto resHide          = compileHosted(hiddenSrc);
         COMPILER_EXPECT_TRUE(!resHide.success);
 
         const std::string ellDelSrc = R"(
@@ -441,7 +442,7 @@ int main() {
     return 0;
 }
 )";
-        const auto resDelEll = compileHosted(ellDelSrc);
+        const auto resDelEll        = compileHosted(ellDelSrc);
         COMPILER_EXPECT_TRUE(!resDelEll.success);
 
         const std::string ellUnevalSrc = R"(
@@ -456,7 +457,7 @@ int main() {
     return sizeof(meta(a)) == sizeof(int) ? 0 : 1;
 }
 )";
-        const auto resSizeofEll = compileHosted(ellUnevalSrc);
+        const auto resSizeofEll        = compileHosted(ellUnevalSrc);
         COMPILER_EXPECT_TRUE(resSizeofEll.success);
         COMPILER_EXPECT_EQ(runElf(resSizeofEll.elfBytes, "ell_uneval"), 0);
 
@@ -474,7 +475,7 @@ int main() {
     return pick(a);
 }
 )";
-        const auto resNttp = compileHosted(nttpSrc);
+        const auto resNttp        = compileHosted(nttpSrc);
         COMPILER_EXPECT_TRUE(!resNttp.success);
 
         const std::string memberUsingSrc = R"(
@@ -497,13 +498,14 @@ int main() {
     return d.f(p) + d.f(cp) + d.g(p) + cd.g(p);
 }
 )";
-        const auto resMemUsing = compileHosted(memberUsingSrc);
+        const auto resMemUsing           = compileHosted(memberUsingSrc);
         COMPILER_EXPECT_TRUE(resMemUsing.success);
         // 10 + 20 + 40 + 30 = 100.
         COMPILER_EXPECT_EQ(runElf(resMemUsing.elfBytes, "member_using"), 100);
     }
 
-    // Phase 6 (G5-007, G5-018, G5-046): Inherited statics/aliases/methods, member using access, using-decl templates, default-arg merge.
+    // Phase 6 (G5-007, G5-018, G5-046): Inherited statics/aliases/methods, member using access, using-decl templates,
+    // default-arg merge.
     {
         const std::string inhStaticSrc = R"(
 template <typename T, T v>
@@ -556,7 +558,7 @@ int main() {
     return r1 + r2 + r3 + r4;
 }
 )";
-        const auto resInh = compileHosted(inhStaticSrc);
+        const auto resInh              = compileHosted(inhStaticSrc);
         COMPILER_EXPECT_TRUE(resInh.success);
         COMPILER_EXPECT_EQ(runElf(resInh.elfBytes, "inherited_static_lookup"), 42);
 
@@ -582,7 +584,7 @@ int main() {
     return myns::id_fn<int>(7) + (myns::same_v<int, int> ? 3 : 0);
 }
 )";
-        const auto resUsingTmpl = compileHosted(usingTmplSrc);
+        const auto resUsingTmpl        = compileHosted(usingTmplSrc);
         COMPILER_EXPECT_TRUE(resUsingTmpl.success);
         COMPILER_EXPECT_EQ(runElf(resUsingTmpl.elfBytes, "using_decl_templates"), 10);
 
@@ -594,12 +596,13 @@ int main() {
     return bar(5);
 }
 )";
-        const auto resDefMerge = compileHosted(defaultMergeSrc);
+        const auto resDefMerge            = compileHosted(defaultMergeSrc);
         COMPILER_EXPECT_TRUE(resDefMerge.success);
         COMPILER_EXPECT_EQ(runElf(resDefMerge.elfBytes, "default_arg_merge"), 15);
     }
 
-    // Phase 6 (REQ-CPP23-6.5-02): Chained using-declarations, template hidden-friend ADL, and elaborated type specifiers.
+    // Phase 6 (REQ-CPP23-6.5-02): Chained using-declarations, template hidden-friend ADL, and elaborated type
+    // specifiers.
     {
         // 1. Chained namespace using-declarations (A -> B -> C).
         const std::string chainedUsingSrc = R"(
@@ -634,7 +637,7 @@ int main() {
     return C::Tag::K + static_cast<int>(C::E::V) + C::val + C::fn(2) + C::Box<int>::N;
 }
 )";
-        const auto resChain = compileHosted(chainedUsingSrc);
+        const auto resChain               = compileHosted(chainedUsingSrc);
         COMPILER_EXPECT_TRUE(resChain.success);
         // 4 + 5 + 6 + 3 + 2 = 20.
         COMPILER_EXPECT_EQ(runElf(resChain.elfBytes, "chained_using"), 20);
@@ -665,7 +668,7 @@ int main() {
     return unwrap(a) + static_cast<int>(unwrap(l)) + (a == b ? 5 : 0) + readBase(d);
 }
 )";
-        const auto resTmplFriend = compileHosted(tmplFriendSrc);
+        const auto resTmplFriend        = compileHosted(tmplFriendSrc);
         COMPILER_EXPECT_TRUE(resTmplFriend.success);
         // 10 + 7 + 5 + 9 = 31.
         COMPILER_EXPECT_EQ(runElf(resTmplFriend.elfBytes, "tmpl_hidden_friend"), 31);
@@ -722,7 +725,7 @@ int main() {
     return LocalS + ls.x + N::S() + ns.x + Color + static_cast<int>(nc) + static_cast<int>(gColor) + U + u.a + ct.x;
 }
 )";
-        const auto resElabOk = compileHosted(elabOkSrc);
+        const auto resElabOk        = compileHosted(elabOkSrc);
         COMPILER_EXPECT_TRUE(resElabOk.success);
         COMPILER_EXPECT_EQ(runElf(resElabOk.elfBytes, "elab_types_ok"), 42);
 
@@ -731,21 +734,15 @@ int main() {
             "struct Real { int x; };\nusing Alias = Real;\nint main() { struct Alias a { 1 }; return a.x; }\n")
                 .success);
         // Negative: elaborated struct cannot name an enum.
-        COMPILER_EXPECT_FALSE(compileHosted(
-            "enum E { A = 1 };\nint main() { struct E x; return 0; }\n")
-                .success);
+        COMPILER_EXPECT_FALSE(compileHosted("enum E { A = 1 };\nint main() { struct E x; return 0; }\n").success);
         // Negative: elaborated enum cannot name a struct.
-        COMPILER_EXPECT_FALSE(compileHosted(
-            "struct Real { int x; };\nint main() { enum Real x; return 0; }\n")
-                .success);
+        COMPILER_EXPECT_FALSE(
+            compileHosted("struct Real { int x; };\nint main() { enum Real x; return 0; }\n").success);
         // Negative: elaborated union cannot name a struct.
-        COMPILER_EXPECT_FALSE(compileHosted(
-            "struct Real { int x; };\nint main() { union Real x; return 0; }\n")
-                .success);
+        COMPILER_EXPECT_FALSE(
+            compileHosted("struct Real { int x; };\nint main() { union Real x; return 0; }\n").success);
         // Negative: elaborated struct cannot name a union.
-        COMPILER_EXPECT_FALSE(compileHosted(
-            "union U { int a; };\nint main() { struct U x; return 0; }\n")
-                .success);
+        COMPILER_EXPECT_FALSE(compileHosted("union U { int a; };\nint main() { struct U x; return 0; }\n").success);
     }
 
     // Phase 7 (REQ-CPP23-12-01): Rewritten/reversed operators, ref-to-array, contextual bool,
@@ -776,7 +773,7 @@ int main() {
     return 0;
 }
 )";
-        const auto rwRes = compileHosted(rwSrc);
+        const auto rwRes        = compileHosted(rwSrc);
         COMPILER_EXPECT_TRUE(rwRes.success);
         COMPILER_EXPECT_EQ(runElf(rwRes.elfBytes, "rewritten_ops"), 0);
 
@@ -802,7 +799,7 @@ int main() {
     return (r == 15) ? 0 : 2;
 }
 )";
-        const auto abRes = compileHosted(arrBoolSrc);
+        const auto abRes             = compileHosted(arrBoolSrc);
         COMPILER_EXPECT_TRUE(abRes.success);
         COMPILER_EXPECT_EQ(runElf(abRes.elfBytes, "arr_rank_bool"), 0);
 
@@ -825,7 +822,7 @@ int main() {
     return (r1 == 1 && r2 == 2 && r3 == 3 && r4 == 4) ? 0 : (r1 * 1000 + r2 * 100 + r3 * 10 + r4);
 }
 )";
-        const auto rqRes = compileHosted(refQualSrc);
+        const auto rqRes             = compileHosted(refQualSrc);
         COMPILER_EXPECT_TRUE(rqRes.success);
         COMPILER_EXPECT_EQ(runElf(rqRes.elfBytes, "ref_qual_overloads"), 0);
 
@@ -844,7 +841,7 @@ int main() {
     return 0;
 }
 )";
-        const auto faRes = compileHosted(fnAddrSrc);
+        const auto faRes            = compileHosted(fnAddrSrc);
         COMPILER_EXPECT_TRUE(faRes.success);
         COMPILER_EXPECT_EQ(runElf(faRes.elfBytes, "overloaded_fn_addr"), 0);
 
@@ -858,7 +855,7 @@ int main() {
     return (a == 3000ULL && b == 5UL) ? 0 : 1;
 }
 )";
-        const auto udlRes = compileHosted(udlSrc);
+        const auto udlRes        = compileHosted(udlSrc);
         COMPILER_EXPECT_TRUE(udlRes.success);
         COMPILER_EXPECT_EQ(runElf(udlRes.elfBytes, "udl_resolution"), 0);
     }
@@ -885,7 +882,7 @@ int main() {
     return (node.k == ns::Outer::Kind::Atom ? node.val : 0) + ns::Outer::kCap;
 }
 )";
-        const auto encRes = compileHosted(encLookupSrc);
+        const auto encRes              = compileHosted(encLookupSrc);
         COMPILER_EXPECT_TRUE(encRes.success);
         COMPILER_EXPECT_EQ(runElf(encRes.elfBytes, "p13_enclosing_lookup"), 17);
 
@@ -908,7 +905,7 @@ int main() {
     return (a == b && a != c) ? 11 : 1;
 }
 )";
-        const auto adlRes = compileHosted(adlTmplOpSrc);
+        const auto adlRes              = compileHosted(adlTmplOpSrc);
         COMPILER_EXPECT_TRUE(adlRes.success);
         COMPILER_EXPECT_EQ(runElf(adlRes.elfBytes, "p13_adl_tmpl_op"), 11);
 
@@ -931,7 +928,7 @@ int main() {
     return wrapper->val + wrapper->get();
 }
 )";
-        const auto arrowRes = compileHosted(arrowChainSrc);
+        const auto arrowRes             = compileHosted(arrowChainSrc);
         COMPILER_EXPECT_TRUE(arrowRes.success);
         COMPILER_EXPECT_EQ(runElf(arrowRes.elfBytes, "p13_arrow_chain"), 41);
 
@@ -949,7 +946,7 @@ int main() {
     return outer::run();
 }
 )";
-        const auto relNsRes = compileHosted(relNsSrc);
+        const auto relNsRes        = compileHosted(relNsSrc);
         COMPILER_EXPECT_TRUE(relNsRes.success);
         COMPILER_EXPECT_EQ(runElf(relNsRes.elfBytes, "p13_rel_ns_using"), 13);
 
@@ -965,7 +962,7 @@ int main() {
     return p.foo(3);
 }
 )";
-        const auto oolDefRes = compileHosted(oolDefArgSrc);
+        const auto oolDefRes           = compileHosted(oolDefArgSrc);
         COMPILER_EXPECT_TRUE(oolDefRes.success);
         COMPILER_EXPECT_EQ(runElf(oolDefRes.elfBytes, "p13_ool_defarg"), 33);
 
@@ -988,7 +985,7 @@ int main() {
     return it->val;
 }
 )";
-        const auto nestedArrowRes = compileHosted(nestedAliasArrowSrc);
+        const auto nestedArrowRes             = compileHosted(nestedAliasArrowSrc);
         COMPILER_EXPECT_TRUE(nestedArrowRes.success);
         COMPILER_EXPECT_EQ(runElf(nestedArrowRes.elfBytes, "p13_nested_alias_arrow"), 29);
     }

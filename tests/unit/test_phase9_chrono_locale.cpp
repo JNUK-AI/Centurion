@@ -19,7 +19,8 @@ static_assert(std::chrono::is_clock_v<std::chrono::tai_clock>);
 static_assert(std::chrono::is_clock_v<std::chrono::gps_clock>);
 static_assert(std::chrono::is_clock_v<std::chrono::file_clock>);
 
-static_assert(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::minutes(2) + std::chrono::seconds(5)).count() == 125);
+static_assert(
+    std::chrono::duration_cast<std::chrono::seconds>(std::chrono::minutes(2) + std::chrono::seconds(5)).count() == 125);
 static_assert(std::chrono::year(2024).is_leap());
 static_assert(!std::chrono::year(2023).is_leap());
 static_assert(std::chrono::year(2000).is_leap());
@@ -43,7 +44,8 @@ int main()
     }
 
     const std::chrono::hh_mm_ss<std::chrono::milliseconds> hms(d);
-    if (hms.hours().count() != 1 || hms.minutes().count() != 30 || hms.seconds().count() != 15 || hms.subseconds().count() != 500) {
+    if (hms.hours().count() != 1 || hms.minutes().count() != 30 || hms.seconds().count() != 15
+        || hms.subseconds().count() != 500) {
         return 2;
     }
 
@@ -59,7 +61,7 @@ int main()
         return 4;
     }
 
-    const auto sysNow = std::chrono::system_clock::now();
+    const auto sysNow    = std::chrono::system_clock::now();
     const std::time_t tt = std::chrono::system_clock::to_time_t(sysNow);
     if (tt <= 0) {
         return 5;
@@ -98,7 +100,7 @@ int main()
     if (np.decimal_point() != '.' || np.truename() != "true" || np.falsename() != "false") {
         return 12;
     }
-    const auto& col = std::use_facet<std::collate<char>>(c);
+    const auto& col      = std::use_facet<std::collate<char>>(c);
     const std::string sa = "alpha";
     const std::string sb = "beta";
     if (col.compare(sa.data(), sa.data() + sa.size(), sb.data(), sb.data() + sb.size()) >= 0) {

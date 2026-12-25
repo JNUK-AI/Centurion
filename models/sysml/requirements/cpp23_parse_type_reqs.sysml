@@ -1,6 +1,6 @@
 package CenturionCpp23ParseTypeRequirements {
     doc /* Normative requirements for TypeSystem, Parser, AST, and ASTVerifier. */
-    private import CenturionNormativeRef::*;
+    private import VanguardNormative::*;
     private import CenturionPipeline::*;
 
     requirement def <'REQ-CPP23-6.8-01'> CanonicalRecursiveTypeSystem {
@@ -10,10 +10,7 @@ package CenturionCpp23ParseTypeRequirements {
             clause = "6.8";
             normType = "shall";
         }
-        doc /*
-         * Type and TypeSystem shall represent and intern canonical recursive
-         * C++23 types, cv-qualifiers, pointers, references, arrays, and functions.
-         */
+        doc /* Type and TypeSystem shall intern canonical recursive C++23 types and qualifiers. */
         subject parse : ParseModule;
     }
 
@@ -24,10 +21,7 @@ package CenturionCpp23ParseTypeRequirements {
             clause = "7-9";
             normType = "shall";
         }
-        doc /*
-         * Parser and AST shall parse C++23 expressions, statements, declarators,
-         * classes, templates, lambdas, and fold expressions into typed AST nodes.
-         */
+        doc /* Parser and AST shall parse C++23 grammar constructs into typed AST nodes. */
         subject parse : ParseModule;
     }
 
@@ -38,10 +32,7 @@ package CenturionCpp23ParseTypeRequirements {
             clause = "1";
             normType = "shall";
         }
-        doc /*
-         * ASTVerifier shall check structural consistency and required AST node
-         * invariants before semantic analysis runs.
-         */
+        doc /* ASTVerifier shall check structural consistency and node invariants before semantic analysis. */
         subject parse : ParseModule;
     }
 
@@ -52,13 +43,7 @@ package CenturionCpp23ParseTypeRequirements {
             clause = "7-9";
             normType = "shall";
         }
-        doc /*
-         * Parser shall parse noexcept(expr), explicit(bool-expr), UDL operator
-         * declarations, placement new, new T[n](), friend templates, ::template
-         * dependent template-ids, attributes on templates, lambdas, and statements,
-         * multidimensional operator[], auto(x) and auto{x}, and pack expansions
-         * in all ISO C++23 grammar contexts.
-         */
+        doc /* Parser shall parse noexcept, explicit, UDL operators, placement new, and template attributes. */
         subject parse : ParseModule;
     }
 
@@ -69,12 +54,7 @@ package CenturionCpp23ParseTypeRequirements {
             clause = "8";
             normType = "shall";
         }
-        doc /*
-         * Parser and Sema shall support if consteval and if !consteval, init-statements
-         * with alias-declarations, range-based for temporary lifetime extension (P2718),
-         * constexpr if branch discarding in templates, goto and switch initialization
-         * bypass diagnostics, and [[assume(expr)]].
-         */
+        doc /* Parser and Sema shall support consteval branches, init-statements, range-for extensions, and assume. */
         subject parse : ParseModule;
     }
 
@@ -85,28 +65,18 @@ package CenturionCpp23ParseTypeRequirements {
             clause = "9";
             normType = "shall";
         }
-        doc /*
-         * Sema shall implement constinit, thread_local, inline variables, class
-         * template argument deduction (including aggregate and alias CTAD),
-         * structured bindings (arrays, tuple-like, data members, static, thread_local,
-         * and lambda capture), using enum, extern "C" linkage, explicit(bool-expr),
-         * and standard [[...]] attribute semantics.
-         */
+        doc /* Sema shall implement constinit, thread_local, CTAD, structured bindings, and standard attributes. */
         subject sema : SemaModule;
     }
 
-    requirement def <'REQ-CPP23-7-03'> ParserErrorRecoveryAndModernInitialization {
+    requirement def <'REQ-CPP23-7-03'> ParserErrorRecoveryAndModernInitialisation {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
             volume = "Core";
             clause = "7";
             normType = "shall";
         }
-        doc /*
-         * Parser shall construct ErrorExpr and ErrorStmt recovery nodes at
-         * synchronization boundaries and parse nested braced-init-lists,
-         * designated initializers, and C++23 auto(x) and auto{x} expressions.
-         */
+        doc /* Parser shall build error recovery nodes and parse modern initialisation syntax. */
         subject parse : ParseModule;
     }
 
@@ -117,11 +87,7 @@ package CenturionCpp23ParseTypeRequirements {
             clause = "9";
             normType = "shall";
         }
-        doc /*
-         * Parser and DiagnosticsEngine shall parse constant enumerator expressions,
-         * parenthesized requires clauses, complex declarators, and GNU C sysroot
-         * extensions while emitting refined ASD-STE100 DiagnosticId codes.
-         */
+        doc /* Parser and DiagnosticsEngine shall parse complex declarators and emit granular STE100 diagnostics. */
         subject parse : ParseModule;
     }
 }

@@ -1,6 +1,6 @@
 package CenturionTcbAssumptions {
     doc /* Explicit Trusted Computing Base (TCB) assumptions outside automated proofs. */
-    private import CenturionNormativeRef::*;
+    private import VanguardNormative::*;
 
     requirement def <'CENTURION-TCB-001'> HostBootstrapToolchainTcb {
         @NormativeRef {
@@ -9,10 +9,7 @@ package CenturionTcbAssumptions {
             clause = "CENTURION-TCB-001";
             normType = "shall";
         }
-        doc /*
-         * Host clang++, g++, ld.lld, host OS kernel, and runtime libraries
-         * compile and execute cc23 outside automated proofs.
-         */
+        doc /* The project shall trust host compilers, linkers, kernels, and runtime libraries outside automated proofs. */
         assume constraint hostCompilerCorrectness;
         assume constraint hostLinkerAndRuntimeIntegrity;
     }
@@ -24,10 +21,7 @@ package CenturionTcbAssumptions {
             clause = "CENTURION-TCB-002";
             normType = "shall";
         }
-        doc /*
-         * Physical x86-64 hardware execution semantics and QEMU emulation
-         * follow Intel SDM specifications for paging, interrupts, and stack.
-         */
+        doc /* The target hardware and QEMU shall follow Intel SDM paging, interrupt, and stack semantics. */
         assume constraint x86HardwareSemantics;
         assume constraint qemuEmulationFidelity;
     }
@@ -39,10 +33,7 @@ package CenturionTcbAssumptions {
             clause = "CENTURION-TCB-003";
             normType = "shall";
         }
-        doc /*
-         * Host clang++, g++, and objdump act solely as black-box external
-         * differential oracles and never link into deliverable binaries.
-         */
+        doc /* External host compilers and objdump shall act solely as black-box differential oracles without linking. */
         assume constraint oracleAbiConformance;
         assume constraint disassemblerAccuracy;
     }
@@ -54,11 +45,7 @@ package CenturionTcbAssumptions {
             clause = "CENTURION-TCB-004";
             normType = "shall";
         }
-        doc /*
-         * Manual translation of ISO/IEC 14882:2024, System V AMD64 ABI,
-         * Itanium C++ ABI, Intel SDM, and ELF64 prose into formal models
-         * is cross-checked by clause tests and differential oracles.
-         */
+        doc /* Clause tests and differential oracles shall verify manual translations of normative specification prose. */
         assume constraint proseToModelFidelity;
     }
 }

@@ -1,6 +1,7 @@
 /**
  * @file test_phase9_iostreams_print_annex_d.cpp
- * @brief Phase 9 tests for Clause 31 (<iosfwd>, <ios>, <streambuf>, <istream>, <ostream>, <iostream>, <iomanip>, <sstream>, <fstream>, <spanstream>, <syncstream>, <print>, <cstdio>, <cinttypes>) and Annex D C headers.
+ * @brief Phase 9 tests for Clause 31 (<iosfwd>, <ios>, <streambuf>, <istream>, <ostream>, <iostream>, <iomanip>,
+ * <sstream>, <fstream>, <spanstream>, <syncstream>, <print>, <cstdio>, <cinttypes>) and Annex D C headers.
  * @verifies REQ-CPP23-31-01
  * @verifies REQ-CPP23-D-02
  * @verifies REQ-CPP23-STDLIB-17C
@@ -56,7 +57,7 @@ int main()
     }
 
     std::istringstream iss("123 4.5 hello world");
-    int iv = 0;
+    int iv    = 0;
     double dv = 0.0;
     std::string w1;
     std::string rest;
@@ -75,14 +76,14 @@ int main()
 
     // 3. C++23 std::print / std::println to ostream.
     std::ostringstream poss;
-    std::print(poss, "hi {}!", "cc23");
+    std::print(poss, "hi {}!", "ccc");
     std::println(poss, " {}", 23);
-    if (poss.str() != "hi cc23! 23\n") {
+    if (poss.str() != "hi ccc! 23\n") {
         return 4;
     }
 
     // 4. C++23 <spanstream>.
-    char sbuf[32] { };
+    char sbuf[32] {};
     std::span<char> sp(sbuf, sizeof(sbuf));
     std::ospanstream osp(sp);
     osp << "span=" << 99;
@@ -113,7 +114,7 @@ int main()
     }
 
     // 6. <fstream> write and read back.
-    const std::string path = "/tmp/cc23_p9_fstream_" + std::to_string(static_cast<long>(getpid())) + ".txt";
+    const std::string path = "/tmp/ccc_p9_fstream_" + std::to_string(static_cast<long>(getpid())) + ".txt";
     {
         std::ofstream ofs(path);
         if (!ofs.is_open()) {
@@ -139,7 +140,7 @@ int main()
     std::remove(path.c_str());
 
     // 7. Annex D <strstream> and <cinttypes>.
-    char legacyBuf[32] { };
+    char legacyBuf[32] {};
     std::ostrstream legacyOut(legacyBuf, static_cast<int>(sizeof(legacyBuf)));
     legacyOut << "ok" << 123 << std::ends;
     if (std::string_view(legacyOut.str()) != "ok123") {

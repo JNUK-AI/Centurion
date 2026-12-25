@@ -38,7 +38,7 @@ package CenturionBackendRuntimeArchitecture {
     }
 
     action def EmitAndValidateElf64 {
-        doc /* Serialize ELF64 objects or executables and validate structural integrity. */
+        doc /* Serialise ELF64 objects or executables and validate structural integrity. */
     }
 
     part def Elf64WriterUnit {

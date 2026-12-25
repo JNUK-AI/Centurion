@@ -10,11 +10,11 @@
 #include <string_view>
 #include <vector>
 
-namespace compiler {
+namespace compiler::diag {
 
 /**
  * @brief Immutable source position inside a registered source file.
- * @satisfies REQ-ARCH-SRC-01
+ * @satisfies REQ-ARCH-SRC-01-L01
  */
 struct SourceLocation {
     uint32_t fileId { 0 }; ///< One-based source file identifier.
@@ -25,14 +25,14 @@ struct SourceLocation {
     /**
      * @brief Check if this location refers to a valid source file.
      * @return True when fileId is non-zero.
-     * @satisfies REQ-ARCH-SRC-01
+     * @satisfies REQ-ARCH-SRC-01-L01
      */
     bool isValid() const;
 };
 
 /**
  * @brief Maps a physical preprocessed line span to an origin file and line.
- * @satisfies REQ-CPP23-15-03
+ * @satisfies REQ-CPP23-15-03-L01
  */
 struct LineMapEntry {
     uint32_t physicalLine { 1 }; ///< One-based physical line in the preprocessed buffer.
@@ -42,20 +42,20 @@ struct LineMapEntry {
 
 /**
  * @brief In-memory source file record with precomputed line offsets.
- * @satisfies REQ-ARCH-SRC-01
+ * @satisfies REQ-ARCH-SRC-01-L01
  */
 struct SourceFile {
     uint32_t id; ///< One-based file identifier.
     std::string path; ///< Logical file path for diagnostics.
     std::string content; ///< Raw UTF-8 source buffer.
     std::vector<uint32_t> lineOffsets; ///< Byte offsets where each line starts.
-    std::vector<LineMapEntry> lineMap { }; ///< Sorted origin line map for preprocessed buffers.
+    std::vector<LineMapEntry> lineMap {}; ///< Sorted origin line map for preprocessed buffers.
 };
 
 /**
  * @brief Registry of source files and offset-to-line lookup.
- * @satisfies REQ-ARCH-SRC-01
- * @satisfies REQ-CPP23-15-03
+ * @satisfies REQ-ARCH-SRC-01-L01
+ * @satisfies REQ-CPP23-15-03-L01
  */
 class SourceManager {
 public:
@@ -64,7 +64,7 @@ public:
      * @param path Logical file path.
      * @param content Full source text.
      * @return Assigned one-based file identifier.
-     * @satisfies REQ-ARCH-SRC-01
+     * @satisfies REQ-ARCH-SRC-01-L01
      */
     uint32_t addFile(std::string path, std::string content);
 
@@ -72,15 +72,15 @@ public:
      * @brief Return an existing file identifier for path or register a virtual file.
      * @param path Logical file path.
      * @return Existing or newly assigned one-based file identifier.
-     * @satisfies REQ-CPP23-15-03
+     * @satisfies REQ-CPP23-15-03-L01
      */
     uint32_t getOrAddVirtualFile(std::string path);
 
     /**
-     * @brief Attach a normalized origin line map to a registered source file.
+     * @brief Attach a normalised origin line map to a registered source file.
      * @param fileId One-based file identifier.
-     * @param entries Origin line-map entries to normalize and store.
-     * @satisfies REQ-CPP23-15-03
+     * @param entries Origin line-map entries to normalise and store.
+     * @satisfies REQ-CPP23-15-03-L01
      */
     void setLineMap(uint32_t fileId, std::vector<LineMapEntry> entries);
 
@@ -88,15 +88,15 @@ public:
      * @brief Return the logical path of a registered source file.
      * @param fileId One-based file identifier.
      * @return Stored file path view, or an empty view when invalid.
-     * @satisfies REQ-CPP23-15-03
+     * @satisfies REQ-CPP23-15-03-L01
      */
     std::string_view filePath(uint32_t fileId) const;
 
     /**
      * @brief Return a registered source file by identifier.
      * @param fileId One-based file identifier.
-     * @return Pointer to the SourceFile, or nullptr if invalid.
-     * @satisfies REQ-ARCH-SRC-01
+     * @return Pointer to the SourceFile, or nullptr for an invalid ID.
+     * @satisfies REQ-ARCH-SRC-01-L01
      */
     const SourceFile* getFile(uint32_t fileId) const;
 
@@ -104,15 +104,15 @@ public:
      * @brief Resolve a byte offset into a line and column SourceLocation.
      * @param fileId One-based file identifier.
      * @param offset Zero-based byte offset in the file.
-     * @return Resolved SourceLocation, or an invalid location if out of range.
-     * @satisfies REQ-ARCH-SRC-01
+     * @return Resolved SourceLocation, or an invalid location outside buffer bounds.
+     * @satisfies REQ-ARCH-SRC-01-L01
      */
     SourceLocation resolveLocation(uint32_t fileId, uint32_t offset) const;
 
     /**
      * @brief Return the count of registered source files.
      * @return Number of files in the manager.
-     * @satisfies REQ-ARCH-SRC-01
+     * @satisfies REQ-ARCH-SRC-01-L02
      */
     size_t fileCount() const;
 
@@ -120,4 +120,4 @@ private:
     std::vector<SourceFile> files_; ///< Stored source files indexed by id - 1.
 };
 
-} // namespace compiler
+} // namespace compiler::diag

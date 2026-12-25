@@ -7,11 +7,11 @@
 #include "compiler/diag/Diagnostics.hpp"
 #include "compiler/ssa/SSA.hpp"
 
-namespace compiler {
+namespace compiler::ssa {
 
 /**
  * @brief Verifies SSA structural, single-definition, and dominance invariants.
- * @satisfies REQ-ARCH-SSA-01
+ * @satisfies REQ-ARCH-SSA-01-L04
  */
 class SSAVerifier {
 public:
@@ -20,9 +20,9 @@ public:
      * @param module SSA module to inspect.
      * @param diag Diagnostic engine for verifier errors.
      * @return True when single-definition, dominance, and terminator rules hold.
-     * @satisfies REQ-ARCH-SSA-01
+     * @satisfies REQ-ARCH-SSA-01-L04
      */
-    static bool verify(const SSAModule& module, DiagnosticsEngine& diag);
+    static bool verify(const SSAModule& module, compiler::diag::DiagnosticsEngine& diag);
 };
 
-} // namespace compiler
+} // namespace compiler::ssa

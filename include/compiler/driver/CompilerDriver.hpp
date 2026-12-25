@@ -14,25 +14,25 @@
 #include <utility>
 #include <vector>
 
-namespace compiler {
+namespace compiler::driver {
 
 /**
  * @brief Kind of module symbol recorded inside a binary BMI1 symbol table.
- * @satisfies REQ-CPP23-10-01
+ * @satisfies REQ-CPP23-10-01-L01
  */
 enum class ModuleSymbolKind : uint8_t {
-    Function = 0, ///< Top-level or exported function.
-    Struct = 1, ///< Struct, class, or union declaration.
-    Global = 2, ///< Global or namespace-scope variable.
-    Enum = 3, ///< Enum declaration.
+    Function  = 0, ///< Top-level or exported function.
+    Struct    = 1, ///< Struct, class, or union declaration.
+    Global    = 2, ///< Global or namespace-scope variable.
+    Enum      = 3, ///< Enum declaration.
     TypeAlias = 4, ///< Type alias declaration.
-    Template = 5, ///< Template declaration.
+    Template  = 5, ///< Template declaration.
     Namespace = 6 ///< Namespace declaration.
 };
 
 /**
  * @brief Single typed symbol entry stored inside a binary BMI1 module interface.
- * @satisfies REQ-CPP23-10-01
+ * @satisfies REQ-CPP23-10-01-L01
  */
 struct ModuleSymbolRecord {
     std::string name; ///< Source-level identifier name.
@@ -42,8 +42,8 @@ struct ModuleSymbolRecord {
 };
 
 /**
- * @brief Serialized Binary Module Interface (BMI1) for C++20/23 modules.
- * @satisfies REQ-CPP23-10-01
+ * @brief Serialised Binary Module Interface (BMI1) for C++20/23 modules.
+ * @satisfies REQ-CPP23-10-01-L01
  */
 struct ModuleInterface {
     uint32_t formatVersion { 1u }; ///< Binary BMI1 format version.
@@ -59,9 +59,9 @@ struct ModuleInterface {
     std::vector<std::string> privateSymbols; ///< Non-exported top-level symbols forbidden externally.
 
     /**
-     * @brief Serialize this ModuleInterface into a binary BMI1 payload.
-     * @return Serialized binary BMI1 bytes.
-     * @satisfies REQ-CPP23-10-01
+     * @brief Serialise this ModuleInterface into a binary BMI1 payload.
+     * @return Serialised binary BMI1 bytes.
+     * @satisfies REQ-CPP23-10-01-L01
      */
     std::string serialize() const;
 
@@ -70,18 +70,20 @@ struct ModuleInterface {
      * @param raw Input binary BMI1 bytes.
      * @param out Populated ModuleInterface descriptor.
      * @return True when raw matches valid BMI1 format.
-     * @satisfies REQ-CPP23-10-01
+     * @satisfies REQ-CPP23-10-01-L01
      */
     static bool deserialize(std::string_view raw, ModuleInterface& out);
 };
 
 /**
  * @brief Options controlling one compiler invocation.
- * @satisfies REQ-ARCH-DRV-01
+ * @satisfies REQ-ARCH-DRV-01-L01
  */
 struct CompileOptions {
-    TargetMode mode { TargetMode::HostedUserspace }; ///< Kernel freestanding or hosted mode.
-    ELFOutputKind outputKind { ELFOutputKind::StaticExecutable }; ///< ET_REL, ET_EXEC, or ET_DYN output.
+    /// Kernel freestanding or hosted mode.
+    compiler::target::TargetMode mode { compiler::target::TargetMode::HostedUserspace };
+    /// ET_REL, ET_EXEC, or ET_DYN output.
+    compiler::x64::ELFOutputKind outputKind { compiler::x64::ELFOutputKind::StaticExecutable };
     std::string inputPath { "input.cpp" }; ///< Logical or filesystem input path.
     std::string outputPath { "a.out" }; ///< Output binary path.
     std::vector<std::string> includeDirs; ///< User -I header search directories.
@@ -91,13 +93,14 @@ struct CompileOptions {
     bool useKernelCodeModel { false }; ///< Explicit -mcmodel=kernel override.
     bool noExceptions { false }; ///< Explicit -fno-exceptions flag.
     bool noRtti { false }; ///< Explicit -fno-rtti flag.
-    OptLevel optLevel { OptLevel::O0 }; ///< Optimization pipeline level (O0, O1, or O2).
-    bool emitBmi { false }; ///< True to emit a serialized .pcm module interface instead of ELF64.
+    /// Optimisation pipeline level (O0, O1, or O2).
+    compiler::target::OptLevel optLevel { compiler::target::OptLevel::O0 };
+    bool emitBmi { false }; ///< True to emit a serialised .pcm module interface instead of ELF64.
     std::string targetTriple { "x86_64-unknown-victorios" }; ///< Target triple string.
     std::string sysroot; ///< Optional hosted C/POSIX sysroot root directory.
     std::string victoriosRoot; ///< Optional path to victorios root containing libc/include and build/libc.
     std::string stdlibDir; ///< Optional path to C++23 stdlib header directory.
-    std::string runtimeObjPath; ///< Optional path to prebuilt cc23_cxxabi.o runtime object.
+    std::string runtimeObjPath; ///< Optional path to prebuilt ccc_cxxabi.o runtime object.
     std::string linkerPath; ///< Optional path to ld.lld linker binary.
     std::vector<std::string> extraObjectPaths; ///< Extra ELF64 object or archive paths linked into output.
     bool isPic { false }; ///< True when -fPIC or -fpic is active.
@@ -111,19 +114,19 @@ struct CompileOptions {
 
 /**
  * @brief Outcome of compiling a single C++23 source buffer.
- * @satisfies REQ-ARCH-DRV-01
+ * @satisfies REQ-ARCH-DRV-01-L01
  */
 struct CompileResult {
     bool success { false }; ///< True when all pipeline stages and verifiers pass.
     std::vector<uint8_t> elfBytes; ///< Generated ELF64 bytes on success.
-    std::string bmiContent; ///< Serialized .pcm BMI payload when unit defines a module.
-    std::vector<Diagnostic> diagnostics; ///< All diagnostics emitted during compilation.
+    std::string bmiContent; ///< Serialised .pcm BMI payload when unit defines a module.
+    std::vector<compiler::diag::Diagnostic> diagnostics; ///< All diagnostics emitted during compilation.
 };
 
 /**
  * @brief Orchestrates Preprocessor, Lexer, Parser, Verifiers, Sema, HIR, SSA, x86-64, and ELF64.
- * @satisfies REQ-ARCH-DRV-01
- * @satisfies REQ-CPP23-4.1-02
+ * @satisfies REQ-ARCH-DRV-01-L01
+ * @satisfies REQ-CPP23-4.1-02-L01
  */
 class CompilerDriver {
 public:
@@ -132,7 +135,7 @@ public:
      * @param source C++23 source text.
      * @param options Compilation target and output options.
      * @return CompileResult containing success status, ELF64 bytes, and diagnostics.
-     * @satisfies REQ-ARCH-DRV-01
+     * @satisfies REQ-ARCH-DRV-01-L01
      */
     static CompileResult compileSource(std::string source, const CompileOptions& options);
 
@@ -140,9 +143,9 @@ public:
      * @brief Compile a C++23 file on disk and write the resulting ELF64 file to disk.
      * @param options Compilation options with inputPath and outputPath.
      * @return CompileResult containing status and diagnostics.
-     * @satisfies REQ-ARCH-DRV-01
+     * @satisfies REQ-ARCH-DRV-01-L01
      */
     static CompileResult compileFile(const CompileOptions& options);
 };
 
-} // namespace compiler
+} // namespace compiler::driver

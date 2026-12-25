@@ -9,12 +9,12 @@
 #include <cstdint>
 #include <string>
 
-namespace compiler {
+namespace compiler::lex {
 
 /**
  * @brief Character or string literal encoding prefix kind.
- * @satisfies REQ-CPP23-5-01
- * @satisfies REQ-CPP23-5-02
+ * @satisfies REQ-CPP23-5-01-L01
+ * @satisfies REQ-CPP23-5-02-L01
  */
 enum class LiteralEncoding {
     Ordinary, ///< Ordinary narrow literal encoding.
@@ -26,7 +26,7 @@ enum class LiteralEncoding {
 
 /**
  * @brief Extended C++23 floating-point literal suffix kind.
- * @satisfies REQ-CPP23-5-02
+ * @satisfies REQ-CPP23-5-02-L01
  */
 enum class ExtendedFloatSuffix : uint8_t {
     None, ///< Standard float, double, or long double suffix.
@@ -39,8 +39,8 @@ enum class ExtendedFloatSuffix : uint8_t {
 
 /**
  * @brief Lexical token kinds for the C++23 compiler front-end.
- * @satisfies REQ-CPP23-5-01
- * @satisfies REQ-CPP23-5-02
+ * @satisfies REQ-CPP23-5-01-L01
+ * @satisfies REQ-CPP23-5-02-L01
  */
 enum class TokenKind {
     EndOfFile, ///< End of translation unit input.
@@ -185,13 +185,13 @@ enum class TokenKind {
 
 /**
  * @brief Single lexical token with source location and literal payload.
- * @satisfies REQ-CPP23-5-01
- * @satisfies REQ-CPP23-5-02
+ * @satisfies REQ-CPP23-5-01-L01
+ * @satisfies REQ-CPP23-5-02-L01
  */
 struct Token {
     TokenKind kind { TokenKind::EndOfFile }; ///< Token kind.
     std::string lexeme; ///< Raw or decoded token payload.
-    SourceLocation location; ///< Start location in source file.
+    compiler::diag::SourceLocation location; ///< Start location in source file.
     int64_t intValue { 0 }; ///< Parsed integer or character literal value.
     bool isHex { false }; ///< True if literal used 0x or 0b prefix.
     bool isUnsigned { false }; ///< True if integer literal has u/U suffix.
@@ -206,4 +206,4 @@ struct Token {
     std::string udlSuffix; ///< Optional user-defined literal suffix identifier.
 };
 
-} // namespace compiler
+} // namespace compiler::lex

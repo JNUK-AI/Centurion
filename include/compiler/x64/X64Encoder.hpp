@@ -12,11 +12,11 @@
 #include <unordered_map>
 #include <vector>
 
-namespace compiler {
+namespace compiler::x64 {
 
 /**
  * @brief Recorded ELF64 relocation entry inside the encoded .text section.
- * @satisfies REQ-SDM-2.2-01
+ * @satisfies REQ-SDM-2.2-01-L01
  */
 struct X64Relocation {
     uint64_t offsetInText { 0 }; ///< Byte offset in .text where relocation applies.
@@ -27,7 +27,7 @@ struct X64Relocation {
 
 /**
  * @brief Resolved call-site range and landing-pad offset for .gcc_except_table LSDA.
- * @satisfies REQ-SDM-2.2-01
+ * @satisfies REQ-SDM-2.2-01-L01
  */
 struct EncodedCallSite {
     uint64_t csStart { 0 }; ///< Function-relative start offset of protected call.
@@ -38,7 +38,7 @@ struct EncodedCallSite {
 
 /**
  * @brief Encoded Language-Specific Data Area (LSDA) for one function.
- * @satisfies REQ-SDM-2.2-01
+ * @satisfies REQ-SDM-2.2-01-L01
  */
 struct EncodedLSDA {
     std::vector<EncodedCallSite> callSites; ///< Protected call sites inside the function.
@@ -47,7 +47,7 @@ struct EncodedLSDA {
 
 /**
  * @brief Encoded machine code slice for one function in .text.
- * @satisfies REQ-SDM-2.2-01
+ * @satisfies REQ-SDM-2.2-01-L01
  */
 struct EncodedFunction {
     std::string symbolName; ///< Function ELF symbol name.
@@ -61,7 +61,7 @@ struct EncodedFunction {
 
 /**
  * @brief Encoded global data slice placed in .rodata, .data, or .bss.
- * @satisfies REQ-SDM-2.2-01
+ * @satisfies REQ-SDM-2.2-01-L01
  */
 struct EncodedGlobal {
     std::string symbolName; ///< Global ELF symbol name.
@@ -75,7 +75,7 @@ struct EncodedGlobal {
 
 /**
  * @brief Recorded ELF64 relocation entry inside the encoded .rodata section.
- * @satisfies REQ-SDM-2.2-01
+ * @satisfies REQ-SDM-2.2-01-L01
  */
 struct X64DataRelocEntry {
     uint64_t offsetInRodata { 0 }; ///< Byte offset in .rodata where relocation applies.
@@ -85,8 +85,8 @@ struct X64DataRelocEntry {
 
 /**
  * @brief Encoded ELF64 COMDAT section group member with its own bytes and relocations.
- * @satisfies REQ-SDM-2.2-01
- * @satisfies REQ-ELF-4.3-01
+ * @satisfies REQ-SDM-2.2-01-L01
+ * @satisfies REQ-ELF-4.3-01-L06
  */
 struct EncodedComdatSection {
     std::string groupSymbol; ///< Signature symbol name for SHT_GROUP.
@@ -105,8 +105,8 @@ struct EncodedComdatSection {
 
 /**
  * @brief Complete encoded sections, symbol offsets, and relocations.
- * @satisfies REQ-SDM-2.2-01
- * @satisfies REQ-ELF-4.3-01
+ * @satisfies REQ-SDM-2.2-01-L02
+ * @satisfies REQ-ELF-4.3-01-L06
  */
 struct EncodedModule {
     std::vector<EncodedFunction> functions; ///< Function symbol descriptors.
@@ -115,14 +115,14 @@ struct EncodedModule {
     std::unordered_map<std::string, uint64_t> symbolOffsets; ///< Defined symbol offsets in .text.
     std::vector<EncodedGlobal> globals; ///< Global object and literal descriptors.
     std::vector<uint8_t> rodataBytes; ///< Raw read-only data bytes (.rodata).
-    std::vector<uint8_t> dataBytes; ///< Raw mutable initialized bytes (.data).
-    uint64_t bssSizeBytes { 0 }; ///< Total zero-initialized .bss byte size.
+    std::vector<uint8_t> dataBytes; ///< Raw mutable initialised bytes (.data).
+    uint64_t bssSizeBytes { 0 }; ///< Total zero-initialised .bss byte size.
     std::vector<X64DataRelocEntry> rodataRelocations; ///< 64-bit relocations inside .rodata.
     std::vector<X64DataRelocEntry> dataRelocations; ///< 64-bit relocations inside .data.
     std::vector<uint8_t> initArrayBytes; ///< Raw .init_array pointer table bytes.
     std::vector<X64DataRelocEntry> initArrayRelocations; ///< 64-bit relocations inside .init_array.
-    std::vector<uint8_t> tdataBytes; ///< Raw initialized thread-local bytes (.tdata).
-    uint64_t tbssSizeBytes { 0 }; ///< Total zero-initialized .tbss byte size.
+    std::vector<uint8_t> tdataBytes; ///< Raw initialised thread-local bytes (.tdata).
+    uint64_t tbssSizeBytes { 0 }; ///< Total zero-initialised .tbss byte size.
     std::vector<EncodedComdatSection> comdatSections; ///< Emitted ELF SHT_GROUP COMDAT sections.
     std::vector<std::string> weakUndefSymbols; ///< Undefined external symbols declared with weak linkage.
     bool emitEhInitStub { false }; ///< True to emit .init_array .eh_frame registration stub.
@@ -132,7 +132,7 @@ struct EncodedModule {
 
 /**
  * @brief Encodes verified X64Module instructions directly into x86-64 machine code.
- * @satisfies REQ-SDM-2.2-01
+ * @satisfies REQ-SDM-2.2-01-L02
  */
 class X64Encoder {
 public:
@@ -141,9 +141,9 @@ public:
      * @param mir Verified x86-64 Machine IR module.
      * @param diag Diagnostic engine for encoding errors.
      * @return EncodedModule containing .text bytes and relocations.
-     * @satisfies REQ-SDM-2.2-01
+     * @satisfies REQ-SDM-2.2-01-L02
      */
-    static EncodedModule encode(const X64Module& mir, DiagnosticsEngine& diag);
+    static EncodedModule encode(const X64Module& mir, compiler::diag::DiagnosticsEngine& diag);
 };
 
-} // namespace compiler
+} // namespace compiler::x64

@@ -1,5 +1,5 @@
 package CenturionTargetAbi {
-    doc /* Target mode, code model, optimization level, and LP64 data layout constants. */
+    doc /* Target mode, code model, optimisation level, and LP64 data layout constants. */
     private import ScalarValues::*;
 
     part def TargetModeValues {

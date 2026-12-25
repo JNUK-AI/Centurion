@@ -36,14 +36,14 @@ T bad_fn(T v) {
 }
 int main() { return 0; }
 )";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        const auto res = compiler::CompilerDriver::compileSource(badTmpl, opts);
+        compiler::driver::CompileOptions opts;
+        opts.mode       = compiler::target::TargetMode::HostedUserspace;
+        opts.outputKind = compiler::x64::ELFOutputKind::RelocatableObject;
+        const auto res  = compiler::driver::CompilerDriver::compileSource(badTmpl, opts);
         COMPILER_EXPECT_FALSE(res.success);
         COMPILER_EXPECT_FALSE(res.diagnostics.empty());
         COMPILER_EXPECT_FALSE(res.diagnostics.empty());
-        COMPILER_EXPECT_TRUE(res.diagnostics[0].id == compiler::DiagnosticId::UndeclaredIdentifier);
+        COMPILER_EXPECT_TRUE(res.diagnostics[0].id == compiler::diag::DiagnosticId::UndeclaredIdentifier);
     }
 
     // 2. Concepts, requires clauses/expressions, and subsumption ordering.
@@ -67,11 +67,11 @@ int main() {
     return a + b + combine<int>(2, 3);
 }
 )";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        compiler::driver::CompileOptions opts;
+        opts.mode       = compiler::target::TargetMode::HostedUserspace;
+        opts.outputKind = compiler::x64::ELFOutputKind::RelocatableObject;
         opts.includeDirs.push_back(stdlibDir);
-        const auto res = compiler::CompilerDriver::compileSource(src, opts);
+        const auto res = compiler::driver::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(res.success);
     }
 
@@ -87,14 +87,14 @@ int main() {
     return only_int<Box>(b);
 }
 )";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        compiler::driver::CompileOptions opts;
+        opts.mode       = compiler::target::TargetMode::HostedUserspace;
+        opts.outputKind = compiler::x64::ELFOutputKind::RelocatableObject;
         opts.includeDirs.push_back(stdlibDir);
-        const auto res = compiler::CompilerDriver::compileSource(unsat, opts);
+        const auto res = compiler::driver::CompilerDriver::compileSource(unsat, opts);
         COMPILER_EXPECT_FALSE(res.success);
         COMPILER_EXPECT_FALSE(res.diagnostics.empty());
-        COMPILER_EXPECT_TRUE(res.diagnostics[0].id == compiler::DiagnosticId::ConstraintNotSatisfied);
+        COMPILER_EXPECT_TRUE(res.diagnostics[0].id == compiler::diag::DiagnosticId::ConstraintNotSatisfied);
 
         const std::string ambig = R"(
 template <typename T> concept A = true;
@@ -103,10 +103,10 @@ template <A T> int f(T x) { return 1; }
 template <B T> int f(T x) { return 2; }
 int main() { return f<int>(3); }
 )";
-        const auto resAmbig = compiler::CompilerDriver::compileSource(ambig, opts);
+        const auto resAmbig     = compiler::driver::CompilerDriver::compileSource(ambig, opts);
         COMPILER_EXPECT_FALSE(resAmbig.success);
         COMPILER_EXPECT_FALSE(resAmbig.diagnostics.empty());
-        COMPILER_EXPECT_TRUE(resAmbig.diagnostics[0].id == compiler::DiagnosticId::AmbiguousOverload);
+        COMPILER_EXPECT_TRUE(resAmbig.diagnostics[0].id == compiler::diag::DiagnosticId::AmbiguousOverload);
     }
 
     // 4. Consteval immediate evaluation, if consteval, and ConstEvalRequired error.
@@ -132,10 +132,10 @@ int main() {
     return sum_to(4) + dual_eval(2);
 }
 )";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        const auto resGood = compiler::CompilerDriver::compileSource(goodCe, opts);
+        compiler::driver::CompileOptions opts;
+        opts.mode          = compiler::target::TargetMode::HostedUserspace;
+        opts.outputKind    = compiler::x64::ELFOutputKind::RelocatableObject;
+        const auto resGood = compiler::driver::CompilerDriver::compileSource(goodCe, opts);
         COMPILER_EXPECT_TRUE(resGood.success);
 
         const std::string badCe = R"(
@@ -145,10 +145,10 @@ int main() {
     return sq(runtimeVar);
 }
 )";
-        const auto resBad = compiler::CompilerDriver::compileSource(badCe, opts);
+        const auto resBad       = compiler::driver::CompilerDriver::compileSource(badCe, opts);
         COMPILER_EXPECT_FALSE(resBad.success);
         COMPILER_EXPECT_FALSE(resBad.diagnostics.empty());
-        COMPILER_EXPECT_TRUE(resBad.diagnostics[0].id == compiler::DiagnosticId::ConstEvalRequired);
+        COMPILER_EXPECT_TRUE(resBad.diagnostics[0].id == compiler::diag::DiagnosticId::ConstEvalRequired);
     }
 
     // 5. OverrideError, AbstractClassInstantiation, -fno-rtti, and -fno-exceptions gates.
@@ -162,13 +162,13 @@ struct Derived : public Base {
 };
 int main() { return 0; }
 )";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        const auto r1 = compiler::CompilerDriver::compileSource(badOverride, opts);
+        compiler::driver::CompileOptions opts;
+        opts.mode       = compiler::target::TargetMode::HostedUserspace;
+        opts.outputKind = compiler::x64::ELFOutputKind::RelocatableObject;
+        const auto r1   = compiler::driver::CompilerDriver::compileSource(badOverride, opts);
         COMPILER_EXPECT_FALSE(r1.success);
         COMPILER_EXPECT_FALSE(r1.diagnostics.empty());
-        COMPILER_EXPECT_TRUE(r1.diagnostics[0].id == compiler::DiagnosticId::OverrideError);
+        COMPILER_EXPECT_TRUE(r1.diagnostics[0].id == compiler::diag::DiagnosticId::OverrideError);
 
         const std::string absInst = R"(
 struct Shape {
@@ -179,12 +179,12 @@ int main() {
     return 0;
 }
 )";
-        const auto r2 = compiler::CompilerDriver::compileSource(absInst, opts);
+        const auto r2             = compiler::driver::CompilerDriver::compileSource(absInst, opts);
         COMPILER_EXPECT_FALSE(r2.success);
         COMPILER_EXPECT_FALSE(r2.diagnostics.empty());
-        COMPILER_EXPECT_TRUE(r2.diagnostics[0].id == compiler::DiagnosticId::AbstractClassInstantiation);
+        COMPILER_EXPECT_TRUE(r2.diagnostics[0].id == compiler::diag::DiagnosticId::AbstractClassInstantiation);
 
-        const std::string rttiCode = R"(
+        const std::string rttiCode                  = R"(
 struct Poly { virtual int id() const { return 1; } };
 int main() {
     Poly p;
@@ -192,36 +192,36 @@ int main() {
     return (dynamic_cast<Poly*>(ptr) != nullptr) ? 1 : 0;
 }
 )";
-        compiler::CompileOptions noRttiOpts = opts;
-        noRttiOpts.noRtti = true;
-        const auto r3 = compiler::CompilerDriver::compileSource(rttiCode, noRttiOpts);
+        compiler::driver::CompileOptions noRttiOpts = opts;
+        noRttiOpts.noRtti                           = true;
+        const auto r3 = compiler::driver::CompilerDriver::compileSource(rttiCode, noRttiOpts);
         COMPILER_EXPECT_FALSE(r3.success);
         COMPILER_EXPECT_FALSE(r3.diagnostics.empty());
-        COMPILER_EXPECT_TRUE(r3.diagnostics[0].id == compiler::DiagnosticId::RttiDisabled);
+        COMPILER_EXPECT_TRUE(r3.diagnostics[0].id == compiler::diag::DiagnosticId::RttiDisabled);
 
-        const std::string ehCode = R"(
+        const std::string ehCode                  = R"(
 int main() {
     try { throw 7; } catch (int x) { return x; }
     return 0;
 }
 )";
-        compiler::CompileOptions noEhOpts = opts;
-        noEhOpts.noExceptions = true;
-        const auto r4 = compiler::CompilerDriver::compileSource(ehCode, noEhOpts);
+        compiler::driver::CompileOptions noEhOpts = opts;
+        noEhOpts.noExceptions                     = true;
+        const auto r4                             = compiler::driver::CompilerDriver::compileSource(ehCode, noEhOpts);
         COMPILER_EXPECT_FALSE(r4.success);
         COMPILER_EXPECT_FALSE(r4.diagnostics.empty());
-        COMPILER_EXPECT_TRUE(r4.diagnostics[0].id == compiler::DiagnosticId::ExceptionsDisabled);
+        COMPILER_EXPECT_TRUE(r4.diagnostics[0].id == compiler::diag::DiagnosticId::ExceptionsDisabled);
     }
 
     // 7. Conformance bottleneck regressions (requires-clause body, spec rebind, _GNU_SOURCE,
     //    enclosing NTTP lookup, array-to-pointer overload ranking, enclosing alias call, __inline).
     {
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::FreestandingKernel;
-        opts.targetTriple = "x86_64-unknown-victorios";
-        compiler::CompileOptions hostedOpts = opts;
-        hostedOpts.mode = compiler::TargetMode::HostedUserspace;
-        hostedOpts.targetTriple = "x86_64-unknown-linux-gnu";
+        compiler::driver::CompileOptions opts;
+        opts.mode                                   = compiler::target::TargetMode::FreestandingKernel;
+        opts.targetTriple                           = "x86_64-unknown-victorios";
+        compiler::driver::CompileOptions hostedOpts = opts;
+        hostedOpts.mode                             = compiler::target::TargetMode::HostedUserspace;
+        hostedOpts.targetTriple                     = "x86_64-unknown-linux-gnu";
 
         const std::string reqBodySrc = R"(
 namespace ns { template <class T> class forward_iterator {}; }
@@ -236,7 +236,7 @@ struct iter_wrap {
 };
 int main() { return 0; }
 )";
-        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(reqBodySrc, opts).success);
+        COMPILER_EXPECT_TRUE(compiler::driver::CompilerDriver::compileSource(reqBodySrc, opts).success);
 
         const std::string specRebindSrc = R"(
 template <class T>
@@ -253,14 +253,14 @@ int main() {
     return 0;
 }
 )";
-        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(specRebindSrc, opts).success);
+        COMPILER_EXPECT_TRUE(compiler::driver::CompilerDriver::compileSource(specRebindSrc, opts).success);
 
         const std::string gnuMacroSrc = R"(
 __inline int helper_a() { return 1; }
 __inline__ int helper_b() { return 2; }
 int main() { return helper_a() + helper_b(); }
 )";
-        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(gnuMacroSrc, hostedOpts).success);
+        COMPILER_EXPECT_TRUE(compiler::driver::CompilerDriver::compileSource(gnuMacroSrc, hostedOpts).success);
 
         const std::string nttpMemberSrc = R"(
 template <bool AllowMulti>
@@ -280,7 +280,7 @@ int main() {
     return t.emplace(42);
 }
 )";
-        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(nttpMemberSrc, opts).success);
+        COMPILER_EXPECT_TRUE(compiler::driver::CompilerDriver::compileSource(nttpMemberSrc, opts).success);
 
         const std::string arrayOverloadSrc = R"(
 struct Vec {
@@ -295,7 +295,7 @@ int main() {
     return v.kind;
 }
 )";
-        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(arrayOverloadSrc, opts).success);
+        COMPILER_EXPECT_TRUE(compiler::driver::CompilerDriver::compileSource(arrayOverloadSrc, opts).success);
 
         const std::string enclosingAliasSrc = R"(
 template <class P>
@@ -316,7 +316,7 @@ int main() {
     return 0;
 }
 )";
-        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(enclosingAliasSrc, opts).success);
+        COMPILER_EXPECT_TRUE(compiler::driver::CompilerDriver::compileSource(enclosingAliasSrc, opts).success);
 
         const std::string reqParenNestedSrc = R"(
 template <typename T> requires ((T{} + T{}) == 0)
@@ -331,7 +331,7 @@ int main() {
     return add_self(2);
 }
 )";
-        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(reqParenNestedSrc, opts).success);
+        COMPILER_EXPECT_TRUE(compiler::driver::CompilerDriver::compileSource(reqParenNestedSrc, opts).success);
 
         const std::string flexArrayRefSrc = R"(
 struct S {
@@ -342,7 +342,7 @@ void take_flex(int (&)[]) {}
 void test_flex(S s) { take_flex(s.a); }
 int main() { return 0; }
 )";
-        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(flexArrayRefSrc, opts).success);
+        COMPILER_EXPECT_TRUE(compiler::driver::CompilerDriver::compileSource(flexArrayRefSrc, opts).success);
 
         const std::string constrainedPartialSpecSrc = R"(
 template <typename T> concept HasVal = true;
@@ -356,7 +356,7 @@ int main() {
     return x;
 }
 )";
-        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(constrainedPartialSpecSrc, opts).success);
+        COMPILER_EXPECT_TRUE(compiler::driver::CompilerDriver::compileSource(constrainedPartialSpecSrc, opts).success);
 
         const std::string qualVarTmplSpecSrc = R"(
 namespace ns {
@@ -368,7 +368,7 @@ template <class T> struct Tag {};
 template <class T> inline constexpr bool ns::sub::enabled<Tag<T>> = true;
 int main() { return ns::sub::enabled<Tag<int>> ? 0 : 1; }
 )";
-        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(qualVarTmplSpecSrc, opts).success);
+        COMPILER_EXPECT_TRUE(compiler::driver::CompilerDriver::compileSource(qualVarTmplSpecSrc, opts).success);
 
         const std::string decltypeCommaSrc = R"(
 template <class T> void eat(T);
@@ -377,7 +377,7 @@ constexpr auto check_comma(int) -> decltype(eat(T{}), true) { return true; }
 static_assert(check_comma<int>(0));
 int main() { return 0; }
 )";
-        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(decltypeCommaSrc, opts).success);
+        COMPILER_EXPECT_TRUE(compiler::driver::CompilerDriver::compileSource(decltypeCommaSrc, opts).success);
 
         const std::string multilineMacroSrc = R"(
 #define MY_CHECK(expr) ((expr) ? 1 : 0)
@@ -388,7 +388,7 @@ int main() {
     );
 }
 )";
-        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(multilineMacroSrc, opts).success);
+        COMPILER_EXPECT_TRUE(compiler::driver::CompilerDriver::compileSource(multilineMacroSrc, opts).success);
 
         const std::string cyclicUsingSrc = R"(
 namespace a { int f(); }
@@ -397,7 +397,7 @@ namespace a { using namespace b; }
 using a::f;
 int main() { return 0; }
 )";
-        COMPILER_EXPECT_TRUE(compiler::CompilerDriver::compileSource(cyclicUsingSrc, opts).success);
+        COMPILER_EXPECT_TRUE(compiler::driver::CompilerDriver::compileSource(cyclicUsingSrc, opts).success);
     }
 
     return 0;

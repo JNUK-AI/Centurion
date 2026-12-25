@@ -1,6 +1,7 @@
 #include "compiler/x64/ELF64Writer.hpp"
 
 #include <stdint.h>
+#include "compiler/driver/CompilerDriver.hpp"
 
 extern "C" {
 /// @brief Symbolic unsigned 16-bit integer supplied by the model checker.
@@ -43,12 +44,12 @@ extern "C" void __VERIFIER_assert(int condition);
 /// @brief Map ELFOutputKind to standard ELF64 e_type constant.
 /// @param kind Output artifact kind.
 /// @return ET_REL (1), ET_EXEC (2), or ET_DYN (3).
-static uint16_t elfTypeForKind(compiler::ELFOutputKind kind)
+static uint16_t elfTypeForKind(compiler::x64::ELFOutputKind kind)
 {
-    if (kind == compiler::ELFOutputKind::RelocatableObject) {
+    if (kind == compiler::x64::ELFOutputKind::RelocatableObject) {
         return 1U;
     }
-    if (kind == compiler::ELFOutputKind::SharedLibrary) {
+    if (kind == compiler::x64::ELFOutputKind::SharedLibrary) {
         return 3U;
     }
     return 2U;
@@ -57,9 +58,9 @@ static uint16_t elfTypeForKind(compiler::ELFOutputKind kind)
 /// @brief Verify ELF64 header mapping, table bounds, and LE64 round-trip.
 static void verifyElf64Invariants()
 {
-    CENTURION_VERIFY_ASSERT(elfTypeForKind(compiler::ELFOutputKind::RelocatableObject) == 1U);
-    CENTURION_VERIFY_ASSERT(elfTypeForKind(compiler::ELFOutputKind::StaticExecutable) == 2U);
-    CENTURION_VERIFY_ASSERT(elfTypeForKind(compiler::ELFOutputKind::SharedLibrary) == 3U);
+    CENTURION_VERIFY_ASSERT(elfTypeForKind(compiler::x64::ELFOutputKind::RelocatableObject) == 1U);
+    CENTURION_VERIFY_ASSERT(elfTypeForKind(compiler::x64::ELFOutputKind::StaticExecutable) == 2U);
+    CENTURION_VERIFY_ASSERT(elfTypeForKind(compiler::x64::ELFOutputKind::SharedLibrary) == 3U);
 
     const uint64_t fileSize = __VERIFIER_nondet_ulong();
     const uint64_t shoff = __VERIFIER_nondet_ulong();
@@ -92,7 +93,7 @@ int main()
 {
     verifyElf64Invariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
-    CENTURION_VERIFY_ASSERT(false);
+    __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif
     return 0;
 }

@@ -37,18 +37,16 @@ std::string findStdlibPath()
  * @param opt Optimization level.
  * @return CompileResult from CompilerDriver.
  */
-compiler::CompileResult compileHosted(
-    const std::string& src,
-    compiler::ELFOutputKind kind,
-    compiler::OptLevel opt = compiler::OptLevel::O1)
+compiler::driver::CompileResult compileHosted(const std::string& src, compiler::x64::ELFOutputKind kind,
+    compiler::target::OptLevel opt = compiler::target::OptLevel::O1)
 {
-    compiler::CompileOptions opts;
-    opts.mode = compiler::TargetMode::HostedUserspace;
+    compiler::driver::CompileOptions opts;
+    opts.mode         = compiler::target::TargetMode::HostedUserspace;
     opts.targetTriple = "x86_64-unknown-linux-gnu";
-    opts.outputKind = kind;
-    opts.optLevel = opt;
+    opts.outputKind   = kind;
+    opts.optLevel     = opt;
     opts.includeDirs.push_back(findStdlibPath());
-    return compiler::CompilerDriver::compileSource(src, opts);
+    return compiler::driver::CompilerDriver::compileSource(src, opts);
 }
 
 /**
@@ -59,9 +57,9 @@ compiler::CompileResult compileHosted(
  */
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_m43_" + tag + "_" + std::to_string(::getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_m43_" + tag + "_" + std::to_string(::getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = std::system(tmpExe.string().c_str());
@@ -81,15 +79,15 @@ int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
  */
 int linkAndRunWithHost(const std::vector<uint8_t>& objBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
-        / ("cc23_m43_" + tag + "_" + std::to_string(::getpid()) + ".o");
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_m43_" + tag + "_" + std::to_string(::getpid()) + ".out");
-    if (!compiler::ELF64Writer::writeToFile(tmpObj.string(), objBytes, false)) {
+    const std::filesystem::path tmpObj
+        = std::filesystem::temp_directory_path() / ("ccc_m43_" + tag + "_" + std::to_string(::getpid()) + ".o");
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_m43_" + tag + "_" + std::to_string(::getpid()) + ".out");
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpObj.string(), objBytes, false)) {
         return -1;
     }
-    const std::string cmd = std::string("g++ -no-pie ") + tmpObj.string() + " "
-        + COMPILER_RUNTIME_OBJ_PATH + " -o " + tmpExe.string();
+    const std::string cmd
+        = std::string("g++ -no-pie ") + tmpObj.string() + " " + COMPILER_RUNTIME_OBJ_PATH + " -o " + tmpExe.string();
     const int linkStatus = std::system(cmd.c_str());
     std::error_code ec;
     std::filesystem::remove(tmpObj, ec);
@@ -111,9 +109,9 @@ int linkAndRunWithHost(const std::vector<uint8_t>& objBytes, const std::string& 
  * @param expected Expected diagnostic identifier.
  * @return True if present.
  */
-bool hasDiagnostic(const std::vector<compiler::Diagnostic>& diags, compiler::DiagnosticId expected)
+bool hasDiagnostic(const std::vector<compiler::diag::Diagnostic>& diags, compiler::diag::DiagnosticId expected)
 {
-    for (const compiler::Diagnostic& d : diags) {
+    for (const compiler::diag::Diagnostic& d : diags) {
         if (d.id == expected) {
             return true;
         }
@@ -127,7 +125,7 @@ int main()
 {
     // 1. Heap-allocated coroutine frames (>2000 frames) and promise destructor execution.
     {
-        const std::string src = R"cpp(
+        const std::string src                     = R"cpp(
             #include <coroutine>
 
             static int g_destroyed = 0;
@@ -165,18 +163,19 @@ int main()
                 return acc == ((2100 * 2101 / 2) & 127) ? 0 : 1;
             }
         )cpp";
-        const compiler::CompileResult res = compileHosted(src, compiler::ELFOutputKind::StaticExecutable);
+        const compiler::driver::CompileResult res = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "coro_heap_2100"), 0);
 
-        const compiler::CompileResult objRes = compileHosted(src, compiler::ELFOutputKind::RelocatableObject);
+        const compiler::driver::CompileResult objRes
+            = compileHosted(src, compiler::x64::ELFOutputKind::RelocatableObject);
         COMPILER_EXPECT_TRUE(objRes.success);
         COMPILER_EXPECT_EQ(linkAndRunWithHost(objRes.elfBytes, "coro_heap_2100_host"), 0);
     }
 
     // 2. Value-producing co_await, bool-returning await_suspend, and eager initial_suspend.
     {
-        const std::string src = R"cpp(
+        const std::string src                     = R"cpp(
             #include <coroutine>
 
             struct ValueAwaiter {
@@ -221,14 +220,14 @@ int main()
                 return out;
             }
         )cpp";
-        const compiler::CompileResult res = compileHosted(src, compiler::ELFOutputKind::StaticExecutable);
+        const compiler::driver::CompileResult res = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "coro_value_await"), 42);
     }
 
     // 3. final_suspend returning suspend_never auto-destroys the frame.
     {
-        const std::string src = R"cpp(
+        const std::string src                     = R"cpp(
             #include <coroutine>
 
             static int g_dtor_calls = 0;
@@ -253,14 +252,14 @@ int main()
                 return g_dtor_calls == 1 ? 11 : 1;
             }
         )cpp";
-        const compiler::CompileResult res = compileHosted(src, compiler::ELFOutputKind::StaticExecutable);
+        const compiler::driver::CompileResult res = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "coro_auto_destroy"), 11);
     }
 
     // 4. Symmetric transfer between coroutines (chain of 120 transfers) and noop_coroutine.
     {
-        const std::string src = R"cpp(
+        const std::string src                     = R"cpp(
             #include <coroutine>
 
             struct ChainTask {
@@ -312,7 +311,7 @@ int main()
                 return sum;
             }
         )cpp";
-        const compiler::CompileResult res = compileHosted(src, compiler::ELFOutputKind::StaticExecutable);
+        const compiler::driver::CompileResult res = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "coro_sym_transfer"), 42);
     }
@@ -349,7 +348,8 @@ int main()
                 return out;
             }
         )cpp";
-        const compiler::CompileResult objRes = compileHosted(src, compiler::ELFOutputKind::RelocatableObject);
+        const compiler::driver::CompileResult objRes
+            = compileHosted(src, compiler::x64::ELFOutputKind::RelocatableObject);
         COMPILER_EXPECT_TRUE(objRes.success);
         COMPILER_EXPECT_EQ(linkAndRunWithHost(objRes.elfBytes, "coro_unhandled_exc"), 33);
     }
@@ -364,38 +364,38 @@ int main()
             module :private;
             int hidden_fn() { return 99; }
         )cpp";
-        compiler::CompileOptions modOpts;
-        modOpts.mode = compiler::TargetMode::HostedUserspace;
-        modOpts.emitBmi = true;
-        const compiler::CompileResult modRes = compiler::CompilerDriver::compileSource(modSrc, modOpts);
+        compiler::driver::CompileOptions modOpts;
+        modOpts.mode                                 = compiler::target::TargetMode::HostedUserspace;
+        modOpts.emitBmi                              = true;
+        const compiler::driver::CompileResult modRes = compiler::driver::CompilerDriver::compileSource(modSrc, modOpts);
         COMPILER_EXPECT_TRUE(modRes.success);
         COMPILER_EXPECT_TRUE(modRes.bmiContent.size() >= 8);
         COMPILER_EXPECT_EQ(modRes.bmiContent.substr(0, 4), std::string("BMI1"));
 
-        compiler::ModuleInterface parsed;
-        COMPILER_EXPECT_TRUE(compiler::ModuleInterface::deserialize(modRes.bmiContent, parsed));
+        compiler::driver::ModuleInterface parsed;
+        COMPILER_EXPECT_TRUE(compiler::driver::ModuleInterface::deserialize(modRes.bmiContent, parsed));
         COMPILER_EXPECT_EQ(parsed.moduleName, std::string("alpha.core"));
         COMPILER_EXPECT_TRUE(parsed.isInterface);
         COMPILER_EXPECT_TRUE(parsed.exportedSource.find("hidden_fn") == std::string::npos);
 
-        compiler::ModuleInterface corrupt;
-        COMPILER_EXPECT_TRUE(!compiler::ModuleInterface::deserialize("PCM0\nbad", corrupt));
-        COMPILER_EXPECT_TRUE(!compiler::ModuleInterface::deserialize(modRes.bmiContent.substr(0, 6), corrupt));
+        compiler::driver::ModuleInterface corrupt;
+        COMPILER_EXPECT_TRUE(!compiler::driver::ModuleInterface::deserialize("PCM0\nbad", corrupt));
+        COMPILER_EXPECT_TRUE(!compiler::driver::ModuleInterface::deserialize(modRes.bmiContent.substr(0, 6), corrupt));
 
         const std::string badUse = R"cpp(
             import alpha.core;
             int main() { return hidden_fn(); }
         )cpp";
-        compiler::CompileOptions appOpts;
-        appOpts.inMemoryModules["alpha.core"] = modRes.bmiContent;
-        const compiler::CompileResult badRes = compiler::CompilerDriver::compileSource(badUse, appOpts);
+        compiler::driver::CompileOptions appOpts;
+        appOpts.inMemoryModules["alpha.core"]        = modRes.bmiContent;
+        const compiler::driver::CompileResult badRes = compiler::driver::CompilerDriver::compileSource(badUse, appOpts);
         COMPILER_EXPECT_TRUE(!badRes.success);
-        COMPILER_EXPECT_TRUE(hasDiagnostic(badRes.diagnostics, compiler::DiagnosticId::ModulePrivateAccess));
+        COMPILER_EXPECT_TRUE(hasDiagnostic(badRes.diagnostics, compiler::diag::DiagnosticId::ModulePrivateAccess));
     }
 
     // 7. Module partitions and implementation unit.
     {
-        const std::string partSrc = R"cpp(
+        const std::string partSrc  = R"cpp(
             export module calc:ops;
             export int mul_add(int a, int b, int c) { return a * b + c; }
         )cpp";
@@ -404,50 +404,54 @@ int main()
             export import :ops;
             export int compute_twice(int x);
         )cpp";
-        const std::string implSrc = R"cpp(
+        const std::string implSrc  = R"cpp(
             module calc;
             int compute_twice(int x) { return mul_add(x, 2, 1); }
         )cpp";
 
-        compiler::CompileOptions partOpts;
+        compiler::driver::CompileOptions partOpts;
         partOpts.emitBmi = true;
-        const compiler::CompileResult partRes = compiler::CompilerDriver::compileSource(partSrc, partOpts);
+        const compiler::driver::CompileResult partRes
+            = compiler::driver::CompilerDriver::compileSource(partSrc, partOpts);
         COMPILER_EXPECT_TRUE(partRes.success);
 
-        compiler::CompileOptions ifaceOpts;
-        ifaceOpts.emitBmi = true;
+        compiler::driver::CompileOptions ifaceOpts;
+        ifaceOpts.emitBmi                     = true;
         ifaceOpts.inMemoryModules["calc:ops"] = partRes.bmiContent;
-        const compiler::CompileResult ifaceRes = compiler::CompilerDriver::compileSource(ifaceSrc, ifaceOpts);
+        const compiler::driver::CompileResult ifaceRes
+            = compiler::driver::CompilerDriver::compileSource(ifaceSrc, ifaceOpts);
         COMPILER_EXPECT_TRUE(ifaceRes.success);
 
-        compiler::CompileOptions implOpts;
-        implOpts.mode = compiler::TargetMode::HostedUserspace;
-        implOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        implOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        compiler::driver::CompileOptions implOpts;
+        implOpts.mode                        = compiler::target::TargetMode::HostedUserspace;
+        implOpts.targetTriple                = "x86_64-unknown-linux-gnu";
+        implOpts.outputKind                  = compiler::x64::ELFOutputKind::RelocatableObject;
         implOpts.inMemoryModules["calc:ops"] = partRes.bmiContent;
-        implOpts.inMemoryModules["calc"] = ifaceRes.bmiContent;
-        const compiler::CompileResult implRes = compiler::CompilerDriver::compileSource(implSrc, implOpts);
+        implOpts.inMemoryModules["calc"]     = ifaceRes.bmiContent;
+        const compiler::driver::CompileResult implRes
+            = compiler::driver::CompilerDriver::compileSource(implSrc, implOpts);
         COMPILER_EXPECT_TRUE(implRes.success);
 
         const std::string consumerSrc = R"cpp(
             import calc;
             int main() { return mul_add(5, 6, 3); }
         )cpp";
-        compiler::CompileOptions appOpts;
-        appOpts.mode = compiler::TargetMode::HostedUserspace;
-        appOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        appOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        compiler::driver::CompileOptions appOpts;
+        appOpts.mode                        = compiler::target::TargetMode::HostedUserspace;
+        appOpts.targetTriple                = "x86_64-unknown-linux-gnu";
+        appOpts.outputKind                  = compiler::x64::ELFOutputKind::StaticExecutable;
         appOpts.inMemoryModules["calc:ops"] = partRes.bmiContent;
-        appOpts.inMemoryModules["calc"] = ifaceRes.bmiContent;
-        const compiler::CompileResult appRes = compiler::CompilerDriver::compileSource(consumerSrc, appOpts);
+        appOpts.inMemoryModules["calc"]     = ifaceRes.bmiContent;
+        const compiler::driver::CompileResult appRes
+            = compiler::driver::CompilerDriver::compileSource(consumerSrc, appOpts);
         COMPILER_EXPECT_TRUE(appRes.success);
         COMPILER_EXPECT_EQ(runElf(appRes.elfBytes, "mod_partition"), 33);
     }
 
     // 8. Header unit import ("header_unit.hpp").
     {
-        const std::filesystem::path hdrDir = std::filesystem::temp_directory_path()
-            / ("cc23_hu_" + std::to_string(::getpid()));
+        const std::filesystem::path hdrDir
+            = std::filesystem::temp_directory_path() / ("ccc_hu_" + std::to_string(::getpid()));
         std::filesystem::create_directories(hdrDir);
         const std::filesystem::path hdrPath = hdrDir / "hu_math.hpp";
         {
@@ -458,12 +462,12 @@ int main()
             import "hu_math.hpp";
             int main() { return hu_square(7); }
         )cpp";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions opts;
+        opts.mode         = compiler::target::TargetMode::HostedUserspace;
         opts.targetTriple = "x86_64-unknown-linux-gnu";
-        opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
         opts.includeDirs.push_back(hdrDir.string());
-        const compiler::CompileResult res = compiler::CompilerDriver::compileSource(src, opts);
+        const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(src, opts);
         std::error_code ec;
         std::filesystem::remove_all(hdrDir, ec);
         COMPILER_EXPECT_TRUE(res.success);
@@ -482,10 +486,10 @@ int main()
             int helper() { return 28; }
             export int get_b() { return helper() + 1; }
         )cpp";
-        compiler::CompileOptions mOpts;
-        mOpts.emitBmi = true;
-        const compiler::CompileResult resA = compiler::CompilerDriver::compileSource(modASrc, mOpts);
-        const compiler::CompileResult resB = compiler::CompilerDriver::compileSource(modBSrc, mOpts);
+        compiler::driver::CompileOptions mOpts;
+        mOpts.emitBmi                              = true;
+        const compiler::driver::CompileResult resA = compiler::driver::CompilerDriver::compileSource(modASrc, mOpts);
+        const compiler::driver::CompileResult resB = compiler::driver::CompilerDriver::compileSource(modBSrc, mOpts);
         COMPILER_EXPECT_TRUE(resA.success);
         COMPILER_EXPECT_TRUE(resB.success);
 
@@ -494,13 +498,14 @@ int main()
             import mod.b;
             int main() { return get_a() + get_b(); }
         )cpp";
-        compiler::CompileOptions appOpts;
-        appOpts.mode = compiler::TargetMode::HostedUserspace;
-        appOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        appOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        compiler::driver::CompileOptions appOpts;
+        appOpts.mode                     = compiler::target::TargetMode::HostedUserspace;
+        appOpts.targetTriple             = "x86_64-unknown-linux-gnu";
+        appOpts.outputKind               = compiler::x64::ELFOutputKind::StaticExecutable;
         appOpts.inMemoryModules["mod.a"] = resA.bmiContent;
         appOpts.inMemoryModules["mod.b"] = resB.bmiContent;
-        const compiler::CompileResult appRes = compiler::CompilerDriver::compileSource(mainSrc, appOpts);
+        const compiler::driver::CompileResult appRes
+            = compiler::driver::CompilerDriver::compileSource(mainSrc, appOpts);
         COMPILER_EXPECT_TRUE(appRes.success);
         COMPILER_EXPECT_EQ(runElf(appRes.elfBytes, "mod_odr_iso"), 42);
     }
@@ -542,7 +547,8 @@ int main()
                 return t.h.promise().val;
             }
         )cpp";
-        const compiler::CompileResult atRes = compileHosted(atSrc, compiler::ELFOutputKind::StaticExecutable);
+        const compiler::driver::CompileResult atRes
+            = compileHosted(atSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(atRes.success);
         COMPILER_EXPECT_EQ(runElf(atRes.elfBytes, "coro_await_transform"), 42);
 
@@ -586,7 +592,8 @@ int main()
                 return v;
             }
         )cpp";
-        const compiler::CompileResult alRes = compileHosted(allocSrc, compiler::ELFOutputKind::StaticExecutable);
+        const compiler::driver::CompileResult alRes
+            = compileHosted(allocSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(alRes.success);
         COMPILER_EXPECT_EQ(runElf(alRes.elfBytes, "coro_promise_alloc"), 17);
     }
@@ -604,7 +611,8 @@ int main()
                 return a[0] + a[1] + a[2];
             }
         )cpp";
-        const compiler::CompileResult stdRes = compileHosted(stdSrc, compiler::ELFOutputKind::StaticExecutable);
+        const compiler::driver::CompileResult stdRes
+            = compileHosted(stdSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(stdRes.success);
         COMPILER_EXPECT_EQ(runElf(stdRes.elfBytes, "mod_import_std"), 42);
 
@@ -614,7 +622,8 @@ int main()
                 return static_cast<int>(::strlen("centurion"));
             }
         )cpp";
-        const compiler::CompileResult compatRes = compileHosted(compatSrc, compiler::ELFOutputKind::StaticExecutable);
+        const compiler::driver::CompileResult compatRes
+            = compileHosted(compatSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(compatRes.success);
         COMPILER_EXPECT_EQ(runElf(compatRes.elfBytes, "mod_import_std_compat"), 9);
     }
@@ -632,7 +641,7 @@ int main()
                 return c_val() + cpp_val();
             }
         )cpp";
-        const auto ecRes = compileHosted(externCppSrc, compiler::ELFOutputKind::StaticExecutable);
+        const auto ecRes               = compileHosted(externCppSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(ecRes.success);
         COMPILER_EXPECT_EQ(runElf(ecRes.elfBytes, "phase16_extern_cpp"), 42);
 
@@ -641,7 +650,7 @@ int main()
             int g = co_await std::suspend_always{};
             int main() { return 0; }
         )cpp";
-        COMPILER_EXPECT_TRUE(!compileHosted(badAwaitGlobal, compiler::ELFOutputKind::RelocatableObject).success);
+        COMPILER_EXPECT_TRUE(!compileHosted(badAwaitGlobal, compiler::x64::ELFOutputKind::RelocatableObject).success);
 
         const std::string badReturnCoro = R"cpp(
             #include <coroutine>
@@ -660,7 +669,7 @@ int main()
             }
             int main() { return 0; }
         )cpp";
-        COMPILER_EXPECT_TRUE(!compileHosted(badReturnCoro, compiler::ELFOutputKind::RelocatableObject).success);
+        COMPILER_EXPECT_TRUE(!compileHosted(badReturnCoro, compiler::x64::ELFOutputKind::RelocatableObject).success);
 
         const std::string badVariadicCoro = R"cpp(
             #include <coroutine>
@@ -678,7 +687,7 @@ int main()
             }
             int main() { return 0; }
         )cpp";
-        COMPILER_EXPECT_TRUE(!compileHosted(badVariadicCoro, compiler::ELFOutputKind::RelocatableObject).success);
+        COMPILER_EXPECT_TRUE(!compileHosted(badVariadicCoro, compiler::x64::ELFOutputKind::RelocatableObject).success);
 
         const std::string coroBuiltinsSrc = R"cpp(
             struct SuspendAlways {
@@ -726,7 +735,7 @@ int main()
                 return r;
             }
         )cpp";
-        const auto cbRes = compileHosted(coroBuiltinsSrc, compiler::ELFOutputKind::StaticExecutable);
+        const auto cbRes = compileHosted(coroBuiltinsSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(cbRes.success);
         COMPILER_EXPECT_EQ(runElf(cbRes.elfBytes, "coro_builtins_nested"), 42);
     }
@@ -773,7 +782,7 @@ int main()
                 return t.handle.promise().get_value() == 37 ? 0 : 2;
             }
         )cpp";
-        const auto res = compileHosted(coroHandleOwnerSrc, compiler::ELFOutputKind::StaticExecutable);
+        const auto res = compileHosted(coroHandleOwnerSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "coro_handle_owner_copy"), 0);
     }

@@ -357,7 +357,7 @@ namespace __detail {
     }
 
 #if !defined(__CENTURION__)
-    // [gap] cc23 currently maps char and signed char to BaseTypeKind::Int8.
+    // [gap] ccc currently maps char and signed char to BaseTypeKind::Int8.
     inline __format_arg_erased __make_arg(signed char v) noexcept
     {
         __format_arg_erased a;

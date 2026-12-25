@@ -1,6 +1,6 @@
 package CenturionTraceability {
     doc /* Verification traceability cases linking every requirement to proofs and tests. */
-    private import CenturionNormativeRef::*;
+    private import VanguardNormative::*;
     private import CenturionTargetDiagRequirements::*;
     private import CenturionTcbAssumptions::*;
     private import CenturionCpp23LexPpRequirements::*;
@@ -19,11 +19,13 @@ package CenturionTraceability {
             subsystem = "Target";
             status = "verified";
             targetPhase = "Phase 0";
-            component = "include/compiler/target/TargetInfo.hpp, src/target/TargetInfo.cpp";
+            component = "include/compiler/target/TargetInfo.hpp, src/compiler/target/TargetInfo.cpp";
             smtProof = "verification/smt/target_layout_proof.py";
             bmcProof = "verification/bmc/target_diag_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_target_and_diag.cpp";
+            testCategories = "unit, coverage";
+            testTargets = "unit_ctest, coverage_host";
         }
         objective {
             verify requirement req : Lp64PrimitiveDataLayout;
@@ -37,11 +39,13 @@ package CenturionTraceability {
             subsystem = "Target";
             status = "verified";
             targetPhase = "Phase 0";
-            component = "include/compiler/target/TargetInfo.hpp, src/target/TargetInfo.cpp";
+            component = "include/compiler/target/TargetInfo.hpp, src/compiler/target/TargetInfo.cpp";
             smtProof = "verification/smt/target_layout_proof.py";
             bmcProof = "verification/bmc/target_diag_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_target_and_diag.cpp";
+            testCategories = "unit, coverage";
+            testTargets = "unit_ctest, coverage_host";
         }
         objective {
             verify requirement req : StackAlignmentAndRedZonePolicy;
@@ -55,11 +59,13 @@ package CenturionTraceability {
             subsystem = "Target";
             status = "verified";
             targetPhase = "Phase 0";
-            component = "include/compiler/target/TargetInfo.hpp, src/target/TargetInfo.cpp";
+            component = "include/compiler/target/TargetInfo.hpp, src/compiler/target/TargetInfo.cpp";
             smtProof = "verification/smt/target_layout_proof.py";
             bmcProof = "verification/bmc/target_diag_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_target_and_diag.cpp";
+            testCategories = "unit, coverage";
+            testTargets = "unit_ctest, coverage_host";
         }
         objective {
             verify requirement req : CodeModelAndTargetProfiles;
@@ -78,6 +84,8 @@ package CenturionTraceability {
             bmcProof = "";
             tlaModel = "verification/tla/PipelineDag.tla";
             runtimeTest = "tools/vanguard/vanguard/dag_check.py";
+            testCategories = "security";
+            testTargets = "security_static";
         }
         objective {
             verify requirement req : StrictModuleDependencyDag;
@@ -91,11 +99,13 @@ package CenturionTraceability {
             subsystem = "Diagnostics";
             status = "verified";
             targetPhase = "Phase 0";
-            component = "include/compiler/diag/Diagnostics.hpp, src/diag/Diagnostics.cpp";
+            component = "include/compiler/diag/Diagnostics.hpp, src/compiler/diag/Diagnostics.cpp";
             smtProof = "verification/smt/target_layout_proof.py";
             bmcProof = "verification/bmc/target_diag_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_target_and_diag.cpp";
+            testCategories = "unit, coverage";
+            testTargets = "unit_ctest, coverage_host";
         }
         objective {
             verify requirement req : Ste100DiagnosticEngineAndRollback;
@@ -109,11 +119,13 @@ package CenturionTraceability {
             subsystem = "Diagnostics";
             status = "verified";
             targetPhase = "Phase 0";
-            component = "include/compiler/diag/SourceManager.hpp, src/diag/SourceManager.cpp";
+            component = "include/compiler/diag/SourceManager.hpp, src/compiler/diag/SourceManager.cpp";
             smtProof = "verification/smt/target_layout_proof.py";
             bmcProof = "verification/bmc/target_diag_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_target_and_diag.cpp";
+            testCategories = "unit, coverage";
+            testTargets = "unit_ctest, coverage_host";
         }
         objective {
             verify requirement req : SourceBufferRegistryAndLocationResolution;
@@ -199,11 +211,13 @@ package CenturionTraceability {
             subsystem = "X64";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/compiler/x64/X64Machine.hpp, src/x64/X64Machine.cpp, include/compiler/x64/MIRVerifier.hpp, src/x64/MIRVerifier.cpp";
+            component = "include/compiler/x64/X64Machine.hpp, src/compiler/x64/X64Machine.cpp, src/compiler/x64/X64MachineInternal.hpp, src/compiler/x64/X64RegAlloc.cpp, src/compiler/x64/X64LowerExpr.cpp, src/compiler/x64/X64LowerMemAndCall.cpp, src/compiler/x64/X64LowerEhAndAtomic.cpp, src/compiler/x64/X64LowerInlineAsm.cpp, include/compiler/x64/MIRVerifier.hpp, src/compiler/x64/MIRVerifier.cpp";
             smtProof = "verification/smt/mir_red_zone_proof.py";
             bmcProof = "verification/bmc/mir_verifier_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_x64_mir_elf.cpp";
+            testCategories = "unit, smoke";
+            testTargets = "unit_ctest, smoke_freestanding";
         }
         objective {
             verify requirement req : MirKernelRedZoneAndFrameVerifier;
@@ -217,11 +231,13 @@ package CenturionTraceability {
             subsystem = "X64";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/compiler/x64/X64Encoder.hpp, src/x64/X64Encoder.cpp";
+            component = "include/compiler/x64/X64Encoder.hpp, src/compiler/x64/X64Encoder.cpp, src/compiler/x64/X64EncoderInsts.cpp, src/compiler/x64/X64EncoderInternal.hpp";
             smtProof = "verification/smt/x64_encoder_proof.py";
             bmcProof = "verification/bmc/x64_encoder_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage4_x64_backend.cpp";
+            testCategories = "unit, smoke";
+            testTargets = "unit_ctest, smoke_freestanding";
         }
         objective {
             verify requirement req : X64InstructionEncodingAccuracy;
@@ -235,11 +251,13 @@ package CenturionTraceability {
             subsystem = "X64";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/compiler/x64/ELF64Writer.hpp, src/x64/ELF64Writer.cpp";
+            component = "include/compiler/x64/ELF64Writer.hpp, src/compiler/x64/ELF64Writer.cpp, src/compiler/x64/ELF64EhAndSections.cpp, src/compiler/x64/ELF64Symbols.cpp, src/compiler/x64/ELF64Internal.hpp";
             smtProof = "verification/smt/elf64_reloc_proof.py";
             bmcProof = "verification/bmc/elf64_writer_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_x64_mir_elf.cpp";
+            testCategories = "unit, smoke";
+            testTargets = "unit_ctest, smoke_freestanding";
         }
         objective {
             verify requirement req : Elf64ObjectExecutableAndRelocations;
@@ -253,11 +271,13 @@ package CenturionTraceability {
             subsystem = "Driver";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp, src/driver/main.cpp";
+            component = "include/compiler/driver/CompilerDriver.hpp, src/compiler/driver/CompilerDriver.cpp, src/compiler/driver/CompilerDriverModules.cpp, src/compiler/driver/CompilerDriverPipeline.cpp, src/compiler/driver/CompilerDriverInternal.hpp, src/compiler/driver/main.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/driver_options_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_driver.cpp";
+            testCategories = "unit, performance";
+            testTargets = "unit_ctest, performance_driver_budget";
         }
         objective {
             verify requirement req : DriverCliAndPipelineOrchestration;
@@ -271,11 +291,13 @@ package CenturionTraceability {
             subsystem = "Driver";
             status = "verified";
             targetPhase = "Phase 2";
-            component = "include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp";
+            component = "include/compiler/driver/CompilerDriver.hpp, src/compiler/driver/CompilerDriver.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/bmi_module_bmc.cpp";
             tlaModel = "verification/tla/ModuleImportDag.tla";
             runtimeTest = "tests/unit/test_phase3_modules_coroutines.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : Cpp23ModulesAndBmiInterface;
@@ -289,11 +311,13 @@ package CenturionTraceability {
             subsystem = "HIR";
             status = "verified";
             targetPhase = "Phase 3";
-            component = "include/compiler/hir/ABIInfo.hpp, src/hir/ABIInfo.cpp";
+            component = "include/compiler/hir/ABIInfo.hpp, src/compiler/hir/ABIInfo.cpp, src/compiler/hir/ABIInfoInternal.hpp, src/compiler/hir/ABIInfoCanonical.cpp, src/compiler/hir/ABIInfoMangle.cpp";
             smtProof = "verification/smt/sysv_abi_proof.py";
             bmcProof = "verification/bmc/abi_info_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage4_abi.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : SysVAmd64ParameterAndAggregateAbi;
@@ -307,11 +331,13 @@ package CenturionTraceability {
             subsystem = "HIR";
             status = "verified";
             targetPhase = "Phase 3";
-            component = "include/compiler/hir/ABIInfo.hpp, src/hir/ABIInfo.cpp";
+            component = "include/compiler/hir/ABIInfo.hpp, src/compiler/hir/ABIInfo.cpp, src/compiler/hir/ABIInfoInternal.hpp, src/compiler/hir/ABIInfoCanonical.cpp, src/compiler/hir/ABIInfoMangle.cpp";
             smtProof = "verification/smt/itanium_layout_proof.py";
             bmcProof = "verification/bmc/abi_info_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase2_itanium_abi.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : ItaniumAbiLayoutVtablesMangling;
@@ -325,11 +351,13 @@ package CenturionTraceability {
             subsystem = "HIR";
             status = "verified";
             targetPhase = "Phase 3";
-            component = "include/compiler/hir/HIR.hpp, src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp, include/compiler/hir/HIRVerifier.hpp, src/hir/HIRVerifier.cpp";
+            component = "include/compiler/hir/HIR.hpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRDeclInternal.hpp, src/compiler/hir/HIRDeclFunc.cpp, src/compiler/hir/HIRDeclGlobal.cpp, src/compiler/hir/HIRDeclVtable.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRExprInternal.hpp, src/compiler/hir/HIRExprBinary.cpp, src/compiler/hir/HIRExprBuiltins.cpp, src/compiler/hir/HIRExprCall.cpp, src/compiler/hir/HIRExprCastUnary.cpp, src/compiler/hir/HIRExprInitList.cpp, src/compiler/hir/HIRExprLValue.cpp, src/compiler/hir/HIRExprRuntime.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRStmtInternal.hpp, src/compiler/hir/HIRStmtControl.cpp, src/compiler/hir/HIRStmtCoroAwait.cpp, src/compiler/hir/HIRStmtCoroFunc.cpp, src/compiler/hir/HIRStmtCoroUtil.cpp, src/compiler/hir/HIRStmtStatic.cpp, src/compiler/hir/HIRStmtVarDecl.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/hir/HIRClassABIInternal.hpp, src/compiler/hir/HIRClassCopy.cpp, src/compiler/hir/HIRClassNSDMI.cpp, src/compiler/hir/HIRClassRTTI.cpp, include/compiler/hir/HIRVerifier.hpp, src/compiler/hir/HIRVerifier.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/hir_verifier_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_hir.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : HirLoweringAndStructuralVerifier;
@@ -343,11 +371,13 @@ package CenturionTraceability {
             subsystem = "HIR";
             status = "verified";
             targetPhase = "Phase 3";
-            component = "src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp, src/driver/CompilerDriver.cpp";
+            component = "src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/driver/CompilerDriver.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/coroutine_frame_bmc.cpp";
             tlaModel = "verification/tla/CoroutineLifecycle.tla";
             runtimeTest = "tests/unit/test_stage4_coroutines_modules.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StacklessCoroutinesLowering;
@@ -361,11 +391,13 @@ package CenturionTraceability {
             subsystem = "HIR";
             status = "verified";
             targetPhase = "Phase 3";
-            component = "src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp, src/ssa/SSA.cpp, src/x64/X64Machine.cpp, runtime/cxxabi_runtime.cpp";
+            component = "src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/ssa/SSA.cpp, src/compiler/x64/X64Machine.cpp, runtime/cxxabi_runtime.cpp, include/compiler/hir/HIR.hpp, include/compiler/ssa/SSA.hpp, include/compiler/x64/X64Machine.hpp";
             smtProof = "";
             bmcProof = "verification/bmc/eh_unwind_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage4_exceptions.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : ExceptionHandlingAndUnwindTables;
@@ -379,11 +411,13 @@ package CenturionTraceability {
             subsystem = "SSA";
             status = "verified";
             targetPhase = "Phase 3";
-            component = "include/compiler/ssa/SSA.hpp, src/ssa/SSA.cpp, include/compiler/ssa/SSAVerifier.hpp, src/ssa/SSAVerifier.cpp";
+            component = "include/compiler/ssa/SSA.hpp, src/compiler/ssa/SSA.cpp, src/compiler/ssa/SSAInternal.hpp, src/compiler/ssa/SSAEH.cpp, src/compiler/ssa/SSAExpr.cpp, src/compiler/ssa/SSAStmt.cpp, include/compiler/ssa/SSAVerifier.hpp, src/compiler/ssa/SSAVerifier.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/ssa_verifier_bmc.cpp";
             tlaModel = "verification/tla/SsaDominance.tla";
             runtimeTest = "tests/unit/test_ssa_verifier.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : SsaConstructionAndDominanceVerifier;
@@ -397,14 +431,16 @@ package CenturionTraceability {
             subsystem = "SSA";
             status = "verified";
             targetPhase = "Phase 3";
-            component = "include/compiler/ssa/SSAOptimizer.hpp, src/ssa/SSAOptimizer.cpp";
+            component = "include/compiler/ssa/SSAOptimizer.hpp, src/compiler/ssa/SSAOptimizer.cpp, src/compiler/ssa/SSAOptimizerInternal.hpp, src/compiler/ssa/SSAOptimizerConstFold.cpp, src/compiler/ssa/SSAOptimizerMem2RegInline.cpp";
             smtProof = "verification/smt/ssa_translation_validation.py";
             bmcProof = "verification/bmc/ssa_optimizer_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase3_ssa_optimizer.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
-            verify requirement req : SsaOptimizationPassesRefinement;
+            verify requirement req : SsaOptimisationPassesRefinement;
         }
     }
 
@@ -415,11 +451,13 @@ package CenturionTraceability {
             subsystem = "Lex";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "include/compiler/lex/Token.hpp, include/compiler/lex/Lexer.hpp, src/lex/Lexer.cpp";
+            component = "include/compiler/lex/Token.hpp, include/compiler/lex/Lexer.hpp, src/compiler/lex/Lexer.cpp, src/compiler/lex/LexerInternal.hpp, src/compiler/lex/LexerEscapes.cpp, src/compiler/lex/LexerLiterals.cpp, src/compiler/lex/LexerTables.cpp, src/compiler/lex/LexerUnicode.cpp, src/compiler/lex/LexerXidStart.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/lexer_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_lexer_parser.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : LexicalPhasesAndTokenization;
@@ -433,11 +471,13 @@ package CenturionTraceability {
             subsystem = "Lex";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "include/compiler/lex/Preprocessor.hpp, src/lex/Preprocessor.cpp";
+            component = "include/compiler/lex/Preprocessor.hpp, src/compiler/lex/Preprocessor.cpp, src/compiler/lex/PreprocessorInternal.hpp, src/compiler/lex/PreprocessorCondExpr.cpp, src/compiler/lex/PreprocessorDirectives.cpp, src/compiler/lex/PreprocessorLines.cpp, src/compiler/lex/PreprocessorMacro.cpp, src/compiler/lex/PreprocessorProbes.cpp, src/compiler/lex/PreprocessorText.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/preprocessor_bmc.cpp";
             tlaModel = "verification/tla/MacroHidingSet.tla";
             runtimeTest = "tests/unit/test_preprocessor.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : PreprocessingDirectivesAndMacros;
@@ -451,11 +491,13 @@ package CenturionTraceability {
             subsystem = "Parse";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "include/compiler/parse/Type.hpp, include/compiler/parse/TypeSystem.hpp, src/parse/TypeSystem.cpp";
+            component = "include/compiler/parse/Type.hpp, include/compiler/parse/TypeSystem.hpp, src/compiler/parse/TypeSystem.cpp, src/compiler/parse/TypeSystemInternal.hpp, src/compiler/parse/TypeSystemQueries.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/type_system_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_type_system.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : CanonicalRecursiveTypeSystem;
@@ -469,11 +511,13 @@ package CenturionTraceability {
             subsystem = "Parse";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "include/compiler/parse/AST.hpp, src/parse/AST.cpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/ASTExpr.hpp, include/compiler/parse/ASTStmt.hpp, include/compiler/parse/ASTDecl.hpp, src/compiler/parse/AST.cpp, include/compiler/parse/Parser.hpp, src/compiler/parse/Parser.cpp, src/compiler/parse/ParserInternal.hpp, src/compiler/parse/ParserModules.cpp, src/compiler/parse/ParserTopLevel.cpp, src/compiler/parse/ParserDeclInternal.hpp, src/compiler/parse/ParserDeclAttr.cpp, src/compiler/parse/ParserDeclDeclarator.cpp, src/compiler/parse/ParserDeclEnumUsing.cpp, src/compiler/parse/ParserDeclMember.cpp, src/compiler/parse/ParserDeclTemplate.cpp, src/compiler/parse/ParserDeclTemplateBody.cpp, src/compiler/parse/ParserDeclType.cpp, src/compiler/parse/ParserStmtInternal.hpp, src/compiler/parse/ParserStmtControl.cpp, src/compiler/parse/ParserStmtVar.cpp, src/compiler/parse/ParserExprInternal.hpp, src/compiler/parse/ParserExprUnary.cpp, src/compiler/parse/ParserExprPostfix.cpp, src/compiler/parse/ParserExprPrimary.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/parser_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_parser_cpp23.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : Cpp23GrammarAndAstConstruction;
@@ -487,11 +531,13 @@ package CenturionTraceability {
             subsystem = "Parse";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "include/compiler/parse/ASTVerifier.hpp, src/parse/ASTVerifier.cpp";
+            component = "include/compiler/parse/ASTVerifier.hpp, src/compiler/parse/ASTVerifier.cpp, src/compiler/parse/ASTVerifierInternal.hpp, src/compiler/parse/ASTVerifierExpr.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/ast_verifier_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_lexer_parser.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : AstStructuralVerifier;
@@ -505,11 +551,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "include/compiler/sema/ScopeGraph.hpp, src/sema/SemaLookup.cpp";
+            component = "include/compiler/sema/ScopeGraph.hpp, src/compiler/sema/SemaLookup.cpp, src/compiler/sema/SemaLookupInternal.hpp, src/compiler/sema/SemaLookupADL.cpp, src/compiler/sema/SemaLookupNames.cpp, include/compiler/sema/Sema.hpp";
             smtProof = "";
             bmcProof = "verification/bmc/scope_graph_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : ScopeGraphAndQualifiedAdlLookup;
@@ -523,11 +571,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "include/compiler/sema/ConstEval.hpp, src/sema/SemaConstEval.cpp";
+            component = "include/compiler/sema/ConstEval.hpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/sema/SemaConstEvalInternal.hpp, src/compiler/sema/SemaConstEvalAlloc.cpp, src/compiler/sema/SemaConstEvalBinary.cpp, src/compiler/sema/SemaConstEvalCall.cpp, src/compiler/sema/SemaConstEvalCtor.cpp, src/compiler/sema/SemaConstEvalExpr.cpp, src/compiler/sema/SemaConstEvalHelpers.cpp, src/compiler/sema/SemaConstEvalLifetime.cpp, src/compiler/sema/SemaConstEvalMath.cpp, src/compiler/sema/SemaConstEvalObject.cpp, src/compiler/sema/SemaConstEvalStmt.cpp, include/compiler/sema/Sema.hpp";
             smtProof = "";
             bmcProof = "verification/bmc/consteval_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_consteval.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : ConstantExpressionEvaluation;
@@ -541,11 +591,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "src/sema/SemaClass.cpp";
+            component = "src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaClassInternal.hpp, src/compiler/sema/SemaClassBases.cpp, src/compiler/sema/SemaClassLayout.cpp, src/compiler/sema/SemaClassSpecial.cpp, src/compiler/sema/SemaClassTraits.cpp, src/compiler/sema/SemaClassTraitsConv.cpp, src/compiler/sema/SemaClassVtable.cpp, include/compiler/sema/Sema.hpp";
             smtProof = "";
             bmcProof = "verification/bmc/sema_class_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_class_model.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : ClassHierarchyAccessAndSpecialMembers;
@@ -559,11 +611,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "include/compiler/sema/Overload.hpp, src/sema/SemaOverload.cpp";
+            component = "include/compiler/sema/Overload.hpp, src/compiler/sema/SemaOverload.cpp, src/compiler/sema/SemaOverloadInternal.hpp, src/compiler/sema/SemaOverloadCompare.cpp, src/compiler/sema/SemaOverloadConvert.cpp, src/compiler/sema/SemaOverloadDefaulted.cpp, src/compiler/sema/SemaOverloadICS.cpp, include/compiler/sema/Sema.hpp";
             smtProof = "verification/smt/overload_ranking_proof.py";
             bmcProof = "verification/bmc/overload_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : OverloadResolutionAndConversionRanking;
@@ -577,11 +631,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp";
+            component = "src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateDeductInternal.hpp, src/compiler/sema/SemaTemplateDeductCloneExpr.cpp, src/compiler/sema/SemaTemplateDeductCloneStmt.cpp, src/compiler/sema/SemaTemplateDeductGuide.cpp, src/compiler/sema/SemaTemplateDeductMatch.cpp, src/compiler/sema/SemaTemplateDeductOverload.cpp, src/compiler/sema/SemaTemplateDeductPattern.cpp, src/compiler/sema/SemaTemplateDeductSubst.cpp, src/compiler/sema/SemaTemplateDeductTraits.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaTemplateInstantiateInternal.hpp, src/compiler/sema/SemaTemplateInstantiateClass.cpp, src/compiler/sema/SemaTemplateInstantiateFunc.cpp, src/compiler/sema/SemaTemplateInstantiateHelpers.cpp, src/compiler/sema/SemaTemplateInstantiateLookup.cpp, src/compiler/sema/SemaTemplateInstantiateMembers.cpp, src/compiler/sema/SemaConcepts.cpp, include/compiler/sema/Sema.hpp";
             smtProof = "verification/smt/concept_subsumption_proof.py";
             bmcProof = "verification/bmc/sema_template_bmc.cpp";
             tlaModel = "verification/tla/TemplateDepth.tla";
             runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : TemplatesSfinaeAndConceptSubsumption;
@@ -595,11 +651,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "include/compiler/sema/Sema.hpp, src/sema/Sema.cpp";
+            component = "include/compiler/sema/Sema.hpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaCoreInternal.hpp, src/compiler/sema/SemaCoreTypeInternal.hpp, src/compiler/sema/SemaCoreExprInternal.hpp, src/compiler/sema/SemaCoreAnalyseInternal.hpp, src/compiler/sema/SemaCoreCallInternal.hpp, src/compiler/sema/SemaCoreStmtInternal.hpp, src/compiler/sema/SemaCoreHelpers.cpp, src/compiler/sema/SemaCoreFreeVars.cpp, src/compiler/sema/SemaCoreCore1.cpp, src/compiler/sema/SemaCoreCore2.cpp, src/compiler/sema/SemaCoreCore3.cpp, src/compiler/sema/SemaCoreAnalyse1.cpp, src/compiler/sema/SemaCoreAnalyse2.cpp, src/compiler/sema/SemaCoreAnalyse3.cpp, src/compiler/sema/SemaCoreAnalyse4.cpp, src/compiler/sema/SemaCoreAnalyse5.cpp, src/compiler/sema/SemaCoreType1.cpp, src/compiler/sema/SemaCoreType2.cpp, src/compiler/sema/SemaCoreType3.cpp, src/compiler/sema/SemaCoreStmt1.cpp, src/compiler/sema/SemaCoreStmt2.cpp, src/compiler/sema/SemaCoreStmt3.cpp, src/compiler/sema/SemaCoreStmt4.cpp, src/compiler/sema/SemaCoreExpr1.cpp, src/compiler/sema/SemaCoreExpr2.cpp, src/compiler/sema/SemaCoreExpr3.cpp, src/compiler/sema/SemaCoreExpr4.cpp, src/compiler/sema/SemaCoreExpr5.cpp, src/compiler/sema/SemaCoreExpr6.cpp, src/compiler/sema/SemaCoreBinaryExpr1.cpp, src/compiler/sema/SemaCoreBinaryExpr2.cpp, src/compiler/sema/SemaCoreCall1.cpp, src/compiler/sema/SemaCoreCall2.cpp, src/compiler/sema/SemaCoreCall3.cpp, src/compiler/sema/SemaCoreCall4.cpp, src/compiler/sema/SemaCoreCall5.cpp, src/compiler/sema/SemaCoreCall6.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/sema_core_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/clauses/test_iso_clauses.cpp";
+            testCategories = "resilience";
+            testTargets = "resilience_iso_clauses";
         }
         objective {
             verify requirement req : SemanticAnalysisCoordinator;
@@ -618,6 +676,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/cxxabi_runtime_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_victorios_libc_link.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : ItaniumCxxAbiRuntimeSupport;
@@ -636,6 +696,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_lang_support_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage5_lang_support.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StdlibLanguageSupport;
@@ -654,6 +716,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_concepts_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage5_metaprog.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StdlibConceptsLibrary;
@@ -672,6 +736,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_diagnostics_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage5_lang_support.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StdlibDiagnosticsLibrary;
@@ -690,6 +756,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_memory_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage5_memory.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibMemoryManagement;
@@ -708,6 +776,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_type_traits_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage5_metaprog.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StdlibMetaprogramming;
@@ -726,6 +796,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_vocab_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage5_vocab.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibGeneralUtilitiesAndVocab;
@@ -744,6 +816,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_strings_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage5_strings.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibStringsLibrary;
@@ -762,6 +836,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_contiguous_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage5_contiguous.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibContainersAndViews;
@@ -780,6 +856,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_iterator_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage5_iterator.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StdlibIteratorsLibrary;
@@ -798,6 +876,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_ranges_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage5_ranges_p1.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StdlibRangesLibrary;
@@ -816,6 +896,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_algorithms_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage5_algorithms.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StdlibAlgorithmsAndNumerics;
@@ -834,6 +916,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_detail_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage5_foundation.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StdlibCCompatAndInternalDetail;
@@ -841,17 +925,19 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp23693201 {
-        doc /* Traces REQ-CPP23-6.9.3.2-01 to static constant initialization, NSDMI, and aggregate coercion checks. */
+        doc /* Traces REQ-CPP23-6.9.3.2-01 to static constant initialisation, NSDMI, and aggregate coercion checks. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-6.9.3.2-01";
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Type.hpp, src/sema/Sema.cpp, src/sema/SemaConstEval.cpp, src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Type.hpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/consteval_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_victorios_regressions.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StaticConstantInitAndAggregateNsdmi;
@@ -859,17 +945,19 @@ package CenturionTraceability {
     }
 
     verification def TraceSdm2202 {
-        doc /* Traces REQ-SDM-2.2-02 to X64Mnemonic kernel, SSE2, and x87 FPU modeling and encoding proofs. */
+        doc /* Traces REQ-SDM-2.2-02 to X64Mnemonic kernel, SSE2, and x87 FPU modelling and encoding proofs. */
         @VerificationTrace {
             requirementId = "REQ-SDM-2.2-02";
             subsystem = "X64";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "include/compiler/x64/X64Machine.hpp, src/x64/X64Machine.cpp, src/x64/X64Encoder.cpp";
+            component = "include/compiler/x64/X64Machine.hpp, src/compiler/x64/X64Machine.cpp, src/compiler/x64/X64Encoder.cpp";
             smtProof = "verification/smt/x64_encoder_proof.py";
             bmcProof = "verification/bmc/x64_encoder_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_victorios_regressions.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : X64KernelAndFpuMnemonicSet;
@@ -883,11 +971,13 @@ package CenturionTraceability {
             subsystem = "X64";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "include/compiler/target/TargetInfo.hpp, include/compiler/driver/CompilerDriver.hpp, include/compiler/hir/HIR.hpp, include/compiler/ssa/SSA.hpp, include/compiler/x64/X64Machine.hpp, include/compiler/x64/X64Encoder.hpp, src/x64/ELF64Writer.cpp";
+            component = "include/compiler/target/TargetInfo.hpp, include/compiler/driver/CompilerDriver.hpp, include/compiler/hir/HIR.hpp, include/compiler/ssa/SSA.hpp, include/compiler/x64/X64Machine.hpp, include/compiler/x64/X64Encoder.hpp, src/compiler/x64/ELF64Writer.cpp";
             smtProof = "verification/smt/elf64_reloc_proof.py";
             bmcProof = "verification/bmc/elf64_writer_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_victorios_regressions.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : Elf64SymbolLinkageAndFunctionSections;
@@ -901,11 +991,13 @@ package CenturionTraceability {
             subsystem = "Compliance";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/diag/Diagnostics.hpp, src/diag/Diagnostics.cpp, include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp, src/driver/main.cpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, include/compiler/sema/Sema.hpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp, src/lex/Preprocessor.cpp";
+            component = "include/compiler/diag/Diagnostics.hpp, src/compiler/diag/Diagnostics.cpp, include/compiler/driver/CompilerDriver.hpp, src/compiler/driver/CompilerDriver.cpp, src/compiler/driver/main.cpp, include/compiler/parse/Parser.hpp, src/compiler/parse/Parser.cpp, include/compiler/sema/Sema.hpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/lex/Preprocessor.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/driver_options_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_driver.cpp";
+            testCategories = "unit, performance";
+            testTargets = "unit_ctest, performance_driver_budget";
         }
         objective {
             verify requirement req : ImplementationComplianceAndDiagnostics;
@@ -919,11 +1011,13 @@ package CenturionTraceability {
             subsystem = "HIR";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp, src/ssa/SSA.cpp, src/ssa/SSAOptimizer.cpp";
+            component = "src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/ssa/SSA.cpp, src/compiler/ssa/SSAOptimizer.cpp";
             smtProof = "verification/smt/ssa_translation_validation.py";
             bmcProof = "verification/bmc/hir_verifier_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase3_ssa_optimizer.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : ProgramExecutionAndSequencingOrder;
@@ -937,11 +1031,13 @@ package CenturionTraceability {
             subsystem = "X64";
             status = "verified";
             targetPhase = "";
-            component = "src/x64/X64Machine.cpp, src/x64/X64Encoder.cpp";
+            component = "src/compiler/x64/X64Machine.cpp, src/compiler/x64/X64Encoder.cpp, include/compiler/x64/X64Machine.hpp";
             smtProof = "verification/smt/x64_encoder_proof.py";
             bmcProof = "verification/bmc/x64_encoder_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase9_memory_model.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : MemoryModelAndAtomicLowering;
@@ -953,13 +1049,15 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-4.1-02";
             subsystem = "Compliance";
-            status = "verified";
+            status = "runtime";
             targetPhase = "";
-            component = "include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp";
+            component = "include/compiler/driver/CompilerDriver.hpp, src/compiler/driver/CompilerDriver.cpp";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase10_selfhost_conformance.cpp";
+            testCategories = "unit, system";
+            testTargets = "unit_ctest, system_conformance_runner";
         }
         objective {
             verify requirement req : ExternalConformanceSuiteAndSelfHostClosure;
@@ -973,11 +1071,13 @@ package CenturionTraceability {
             subsystem = "Lex";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/lex/Token.hpp, include/compiler/lex/Lexer.hpp, src/lex/Lexer.cpp, src/parse/Parser.cpp, src/sema/Sema.cpp";
+            component = "include/compiler/lex/Token.hpp, include/compiler/lex/Lexer.hpp, src/compiler/lex/Lexer.cpp, src/compiler/parse/Parser.cpp, src/compiler/sema/Sema.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/lexer_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_lexer_parser.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : Cpp23UnicodeLiteralsAndUdlTokens;
@@ -991,11 +1091,13 @@ package CenturionTraceability {
             subsystem = "Lex";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/lex/Preprocessor.hpp, src/lex/Preprocessor.cpp, include/compiler/parse/Type.hpp, include/compiler/parse/AST.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaConstEval.cpp, src/sema/SemaOverload.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp, src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp, src/driver/CompilerDriver.cpp";
+            component = "include/compiler/lex/Preprocessor.hpp, src/compiler/lex/Preprocessor.cpp, include/compiler/parse/Type.hpp, include/compiler/parse/AST.hpp, src/compiler/parse/Parser.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/sema/SemaOverload.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/driver/CompilerDriver.cpp, include/compiler/sema/Sema.hpp";
             smtProof = "";
             bmcProof = "verification/bmc/preprocessor_bmc.cpp";
             tlaModel = "verification/tla/MacroHidingSet.tla";
             runtimeTest = "tests/unit/test_preprocessor.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : Cpp23PreprocessingDirectivesAndIntrinsics;
@@ -1009,11 +1111,13 @@ package CenturionTraceability {
             subsystem = "Parse";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, src/parse/ASTVerifier.cpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp, src/sema/SemaConstEval.cpp, src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/compiler/parse/Parser.cpp, src/compiler/parse/ASTVerifier.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/parser_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_parser_cpp23.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : Cpp23FullExpressionAndDeclarationGrammar;
@@ -1027,11 +1131,13 @@ package CenturionTraceability {
             subsystem = "Parse";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, include/compiler/sema/Sema.hpp, src/sema/Sema.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp, src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/compiler/parse/Parser.cpp, include/compiler/sema/Sema.hpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/parser_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_parser_cpp23.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : Cpp23StatementsAndLifetimeExtension;
@@ -1045,11 +1151,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp, src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/compiler/parse/Parser.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/sema_core_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_class_model.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : Cpp23DeclaratorsCtadStructuredBindingsAndAttributes;
@@ -1063,11 +1171,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaLookup.cpp, src/sema/SemaClass.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/compiler/parse/Parser.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaLookup.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/scope_graph_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_class_model.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : OdrScopesAndCompleteClassLookup;
@@ -1081,11 +1191,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/Type.hpp, include/compiler/parse/AST.hpp, src/parse/Parser.cpp, include/compiler/sema/ScopeGraph.hpp, src/sema/Sema.cpp, src/sema/SemaClass.cpp, src/sema/SemaConstEval.cpp, src/sema/SemaLookup.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp";
+            component = "include/compiler/parse/Type.hpp, include/compiler/parse/AST.hpp, src/compiler/parse/Parser.cpp, include/compiler/sema/ScopeGraph.hpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/sema/SemaLookup.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/scope_graph_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : QualifiedUsingInheritedStaticAndHiddenFriendLookup;
@@ -1099,11 +1211,13 @@ package CenturionTraceability {
             subsystem = "HIR";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/parse/AST.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp, runtime/cxxabi_runtime.cpp";
+            component = "include/compiler/parse/AST.hpp, src/compiler/parse/Parser.cpp, src/compiler/sema/Sema.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, runtime/cxxabi_runtime.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/hir_verifier_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase2_itanium_abi.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : LinkageStorageDurationsObjectLifetimesAndInitOrder;
@@ -1117,11 +1231,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/parse/AST.hpp, src/parse/Parser.cpp, include/compiler/sema/Sema.hpp, src/sema/Sema.cpp, src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp, src/ssa/SSA.cpp, runtime/cxxabi_runtime.cpp";
+            component = "include/compiler/parse/AST.hpp, src/compiler/parse/Parser.cpp, include/compiler/sema/Sema.hpp, src/compiler/sema/Sema.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/ssa/SSA.cpp, runtime/cxxabi_runtime.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/sema_core_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase4_core_cpp23.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : ValueCategoriesCopyElisionAndOperators;
@@ -1135,11 +1251,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/sema/ConstEval.hpp, src/sema/SemaConstEval.cpp, src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp, stdlib/type_traits";
+            component = "include/compiler/sema/ConstEval.hpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, stdlib/type_traits";
             smtProof = "";
             bmcProof = "verification/bmc/consteval_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_consteval.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : FullCpp23ConstexprAndConstevalEngine;
@@ -1153,11 +1271,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "src/parse/Parser.cpp, src/sema/SemaClass.cpp, src/sema/Sema.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp, src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp";
+            component = "src/compiler/parse/Parser.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/sema_class_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_class_model.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : Cpp23ClassFeaturesDeducingThisAndComparisons;
@@ -1171,11 +1291,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/parse/AST.hpp, include/compiler/sema/Sema.hpp, include/compiler/sema/Overload.hpp, src/sema/Sema.cpp, src/sema/SemaOverload.cpp, src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/sema/Sema.hpp, include/compiler/sema/Overload.hpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaOverload.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
             smtProof = "verification/smt/overload_ranking_proof.py";
             bmcProof = "verification/bmc/overload_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : FullCpp23OverloadRewritingAndUdlResolution;
@@ -1183,17 +1305,19 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp2313701 {
-        doc /* Traces REQ-CPP23-13.7-01 to partial specializations, variadic packs, class/float/auto NTTPs, and explicit instantiation. */
+        doc /* Traces REQ-CPP23-13.7-01 to partial specialisations, variadic packs, class/float/auto NTTPs, and explicit instantiation. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-13.7-01";
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/parse/Type.hpp, src/parse/Parser.cpp, src/sema/Sema.cpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp";
+            component = "include/compiler/parse/Type.hpp, src/compiler/parse/Parser.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp";
             smtProof = "verification/smt/concept_subsumption_proof.py";
             bmcProof = "verification/bmc/sema_template_bmc.cpp";
             tlaModel = "verification/tla/TemplateDepth.tla";
             runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : TemplatePartialSpecVariadicPacksAndClassNttps;
@@ -1207,11 +1331,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp, src/sema/SemaConcepts.cpp, src/sema/SemaLookup.cpp";
+            component = "src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/sema/SemaLookup.cpp";
             smtProof = "verification/smt/concept_subsumption_proof.py";
             bmcProof = "verification/bmc/sema_template_bmc.cpp";
             tlaModel = "verification/tla/TemplateDepth.tla";
             runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : TwoPhaseTemplateLookupAndDependentExpressions;
@@ -1225,11 +1351,13 @@ package CenturionTraceability {
             subsystem = "HIR";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/parse/AST.hpp, src/sema/Sema.cpp, src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp";
+            component = "include/compiler/parse/AST.hpp, src/compiler/sema/Sema.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/coroutine_frame_bmc.cpp";
             tlaModel = "verification/tla/CoroutineLifecycle.tla";
             runtimeTest = "tests/unit/test_stage4_coroutines_modules.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : FullCpp23CoroutineProtocolAndTransfer;
@@ -1243,11 +1371,13 @@ package CenturionTraceability {
             subsystem = "Driver";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp";
+            component = "include/compiler/driver/CompilerDriver.hpp, src/compiler/driver/CompilerDriver.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/bmi_module_bmc.cpp";
             tlaModel = "verification/tla/ModuleImportDag.tla";
             runtimeTest = "tests/unit/test_stage4_coroutines_modules.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : FullCpp23ModulesPartitionsHeaderUnitsAndStdModule;
@@ -1261,11 +1391,13 @@ package CenturionTraceability {
             subsystem = "HIR";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp, src/ssa/SSA.cpp, src/x64/X64Machine.cpp, src/driver/CompilerDriver.cpp, runtime/cxxabi_runtime.cpp";
+            component = "src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/ssa/SSA.cpp, src/compiler/x64/X64Machine.cpp, src/compiler/driver/CompilerDriver.cpp, runtime/cxxabi_runtime.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/eh_unwind_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage4_exceptions.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : FullCpp23ExceptionsNoexceptTypeAndFreestandingHygiene;
@@ -1284,6 +1416,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_lang_support_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase8_support_concepts_diag.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StdlibComplianceAndFeatureTestMacros;
@@ -1302,6 +1436,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_lang_support_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase8_support_concepts_diag.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StdlibLanguageSupportFullConformance;
@@ -1320,6 +1456,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_concepts_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase8_support_concepts_diag.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StdlibConceptsFullConformance;
@@ -1338,6 +1476,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_diagnostics_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase8_support_concepts_diag.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StdlibDiagnosticsAndStacktraceCapture;
@@ -1356,6 +1496,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_memory_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase8_memory_traits_ratio.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StdlibMemoryFullCpp23Conformance;
@@ -1374,6 +1516,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_type_traits_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase8_memory_traits_ratio.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : StdlibMetaprogrammingIntrinsicsAndRatio;
@@ -1392,6 +1536,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_vocab_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase8_charconv_format_strings.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibCharconvFormatAndVocabConformance;
@@ -1410,6 +1556,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_strings_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase8_charconv_format_strings.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibStringsCharClassificationAndUdls;
@@ -1428,6 +1576,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_contiguous_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase8_containers.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibSequenceAssociativeUnorderedAndFlatContainers;
@@ -1446,6 +1596,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_ranges_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase8_ranges_generator_numerics.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibFullRangesViewsAndGenerator;
@@ -1464,6 +1616,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_algorithms_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase8_ranges_generator_numerics.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibExecutionPoliciesAndFullNumerics;
@@ -1482,6 +1636,8 @@ package CenturionTraceability {
             bmcProof = "verification/bmc/stdlib_detail_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase9_iostreams_print_annex_d.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibFullAnnexDCCompatibilityHeaders;
@@ -1493,13 +1649,15 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-29-01";
             subsystem = "Stdlib";
-            status = "verified";
+            status = "runtime";
             targetPhase = "";
             component = "models/sysml/architecture/backend_runtime.sysml, stdlib/chrono, stdlib/ctime, stdlib/version";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase9_chrono_locale.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibTimeChronoAndCalendars;
@@ -1511,16 +1669,18 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-30-01";
             subsystem = "Stdlib";
-            status = "verified";
+            status = "runtime";
             targetPhase = "";
             component = "models/sysml/architecture/backend_runtime.sysml, stdlib/clocale, stdlib/locale, stdlib/version";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase9_chrono_locale.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
-            verify requirement req : StdlibLocalizationAndFacets;
+            verify requirement req : StdlibLocalisationAndFacets;
         }
     }
 
@@ -1529,13 +1689,15 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-31-01";
             subsystem = "Stdlib";
-            status = "verified";
+            status = "runtime";
             targetPhase = "";
             component = "models/sysml/architecture/backend_runtime.sysml, stdlib/cinttypes, stdlib/cstdio, stdlib/fstream, stdlib/iomanip, stdlib/ios, stdlib/iosfwd, stdlib/iostream, stdlib/istream, stdlib/ostream, stdlib/print, stdlib/spanstream, stdlib/sstream, stdlib/streambuf, stdlib/syncstream, stdlib/version";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase9_iostreams_print_annex_d.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibIostreamsPrintAndSpanstream;
@@ -1547,13 +1709,15 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-31.12-01";
             subsystem = "Stdlib";
-            status = "verified";
+            status = "runtime";
             targetPhase = "";
             component = "models/sysml/architecture/backend_runtime.sysml, stdlib/filesystem, stdlib/version";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase9_filesystem.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibFilesystemLibrary;
@@ -1565,13 +1729,15 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-32-01";
             subsystem = "Stdlib";
-            status = "verified";
+            status = "runtime";
             targetPhase = "";
             component = "models/sysml/architecture/backend_runtime.sysml, stdlib/regex, stdlib/version";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase9_regex.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibRegularExpressionsLibrary;
@@ -1583,13 +1749,15 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-33-01";
             subsystem = "Stdlib";
-            status = "verified";
+            status = "runtime";
             targetPhase = "";
             component = "models/sysml/architecture/backend_runtime.sysml, runtime/cxxabi_runtime.cpp, stdlib/atomic, stdlib/barrier, stdlib/condition_variable, stdlib/future, stdlib/latch, stdlib/mutex, stdlib/semaphore, stdlib/shared_mutex, stdlib/stop_token, stdlib/thread, stdlib/version";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase9_concurrency.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibConcurrencyAtomicsThreadsAndSync;
@@ -1603,11 +1771,13 @@ package CenturionTraceability {
             subsystem = "Lex";
             status = "verified";
             targetPhase = "Phase 11";
-            component = "include/compiler/diag/SourceManager.hpp, src/diag/SourceManager.cpp, include/compiler/lex/Preprocessor.hpp, src/lex/Preprocessor.cpp";
+            component = "include/compiler/diag/SourceManager.hpp, src/compiler/diag/SourceManager.cpp, include/compiler/lex/Preprocessor.hpp, src/compiler/lex/Preprocessor.cpp, include/compiler/diag/Diagnostics.hpp";
             smtProof = "verification/smt/target_layout_proof.py";
             bmcProof = "verification/bmc/target_diag_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_preprocessor.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : PreprocessorSourceMapAndLineDirectiveFidelity;
@@ -1621,11 +1791,13 @@ package CenturionTraceability {
             subsystem = "Driver";
             status = "verified";
             targetPhase = "Phase 11";
-            component = "include/compiler/driver/CompilerDriver.hpp, src/driver/CompilerDriver.cpp, src/driver/main.cpp";
+            component = "include/compiler/driver/CompilerDriver.hpp, src/compiler/driver/CompilerDriver.cpp, src/compiler/driver/CompilerDriverModules.cpp, src/compiler/driver/CompilerDriverPipeline.cpp, src/compiler/driver/CompilerDriverInternal.hpp, src/compiler/driver/main.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/driver_options_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_driver.cpp";
+            testCategories = "unit, performance";
+            testTargets = "unit_ctest, performance_driver_budget";
         }
         objective {
             verify requirement req : HostedPosixSysrootSearchOrder;
@@ -1639,11 +1811,13 @@ package CenturionTraceability {
             subsystem = "Lex";
             status = "verified";
             targetPhase = "Phase 12";
-            component = "src/lex/Lexer.cpp, src/lex/Preprocessor.cpp";
+            component = "src/compiler/lex/Lexer.cpp, src/compiler/lex/Preprocessor.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/lexer_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_lexer_parser.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : LexerEdgeCasesAndPreprocessorHardening;
@@ -1651,20 +1825,22 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp23703 {
-        doc /* Traces REQ-CPP23-7-03 to parser error recovery nodes and modern initialization parsing. */
+        doc /* Traces REQ-CPP23-7-03 to parser error recovery nodes and modern initialisation parsing. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-7-03";
             subsystem = "Parse";
             status = "verified";
             targetPhase = "Phase 12";
-            component = "src/parse/Parser.cpp, src/parse/ParserInternal.hpp, src/parse/ParserExpr.cpp, src/parse/ParserStmt.cpp, src/parse/ParserInit.cpp";
+            component = "src/compiler/parse/Parser.cpp, src/compiler/parse/ParserInternal.hpp, src/compiler/parse/ParserExpr.cpp, src/compiler/parse/ParserStmt.cpp, src/compiler/parse/ParserInit.cpp, include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp";
             smtProof = "";
             bmcProof = "verification/bmc/parser_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_parser_cpp23.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
-            verify requirement req : ParserErrorRecoveryAndModernInitialization;
+            verify requirement req : ParserErrorRecoveryAndModernInitialisation;
         }
     }
 
@@ -1675,11 +1851,13 @@ package CenturionTraceability {
             subsystem = "Parse";
             status = "verified";
             targetPhase = "Phase 12";
-            component = "include/compiler/diag/Diagnostics.hpp, src/diag/Diagnostics.cpp, src/parse/ParserDecl.cpp";
+            component = "include/compiler/diag/Diagnostics.hpp, src/compiler/diag/Diagnostics.cpp, src/compiler/parse/ParserDecl.cpp, include/compiler/parse/Parser.hpp";
             smtProof = "";
             bmcProof = "verification/bmc/parser_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_parser_cpp23.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : Cpp23DeclaratorsAttributesAndGranularDiagnostics;
@@ -1691,13 +1869,15 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-6-03";
             subsystem = "Sema";
-            status = "verified";
+            status = "runtime";
             targetPhase = "Phase 13";
-            component = "include/compiler/sema/ScopeGraph.hpp, src/sema/SemaLookup.cpp, src/sema/Sema.cpp";
+            component = "include/compiler/sema/ScopeGraph.hpp, src/compiler/sema/SemaLookup.cpp, src/compiler/sema/Sema.cpp";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : EnclosingClassLookupAdlAndFriendVisibility;
@@ -1709,13 +1889,15 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-11-03";
             subsystem = "Sema";
-            status = "verified";
+            status = "runtime";
             targetPhase = "Phase 13";
-            component = "src/sema/SemaClass.cpp, src/sema/Sema.cpp, src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp";
+            component = "src/compiler/sema/SemaClass.cpp, src/compiler/sema/Sema.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_class_model.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : ClassImplicitSpecialMembersAndAggregateNew;
@@ -1729,11 +1911,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 13";
-            component = "include/compiler/sema/Overload.hpp, src/sema/SemaOverload.cpp, src/sema/Sema.cpp";
+            component = "include/compiler/sema/Overload.hpp, src/compiler/sema/SemaOverload.cpp, src/compiler/sema/Sema.cpp";
             smtProof = "verification/smt/overload_ranking_proof.py";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : OverloadStrictWeakOrderArrowChainingAndTemplateOps;
@@ -1747,11 +1931,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 14";
-            component = "src/sema/SemaTemplateInternal.hpp, src/sema/SemaTemplateDeduct.cpp, src/sema/SemaTemplateInstantiate.cpp";
+            component = "src/compiler/sema/SemaTemplateInternal.hpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp";
             smtProof = "";
             bmcProof = "";
             tlaModel = "verification/tla/TemplateDepth.tla";
             runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : TemplateOverloadSetsDeductionAndSfinae;
@@ -1759,20 +1945,22 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp2313703 {
-        doc /* Traces REQ-CPP23-13.7-03 to normalized constraint subsumption with parameter mapping and depth bounds. */
+        doc /* Traces REQ-CPP23-13.7-03 to normalised constraint subsumption with parameter mapping and depth bounds. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-13.7-03";
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 14";
-            component = "src/sema/SemaConcepts.cpp";
+            component = "src/compiler/sema/SemaConcepts.cpp";
             smtProof = "verification/smt/concept_subsumption_proof.py";
             bmcProof = "";
             tlaModel = "verification/tla/TemplateDepth.tla";
             runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
-            verify requirement req : ConceptNormalizationParameterMappingAndDepth;
+            verify requirement req : ConceptNormalisationParameterMappingAndDepth;
         }
     }
 
@@ -1781,13 +1969,15 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-21.3-01";
             subsystem = "Sema";
-            status = "verified";
+            status = "runtime";
             targetPhase = "Phase 14";
-            component = "include/compiler/parse/AST.hpp, src/lex/Preprocessor.cpp, src/parse/ParserExpr.cpp, src/sema/SemaClass.cpp, src/sema/Sema.cpp, src/sema/SemaConstEval.cpp, src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp";
+            component = "include/compiler/parse/AST.hpp, src/compiler/lex/Preprocessor.cpp, src/compiler/parse/ParserExpr.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage5_metaprog.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : CompilerTypeTraitIntrinsicsAndCoreBuiltins;
@@ -1801,11 +1991,13 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 15";
-            component = "include/compiler/sema/ConstEval.hpp, src/sema/SemaConstEval.cpp, src/sema/Sema.cpp, src/parse/Parser.cpp, src/parse/ParserExpr.cpp, src/parse/ParserStmt.cpp, src/lex/Lexer.cpp, src/lex/Preprocessor.cpp";
+            component = "include/compiler/sema/ConstEval.hpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/sema/Sema.cpp, src/compiler/parse/Parser.cpp, src/compiler/parse/ParserExpr.cpp, src/compiler/parse/ParserStmt.cpp, src/compiler/lex/Lexer.cpp, src/compiler/lex/Preprocessor.cpp, include/compiler/sema/Sema.hpp";
             smtProof = "";
             bmcProof = "verification/bmc/consteval_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_consteval.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : ConstEvalObjectModelAndLifetimeSafety;
@@ -1817,13 +2009,15 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-10-03";
             subsystem = "Driver";
-            status = "verified";
+            status = "runtime";
             targetPhase = "Phase 16";
-            component = "src/driver/CompilerDriver.cpp, src/parse/Parser.cpp, src/parse/ParserDecl.cpp, tools/run_conformance.py";
+            component = "src/compiler/driver/CompilerDriver.cpp, src/compiler/parse/Parser.cpp, src/compiler/parse/ParserDecl.cpp, tools/run_conformance.py, tools/conformance_specs.py, tools/conformance_report.py";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage4_coroutines_modules.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : MultiTuModulesAndLinkageSpecs;
@@ -1835,13 +2029,15 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-14-03";
             subsystem = "HIR";
-            status = "verified";
+            status = "runtime";
             targetPhase = "Phase 16";
-            component = "src/parse/Parser.cpp, src/parse/ParserDecl.cpp, src/sema/Sema.cpp, src/hir/HIRStmt.cpp, runtime/cxxabi_runtime.cpp";
+            component = "src/compiler/parse/Parser.cpp, src/compiler/parse/ParserDecl.cpp, src/compiler/sema/Sema.cpp, src/compiler/hir/HIRStmt.cpp, runtime/cxxabi_runtime.cpp";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage4_exceptions.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : ExceptionSpecsAndCoroutineSema;
@@ -1855,11 +2051,13 @@ package CenturionTraceability {
             subsystem = "HIR";
             status = "verified";
             targetPhase = "Phase 16";
-            component = "include/compiler/hir/HIR.hpp, src/hir/HIRInternal.hpp, src/hir/HIRDecl.cpp, src/hir/HIRExpr.cpp, src/hir/HIRStmt.cpp, src/hir/HIRClassABI.cpp, src/ssa/SSAOptimizer.cpp";
+            component = "include/compiler/hir/HIR.hpp, src/compiler/hir/HIRInternal.hpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/ssa/SSAOptimizer.cpp";
             smtProof = "verification/smt/ssa_translation_validation.py";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_stage4_abi.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
         }
         objective {
             verify requirement req : ModularHirLoweringAndSsaO2Refinement;
@@ -1871,13 +2069,15 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-STDLIB-17A";
             subsystem = "Stdlib";
-            status = "verified";
+            status = "runtime";
             targetPhase = "Phase 17";
             component = "stdlib/version, stdlib/__detail/__allocator_arg.hpp, stdlib/__detail/__type_traits_core.hpp, stdlib/type_traits, stdlib/utility, stdlib/memory, stdlib/functional, stdlib/tuple, stdlib/expected, stdlib/cstdlib";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase17_stdlib_conformance.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibLanguageSupportMetaAndUtilitiesConformance;
@@ -1889,13 +2089,15 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-STDLIB-17B";
             subsystem = "Stdlib";
-            status = "verified";
+            status = "runtime";
             targetPhase = "Phase 17";
             component = "stdlib/string, stdlib/string_view, stdlib/iterator, stdlib/ranges, stdlib/algorithm, stdlib/numeric";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase17_stdlib_conformance.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibStringsContainersIteratorsRangesAlgorithmsConformance;
@@ -1907,13 +2109,15 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-STDLIB-17C";
             subsystem = "Stdlib";
-            status = "verified";
+            status = "runtime";
             targetPhase = "Phase 17";
             component = "stdlib/cmath, stdlib/random, stdlib/valarray, stdlib/chrono, stdlib/locale, stdlib/iomanip, stdlib/sstream, stdlib/filesystem, stdlib/regex, stdlib/atomic";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase17_stdlib_conformance.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
         }
         objective {
             verify requirement req : StdlibNumericsTimeLocaleIoFsRegexConcurrencyConformance;
@@ -1925,13 +2129,15 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-4.1-04";
             subsystem = "Driver";
-            status = "verified";
+            status = "runtime";
             targetPhase = "Phase 18";
-            component = "src/driver/CompilerDriver.cpp, src/hir/HIRDecl.cpp, src/hir/HIRStmt.cpp, src/sema/Sema.cpp";
+            component = "src/compiler/driver/CompilerDriver.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/sema/Sema.cpp";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/selfhost/test_three_stage_bootstrap.py";
+            testCategories = "unit, integration";
+            testTargets = "unit_ctest, integration_differential_oracle";
         }
         objective {
             verify requirement req : DeterministicThreeStageBootstrap;

@@ -1,6 +1,6 @@
-PROJECT_NAME           = "Centurion (cc23)"
-PROJECT_NUMBER         = "Phase 0"
-PROJECT_BRIEF          = "Sovereign clean-room C++23 compiler (cc23) for x86_64-unknown-victorios"
+PROJECT_NAME           = "Centurion (ccc)"
+PROJECT_NUMBER         = "v1.3.0"
+PROJECT_BRIEF          = "Sovereign clean-room C++23 compiler (ccc) for x86_64-unknown-victorios"
 OUTPUT_DIRECTORY       = build/docs/doxygen
 CREATE_SUBDIRS         = NO
 OPTIMIZE_OUTPUT_FOR_C  = NO

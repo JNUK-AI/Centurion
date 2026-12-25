@@ -12,11 +12,11 @@
 #include <unordered_map>
 #include <vector>
 
-namespace compiler {
+namespace compiler::x64 {
 
 /**
  * @brief 64-bit x86-64 general-purpose registers.
- * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-SYSV-3.2.2-02-L01
  */
 enum class X64Register : uint8_t {
     RAX = 0, ///< Accumulator register.
@@ -27,8 +27,8 @@ enum class X64Register : uint8_t {
     RBP = 5, ///< Frame base pointer register.
     RSI = 6, ///< Source index and 2nd SysV integer argument register.
     RDI = 7, ///< Destination index and 1st SysV integer argument register.
-    R8 = 8, ///< 5th SysV integer argument register.
-    R9 = 9, ///< 6th SysV integer argument register.
+    R8  = 8, ///< 5th SysV integer argument register.
+    R9  = 9, ///< 6th SysV integer argument register.
     R10 = 10, ///< Caller-saved scratch register.
     R11 = 11, ///< Caller-saved scratch register.
     R12 = 12, ///< Callee-saved extended register.
@@ -39,19 +39,19 @@ enum class X64Register : uint8_t {
 
 /**
  * @brief 128-bit x86-64 SSE2 XMM registers.
- * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-SYSV-3.2.2-02-L01
  */
 enum class X64XmmReg : uint8_t {
-    XMM0 = 0, ///< 1st SysV floating-point argument and return register.
-    XMM1 = 1, ///< 2nd SysV floating-point argument register.
-    XMM2 = 2, ///< 3rd SysV floating-point argument register.
-    XMM3 = 3, ///< 4th SysV floating-point argument register.
-    XMM4 = 4, ///< 5th SysV floating-point argument register.
-    XMM5 = 5, ///< 6th SysV floating-point argument register.
-    XMM6 = 6, ///< 7th SysV floating-point argument register.
-    XMM7 = 7, ///< 8th SysV floating-point argument register.
-    XMM8 = 8, ///< Caller-saved extended XMM register.
-    XMM9 = 9, ///< Caller-saved extended XMM register.
+    XMM0  = 0, ///< 1st SysV floating-point argument and return register.
+    XMM1  = 1, ///< 2nd SysV floating-point argument register.
+    XMM2  = 2, ///< 3rd SysV floating-point argument register.
+    XMM3  = 3, ///< 4th SysV floating-point argument register.
+    XMM4  = 4, ///< 5th SysV floating-point argument register.
+    XMM5  = 5, ///< 6th SysV floating-point argument register.
+    XMM6  = 6, ///< 7th SysV floating-point argument register.
+    XMM7  = 7, ///< 8th SysV floating-point argument register.
+    XMM8  = 8, ///< Caller-saved extended XMM register.
+    XMM9  = 9, ///< Caller-saved extended XMM register.
     XMM10 = 10, ///< Caller-saved extended XMM register.
     XMM11 = 11, ///< Caller-saved extended XMM register.
     XMM12 = 12, ///< Caller-saved extended XMM register.
@@ -62,33 +62,33 @@ enum class X64XmmReg : uint8_t {
 
 /**
  * @brief ELF64 target section placement for MIR global objects.
- * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-SYSV-3.2.2-02-L01
  */
 enum class X64Section {
     Text, ///< Executable instructions (.text).
     Rodata, ///< Read-only constants and strings (.rodata).
-    Data, ///< Initialized mutable global storage (.data).
-    Bss, ///< Zero-initialized mutable global storage (.bss).
+    Data, ///< Initialised mutable global storage (.data).
+    Bss, ///< Zero-initialised mutable global storage (.bss).
     InitArray, ///< Dynamic constructor pointer array (.init_array).
-    TData, ///< Initialized thread-local storage (.tdata).
-    TBss ///< Zero-initialized thread-local storage (.tbss).
+    TData, ///< Initialised thread-local storage (.tdata).
+    TBss ///< Zero-initialised thread-local storage (.tbss).
 };
 
 /**
  * @brief Pointer relocation embedded inside a machine-level global data object.
  */
-using X64DataReloc = HIRDataReloc;
+using X64DataReloc = compiler::hir::HIRDataReloc;
 
 /**
  * @brief Machine-level global data object descriptor.
- * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-SYSV-3.2.2-02-L01
  */
 struct X64Global {
     std::string symbolName; ///< Unique ELF symbol name.
     X64Section section { X64Section::Rodata }; ///< Target ELF section.
     uint64_t sizeBytes { 0 }; ///< Storage size in bytes.
     uint64_t alignBytes { 1 }; ///< Alignment requirement in bytes.
-    std::vector<uint8_t> bytes; ///< Initialized data bytes for .rodata and .data.
+    std::vector<uint8_t> bytes; ///< Initialised data bytes for .rodata and .data.
     std::vector<X64DataReloc> relocations; ///< 64-bit relocations for vtables and RTTI.
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
@@ -97,10 +97,10 @@ struct X64Global {
 
 /**
  * @brief Operand width in bits for an x86-64 machine instruction.
- * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-SYSV-3.2.2-02-L01
  */
 enum class X64Width : uint8_t {
-    Bits8 = 8, ///< 8-bit operand width.
+    Bits8  = 8, ///< 8-bit operand width.
     Bits16 = 16, ///< 16-bit operand width.
     Bits32 = 32, ///< 32-bit operand width.
     Bits64 = 64 ///< 64-bit operand width.
@@ -108,7 +108,7 @@ enum class X64Width : uint8_t {
 
 /**
  * @brief Condition code suffixes for Jcc and Setcc instructions.
- * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-SYSV-3.2.2-02-L01
  */
 enum class X64Condition : uint8_t {
     Equal, ///< Equal / Zero (ZF == 1).
@@ -127,7 +127,7 @@ enum class X64Condition : uint8_t {
 
 /**
  * @brief x86-64 MIR operand kind.
- * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-SYSV-3.2.2-02-L01
  */
 enum class X64OperandKind {
     None, ///< Absent operand.
@@ -142,7 +142,7 @@ enum class X64OperandKind {
 
 /**
  * @brief Single operand inside an x86-64 machine instruction.
- * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-SYSV-3.2.2-02-L02
  */
 struct X64Operand {
     X64OperandKind kind { X64OperandKind::None }; ///< Operand kind.
@@ -155,7 +155,7 @@ struct X64Operand {
      * @brief Create a register operand.
      * @param r Register identifier.
      * @return Register X64Operand.
-     * @satisfies REQ-SYSV-3.2.2-02
+     * @satisfies REQ-SYSV-3.2.2-02-L02
      */
     static X64Operand makeReg(X64Register r);
 
@@ -163,7 +163,7 @@ struct X64Operand {
      * @brief Create an SSE2 XMM register operand.
      * @param r XMM register identifier.
      * @return XmmRegister X64Operand.
-     * @satisfies REQ-SYSV-3.2.2-02
+     * @satisfies REQ-SYSV-3.2.2-02-L02
      */
     static X64Operand makeXmm(X64XmmReg r);
 
@@ -171,7 +171,7 @@ struct X64Operand {
      * @brief Create a signed immediate operand.
      * @param value Immediate constant value.
      * @return Immediate X64Operand.
-     * @satisfies REQ-SYSV-3.2.2-02
+     * @satisfies REQ-SYSV-3.2.2-02-L02
      */
     static X64Operand makeImm(int64_t value);
 
@@ -180,7 +180,7 @@ struct X64Operand {
      * @param base Base register.
      * @param disp Signed byte displacement.
      * @return Memory X64Operand.
-     * @satisfies REQ-SYSV-3.2.2-02
+     * @satisfies REQ-SYSV-3.2.2-02-L02
      */
     static X64Operand makeMem(X64Register base, int32_t disp);
 
@@ -188,7 +188,7 @@ struct X64Operand {
      * @brief Create a local basic block label operand.
      * @param name Block label string.
      * @return Label X64Operand.
-     * @satisfies REQ-SYSV-3.2.2-02
+     * @satisfies REQ-SYSV-3.2.2-02-L02
      */
     static X64Operand makeLabel(std::string name);
 
@@ -196,7 +196,7 @@ struct X64Operand {
      * @brief Create a function symbol operand.
      * @param name ELF symbol name.
      * @return Symbol X64Operand.
-     * @satisfies REQ-SYSV-3.2.2-02
+     * @satisfies REQ-SYSV-3.2.2-02-L02
      */
     static X64Operand makeSymbol(std::string name);
 
@@ -204,15 +204,15 @@ struct X64Operand {
      * @brief Create a RIP-relative global symbol operand.
      * @param name ELF global or rodata symbol name.
      * @return RipSymbol X64Operand.
-     * @satisfies REQ-SYSV-3.2.2-02
+     * @satisfies REQ-SYSV-3.2.2-02-L03
      */
     static X64Operand makeRipSymbol(std::string name);
 };
 
 /**
  * @brief Supported x86-64 machine instruction mnemonics.
- * @satisfies REQ-SYSV-3.2.2-02
- * @satisfies REQ-SDM-2.2-02
+ * @satisfies REQ-SYSV-3.2.2-02-L03
+ * @satisfies REQ-SDM-2.2-02-L01
  */
 enum class X64Mnemonic {
     Label, ///< Local basic block label marker.
@@ -323,7 +323,7 @@ enum class X64Mnemonic {
     RepStosq, ///< Store RAX to RCX quadwords at RDI.
     RepStosb, ///< Store AL to RCX bytes at RDI.
     MovFromFs0, ///< Load 64-bit value from FS base offset zero into RAX.
-    Fninit, ///< Initialize x87 FPU state without checking pending exceptions.
+    Fninit, ///< Initialise x87 FPU state without checking pending exceptions.
     Fnclex, ///< Clear x87 floating-point exception status flags.
     Ldmxcsr, ///< Load 32-bit MXCSR control and status register from memory.
     Stmxcsr, ///< Store 32-bit MXCSR control and status register to memory.
@@ -354,7 +354,7 @@ enum class X64Mnemonic {
 
 /**
  * @brief Relocation kinds tracked by MIR and emitted into ELF64.
- * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-SYSV-3.2.2-02-L03
  */
 enum class RelocationKind {
     None, ///< No relocation required.
@@ -369,7 +369,7 @@ enum class RelocationKind {
 
 /**
  * @brief Single x86-64 machine instruction in MIR.
- * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-SYSV-3.2.2-02-L03
  */
 struct X64Instruction {
     X64Mnemonic mnemonic { X64Mnemonic::Ret }; ///< Instruction mnemonic.
@@ -383,8 +383,8 @@ struct X64Instruction {
 
 /**
  * @brief Exception catch or cleanup action associated with an X64CallSite.
- * @satisfies REQ-SYSV-3.2.2-02
- * @satisfies REQ-CPP23-14-01
+ * @satisfies REQ-SYSV-3.2.2-02-L03
+ * @satisfies REQ-CPP23-14-01-L10
  */
 struct X64CatchAction {
     bool isCleanup { false }; ///< True for RAII cleanup action.
@@ -395,8 +395,8 @@ struct X64CatchAction {
 
 /**
  * @brief Protected call-site range and landing-pad target in MIR.
- * @satisfies REQ-SYSV-3.2.2-02
- * @satisfies REQ-CPP23-14-01
+ * @satisfies REQ-SYSV-3.2.2-02-L03
+ * @satisfies REQ-CPP23-14-01-L10
  */
 struct X64CallSite {
     std::string startLabel; ///< Local MIR label immediately before call instruction.
@@ -407,7 +407,7 @@ struct X64CallSite {
 
 /**
  * @brief Machine-level representation of one lowered x86-64 function.
- * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-SYSV-3.2.2-02-L03
  */
 struct X64Function {
     std::string symbolName; ///< Mangled or extern "C" ELF symbol name.
@@ -423,12 +423,12 @@ struct X64Function {
 
 /**
  * @brief Complete x86-64 Machine IR module.
- * @satisfies REQ-SYSV-3.2.2-02
- * @satisfies REQ-ELF-4.3-01
+ * @satisfies REQ-SYSV-3.2.2-02-L04
+ * @satisfies REQ-ELF-4.3-01-L05
  */
 struct X64Module {
     std::vector<X64Function> functions; ///< Lowered functions in module order.
-    CodeModel relocationModel { CodeModel::Small }; ///< Target code model.
+    compiler::target::CodeModel relocationModel { compiler::target::CodeModel::Small }; ///< Target code model.
     std::vector<X64Global> globals; ///< Global variables and read-only literals.
     std::vector<std::string> weakUndefSymbols; ///< Undefined external symbols declared with weak linkage.
     bool functionSections { false }; ///< Emit each defined function in its own .text section.
@@ -436,7 +436,7 @@ struct X64Module {
 
 /**
  * @brief Live range interval for one SSA virtual register.
- * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-SYSV-3.2.2-02-L04
  */
 struct LiveInterval {
     uint32_t vreg { 0 }; ///< SSA value identifier.
@@ -449,7 +449,7 @@ struct LiveInterval {
 
 /**
  * @brief Linear-scan register allocator over callee-saved x86-64 registers.
- * @satisfies REQ-SYSV-3.2.2-02
+ * @satisfies REQ-SYSV-3.2.2-02-L04
  */
 class LinearScanAllocator {
 public:
@@ -457,14 +457,14 @@ public:
      * @brief Assign callee-saved GPRs to eligible SSA values in one function.
      * @param fn Input SSA function body.
      * @return Map from SSA value id to assigned X64Register.
-     * @satisfies REQ-SYSV-3.2.2-02
+     * @satisfies REQ-SYSV-3.2.2-02-L04
      */
-    std::unordered_map<uint32_t, X64Register> allocate(const SSAFunction& fn);
+    std::unordered_map<uint32_t, X64Register> allocate(const compiler::ssa::SSAFunction& fn);
 
     /**
      * @brief Return ordered callee-saved registers used in the last allocation.
      * @return Distinct callee-saved X64Register list.
-     * @satisfies REQ-SYSV-3.2.2-02
+     * @satisfies REQ-SYSV-3.2.2-02-L04
      */
     const std::vector<X64Register>& usedCalleeSaved() const;
 
@@ -475,37 +475,37 @@ private:
 
 /**
  * @brief Lowers SSA modules into x86-64 MIR following SysV AMD64 ABI rules.
- * @satisfies REQ-SYSV-3.2.2-02
- * @satisfies REQ-CPP23-4.7-01
+ * @satisfies REQ-SYSV-3.2.2-02-L04
+ * @satisfies REQ-CPP23-4.7-01-L03
  */
 class X64Machine {
 public:
     /**
      * @brief Construct X64Machine for a target configuration.
      * @param target Target ABI and kernel/userspace constraints.
-     * @satisfies REQ-SYSV-3.2.2-02
+     * @satisfies REQ-SYSV-3.2.2-02-L04
      */
-    explicit X64Machine(const TargetInfo& target);
+    explicit X64Machine(const compiler::target::TargetInfo& target);
 
     /**
      * @brief Select instructions and assign stack slots for an SSAModule.
      * @param ssa Verified SSA module.
      * @return Lowered X64Module ready for MIRVerifier.
-     * @satisfies REQ-SYSV-3.2.2-02
+     * @satisfies REQ-SYSV-3.2.2-02-L05
      */
-    X64Module lower(const SSAModule& ssa) const;
+    X64Module lower(const compiler::ssa::SSAModule& ssa) const;
 
     /**
-     * @brief Run target-specific x86-64 MIR peephole optimizations.
-     * @param mir Lowered X64Module to optimize in place.
-     * @param level Optimization level (O0, O1, or O2).
+     * @brief Run target-specific x86-64 MIR peephole optimisations.
+     * @param mir Lowered X64Module to optimise in place.
+     * @param level Optimisation level (O0, O1, or O2).
      * @return Count of eliminated or compacted machine instructions.
-     * @satisfies REQ-SYSV-3.2.2-02
+     * @satisfies REQ-SYSV-3.2.2-02-L05
      */
-    static uint32_t optimizeMIR(X64Module& mir, OptLevel level);
+    static uint32_t optimizeMIR(X64Module& mir, compiler::target::OptLevel level);
 
 private:
-    const TargetInfo& target_; ///< Active target configuration.
+    const compiler::target::TargetInfo& target_; ///< Active target configuration.
 };
 
-} // namespace compiler
+} // namespace compiler::x64

@@ -1,8 +1,10 @@
-// @esbmc-sources: src/target/TargetInfo.cpp src/diag/SourceManager.cpp
+// @esbmc-sources: src/compiler/target/TargetInfo.cpp src/compiler/diag/SourceManager.cpp
 #include "compiler/diag/SourceManager.hpp"
 #include "compiler/target/TargetInfo.hpp"
 
 #include <stdint.h>
+#include "compiler/diag/Diagnostics.hpp"
+#include "compiler/lex/Preprocessor.hpp"
 
 extern "C" {
 /// @brief Symbolic boolean supplied by the model checker.
@@ -42,7 +44,7 @@ extern "C" void __VERIFIER_assert(int condition);
 static void verifyTargetLayout()
 {
     const bool disableRedZone = __VERIFIER_nondet_bool();
-    const compiler::DataLayout layout = compiler::DataLayout::lp64(disableRedZone);
+    const compiler::target::DataLayout layout = compiler::target::DataLayout::lp64(disableRedZone);
     CENTURION_VERIFY_ASSERT(layout.pointerSizeBytes == 8U);
     CENTURION_VERIFY_ASSERT(layout.pointerAlignBytes == 8U);
     CENTURION_VERIFY_ASSERT(layout.intSizeBytes == 4U);
@@ -59,7 +61,7 @@ static void verifyTargetLayout()
 static void verifySourceLocationAndClamp()
 {
     const uint32_t fileId = __VERIFIER_nondet_uint();
-    compiler::SourceLocation loc { };
+    compiler::diag::SourceLocation loc { };
     loc.fileId = fileId;
     CENTURION_VERIFY_ASSERT(loc.isValid() == (fileId != 0U));
 
@@ -120,7 +122,7 @@ int main()
     verifyDiagnosticsRollbackInvariant();
     verifySourceManagerLineMap();
 #ifdef CENTURION_BMC_VACUITY_PROBE
-    CENTURION_VERIFY_ASSERT(false);
+    __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif
     return 0;
 }

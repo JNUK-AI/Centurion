@@ -17,12 +17,12 @@
 int main()
 {
     {
-        auto kernel = compiler::TargetInfo::forVictoriosKernel();
+        auto kernel = compiler::target::TargetInfo::forVictoriosKernel();
         COMPILER_EXPECT_EQ(kernel.triple, std::string("x86_64-unknown-victorios"));
         COMPILER_EXPECT_TRUE(kernel.isKernelMode());
         COMPILER_EXPECT_TRUE(kernel.isFreestanding);
         COMPILER_EXPECT_TRUE(kernel.disableRedZone);
-        COMPILER_EXPECT_TRUE(kernel.codeModel == compiler::CodeModel::Kernel);
+        COMPILER_EXPECT_TRUE(kernel.codeModel == compiler::target::CodeModel::Kernel);
         COMPILER_EXPECT_TRUE(kernel.noExceptions);
         COMPILER_EXPECT_TRUE(kernel.noRtti);
         COMPILER_EXPECT_EQ(kernel.layout.pointerSizeBytes, 8);
@@ -38,25 +38,25 @@ int main()
     }
 
     {
-        auto user = compiler::TargetInfo::forVictoriosUserspace();
+        auto user = compiler::target::TargetInfo::forVictoriosUserspace();
         COMPILER_EXPECT_EQ(user.triple, std::string("x86_64-unknown-victorios"));
         COMPILER_EXPECT_FALSE(user.isKernelMode());
         COMPILER_EXPECT_FALSE(user.isFreestanding);
         COMPILER_EXPECT_TRUE(user.disableRedZone);
-        COMPILER_EXPECT_TRUE(user.codeModel == compiler::CodeModel::Small);
+        COMPILER_EXPECT_TRUE(user.codeModel == compiler::target::CodeModel::Small);
         COMPILER_EXPECT_EQ(user.layout.redZoneBytes, 0);
 
-        auto linuxHost = compiler::TargetInfo::forLinuxHost();
+        auto linuxHost = compiler::target::TargetInfo::forLinuxHost();
         COMPILER_EXPECT_EQ(linuxHost.triple, std::string("x86_64-unknown-linux-gnu"));
         COMPILER_EXPECT_FALSE(linuxHost.isKernelMode());
         COMPILER_EXPECT_FALSE(linuxHost.isFreestanding);
         COMPILER_EXPECT_FALSE(linuxHost.disableRedZone);
-        COMPILER_EXPECT_TRUE(linuxHost.codeModel == compiler::CodeModel::Small);
+        COMPILER_EXPECT_TRUE(linuxHost.codeModel == compiler::target::CodeModel::Small);
         COMPILER_EXPECT_EQ(linuxHost.layout.redZoneBytes, 128);
     }
 
     {
-        compiler::SourceManager sm;
+        compiler::diag::SourceManager sm;
         COMPILER_EXPECT_TRUE(sm.getFile(0) == nullptr);
         COMPILER_EXPECT_TRUE(sm.getFile(99) == nullptr);
         COMPILER_EXPECT_FALSE(sm.resolveLocation(0, 0).isValid());
@@ -79,46 +79,48 @@ int main()
     }
 
     {
-        compiler::DiagnosticsEngine diag;
+        compiler::diag::DiagnosticsEngine diag;
         COMPILER_EXPECT_FALSE(diag.hasErrors());
-        compiler::SourceLocation loc { 1, 0, 1, 1 };
-        diag.emit(compiler::DiagnosticId::None, compiler::DiagnosticSeverity::Note, loc);
-        diag.emit(compiler::DiagnosticId::UnexpectedCharacter, compiler::DiagnosticSeverity::Warning, loc, "@");
+        compiler::diag::SourceLocation loc { 1, 0, 1, 1 };
+        diag.emit(compiler::diag::DiagnosticId::None, compiler::diag::DiagnosticSeverity::Note, loc);
+        diag.emit(
+            compiler::diag::DiagnosticId::UnexpectedCharacter, compiler::diag::DiagnosticSeverity::Warning, loc, "@");
         COMPILER_EXPECT_FALSE(diag.hasErrors());
         COMPILER_EXPECT_EQ(diag.errorCount(), 0u);
 
-        const compiler::DiagnosticId allIds[] = {
-            compiler::DiagnosticId::None,
-            compiler::DiagnosticId::UnexpectedCharacter,
-            compiler::DiagnosticId::UnterminatedBlockComment,
-            compiler::DiagnosticId::ExpectedToken,
-            compiler::DiagnosticId::ExpectedExpression,
-            compiler::DiagnosticId::ExpectedType,
-            compiler::DiagnosticId::UndeclaredIdentifier,
-            compiler::DiagnosticId::DuplicateDeclaration,
-            compiler::DiagnosticId::ArgumentCountMismatch,
-            compiler::DiagnosticId::TypeMismatch,
-            compiler::DiagnosticId::MissingReturnStatement,
-            compiler::DiagnosticId::InvalidRedZoneAccess,
-            compiler::DiagnosticId::InvalidKernelRelocation,
-            compiler::DiagnosticId::AmbiguousOverload,
-            compiler::DiagnosticId::DeletedFunctionCall,
-            compiler::DiagnosticId::VerifierFailure,
-            compiler::DiagnosticId::NarrowingConversion,
-            compiler::DiagnosticId::IncompleteType,
-            compiler::DiagnosticId::InvalidCast,
-            compiler::DiagnosticId::NonConstLValueBind,
-            compiler::DiagnosticId::ConstEvalFailure,
-            compiler::DiagnosticId::DeductionFailure,
-            compiler::DiagnosticId::OdrRedefinition,
-            compiler::DiagnosticId::PackArityMismatch,
+        const compiler::diag::DiagnosticId allIds[] = {
+            compiler::diag::DiagnosticId::None,
+            compiler::diag::DiagnosticId::UnexpectedCharacter,
+            compiler::diag::DiagnosticId::UnterminatedBlockComment,
+            compiler::diag::DiagnosticId::ExpectedToken,
+            compiler::diag::DiagnosticId::ExpectedExpression,
+            compiler::diag::DiagnosticId::ExpectedType,
+            compiler::diag::DiagnosticId::UndeclaredIdentifier,
+            compiler::diag::DiagnosticId::DuplicateDeclaration,
+            compiler::diag::DiagnosticId::ArgumentCountMismatch,
+            compiler::diag::DiagnosticId::TypeMismatch,
+            compiler::diag::DiagnosticId::MissingReturnStatement,
+            compiler::diag::DiagnosticId::InvalidRedZoneAccess,
+            compiler::diag::DiagnosticId::InvalidKernelRelocation,
+            compiler::diag::DiagnosticId::AmbiguousOverload,
+            compiler::diag::DiagnosticId::DeletedFunctionCall,
+            compiler::diag::DiagnosticId::VerifierFailure,
+            compiler::diag::DiagnosticId::NarrowingConversion,
+            compiler::diag::DiagnosticId::IncompleteType,
+            compiler::diag::DiagnosticId::InvalidCast,
+            compiler::diag::DiagnosticId::NonConstLValueBind,
+            compiler::diag::DiagnosticId::ConstEvalFailure,
+            compiler::diag::DiagnosticId::DeductionFailure,
+            compiler::diag::DiagnosticId::OdrRedefinition,
+            compiler::diag::DiagnosticId::PackArityMismatch,
         };
         for (const auto id : allIds) {
-            COMPILER_EXPECT_FALSE(compiler::DiagnosticsEngine::templateFor(id).empty());
+            COMPILER_EXPECT_FALSE(compiler::diag::DiagnosticsEngine::templateFor(id).empty());
         }
-        COMPILER_EXPECT_FALSE(compiler::DiagnosticsEngine::templateFor(static_cast<compiler::DiagnosticId>(999)).empty());
+        COMPILER_EXPECT_FALSE(
+            compiler::diag::DiagnosticsEngine::templateFor(static_cast<compiler::diag::DiagnosticId>(999)).empty());
 
-        diag.emitError(compiler::DiagnosticId::UndeclaredIdentifier, loc, "foo");
+        diag.emitError(compiler::diag::DiagnosticId::UndeclaredIdentifier, loc, "foo");
         COMPILER_EXPECT_TRUE(diag.hasErrors());
         COMPILER_EXPECT_EQ(diag.errorCount(), 1u);
         COMPILER_EXPECT_EQ(diag.diagnostics().size(), 3u);
@@ -127,20 +129,21 @@ int main()
 
     {
         // Verify FileID line-map normalization, lookup remapping, and diagnostic file paths.
-        compiler::SourceManager sm;
+        compiler::diag::SourceManager sm;
         const uint32_t mainId = sm.addFile("main.cpp", "a\nb\nc\nd\n");
-        const uint32_t hdrId = sm.getOrAddVirtualFile("inc/header.hpp");
+        const uint32_t hdrId  = sm.getOrAddVirtualFile("inc/header.hpp");
         COMPILER_EXPECT_EQ(hdrId, sm.getOrAddVirtualFile("inc/header.hpp"));
         COMPILER_EXPECT_EQ(sm.filePath(hdrId), std::string_view("inc/header.hpp"));
         COMPILER_EXPECT_EQ(sm.filePath(999u), std::string_view(""));
 
         // Deliberately unsorted entries with a duplicate physical line; last entry wins.
-        sm.setLineMap(mainId, {
-                                  { 3u, hdrId, 42u },
-                                  { 1u, mainId, 10u },
-                                  { 3u, hdrId, 50u },
-                                  { 0u, mainId, 0u },
-                              });
+        sm.setLineMap(mainId,
+            {
+                { 3u, hdrId, 42u },
+                { 1u, mainId, 10u },
+                { 3u, hdrId, 50u },
+                { 0u, mainId, 0u },
+            });
         const auto l1 = sm.resolveLocation(mainId, 0u);
         COMPILER_EXPECT_EQ(l1.fileId, mainId);
         COMPILER_EXPECT_EQ(l1.line, 1u);
@@ -154,9 +157,9 @@ int main()
         COMPILER_EXPECT_EQ(l4.fileId, hdrId);
         COMPILER_EXPECT_EQ(l4.line, 51u);
 
-        compiler::DiagnosticsEngine diag;
+        compiler::diag::DiagnosticsEngine diag;
         diag.setSourceManager(&sm);
-        diag.emitError(compiler::DiagnosticId::UndeclaredIdentifier, l3, "sym");
+        diag.emitError(compiler::diag::DiagnosticId::UndeclaredIdentifier, l3, "sym");
         COMPILER_EXPECT_EQ(diag.diagnostics().size(), 1u);
         COMPILER_EXPECT_EQ(diag.diagnostics()[0].filePath, std::string("inc/header.hpp"));
     }

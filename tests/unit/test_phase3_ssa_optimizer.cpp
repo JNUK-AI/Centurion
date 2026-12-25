@@ -32,9 +32,9 @@ namespace {
  */
 int runElfExecutable(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_phase3_opt_" + tag + "_" + std::to_string(getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_phase3_opt_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = std::system(tmpExe.string().c_str());
@@ -52,31 +52,31 @@ int runElfExecutable(const std::vector<uint8_t>& elfBytes, const std::string& ta
  * @param outMod Output SSAModule.
  * @return True if frontend, Sema, HIR, and SSA lowering succeed.
  */
-bool buildUnoptimizedSSA(const std::string& source, compiler::SSAModule& outMod)
+bool buildUnoptimizedSSA(const std::string& source, compiler::ssa::SSAModule& outMod)
 {
-    compiler::SourceManager sm;
+    compiler::diag::SourceManager sm;
     const uint32_t fid = sm.addFile("opt_test.cpp", source);
-    compiler::DiagnosticsEngine diag;
-    compiler::Lexer lexer(sm, diag, fid);
-    const std::vector<compiler::Token> tokens = lexer.tokenize();
+    compiler::diag::DiagnosticsEngine diag;
+    compiler::lex::Lexer lexer(sm, diag, fid);
+    const std::vector<compiler::lex::Token> tokens = lexer.tokenize();
     if (diag.hasErrors()) {
         return false;
     }
-    compiler::ASTContext ctx;
-    compiler::Parser parser(tokens, ctx, diag);
-    compiler::TranslationUnit* tu = parser.parseTranslationUnit();
+    compiler::parse::ASTContext ctx;
+    compiler::parse::Parser parser(tokens, ctx, diag);
+    compiler::parse::TranslationUnit* tu = parser.parseTranslationUnit();
     if (tu == nullptr || diag.hasErrors()) {
         return false;
     }
-    const compiler::TargetInfo target = compiler::TargetInfo::forVictoriosUserspace();
-    compiler::Sema sema(target, diag);
+    const compiler::target::TargetInfo target = compiler::target::TargetInfo::forVictoriosUserspace();
+    compiler::sema::Sema sema(target, diag);
     if (!sema.analyze(tu) || diag.hasErrors()) {
         return false;
     }
-    const compiler::ABIInfo abi(target);
-    const compiler::HIRModule hir = compiler::HIRLowerer::lower(*tu, abi);
-    outMod = compiler::SSABuilder::build(hir);
-    return compiler::SSAVerifier::verify(outMod, diag);
+    const compiler::hir::ABIInfo abi(target);
+    const compiler::hir::HIRModule hir = compiler::hir::HIRLowerer::lower(*tu, abi);
+    outMod                             = compiler::ssa::SSABuilder::build(hir);
+    return compiler::ssa::SSAVerifier::verify(outMod, diag);
 }
 
 } // namespace
@@ -104,12 +104,13 @@ int main()
                 return compute(4);
             }
         )cpp";
-        compiler::SSAModule mod;
+        compiler::ssa::SSAModule mod;
         COMPILER_EXPECT_TRUE(buildUnoptimizedSSA(src, mod));
 
-        const compiler::SSAOptStats stats = compiler::SSAOptimizer::optimize(mod, compiler::OptLevel::O2);
-        compiler::DiagnosticsEngine postDiag;
-        COMPILER_EXPECT_TRUE(compiler::SSAVerifier::verify(mod, postDiag));
+        const compiler::ssa::SSAOptStats stats
+            = compiler::ssa::SSAOptimizer::optimize(mod, compiler::target::OptLevel::O2);
+        compiler::diag::DiagnosticsEngine postDiag;
+        COMPILER_EXPECT_TRUE(compiler::ssa::SSAVerifier::verify(mod, postDiag));
         COMPILER_EXPECT_TRUE(stats.promotedAllocas > 0U);
         COMPILER_EXPECT_TRUE(stats.foldedConstants > 0U);
         COMPILER_EXPECT_TRUE(stats.inlinedCalls > 0U);
@@ -137,17 +138,17 @@ int main()
             }
         )cpp";
 
-        compiler::CompileOptions opt0;
-        opt0.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions opt0;
+        opt0.mode         = compiler::target::TargetMode::HostedUserspace;
         opt0.targetTriple = "x86_64-unknown-linux-gnu";
-        opt0.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        opt0.optLevel = compiler::OptLevel::O0;
+        opt0.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+        opt0.optLevel     = compiler::target::OptLevel::O0;
 
-        compiler::CompileOptions opt2 = opt0;
-        opt2.optLevel = compiler::OptLevel::O2;
+        compiler::driver::CompileOptions opt2 = opt0;
+        opt2.optLevel                         = compiler::target::OptLevel::O2;
 
-        const compiler::CompileResult res0 = compiler::CompilerDriver::compileSource(src, opt0);
-        const compiler::CompileResult res2 = compiler::CompilerDriver::compileSource(src, opt2);
+        const compiler::driver::CompileResult res0 = compiler::driver::CompilerDriver::compileSource(src, opt0);
+        const compiler::driver::CompileResult res2 = compiler::driver::CompilerDriver::compileSource(src, opt2);
         COMPILER_EXPECT_TRUE(res0.success);
         COMPILER_EXPECT_TRUE(res2.success);
         COMPILER_EXPECT_TRUE(res2.elfBytes.size() < res0.elfBytes.size());
@@ -160,10 +161,10 @@ int main()
 
     // 3. [ISO/IEC 14882:2024 §4.6 / §7.6.19 / §12.2.2.3] Evaluation sequencing order & volatile preservation.
     {
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions opts;
+        opts.mode         = compiler::target::TargetMode::HostedUserspace;
         opts.targetTriple = "x86_64-unknown-linux-gnu";
-        opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
 
         // 3a. Built-in assignment and compound assignment: RHS before LHS, LHS evaluated once.
         {
@@ -212,7 +213,7 @@ int main()
                     return 0;
                 }
             )cpp";
-            const auto res = compiler::CompilerDriver::compileSource(src, opts);
+            const auto res        = compiler::driver::CompilerDriver::compileSource(src, opts);
             COMPILER_EXPECT_TRUE(res.success);
             COMPILER_EXPECT_EQ(runElfExecutable(res.elfBytes, "seq_assign"), 0);
         }
@@ -231,7 +232,7 @@ int main()
                     return (log_val == 12 && dst.a == 7 && dst.b == 9) ? 0 : log_val;
                 }
             )cpp";
-            const auto res = compiler::CompilerDriver::compileSource(src, opts);
+            const auto res        = compiler::driver::CompilerDriver::compileSource(src, opts);
             COMPILER_EXPECT_TRUE(res.success);
             COMPILER_EXPECT_EQ(runElfExecutable(res.elfBytes, "seq_struct_assign"), 0);
         }
@@ -272,7 +273,7 @@ int main()
                     return 0;
                 }
             )cpp";
-            const auto res = compiler::CompilerDriver::compileSource(src, opts);
+            const auto res        = compiler::driver::CompilerDriver::compileSource(src, opts);
             COMPILER_EXPECT_TRUE(res.success);
             COMPILER_EXPECT_EQ(runElfExecutable(res.elfBytes, "seq_ovl_assign"), 0);
         }
@@ -314,7 +315,7 @@ int main()
                     return 0;
                 }
             )cpp";
-            const auto res = compiler::CompilerDriver::compileSource(src, opts);
+            const auto res        = compiler::driver::CompilerDriver::compileSource(src, opts);
             COMPILER_EXPECT_TRUE(res.success);
             COMPILER_EXPECT_EQ(runElfExecutable(res.elfBytes, "seq_postfix"), 0);
         }
@@ -329,21 +330,21 @@ int main()
                     return v + unused;
                 }
             )cpp";
-            compiler::SSAModule mod;
+            compiler::ssa::SSAModule mod;
             COMPILER_EXPECT_TRUE(buildUnoptimizedSSA(src, mod));
-            (void)compiler::SSAOptimizer::optimize(mod, compiler::OptLevel::O2);
-            bool sawVolatileLoad = false;
+            (void)compiler::ssa::SSAOptimizer::optimize(mod, compiler::target::OptLevel::O2);
+            bool sawVolatileLoad  = false;
             bool sawVolatileStore = false;
-            for (const compiler::SSAFunction& fn : mod.functions) {
+            for (const compiler::ssa::SSAFunction& fn : mod.functions) {
                 if (fn.symbolName != "main") {
                     continue;
                 }
-                for (const compiler::SSABasicBlock& bb : fn.blocks) {
-                    for (const compiler::SSAInstruction& inst : bb.instructions) {
-                        if (inst.opcode == compiler::SSAOpcode::Load && inst.isVolatile) {
+                for (const compiler::ssa::SSABasicBlock& bb : fn.blocks) {
+                    for (const compiler::ssa::SSAInstruction& inst : bb.instructions) {
+                        if (inst.opcode == compiler::ssa::SSAOpcode::Load && inst.isVolatile) {
                             sawVolatileLoad = true;
                         }
-                        if (inst.opcode == compiler::SSAOpcode::Store && inst.isVolatile) {
+                        if (inst.opcode == compiler::ssa::SSAOpcode::Store && inst.isVolatile) {
                             sawVolatileStore = true;
                         }
                     }

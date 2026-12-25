@@ -33,9 +33,9 @@ std::string findStdlibPath()
  */
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_phase5_stdlib_" + tag + "_" + std::to_string(getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_phase5_stdlib_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = ::system(tmpExe.string().c_str());
@@ -52,14 +52,14 @@ int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 int main()
 {
     const std::string stdlibDir = findStdlibPath();
-    auto compileAndRun = [&](const std::string& src, const std::string& tag, int expectedExit) -> int {
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
+    auto compileAndRun          = [&](const std::string& src, const std::string& tag, int expectedExit) -> int {
+        compiler::driver::CompileOptions opts;
+        opts.mode         = compiler::target::TargetMode::HostedUserspace;
         opts.targetTriple = "x86_64-unknown-linux-gnu";
-        opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        opts.optLevel = compiler::OptLevel::O2;
+        opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+        opts.optLevel     = compiler::target::OptLevel::O2;
         opts.includeDirs.push_back(stdlibDir);
-        const compiler::CompileResult res = compiler::CompilerDriver::compileSource(src, opts);
+        const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, tag), expectedExit);
         return 0;
@@ -101,8 +101,7 @@ int main()
             return prev + x;
         }
     )cpp",
-                           "freelist_exchange",
-                           44),
+                           "freelist_exchange", 44),
         0);
 
     // 2. Smart pointers, custom RAII tracking, and allocator (<memory>, <utility>).
@@ -167,8 +166,7 @@ int main()
             return out;
         }
     )cpp",
-                           "smart_ptrs",
-                           24),
+                           "smart_ptrs", 24),
         0);
 
     // 3. Dynamic containers and string views (<vector>, <string>, <span>, <string_view>).
@@ -209,8 +207,7 @@ int main()
             return span_sum + static_cast<int>(s.size());
         }
     )cpp",
-                           "vector_string_span",
-                           38),
+                           "vector_string_span", 38),
         0);
 
     // 4. Vocabulary sum types std::optional and std::expected (<optional>, <expected>).
@@ -247,8 +244,7 @@ int main()
             return *o1 + o2.value_or(3) + *e1 + static_cast<int>(e2.error());
         }
     )cpp",
-                           "optional_expected",
-                           33),
+                           "optional_expected", 33),
         0);
 
     // 5. Algorithms, numeric reductions, and functional wrappers (<algorithm>, <numeric>, <functional>).
@@ -291,8 +287,7 @@ int main()
                 + std::midpoint(target, 20);
         }
     )cpp",
-                           "algo_num_func",
-                           91),
+                           "algo_num_func", 91),
         0);
 
     // 6. Math, limits, and C byte strings (<cmath>, <limits>, <cstring>).
@@ -321,8 +316,7 @@ int main()
             return lim + ok + static_cast<int>(found - buf);
         }
     )cpp",
-                           "cmath_limits_cstring",
-                           12),
+                           "cmath_limits_cstring", 12),
         0);
 
     // 7. Foundation headers (<new>, <exception>, <compare>, <iterator>, <cassert>).
@@ -358,18 +352,17 @@ int main()
             return *prv + static_cast<int>(dist);
         }
     )cpp",
-                           "foundation",
-                           12),
+                           "foundation", 12),
         0);
 
     // 8. Negative diagnostics check: unengaged or invalid std::vector index/type mismatch rejected cleanly.
     {
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions opts;
+        opts.mode         = compiler::target::TargetMode::HostedUserspace;
         opts.targetTriple = "x86_64-unknown-linux-gnu";
-        opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
         opts.includeDirs.push_back(stdlibDir);
-        const std::string badSrc = R"cpp(
+        const std::string badSrc                  = R"cpp(
             #include <vector>
             int main() {
                 std::vector<int> v;
@@ -377,13 +370,12 @@ int main()
                 return 0;
             }
         )cpp";
-        const compiler::CompileResult res = compiler::CompilerDriver::compileSource(badSrc, opts);
+        const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(badSrc, opts);
         COMPILER_EXPECT_TRUE(!res.success);
     }
 
     // 9. Annex D C-compat headers, climits/cfloat/cerrno/initializer_list/stdexcept, and utility additions.
-    COMPILER_EXPECT_EQ(
-        compileAndRun(R"cpp(
+    COMPILER_EXPECT_EQ(compileAndRun(R"cpp(
         #include <stdlib.h>
         #include <stddef.h>
         #include <stdint.h>
@@ -430,8 +422,7 @@ int main()
             return out;
         }
     )cpp",
-            "annex_d_foundation",
-            16),
+                           "annex_d_foundation", 16),
         0);
 
     return 0;

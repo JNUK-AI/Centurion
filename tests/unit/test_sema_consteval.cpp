@@ -24,15 +24,15 @@ namespace {
  * @param src Source code text.
  * @return CompileResult from CompilerDriver.
  */
-compiler::CompileResult compileHosted(const std::string& src)
+compiler::driver::CompileResult compileHosted(const std::string& src)
 {
-    compiler::CompileOptions opts;
-    opts.mode = compiler::TargetMode::HostedUserspace;
+    compiler::driver::CompileOptions opts;
+    opts.mode         = compiler::target::TargetMode::HostedUserspace;
     opts.targetTriple = "x86_64-unknown-linux-gnu";
-    opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-    opts.optLevel = compiler::OptLevel::O1;
+    opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+    opts.optLevel     = compiler::target::OptLevel::O1;
     opts.includeDirs.push_back(std::filesystem::path(COMPILER_TEST_STDLIB_DIR).string());
-    return compiler::CompilerDriver::compileSource(src, opts);
+    return compiler::driver::CompilerDriver::compileSource(src, opts);
 }
 
 /**
@@ -43,9 +43,9 @@ compiler::CompileResult compileHosted(const std::string& src)
  */
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_m34_" + tag + "_" + std::to_string(getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_m34_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = std::system(tmpExe.c_str());
@@ -117,7 +117,7 @@ int main() {
     return k;
 }
 )";
-        const auto res = compileHosted(objModelSrc);
+        const auto res                = compileHosted(objModelSrc);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "objmodel"), 73);
     }
@@ -165,7 +165,7 @@ int main() {
     return evalPoly(4);
 }
 )";
-        const auto res = compileHosted(virtNewSrc);
+        const auto res               = compileHosted(virtNewSrc);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "virt_new"), 57);
 
@@ -244,7 +244,7 @@ int main() {
     return sumVectorAndString();
 }
 )";
-        const auto res = compileHosted(containersSrc);
+        const auto res                  = compileHosted(containersSrc);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "containers"), 77);
     }
@@ -319,7 +319,7 @@ int main() {
     return gCounter + sLocal + r1 + r2 + r3 + r4; // 21 + 9 + 5 + 6 + 13 + 10 = 64
 }
 )";
-        const auto res = compileHosted(cpp23ConstSrc);
+        const auto res                  = compileHosted(cpp23ConstSrc);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "cpp23_const"), 64);
 
@@ -545,7 +545,7 @@ int main() {
     return rt + p->v + under + locOk + unreachOk;
 }
 )";
-        const auto res = compileHosted(intrinsicsSrc);
+        const auto res                  = compileHosted(intrinsicsSrc);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "phase6_intrinsics"), 27);
     }
@@ -592,7 +592,7 @@ int main() {
     return rt + t + g; // 32
 }
 )";
-        const auto res = compileHosted(src);
+        const auto res        = compileHosted(src);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "phase7_consteval"), 32);
 
@@ -732,7 +732,7 @@ int main() {
     return gMutableInit + rt + h + l;
 }
 )";
-        const auto res = compileHosted(src);
+        const auto res        = compileHosted(src);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "phase15_consteval"), 47);
 
@@ -794,7 +794,8 @@ int main() {
         COMPILER_EXPECT_TRUE(!compileHosted(badEscRuntime).success);
     }
 
-    // Wave 2: Virtual PMF dispatch, multi-dim arrays, global dynamic_cast, new/delete arrays, inherited constexpr ctor, consteval default args.
+    // Wave 2: Virtual PMF dispatch, multi-dim arrays, global dynamic_cast, new/delete arrays, inherited constexpr ctor,
+    // consteval default args.
     {
         const std::string wave2ConstEvalSrc = R"(
 struct X1 {

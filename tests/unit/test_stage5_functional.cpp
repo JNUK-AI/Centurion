@@ -14,14 +14,23 @@
 // --- invoke -----------------------------------------------------------------
 struct Counter {
     int value = 7;
-    constexpr int add(int x) const { return value + x; }
-    constexpr int twice() { return value * 2; }
+    constexpr int add(int x) const
+    {
+        return value + x;
+    }
+    constexpr int twice()
+    {
+        return value * 2;
+    }
 };
 
-constexpr int free_add(int a, int b) { return a + b; }
+constexpr int free_add(int a, int b)
+{
+    return a + b;
+}
 
-static_assert(std::invoke(&Counter::value, Counter { }) == 7);
-static_assert(std::invoke(&Counter::add, Counter { }, 5) == 12);
+static_assert(std::invoke(&Counter::value, Counter {}) == 7);
+static_assert(std::invoke(&Counter::add, Counter {}, 5) == 12);
 static_assert(std::invoke(free_add, 2, 3) == 5);
 static_assert(std::invoke([](int x) { return x * 3; }, 4) == 12);
 static_assert(std::invoke_r<long>(free_add, 2, 3) == 5L);
@@ -37,33 +46,33 @@ static_assert(std::is_placeholder_v<decltype(std::placeholders::_3)> == 3);
 static_assert(std::is_placeholder_v<int> == 0);
 
 // --- functors -----------------------------------------------------------------
-static_assert(std::plus<int> { }(4, 5) == 9);
-static_assert(std::minus<int> { }(4, 5) == -1);
-static_assert(std::multiplies<int> { }(4, 5) == 20);
-static_assert(std::divides<int> { }(9, 2) == 4);
-static_assert(std::modulus<int> { }(9, 2) == 1);
-static_assert(std::negate<int> { }(5) == -5);
-static_assert(std::equal_to<int> { }(5, 5));
-static_assert(std::not_equal_to<int> { }(5, 6));
-static_assert(std::less<int> { }(5, 6));
-static_assert(std::less_equal<int> { }(5, 5));
-static_assert(std::greater<int> { }(6, 5));
-static_assert(std::greater_equal<int> { }(5, 5));
-static_assert(std::logical_and<bool> { }(true, true));
-static_assert(!std::logical_or<bool> { }(false, false));
-static_assert(std::logical_not<bool> { }(false));
-static_assert((std::bit_and<int> { }(6, 3)) == 2);
-static_assert((std::bit_or<int> { }(6, 3)) == 7);
-static_assert((std::bit_xor<int> { }(6, 3)) == 5);
-static_assert((~std::bit_not<int> { }(0)) == 0);
+static_assert(std::plus<int> {}(4, 5) == 9);
+static_assert(std::minus<int> {}(4, 5) == -1);
+static_assert(std::multiplies<int> {}(4, 5) == 20);
+static_assert(std::divides<int> {}(9, 2) == 4);
+static_assert(std::modulus<int> {}(9, 2) == 1);
+static_assert(std::negate<int> {}(5) == -5);
+static_assert(std::equal_to<int> {}(5, 5));
+static_assert(std::not_equal_to<int> {}(5, 6));
+static_assert(std::less<int> {}(5, 6));
+static_assert(std::less_equal<int> {}(5, 5));
+static_assert(std::greater<int> {}(6, 5));
+static_assert(std::greater_equal<int> {}(5, 5));
+static_assert(std::logical_and<bool> {}(true, true));
+static_assert(!std::logical_or<bool> {}(false, false));
+static_assert(std::logical_not<bool> {}(false));
+static_assert((std::bit_and<int> {}(6, 3)) == 2);
+static_assert((std::bit_or<int> {}(6, 3)) == 7);
+static_assert((std::bit_xor<int> {}(6, 3)) == 5);
+static_assert((~std::bit_not<int> {}(0)) == 0);
 
 // void (transparent) specializations
-static_assert(std::plus<void> { }(4, 5) == 9);
-static_assert(std::less<void> { }(4, 5));
-static_assert(std::less<void> { }(5, 4) == false);
-static_assert(std::equal_to<void> { }(5, 5));
-static_assert(std::logical_and<void> { }(true, 1));
-static_assert((std::bit_and<void> { }(6, 3)) == 2);
+static_assert(std::plus<void> {}(4, 5) == 9);
+static_assert(std::less<void> {}(4, 5));
+static_assert(std::less<void> {}(5, 4) == false);
+static_assert(std::equal_to<void> {}(5, 5));
+static_assert(std::logical_and<void> {}(true, 1));
+static_assert((std::bit_and<void> {}(6, 3)) == 2);
 static_assert(std::is_same_v<std::plus<void>::is_transparent, void>);
 
 // --- ranges comparison CPOs ----------------------------------------------------
@@ -73,8 +82,8 @@ static_assert(std::ranges::greater_equal(5, 5));
 static_assert(!std::ranges::not_equal_to(5, 5));
 
 // --- mem_fn -------------------------------------------------------------------
-static_assert(std::mem_fn (&Counter::value)(Counter { }) == 7);
-static_assert(std::mem_fn (&Counter::add)(Counter { }, 5) == 12);
+static_assert(std::mem_fn(&Counter::value)(Counter {}) == 7);
+static_assert(std::mem_fn(&Counter::add)(Counter {}, 5) == 12);
 
 // --- bind ---------------------------------------------------------------------
 constexpr auto bound_add = std::bind(free_add, std::placeholders::_1, 10);
@@ -85,8 +94,8 @@ static_assert(!std::is_bind_expression_v<int>);
 static_assert(std::bind_front(free_add, 10)(5) == 15);
 static_assert(std::bind_back(free_add, 10)(5) == 15);
 
-constexpr auto bound_sub = std::bind([](int a, int b, int c) { return a - b - c; },
-    std::placeholders::_2, std::placeholders::_1, 1);
+constexpr auto bound_sub
+    = std::bind([](int a, int b, int c) { return a - b - c; }, std::placeholders::_2, std::placeholders::_1, 1);
 static_assert(bound_sub(5, 9) == 3); // 9 - 5 - 1
 
 static_assert(std::not_fn([](int x) { return x > 0; })(5) == false);
@@ -102,7 +111,7 @@ using It = const char*;
 // --- runtime tests ------------------------------------------------------------
 static bool reference_wrapper_test()
 {
-    int x = 3;
+    int x  = 3;
     auto r = std::ref(x);
     static_assert(std::is_same_v<decltype(r), std::reference_wrapper<int>>);
     r.get() = 8;
@@ -117,7 +126,7 @@ static bool reference_wrapper_test()
         return false;
     // call through wrapper holding a callable
     auto lam = [](int v) { return v + 1; };
-    auto rl = std::ref(lam);
+    auto rl  = std::ref(lam);
     if (rl(5) != 6)
         return false;
     // member access through wrapper
@@ -186,12 +195,12 @@ static bool move_only_function_test()
 static bool searcher_test()
 {
     const char text[] = "abracadabra";
-    const char pat[] = "cad";
-    It begin = text;
-    It end = text + 11;
-    It pbegin = pat;
-    It pend = pat + 3;
-    auto r1 = std::default_searcher<It, It>(pbegin, pend)(begin, end);
+    const char pat[]  = "cad";
+    It begin          = text;
+    It end            = text + 11;
+    It pbegin         = pat;
+    It pend           = pat + 3;
+    auto r1           = std::default_searcher<It, It>(pbegin, pend)(begin, end);
     if (r1.first != text + 4 || r1.second != text + 7)
         return false;
     auto r2 = std::boyer_moore_horspool_searcher<It, It>(pbegin, pend)(begin, end);
@@ -202,7 +211,7 @@ static bool searcher_test()
         return false;
     // not found
     const char np[] = "xyz";
-    auto r4 = std::default_searcher<It, It>(np, np + 3)(begin, end);
+    auto r4         = std::default_searcher<It, It>(np, np + 3)(begin, end);
     if (r4.first != end || r4.second != end)
         return false;
     return true;

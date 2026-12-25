@@ -21,7 +21,7 @@ static_assert(std::is_same_v<decltype(std::forward<int>(std::declval<int&>())), 
 static_assert(std::is_same_v<decltype(std::forward<int&>(std::declval<int&>())), int&>);
 
 struct MoveCounter {
-    int moves = 0;
+    int moves               = 0;
     constexpr MoveCounter() = default;
     constexpr MoveCounter(const MoveCounter& o)
         : moves(o.moves)
@@ -42,7 +42,7 @@ constexpr bool move_if_noexcept_moves_when_noexcept()
 static_assert(move_if_noexcept_moves_when_noexcept());
 
 struct ThrowingMove {
-    ThrowingMove() = default;
+    ThrowingMove()                    = default;
     ThrowingMove(const ThrowingMove&) = default;
     ThrowingMove(ThrowingMove&&) noexcept(false) { }
 };
@@ -75,7 +75,7 @@ static_assert(swap_test());
 
 constexpr bool exchange_test()
 {
-    int x = 10;
+    int x   = 10;
     int old = std::exchange(x, 42);
     return old == 10 && x == 42;
 }
@@ -104,12 +104,11 @@ static_assert(std::is_same_v<std::make_integer_sequence<int, 3>, std::integer_se
 static_assert(std::index_sequence<>::size() == 0);
 static_assert(std::make_index_sequence<4>::size() == 4);
 
-template <typename T, T... I>
-constexpr T sum_seq(std::integer_sequence<T, I...>)
+template <typename T, T... I> constexpr T sum_seq(std::integer_sequence<T, I...>)
 {
     return (I + ... + T(0));
 }
-static_assert(sum_seq(std::make_integer_sequence<int, 5> { }) == 10);
+static_assert(sum_seq(std::make_integer_sequence<int, 5> {}) == 10);
 
 // --- <utility>: pair -------------------------------------------------------------------
 static_assert(std::is_same_v<decltype(std::declval<std::pair<int, double>>().first), int>);
@@ -154,7 +153,7 @@ static_assert(std::get<1>(std::pair<int, double> { 4, 5.0 }) == 5.0);
 constexpr bool ilist_test()
 {
     std::initializer_list<int> il = { 1, 2, 3 };
-    int sum = 0;
+    int sum                       = 0;
     for (int v : il) {
         sum += v;
     }
@@ -175,10 +174,10 @@ static_assert(tuple_get_test());
 
 constexpr bool tuple_tie_test()
 {
-    int a = 0;
+    int a    = 0;
     double b = 0.0;
-    auto t = std::tie(a, b);
-    t = std::make_tuple(3, 1.5);
+    auto t   = std::tie(a, b);
+    t        = std::make_tuple(3, 1.5);
     return a == 3 && b == 1.5;
 }
 static_assert(tuple_tie_test());
@@ -218,9 +217,9 @@ static_assert(tuple_cmp_test());
 
 constexpr bool tuple_forward_as_test()
 {
-    int a = 1;
+    int a    = 1;
     double b = 2.0;
-    auto t = std::forward_as_tuple(a, b);
+    auto t   = std::forward_as_tuple(a, b);
     static_assert(std::is_same_v<decltype(t), std::tuple<int&, double&>>);
     return std::get<0>(t) == 1 && std::get<1>(t) == 2.0;
 }

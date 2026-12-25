@@ -1,6 +1,7 @@
 /**
  * @file test_phase8_containers.cpp
- * @brief Phase 8 tests for Clause 24 containers (deque, forward_list, list, map, set, unordered_map, unordered_set, queue, stack, flat_map, flat_set, vector).
+ * @brief Phase 8 tests for Clause 24 containers (deque, forward_list, list, map, set, unordered_map, unordered_set,
+ * queue, stack, flat_map, flat_set, vector).
  * @verifies REQ-CPP23-24-02
  */
 
@@ -112,7 +113,7 @@ int main()
 
     std::unordered_map<std::string, int> um;
     um["alpha"] = 1;
-    um["beta"] = 2;
+    um["beta"]  = 2;
     um.insert_or_assign("beta", 22);
     if (um.size() != 2 || !um.contains("alpha") || um.at("beta") != 22) {
         return 16;

@@ -4,7 +4,7 @@ This file records every assumption that sits outside automated `SysML` v2, `Z3`,
 
 ## `CENTURION-TCB-001` — Host Bootstrap Toolchain and Runtime
 
-- **Scope:** Host `clang++`, `g++`, `ld.lld`, host OS kernel, and host C/C++ runtime libraries used to compile and execute `cc23`.
+- **Scope:** Host `clang++`, `g++`, `ld.lld`, host OS kernel, and host C/C++ runtime libraries used to compile and execute `ccc`.
 - **Assumption:** The host toolchain compiles valid C++23 source accurately and matches pinned versions in `verification/toolchain.lock`.
 - **Mitigation:** Dual-compiler CI builds (`clang++` and `g++` with `-Wall -Wextra -Wpedantic -Werror`) and SHA-256 pinning in `verification/toolchain.lock`.
 

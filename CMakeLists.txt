@@ -27,71 +27,202 @@ target_link_options(
         $<$<AND:$<BOOL:${COMPILER_ENABLE_COVERAGE}>,$<CXX_COMPILER_ID:GNU>>:--coverage>
 )
 
-add_library(compiler_target STATIC src/target/TargetInfo.cpp)
+add_library(compiler_target STATIC src/compiler/target/TargetInfo.cpp)
 target_link_libraries(compiler_target PUBLIC compiler_options)
 
 add_library(compiler_diag STATIC
-    src/diag/SourceManager.cpp
-    src/diag/Diagnostics.cpp
+    src/compiler/diag/SourceManager.cpp
+    src/compiler/diag/Diagnostics.cpp
 )
 target_link_libraries(compiler_diag PUBLIC compiler_options)
 
 add_library(compiler_lex STATIC
-    src/lex/Lexer.cpp
-    src/lex/Preprocessor.cpp
+    src/compiler/lex/Lexer.cpp
+    src/compiler/lex/LexerEscapes.cpp
+    src/compiler/lex/LexerLiterals.cpp
+    src/compiler/lex/LexerTables.cpp
+    src/compiler/lex/LexerUnicode.cpp
+    src/compiler/lex/LexerXidStart.cpp
+    src/compiler/lex/Preprocessor.cpp
+    src/compiler/lex/PreprocessorCondExpr.cpp
+    src/compiler/lex/PreprocessorDirectives.cpp
+    src/compiler/lex/PreprocessorLines.cpp
+    src/compiler/lex/PreprocessorMacro.cpp
+    src/compiler/lex/PreprocessorProbes.cpp
+    src/compiler/lex/PreprocessorText.cpp
 )
 target_link_libraries(compiler_lex PUBLIC compiler_options compiler_diag)
 
 add_library(compiler_parse STATIC
-    src/parse/AST.cpp
-    src/parse/TypeSystem.cpp
-    src/parse/Parser.cpp
-    src/parse/ParserDecl.cpp
-    src/parse/ParserStmt.cpp
-    src/parse/ParserExpr.cpp
-    src/parse/ParserInit.cpp
-    src/parse/ASTVerifier.cpp
+    src/compiler/parse/AST.cpp
+    src/compiler/parse/TypeSystem.cpp
+    src/compiler/parse/TypeSystemQueries.cpp
+    src/compiler/parse/Parser.cpp
+    src/compiler/parse/ParserModules.cpp
+    src/compiler/parse/ParserTopLevel.cpp
+    src/compiler/parse/ParserDecl.cpp
+    src/compiler/parse/ParserDeclAttr.cpp
+    src/compiler/parse/ParserDeclDeclarator.cpp
+    src/compiler/parse/ParserDeclEnumUsing.cpp
+    src/compiler/parse/ParserDeclMember.cpp
+    src/compiler/parse/ParserDeclTemplate.cpp
+    src/compiler/parse/ParserDeclTemplateBody.cpp
+    src/compiler/parse/ParserDeclType.cpp
+    src/compiler/parse/ParserStmt.cpp
+    src/compiler/parse/ParserStmtControl.cpp
+    src/compiler/parse/ParserStmtVar.cpp
+    src/compiler/parse/ParserExpr.cpp
+    src/compiler/parse/ParserExprUnary.cpp
+    src/compiler/parse/ParserExprPostfix.cpp
+    src/compiler/parse/ParserExprPrimary.cpp
+    src/compiler/parse/ParserInit.cpp
+    src/compiler/parse/ASTVerifier.cpp
+    src/compiler/parse/ASTVerifierExpr.cpp
 )
 target_link_libraries(compiler_parse PUBLIC compiler_options compiler_lex compiler_diag)
 
 add_library(compiler_sema STATIC
-    src/sema/Sema.cpp
-    src/sema/SemaLookup.cpp
-    src/sema/SemaOverload.cpp
-    src/sema/SemaClass.cpp
-    src/sema/SemaTemplateDeduct.cpp
-    src/sema/SemaTemplateInstantiate.cpp
-    src/sema/SemaConcepts.cpp
-    src/sema/SemaConstEval.cpp
+    src/compiler/sema/Sema.cpp
+    src/compiler/sema/SemaCoreHelpers.cpp
+    src/compiler/sema/SemaCoreFreeVars.cpp
+    src/compiler/sema/SemaCoreCore1.cpp
+    src/compiler/sema/SemaCoreCore2.cpp
+    src/compiler/sema/SemaCoreCore3.cpp
+    src/compiler/sema/SemaCoreAnalyse1.cpp
+    src/compiler/sema/SemaCoreAnalyse2.cpp
+    src/compiler/sema/SemaCoreAnalyse3.cpp
+    src/compiler/sema/SemaCoreAnalyse4.cpp
+    src/compiler/sema/SemaCoreAnalyse5.cpp
+    src/compiler/sema/SemaCoreType1.cpp
+    src/compiler/sema/SemaCoreType2.cpp
+    src/compiler/sema/SemaCoreType3.cpp
+    src/compiler/sema/SemaCoreStmt1.cpp
+    src/compiler/sema/SemaCoreStmt2.cpp
+    src/compiler/sema/SemaCoreStmt3.cpp
+    src/compiler/sema/SemaCoreStmt4.cpp
+    src/compiler/sema/SemaCoreExpr1.cpp
+    src/compiler/sema/SemaCoreExpr2.cpp
+    src/compiler/sema/SemaCoreExpr3.cpp
+    src/compiler/sema/SemaCoreExpr4.cpp
+    src/compiler/sema/SemaCoreExpr5.cpp
+    src/compiler/sema/SemaCoreExpr6.cpp
+    src/compiler/sema/SemaCoreBinaryExpr1.cpp
+    src/compiler/sema/SemaCoreBinaryExpr2.cpp
+    src/compiler/sema/SemaCoreCall1.cpp
+    src/compiler/sema/SemaCoreCall2.cpp
+    src/compiler/sema/SemaCoreCall3.cpp
+    src/compiler/sema/SemaCoreCall4.cpp
+    src/compiler/sema/SemaCoreCall5.cpp
+    src/compiler/sema/SemaCoreCall6.cpp
+    src/compiler/sema/SemaLookup.cpp
+    src/compiler/sema/SemaLookupADL.cpp
+    src/compiler/sema/SemaLookupNames.cpp
+    src/compiler/sema/SemaOverload.cpp
+    src/compiler/sema/SemaOverloadICS.cpp
+    src/compiler/sema/SemaOverloadConvert.cpp
+    src/compiler/sema/SemaOverloadCompare.cpp
+    src/compiler/sema/SemaOverloadDefaulted.cpp
+    src/compiler/sema/SemaClass.cpp
+    src/compiler/sema/SemaClassTraits.cpp
+    src/compiler/sema/SemaClassTraitsConv.cpp
+    src/compiler/sema/SemaClassBases.cpp
+    src/compiler/sema/SemaClassLayout.cpp
+    src/compiler/sema/SemaClassVtable.cpp
+    src/compiler/sema/SemaClassSpecial.cpp
+    src/compiler/sema/SemaTemplateDeduct.cpp
+    src/compiler/sema/SemaTemplateDeductCloneExpr.cpp
+    src/compiler/sema/SemaTemplateDeductCloneStmt.cpp
+    src/compiler/sema/SemaTemplateDeductGuide.cpp
+    src/compiler/sema/SemaTemplateDeductMatch.cpp
+    src/compiler/sema/SemaTemplateDeductOverload.cpp
+    src/compiler/sema/SemaTemplateDeductPattern.cpp
+    src/compiler/sema/SemaTemplateDeductSubst.cpp
+    src/compiler/sema/SemaTemplateDeductTraits.cpp
+    src/compiler/sema/SemaTemplateInstantiate.cpp
+    src/compiler/sema/SemaTemplateInstantiateClass.cpp
+    src/compiler/sema/SemaTemplateInstantiateFunc.cpp
+    src/compiler/sema/SemaTemplateInstantiateHelpers.cpp
+    src/compiler/sema/SemaTemplateInstantiateLookup.cpp
+    src/compiler/sema/SemaTemplateInstantiateMembers.cpp
+    src/compiler/sema/SemaConcepts.cpp
+    src/compiler/sema/SemaConstEval.cpp
+    src/compiler/sema/SemaConstEvalAlloc.cpp
+    src/compiler/sema/SemaConstEvalBinary.cpp
+    src/compiler/sema/SemaConstEvalCall.cpp
+    src/compiler/sema/SemaConstEvalCtor.cpp
+    src/compiler/sema/SemaConstEvalExpr.cpp
+    src/compiler/sema/SemaConstEvalHelpers.cpp
+    src/compiler/sema/SemaConstEvalLifetime.cpp
+    src/compiler/sema/SemaConstEvalMath.cpp
+    src/compiler/sema/SemaConstEvalObject.cpp
+    src/compiler/sema/SemaConstEvalStmt.cpp
 )
 target_link_libraries(compiler_sema PUBLIC compiler_options compiler_parse compiler_target compiler_diag)
 
 add_library(compiler_hir STATIC
-    src/hir/ABIInfo.cpp
-    src/hir/HIRClassABI.cpp
-    src/hir/HIRExpr.cpp
-    src/hir/HIRStmt.cpp
-    src/hir/HIRDecl.cpp
-    src/hir/HIRVerifier.cpp
+    src/compiler/hir/ABIInfo.cpp
+    src/compiler/hir/ABIInfoCanonical.cpp
+    src/compiler/hir/ABIInfoMangle.cpp
+    src/compiler/hir/HIRClassABI.cpp
+    src/compiler/hir/HIRClassCopy.cpp
+    src/compiler/hir/HIRClassNSDMI.cpp
+    src/compiler/hir/HIRClassRTTI.cpp
+    src/compiler/hir/HIRExpr.cpp
+    src/compiler/hir/HIRExprBinary.cpp
+    src/compiler/hir/HIRExprBuiltins.cpp
+    src/compiler/hir/HIRExprCall.cpp
+    src/compiler/hir/HIRExprCastUnary.cpp
+    src/compiler/hir/HIRExprInitList.cpp
+    src/compiler/hir/HIRExprLValue.cpp
+    src/compiler/hir/HIRExprRuntime.cpp
+    src/compiler/hir/HIRStmt.cpp
+    src/compiler/hir/HIRStmtControl.cpp
+    src/compiler/hir/HIRStmtCoroAwait.cpp
+    src/compiler/hir/HIRStmtCoroFunc.cpp
+    src/compiler/hir/HIRStmtCoroUtil.cpp
+    src/compiler/hir/HIRStmtStatic.cpp
+    src/compiler/hir/HIRStmtVarDecl.cpp
+    src/compiler/hir/HIRDecl.cpp
+    src/compiler/hir/HIRDeclFunc.cpp
+    src/compiler/hir/HIRDeclGlobal.cpp
+    src/compiler/hir/HIRDeclVtable.cpp
+    src/compiler/hir/HIRVerifier.cpp
 )
 target_link_libraries(compiler_hir PUBLIC compiler_options compiler_parse compiler_target compiler_diag)
 
 add_library(compiler_ssa STATIC
-    src/ssa/SSA.cpp
-    src/ssa/SSAOptimizer.cpp
-    src/ssa/SSAVerifier.cpp
+    src/compiler/ssa/SSA.cpp
+    src/compiler/ssa/SSAEH.cpp
+    src/compiler/ssa/SSAExpr.cpp
+    src/compiler/ssa/SSAStmt.cpp
+    src/compiler/ssa/SSAOptimizer.cpp
+    src/compiler/ssa/SSAOptimizerConstFold.cpp
+    src/compiler/ssa/SSAOptimizerMem2RegInline.cpp
+    src/compiler/ssa/SSAVerifier.cpp
 )
 target_link_libraries(compiler_ssa PUBLIC compiler_options compiler_hir compiler_diag)
 
 add_library(compiler_x64 STATIC
-    src/x64/X64Machine.cpp
-    src/x64/MIRVerifier.cpp
-    src/x64/X64Encoder.cpp
-    src/x64/ELF64Writer.cpp
+    src/compiler/x64/X64Machine.cpp
+    src/compiler/x64/X64RegAlloc.cpp
+    src/compiler/x64/X64LowerExpr.cpp
+    src/compiler/x64/X64LowerMemAndCall.cpp
+    src/compiler/x64/X64LowerEhAndAtomic.cpp
+    src/compiler/x64/X64LowerInlineAsm.cpp
+    src/compiler/x64/MIRVerifier.cpp
+    src/compiler/x64/X64Encoder.cpp
+    src/compiler/x64/X64EncoderInsts.cpp
+    src/compiler/x64/ELF64Writer.cpp
+    src/compiler/x64/ELF64EhAndSections.cpp
+    src/compiler/x64/ELF64Symbols.cpp
 )
 target_link_libraries(compiler_x64 PUBLIC compiler_options compiler_ssa compiler_target compiler_diag)
 
-add_library(compiler_driver STATIC src/driver/CompilerDriver.cpp)
+add_library(compiler_driver STATIC
+    src/compiler/driver/CompilerDriver.cpp
+    src/compiler/driver/CompilerDriverModules.cpp
+    src/compiler/driver/CompilerDriverPipeline.cpp
+)
 target_link_libraries(compiler_driver PUBLIC
     compiler_options
     compiler_target
@@ -105,28 +236,28 @@ target_link_libraries(compiler_driver PUBLIC
 )
 target_compile_definitions(compiler_driver PRIVATE
     COMPILER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
-    COMPILER_RUNTIME_OBJ_PATH="${CMAKE_CURRENT_BINARY_DIR}/cc23_cxxabi.o"
+    COMPILER_RUNTIME_OBJ_PATH="${CMAKE_CURRENT_BINARY_DIR}/ccc_cxxabi.o"
 )
 
-add_executable(cc23 src/driver/main.cpp)
-target_link_libraries(cc23 PRIVATE compiler_driver)
+add_executable(ccc src/compiler/driver/main.cpp)
+target_link_libraries(ccc PRIVATE compiler_driver)
 
 add_custom_command(
-    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/cc23_cxxabi.o"
-    COMMAND $<TARGET_FILE:cc23>
+    OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/ccc_cxxabi.o"
+    COMMAND $<TARGET_FILE:ccc>
         --mode=hosted
         --target=x86_64-unknown-victorios
         -mno-red-zone
         -nostdlibinc
         -O2
         -c "${CMAKE_CURRENT_SOURCE_DIR}/runtime/cxxabi_runtime.cpp"
-        -o "${CMAKE_CURRENT_BINARY_DIR}/cc23_cxxabi.o"
-    DEPENDS cc23 "${CMAKE_CURRENT_SOURCE_DIR}/runtime/cxxabi_runtime.cpp"
-    COMMENT "Building Centurion C++23 ABI runtime object (cc23_cxxabi.o)"
+        -o "${CMAKE_CURRENT_BINARY_DIR}/ccc_cxxabi.o"
+    DEPENDS ccc "${CMAKE_CURRENT_SOURCE_DIR}/runtime/cxxabi_runtime.cpp"
+    COMMENT "Building Centurion C++23 ABI runtime object (ccc_cxxabi.o)"
     VERBATIM
 )
-add_custom_target(cc23_runtime ALL
-    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/cc23_cxxabi.o"
+add_custom_target(ccc_runtime ALL
+    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/ccc_cxxabi.o"
 )
 
 enable_testing()
@@ -159,19 +290,19 @@ add_test(NAME unit.sema_hir COMMAND test_sema_hir)
 add_executable(test_sema_lookup_overload tests/unit/test_sema_lookup_overload.cpp)
 target_link_libraries(test_sema_lookup_overload PRIVATE compiler_driver)
 target_compile_definitions(test_sema_lookup_overload PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
-add_dependencies(test_sema_lookup_overload cc23_runtime)
+add_dependencies(test_sema_lookup_overload ccc_runtime)
 add_test(NAME unit.sema_lookup_overload COMMAND test_sema_lookup_overload)
 
 add_executable(test_sema_class_model tests/unit/test_sema_class_model.cpp)
 target_link_libraries(test_sema_class_model PRIVATE compiler_driver)
 target_compile_definitions(test_sema_class_model PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
-add_dependencies(test_sema_class_model cc23_runtime)
+add_dependencies(test_sema_class_model ccc_runtime)
 add_test(NAME unit.sema_class_model COMMAND test_sema_class_model)
 
 add_executable(test_sema_templates_concepts tests/unit/test_sema_templates_concepts.cpp)
 target_link_libraries(test_sema_templates_concepts PRIVATE compiler_driver)
 target_compile_definitions(test_sema_templates_concepts PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
-add_dependencies(test_sema_templates_concepts cc23_runtime)
+add_dependencies(test_sema_templates_concepts ccc_runtime)
 add_test(NAME unit.sema_templates_concepts COMMAND test_sema_templates_concepts)
 
 add_executable(test_sema_consteval tests/unit/test_sema_consteval.cpp)
@@ -205,12 +336,12 @@ add_test(NAME unit.phase2_cpp23_frontend COMMAND test_phase2_cpp23_frontend)
 
 add_executable(test_phase2_itanium_abi tests/unit/test_phase2_itanium_abi.cpp)
 target_link_libraries(test_phase2_itanium_abi PRIVATE compiler_driver)
-add_dependencies(test_phase2_itanium_abi cc23_runtime)
+add_dependencies(test_phase2_itanium_abi ccc_runtime)
 add_test(NAME unit.phase2_itanium_abi COMMAND test_phase2_itanium_abi)
 
 add_executable(test_phase3_ssa_optimizer tests/unit/test_phase3_ssa_optimizer.cpp)
 target_link_libraries(test_phase3_ssa_optimizer PRIVATE compiler_driver)
-add_dependencies(test_phase3_ssa_optimizer cc23_runtime)
+add_dependencies(test_phase3_ssa_optimizer ccc_runtime)
 add_test(NAME unit.phase3_ssa_optimizer COMMAND test_phase3_ssa_optimizer)
 
 add_executable(test_phase3_modules_coroutines tests/unit/test_phase3_modules_coroutines.cpp)
@@ -228,7 +359,7 @@ add_test(NAME unit.phase4_fp_sse2 COMMAND test_phase4_fp_sse2)
 add_executable(test_phase4_core_cpp23 tests/unit/test_phase4_core_cpp23.cpp)
 target_link_libraries(test_phase4_core_cpp23 PRIVATE compiler_driver)
 target_compile_definitions(test_phase4_core_cpp23 PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
-add_dependencies(test_phase4_core_cpp23 cc23_runtime)
+add_dependencies(test_phase4_core_cpp23 ccc_runtime)
 add_test(NAME unit.phase4_core_cpp23 COMMAND test_phase4_core_cpp23)
 
 add_executable(test_phase5_stdlib tests/unit/test_phase5_stdlib.cpp)
@@ -368,56 +499,56 @@ add_test(NAME clauses.iso14882_2024 COMMAND test_iso_clauses)
 
 add_executable(test_victorios_libc_link tests/unit/test_victorios_libc_link.cpp)
 target_link_libraries(test_victorios_libc_link PRIVATE compiler_driver)
-add_dependencies(test_victorios_libc_link cc23_runtime)
+add_dependencies(test_victorios_libc_link ccc_runtime)
 add_test(NAME unit.victorios_libc_link COMMAND test_victorios_libc_link)
 
 add_executable(test_victorios_regressions tests/unit/test_victorios_regressions.cpp)
 target_link_libraries(test_victorios_regressions PRIVATE compiler_driver)
-add_dependencies(test_victorios_regressions cc23_runtime)
+add_dependencies(test_victorios_regressions ccc_runtime)
 add_test(NAME unit.victorios_regressions COMMAND test_victorios_regressions)
 
 add_executable(test_stage4_abi tests/unit/test_stage4_abi.cpp)
 target_link_libraries(test_stage4_abi PRIVATE compiler_driver)
 target_compile_definitions(test_stage4_abi PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
-add_dependencies(test_stage4_abi cc23_runtime)
+add_dependencies(test_stage4_abi ccc_runtime)
 add_test(NAME unit.stage4_abi COMMAND test_stage4_abi)
 
 add_executable(test_stage4_exceptions tests/unit/test_stage4_exceptions.cpp)
 target_link_libraries(test_stage4_exceptions PRIVATE compiler_driver)
 target_compile_definitions(test_stage4_exceptions PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
-add_dependencies(test_stage4_exceptions cc23_runtime)
+add_dependencies(test_stage4_exceptions ccc_runtime)
 add_test(NAME unit.stage4_exceptions COMMAND test_stage4_exceptions)
 
 add_executable(test_stage4_coroutines_modules tests/unit/test_stage4_coroutines_modules.cpp)
 target_link_libraries(test_stage4_coroutines_modules PRIVATE compiler_driver)
 target_compile_definitions(test_stage4_coroutines_modules PRIVATE
     COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib"
-    COMPILER_RUNTIME_OBJ_PATH="${CMAKE_CURRENT_BINARY_DIR}/cc23_cxxabi.o"
+    COMPILER_RUNTIME_OBJ_PATH="${CMAKE_CURRENT_BINARY_DIR}/ccc_cxxabi.o"
 )
-add_dependencies(test_stage4_coroutines_modules cc23_runtime)
+add_dependencies(test_stage4_coroutines_modules ccc_runtime)
 add_test(NAME unit.stage4_coroutines_modules COMMAND test_stage4_coroutines_modules)
 
 add_executable(test_stage4_x64_backend tests/unit/test_stage4_x64_backend.cpp)
 target_link_libraries(test_stage4_x64_backend PRIVATE compiler_driver)
 target_compile_definitions(test_stage4_x64_backend PRIVATE
-    COMPILER_RUNTIME_OBJ_PATH="${CMAKE_CURRENT_BINARY_DIR}/cc23_cxxabi.o"
+    COMPILER_RUNTIME_OBJ_PATH="${CMAKE_CURRENT_BINARY_DIR}/ccc_cxxabi.o"
 )
-add_dependencies(test_stage4_x64_backend cc23_runtime)
+add_dependencies(test_stage4_x64_backend ccc_runtime)
 add_test(NAME unit.stage4_x64_backend COMMAND test_stage4_x64_backend)
 
 add_test(
     NAME differential.clang_gcc_oracle
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/differential/run_differential.py $<TARGET_FILE:cc23>
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/differential/run_differential.py $<TARGET_FILE:ccc>
 )
 
 add_test(
     NAME freestanding.victorios_kernel_smoke
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/test_freestanding_smoke.py $<TARGET_FILE:cc23>
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/test_freestanding_smoke.py $<TARGET_FILE:ccc>
 )
 
 add_test(
     NAME conformance.runner_unit
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/test_conformance_runner.py $<TARGET_FILE:cc23>
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/test_conformance_runner.py $<TARGET_FILE:ccc>
 )
 
 add_test(
@@ -427,6 +558,74 @@ add_test(
 
 add_test(
     NAME selfhost.three_stage_bootstrap
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/selfhost/test_three_stage_bootstrap.py --stage1 $<TARGET_FILE:cc23> --jobs 8
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/selfhost/test_three_stage_bootstrap.py --stage1 $<TARGET_FILE:ccc> --jobs 8
 )
 set_tests_properties(selfhost.three_stage_bootstrap PROPERTIES TIMEOUT 900)
+
+set_tests_properties(unit.target_and_diag PROPERTIES LABELS "unit")
+set_tests_properties(unit.lexer_parser PROPERTIES LABELS "unit")
+set_tests_properties(unit.type_system PROPERTIES LABELS "unit")
+set_tests_properties(unit.parser_cpp23 PROPERTIES LABELS "unit")
+set_tests_properties(unit.preprocessor PROPERTIES LABELS "unit")
+set_tests_properties(unit.sema_hir PROPERTIES LABELS "unit")
+set_tests_properties(unit.sema_lookup_overload PROPERTIES LABELS "unit")
+set_tests_properties(unit.sema_class_model PROPERTIES LABELS "unit")
+set_tests_properties(unit.sema_templates_concepts PROPERTIES LABELS "unit")
+set_tests_properties(unit.sema_consteval PROPERTIES LABELS "unit")
+set_tests_properties(unit.ssa_verifier PROPERTIES LABELS "unit")
+set_tests_properties(unit.x64_mir_elf PROPERTIES LABELS "unit")
+set_tests_properties(unit.driver PROPERTIES LABELS "unit;performance")
+set_tests_properties(unit.phase1_frontend PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase1_backend PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase2_cpp23_frontend PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase2_itanium_abi PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase3_ssa_optimizer PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase3_modules_coroutines PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase3_selfhost_hosted PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase4_fp_sse2 PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase4_core_cpp23 PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase5_stdlib PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage5_foundation PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage5_metaprog PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage5_utility_tuple PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage5_iterator PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage5_lang_support PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage5_functional PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage5_memory PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage5_algorithms PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage5_ranges_p1 PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage5_contiguous PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage5_strings PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage5_vocab PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase8_support_concepts_diag PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase8_memory_traits_ratio PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase8_charconv_format_strings PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase8_containers PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase8_ranges_generator_numerics PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase9_memory_model PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase9_chrono_locale PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase9_iostreams_print_annex_d PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase9_filesystem PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase9_regex PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase9_concurrency PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase17_stdlib_conformance PROPERTIES LABELS "unit")
+set_tests_properties(unit.phase10_selfhost_conformance PROPERTIES LABELS "unit")
+set_tests_properties(unit.coverage_boost PROPERTIES LABELS "unit")
+set_tests_properties(unit.victorios_libc_link PROPERTIES LABELS "unit")
+set_tests_properties(unit.victorios_regressions PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage4_abi PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage4_exceptions PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage4_coroutines_modules PROPERTIES LABELS "unit")
+set_tests_properties(unit.stage4_x64_backend PROPERTIES LABELS "unit")
+set_tests_properties(freestanding.victorios_kernel_smoke PROPERTIES LABELS "smoke")
+set_tests_properties(differential.clang_gcc_oracle PROPERTIES LABELS "integration")
+set_tests_properties(conformance.runner_unit PROPERTIES LABELS "system")
+set_tests_properties(clauses.iso14882_2024 PROPERTIES LABELS "resilience")
+
+include(${CMAKE_CURRENT_SOURCE_DIR}/tools/vanguard/cmake/VanguardGates.cmake)
+vanguard_register_gates(
+    ENABLE_DAG
+    ENABLE_TEST_MATRIX
+    ENABLE_COMMIT_REPORT
+    ENABLE_CODE_STANDARDS
+)

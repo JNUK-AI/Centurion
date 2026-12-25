@@ -33,9 +33,9 @@ std::string findStdlibPath()
  */
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_phase4_core_" + tag + "_" + std::to_string(getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_phase4_core_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = ::system(tmpExe.string().c_str());
@@ -52,17 +52,17 @@ int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 int main()
 {
     const std::string stdlibDir = findStdlibPath();
-    auto compileHosted = [&](const std::string& src, compiler::CompileOptions* outOpts = nullptr) {
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
+    auto compileHosted          = [&](const std::string& src, compiler::driver::CompileOptions* outOpts = nullptr) {
+        compiler::driver::CompileOptions opts;
+        opts.mode         = compiler::target::TargetMode::HostedUserspace;
         opts.targetTriple = "x86_64-unknown-linux-gnu";
-        opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        opts.optLevel = compiler::OptLevel::O2;
+        opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+        opts.optLevel     = compiler::target::OptLevel::O2;
         opts.includeDirs.push_back(stdlibDir);
         if (outOpts != nullptr) {
             opts = *outOpts;
         }
-        return compiler::CompilerDriver::compileSource(src, opts);
+        return compiler::driver::CompilerDriver::compileSource(src, opts);
     };
 
     // 1. Pillar 2: switch/case/default (fallthrough), do-while, goto/labels, range-for.
@@ -127,7 +127,7 @@ skip_mid:
     return a + b + c + d + g + sum + asum;
 }
 )";
-        const auto res = compileHosted(src);
+        const auto res        = compileHosted(src);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "pillar2_cf"), 182);
     }
@@ -214,7 +214,7 @@ int main() {
     return r + v; // 4 + 33 = 37
 }
 )";
-        const auto res = compileHosted(src);
+        const auto res        = compileHosted(src);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "pillar3_raii_new"), 37);
     }
@@ -322,7 +322,7 @@ int main() {
     return (ov1 + ov2 + checkArrow + opParen + opSub + l4) & 0xFF;
 }
 )";
-        const auto res = compileHosted(src);
+        const auto res        = compileHosted(src);
         COMPILER_EXPECT_TRUE(res.success);
         // 107 + 31 + 18 + 32 + 4 + 18 = 210
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "pillar4_ov_lambda"), 210);
@@ -330,10 +330,9 @@ int main() {
 
     // 5. Pillar 4 Negative: ambiguous overload detection.
     {
-        const auto amb = compileHosted(
-            "int f(long a) { return static_cast<int>(a); }\n"
-            "int f(double a) { return static_cast<int>(a); }\n"
-            "int main() { return f(5); }\n");
+        const auto amb = compileHosted("int f(long a) { return static_cast<int>(a); }\n"
+                                       "int f(double a) { return static_cast<int>(a); }\n"
+                                       "int main() { return f(5); }\n");
         COMPILER_EXPECT_FALSE(amb.success);
     }
 
@@ -373,7 +372,7 @@ int main() {
     return ok_if + ok_undef + slot_2 + r1 + r2 + RECUR; // 11 + 5 + 20 + 16 + 7 + 4 = 63
 }
 )";
-        const auto res = compileHosted(src);
+        const auto res        = compileHosted(src);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "pillar5_pp"), 63);
     }
@@ -417,7 +416,7 @@ int main() {
     return s + f; // 51
 }
 )";
-        const auto res = compileHosted(src);
+        const auto res        = compileHosted(src);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "variadic_pack_e2e"), 51);
     }
@@ -427,14 +426,14 @@ int main() {
     // and requires-expressions.
     {
         auto compileWithStdlib = [&](const std::string& src) {
-            compiler::CompileOptions opts;
-            opts.mode = compiler::TargetMode::HostedUserspace;
+            compiler::driver::CompileOptions opts;
+            opts.mode         = compiler::target::TargetMode::HostedUserspace;
             opts.targetTriple = "x86_64-unknown-linux-gnu";
-            opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+            opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
 #ifdef COMPILER_TEST_STDLIB_DIR
             opts.includeDirs.push_back(COMPILER_TEST_STDLIB_DIR);
 #endif
-            return compiler::CompilerDriver::compileSource(src, opts);
+            return compiler::driver::CompilerDriver::compileSource(src, opts);
         };
 
         // 9a. Value categories (lvalue, const&, xvalue, prvalue) & guaranteed copy elision.
@@ -461,7 +460,7 @@ int main() {
     return (nm.v == 42) ? 0 : 2;
 }
 )";
-        const auto vcRes = compileWithStdlib(vcSrc);
+        const auto vcRes        = compileWithStdlib(vcSrc);
         COMPILER_EXPECT_TRUE(vcRes.success);
         COMPILER_EXPECT_EQ(runElf(vcRes.elfBytes, "value_cat_elision"), 0);
 
@@ -485,7 +484,7 @@ int main() {
     return 0;
 }
 )";
-        const auto lamRes = compileWithStdlib(lamSrc);
+        const auto lamRes        = compileWithStdlib(lamSrc);
         COMPILER_EXPECT_TRUE(lamRes.success);
         COMPILER_EXPECT_EQ(runElf(lamRes.elfBytes, "static_generic_lambda"), 0);
 
@@ -518,7 +517,7 @@ int main() {
     return (destroyed_tag == 77) ? 0 : 2;
 }
 )";
-        const auto alRes = compileWithStdlib(alignedSrc);
+        const auto alRes             = compileWithStdlib(alignedSrc);
         COMPILER_EXPECT_TRUE(alRes.success);
         COMPILER_EXPECT_EQ(runElf(alRes.elfBytes, "aligned_destroying_new"), 0);
 
@@ -548,7 +547,7 @@ int main() {
     return (a == 99 && b == 5 && x == 10) ? 0 : 2;
 }
 )";
-        const auto pmfRes = compileWithStdlib(pmfTernSrc);
+        const auto pmfRes            = compileWithStdlib(pmfTernSrc);
         COMPILER_EXPECT_TRUE(pmfRes.success);
         COMPILER_EXPECT_EQ(runElf(pmfRes.elfBytes, "pmf_ternary"), 0);
 
@@ -571,9 +570,324 @@ static_assert(HasValueAndAdd<Num>);
 static_assert(!HasValueAndAdd<int>);
 int main() { return 0; }
 )";
-        const auto reqRes = compileWithStdlib(reqSrc);
+        const auto reqRes        = compileWithStdlib(reqSrc);
         COMPILER_EXPECT_TRUE(reqRes.success);
         COMPILER_EXPECT_EQ(runElf(reqRes.elfBytes, "requires_expr"), 0);
+
+        // 9f. Reference member fields via aggregate brace-init and chaining.
+        const std::string refMemberSrc = R"(
+struct Inner {
+    int x;
+    int add(int d) { x += d; return x; }
+};
+struct RefCtx {
+    const Inner& cInner;
+    Inner& inner;
+    int& intRef;
+    unsigned char& byteRef;
+    int*& ptrRef;
+};
+struct Mid {
+    const Inner& leaf;
+};
+struct Outer {
+    const Mid& mid;
+};
+static int readInner(const Inner& in) { return in.x; }
+int main() {
+    Inner orig{10};
+    int val = 3;
+    unsigned char byte = 7;
+    int* ptr = &val;
+    RefCtx ctx{orig, orig, val, byte, ptr};
+    if (readInner(ctx.cInner) != 10 || ctx.cInner.x != 10) {
+        return 1;
+    }
+    if (ctx.inner.add(5) != 15 || orig.x != 15 || &ctx.inner != &orig) {
+        return 2;
+    }
+    ctx.intRef = 21;
+    ctx.byteRef = 9;
+    if (val != 21 || byte != 9 || *ctx.ptrRef != 21) {
+        return 3;
+    }
+    Mid m{orig};
+    Outer o{m};
+    return (o.mid.leaf.x == 15) ? 0 : 4;
+}
+)";
+        const auto refMemRes           = compileWithStdlib(refMemberSrc);
+        COMPILER_EXPECT_TRUE(refMemRes.success);
+        COMPILER_EXPECT_EQ(runElf(refMemRes.elfBytes, "ref_member_fields"), 0);
+
+        // 9g. Built-in array subscripting on element types that define operator[].
+        const std::string arrSubscriptSrc = R"(
+#include <array>
+#include <string_view>
+int main() {
+    static constexpr std::array<std::string_view, 3> kNames = { { "if", "else", "endif" } };
+    int count = 0;
+    size_t total = 0;
+    for (std::string_view name : kNames) {
+        ++count;
+        total += name.size();
+    }
+    if (count != 3 || total != 11u) {
+        return 1;
+    }
+    if (kNames[0] != "if" || kNames[2] != "endif") {
+        return 2;
+    }
+    std::string_view raw[2] = { "ab", "cde" };
+    return (raw[0].size() == 2u && raw[1].size() == 3u && raw[1][1] == 'd') ? 0 : 3;
+}
+)";
+        const auto arrSubRes              = compileWithStdlib(arrSubscriptSrc);
+        COMPILER_EXPECT_TRUE(arrSubRes.success);
+        COMPILER_EXPECT_EQ(runElf(arrSubRes.elfBytes, "array_subscript_elem_op"), 0);
+
+        // 9h. Explicit by-reference lambda capture [&var] for generic and non-generic lambdas.
+        const std::string lamRefSrc = R"(
+#include <algorithm>
+#include <string>
+#include <unordered_map>
+#include <vector>
+static bool checkGeneric(const std::vector<std::unordered_map<std::string, int>>& v, const std::string& name) {
+    return std::any_of(v.rbegin(), v.rend(), [&name](const auto& m) { return m.contains(name); });
+}
+static bool checkTyped(const std::vector<std::unordered_map<std::string, int>>& v, const std::string& name) {
+    return std::any_of(
+        v.rbegin(), v.rend(), [&name](const std::unordered_map<std::string, int>& m) { return m.contains(name); });
+}
+int main() {
+    std::vector<std::unordered_map<std::string, int>> v(1);
+    v[0]["hello"] = 42;
+    if (!checkGeneric(v, "hello") || checkGeneric(v, "missing")) {
+        return 1;
+    }
+    if (!checkTyped(v, "hello") || checkTyped(v, "missing")) {
+        return 2;
+    }
+    int count = 0;
+    auto inc = [&count](int d) { count += d; };
+    inc(3);
+    inc(4);
+    return (count == 7) ? 0 : 3;
+}
+)";
+        const auto lamRefRes        = compileWithStdlib(lamRefSrc);
+        COMPILER_EXPECT_TRUE(lamRefRes.success);
+        COMPILER_EXPECT_EQ(runElf(lamRefRes.elfBytes, "lambda_explicit_by_ref"), 0);
+
+        // 9i. Implicit copy/move of polymorphic derived structs preserves derived vptr and own fields.
+        const std::string polyCopySrc = R"(
+#include <cstdint>
+#include <memory>
+#include <string>
+struct Base {
+    int line { 0 };
+    virtual ~Base() = default;
+    Base() = default;
+    Base(const Base&) = default;
+    Base(Base&&) = default;
+};
+struct Mid : Base {
+    std::string tag;
+};
+struct Leaf : Mid {
+    int64_t val { 0 };
+};
+int main() {
+    Leaf orig;
+    orig.line = 7;
+    orig.tag = "hello_polymorphic_world";
+    orig.val = 42;
+    std::unique_ptr<Base> cloned = std::make_unique<Leaf>(orig);
+    const auto* leaf = dynamic_cast<const Leaf*>(cloned.get());
+    if (leaf == nullptr) {
+        return 1;
+    }
+    if (leaf->line != 7 || leaf->val != 42) {
+        return 2;
+    }
+    if (leaf->tag != "hello_polymorphic_world" || orig.tag != "hello_polymorphic_world") {
+        return 3;
+    }
+    return 0;
+}
+)";
+        const auto polyCopyRes        = compileWithStdlib(polyCopySrc);
+        COMPILER_EXPECT_TRUE(polyCopyRes.success);
+        COMPILER_EXPECT_EQ(runElf(polyCopyRes.elfBytes, "polymorphic_derived_copy_move"), 0);
+
+        // 9j. Brace elision for nested std::array fields in global and local aggregate initializers.
+        const std::string arrayBraceSrc = R"(
+#include <array>
+#include <cstdint>
+struct FixedRow {
+    int id;
+    uint8_t len;
+    std::array<uint8_t, 9> bytes;
+};
+static const std::array<FixedRow, 3> kRows = { {
+    { 1, 1u, { 0xC3u } },
+    { 2, 2u, { 0x48u, 0x99u } },
+    { 3, 3u, { 0x0Fu, 0xAEu, 0xF0u } },
+} };
+static const std::array<uint8_t, 4> kFlat = { { 0x11u, 0x22u, 0x33u, 0x44u } };
+int main() {
+    if (kRows[0].id != 1 || kRows[0].len != 1u || kRows[0].bytes[0] != 0xC3u || kRows[0].bytes[1] != 0u) {
+        return 1;
+    }
+    if (kRows[1].id != 2 || kRows[1].len != 2u || kRows[1].bytes[0] != 0x48u || kRows[1].bytes[1] != 0x99u
+        || kRows[1].bytes[2] != 0u) {
+        return 2;
+    }
+    if (kRows[2].id != 3 || kRows[2].len != 3u || kRows[2].bytes[0] != 0x0Fu || kRows[2].bytes[1] != 0xAEu
+        || kRows[2].bytes[2] != 0xF0u || kRows[2].bytes[3] != 0u) {
+        return 3;
+    }
+    if (kFlat[0] != 0x11u || kFlat[1] != 0x22u || kFlat[2] != 0x33u || kFlat[3] != 0x44u) {
+        return 4;
+    }
+    FixedRow local { 4, 2u, { 0x66u, 0x90u } };
+    if (local.id != 4 || local.len != 2u || local.bytes[0] != 0x66u || local.bytes[1] != 0x90u
+        || local.bytes[2] != 0u) {
+        return 5;
+    }
+    return 0;
+}
+)";
+        const auto arrayBraceRes        = compileWithStdlib(arrayBraceSrc);
+        COMPILER_EXPECT_TRUE(arrayBraceRes.success);
+        COMPILER_EXPECT_EQ(runElf(arrayBraceRes.elfBytes, "nested_std_array_brace_elision"), 0);
+
+        // 9k. Template specializations over TU-local lambdas must have internal linkage across TUs.
+        const std::string tu1Src = R"(
+template <typename Fn> int apply_tu(Fn&& f, int x) { return f(x); }
+int from_tu1(int v) { return apply_tu([&](int x) { return x + 10; }, v); }
+)";
+        const std::string tu2Src = R"(
+template <typename Fn> int apply_tu(Fn&& f, int x) { return f(x); }
+int from_tu1(int v);
+int from_tu2(int v) { return apply_tu([&](int x) { return x * 3; }, v); }
+int main() { return (from_tu1(4) == 14 && from_tu2(4) == 12) ? 0 : 1; }
+)";
+        compiler::driver::CompileOptions objOpts;
+        objOpts.mode         = compiler::target::TargetMode::HostedUserspace;
+        objOpts.targetTriple = "x86_64-unknown-linux-gnu";
+        objOpts.outputKind   = compiler::x64::ELFOutputKind::RelocatableObject;
+        objOpts.optLevel     = compiler::target::OptLevel::O2;
+        objOpts.includeDirs.push_back(stdlibDir);
+        const auto tu1Res = compiler::driver::CompilerDriver::compileSource(tu1Src, objOpts);
+        const auto tu2Res = compiler::driver::CompilerDriver::compileSource(tu2Src, objOpts);
+        COMPILER_EXPECT_TRUE(tu1Res.success);
+        COMPILER_EXPECT_TRUE(tu2Res.success);
+        const std::string pidTag        = std::to_string(getpid());
+        const std::filesystem::path o1  = std::filesystem::temp_directory_path() / ("ccc_9k_tu1_" + pidTag + ".o");
+        const std::filesystem::path o2  = std::filesystem::temp_directory_path() / ("ccc_9k_tu2_" + pidTag + ".o");
+        const std::filesystem::path exe = std::filesystem::temp_directory_path() / ("ccc_9k_exe_" + pidTag);
+        COMPILER_EXPECT_TRUE(compiler::x64::ELF64Writer::writeToFile(o1.string(), tu1Res.elfBytes, false));
+        COMPILER_EXPECT_TRUE(compiler::x64::ELF64Writer::writeToFile(o2.string(), tu2Res.elfBytes, false));
+        const std::string linkCmd = "cc " + o1.string() + " " + o2.string() + " -o " + exe.string();
+        COMPILER_EXPECT_EQ(::system(linkCmd.c_str()), 0);
+        const int runStatus = ::system(exe.string().c_str());
+        std::error_code rmEc;
+        std::filesystem::remove(o1, rmEc);
+        std::filesystem::remove(o2, rmEc);
+        std::filesystem::remove(exe, rmEc);
+        COMPILER_EXPECT_TRUE(runStatus != -1 && WIFEXITED(runStatus));
+        COMPILER_EXPECT_EQ(WEXITSTATUS(runStatus), 0);
+
+        // 9l. User-declared destructors replace prematurely synthesized dtors on template structs with RAII members.
+        const std::string guardDtorSrc = R"(
+#include <string>
+#include <vector>
+struct Tag {};
+template <typename T> struct Holder;
+template <> struct Holder<Tag> {
+    struct Guard {
+        int& depth;
+        std::vector<std::string> saved;
+        explicit Guard(int& d, std::vector<std::string>& src)
+            : depth(d)
+            , saved(src)
+        {
+            ++depth;
+        }
+        ~Guard()
+        {
+            --depth;
+        }
+    };
+};
+template <typename T> struct OuterGuard {
+    int& depth;
+    std::vector<T> saved;
+    explicit OuterGuard(int& d, const T& val)
+        : depth(d)
+    {
+        saved.push_back(val);
+        ++depth;
+    }
+    ~OuterGuard()
+    {
+        --depth;
+    }
+};
+int main() {
+    int depth = 0;
+    std::vector<std::string> items;
+    items.push_back("abc");
+    for (int i = 0; i < 20; ++i) {
+        Holder<Tag>::Guard g(depth, items);
+        if (depth != 1 || g.saved.size() != 1u) {
+            return 1;
+        }
+    }
+    if (depth != 0) {
+        return 2;
+    }
+    {
+        OuterGuard<std::string> og(depth, "xyz");
+        if (depth != 1 || og.saved.size() != 1u) {
+            return 3;
+        }
+    }
+    return (depth == 0) ? 0 : 4;
+}
+)";
+        const auto guardDtorRes        = compileWithStdlib(guardDtorSrc);
+        COMPILER_EXPECT_TRUE(guardDtorRes.success);
+        COMPILER_EXPECT_EQ(runElf(guardDtorRes.elfBytes, "template_nested_guard_dtor_with_raii_member"), 0);
+
+        // 9m. Pointer arithmetic scales by element size even for references to arrays and pointers.
+        const std::string ptrRefArithSrc = R"(
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+static int check_ptr_ref(const uint8_t*& r) {
+    if ((r + 5) - r != 5) {
+        return 1;
+    }
+    return (*(r + 5) == 6u) ? 0 : 2;
+}
+int main() {
+    const uint8_t b[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16 };
+    const ptrdiff_t d = std::end(b) - std::begin(b);
+    if (d != 16) {
+        return 10;
+    }
+    if (*(std::end(b) - 1) != 16u) {
+        return 11;
+    }
+    const uint8_t* ptr = b;
+    return check_ptr_ref(ptr);
+}
+)";
+        const auto ptrRefArithRes        = compileWithStdlib(ptrRefArithSrc);
+        COMPILER_EXPECT_TRUE(ptrRefArithRes.success);
+        COMPILER_EXPECT_EQ(runElf(ptrRefArithRes.elfBytes, "array_and_ptr_ref_arithmetic"), 0);
     }
 
     return 0;

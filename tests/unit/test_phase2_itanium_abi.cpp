@@ -38,9 +38,9 @@ std::string findStdlibPath()
  */
 int runElfExecutable(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_phase2_" + tag + "_" + std::to_string(getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_phase2_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = std::system(tmpExe.string().c_str());
@@ -61,14 +61,14 @@ int runElfExecutable(const std::vector<uint8_t>& elfBytes, const std::string& ta
  */
 int runElfCaptureStdout(const std::vector<uint8_t>& elfBytes, const std::string& tag, std::string& outStdout)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_phase2_" + tag + "_" + std::to_string(getpid()));
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_phase2_" + tag + "_" + std::to_string(getpid()));
     const std::filesystem::path tmpOut = tmpExe.string() + ".stdout";
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const std::string cmd = tmpExe.string() + " > " + tmpOut.string();
-    const int status = std::system(cmd.c_str());
+    const int status      = std::system(cmd.c_str());
     std::ifstream ifs(tmpOut);
     outStdout.assign((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
     std::error_code ec;
@@ -88,11 +88,11 @@ int runElfCaptureStdout(const std::vector<uint8_t>& elfBytes, const std::string&
  */
 std::string runNmOnObject(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
-        / ("cc23_phase2_" + tag + "_" + std::to_string(getpid()) + ".o");
+    const std::filesystem::path tmpObj
+        = std::filesystem::temp_directory_path() / ("ccc_phase2_" + tag + "_" + std::to_string(getpid()) + ".o");
     const std::filesystem::path tmpOut = tmpObj.string() + ".nm";
-    if (!compiler::ELF64Writer::writeToFile(tmpObj.string(), elfBytes, false)) {
-        return { };
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpObj.string(), elfBytes, false)) {
+        return {};
     }
     const std::string cmd = "nm -n " + tmpObj.string() + " > " + tmpOut.string();
     (void)std::system(cmd.c_str());
@@ -112,8 +112,8 @@ int main()
 
     // 1. Itanium ABI vtable/RTTI symbol mangling checks.
     {
-        const compiler::TargetInfo target = compiler::TargetInfo::forVictoriosUserspace();
-        const compiler::ABIInfo abi(target);
+        const compiler::target::TargetInfo target = compiler::target::TargetInfo::forVictoriosUserspace();
+        const compiler::hir::ABIInfo abi(target);
         COMPILER_EXPECT_EQ(abi.mangleVtableSymbol("Base"), std::string("_ZTV4Base"));
         COMPILER_EXPECT_EQ(abi.mangleTypeInfoSymbol("Base"), std::string("_ZTI4Base"));
         COMPILER_EXPECT_EQ(abi.mangleTypeInfoNameSymbol("Base"), std::string("_ZTS4Base"));
@@ -139,10 +139,10 @@ int main() {
     return call_virt(&d);
 }
 )";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        const auto objRes = compiler::CompilerDriver::compileSource(src, opts);
+        compiler::driver::CompileOptions opts;
+        opts.mode         = compiler::target::TargetMode::HostedUserspace;
+        opts.outputKind   = compiler::x64::ELFOutputKind::RelocatableObject;
+        const auto objRes = compiler::driver::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(objRes.success);
 
         const std::string elfStr(reinterpret_cast<const char*>(objRes.elfBytes.data()), objRes.elfBytes.size());
@@ -154,9 +154,9 @@ int main() {
         COMPILER_EXPECT_TRUE(elfStr.find("_ZTS4Base") != std::string::npos);
         COMPILER_EXPECT_TRUE(elfStr.find("_ZTV7Derived") != std::string::npos);
 
-        opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
         opts.targetTriple = "x86_64-unknown-linux-gnu";
-        const auto exeRes = compiler::CompilerDriver::compileSource(src, opts);
+        const auto exeRes = compiler::driver::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(exeRes.success);
         COMPILER_EXPECT_EQ(runElfExecutable(exeRes.elfBytes, "vtable"), 27);
     }
@@ -202,12 +202,12 @@ int main() {
     return inspect(&dog) + inspect(&bird);
 }
 )";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions opts;
+        opts.mode         = compiler::target::TargetMode::HostedUserspace;
         opts.targetTriple = "x86_64-unknown-linux-gnu";
-        opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
         opts.includeDirs.push_back(stdlibDir);
-        const auto rttiExe = compiler::CompilerDriver::compileSource(rttiSrc, opts);
+        const auto rttiExe = compiler::driver::CompilerDriver::compileSource(rttiSrc, opts);
         COMPILER_EXPECT_TRUE(rttiExe.success);
         COMPILER_EXPECT_EQ(runElfExecutable(rttiExe.elfBytes, "rtti"), 41);
 
@@ -237,7 +237,7 @@ int main() {
     return total;
 }
 )";
-        const auto ehExe = compiler::CompilerDriver::compileSource(ehSrc, opts);
+        const auto ehExe        = compiler::driver::CompilerDriver::compileSource(ehSrc, opts);
         COMPILER_EXPECT_TRUE(ehExe.success);
         COMPILER_EXPECT_EQ(runElfExecutable(ehExe.elfBytes, "eh"), 34);
     }
@@ -259,17 +259,18 @@ namespace {
 int ext_var = 7;
 int ext_fn() { return s_internal + c_internal + c_external + c_fwd + inl_var + anon_fn() + ext_var; }
 )";
-        compiler::CompileOptions objOpts;
-        objOpts.mode = compiler::TargetMode::HostedUserspace;
-        objOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        const auto linkObj = compiler::CompilerDriver::compileSource(linkSrc, objOpts);
+        compiler::driver::CompileOptions objOpts;
+        objOpts.mode       = compiler::target::TargetMode::HostedUserspace;
+        objOpts.outputKind = compiler::x64::ELFOutputKind::RelocatableObject;
+        const auto linkObj = compiler::driver::CompilerDriver::compileSource(linkSrc, objOpts);
         COMPILER_EXPECT_TRUE(linkObj.success);
         const std::string nmLink = runNmOnObject(linkObj.elfBytes, "linkage");
         COMPILER_EXPECT_TRUE(nmLink.find(" d s_internal") != std::string::npos);
         COMPILER_EXPECT_TRUE(nmLink.find(" r c_internal") != std::string::npos);
         COMPILER_EXPECT_TRUE(nmLink.find(" R c_external") != std::string::npos);
         COMPILER_EXPECT_TRUE(nmLink.find(" R c_fwd") != std::string::npos);
-        COMPILER_EXPECT_TRUE(nmLink.find(" V inl_var") != std::string::npos || nmLink.find(" W inl_var") != std::string::npos);
+        COMPILER_EXPECT_TRUE(
+            nmLink.find(" V inl_var") != std::string::npos || nmLink.find(" W inl_var") != std::string::npos);
         COMPILER_EXPECT_TRUE(nmLink.find(" d anon_var") != std::string::npos);
         COMPILER_EXPECT_TRUE(nmLink.find(" t _Z7anon_fnv") != std::string::npos);
         COMPILER_EXPECT_TRUE(nmLink.find(" D ext_var") != std::string::npos);
@@ -294,11 +295,11 @@ int main() {
     return 0;
 }
 )";
-        compiler::CompileOptions exeOpts;
-        exeOpts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions exeOpts;
+        exeOpts.mode         = compiler::target::TargetMode::HostedUserspace;
         exeOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        exeOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        const auto slExe = compiler::CompilerDriver::compileSource(staticLocalSrc, exeOpts);
+        exeOpts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+        const auto slExe     = compiler::driver::CompilerDriver::compileSource(staticLocalSrc, exeOpts);
         COMPILER_EXPECT_TRUE(slExe.success);
         std::string slOut;
         COMPILER_EXPECT_EQ(runElfCaptureStdout(slExe.elfBytes, "static_local", slOut), 0);
@@ -320,7 +321,7 @@ int main() {
     return 0;
 }
 )";
-        const auto goExe = compiler::CompilerDriver::compileSource(globalOrderSrc, exeOpts);
+        const auto goExe                 = compiler::driver::CompilerDriver::compileSource(globalOrderSrc, exeOpts);
         COMPILER_EXPECT_TRUE(goExe.success);
         std::string goOut;
         COMPILER_EXPECT_EQ(runElfCaptureStdout(goExe.elfBytes, "global_order", goOut), 0);
@@ -346,7 +347,7 @@ int main() {
     return (log_val == 3241) ? 0 : 1;
 }
 )";
-        const auto adExe = compiler::CompilerDriver::compileSource(autoDtorSrc, exeOpts);
+        const auto adExe              = compiler::driver::CompilerDriver::compileSource(autoDtorSrc, exeOpts);
         COMPILER_EXPECT_TRUE(adExe.success);
         COMPILER_EXPECT_EQ(runElfExecutable(adExe.elfBytes, "auto_dtor"), 0);
 
@@ -363,7 +364,7 @@ int read_tl() {
     return g_tl.v + l_tl.v;
 }
 )";
-        const auto tlsObj = compiler::CompilerDriver::compileSource(tlsSrc, objOpts);
+        const auto tlsObj        = compiler::driver::CompilerDriver::compileSource(tlsSrc, objOpts);
         COMPILER_EXPECT_TRUE(tlsObj.success);
         const std::string nmTls = runNmOnObject(tlsObj.elfBytes, "tls_atexit");
         COMPILER_EXPECT_TRUE(nmTls.find("U __cxa_thread_atexit") != std::string::npos);

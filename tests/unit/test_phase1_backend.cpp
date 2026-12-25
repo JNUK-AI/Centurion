@@ -48,10 +48,10 @@ extern "C" unsigned int update_state() {
     return gCounter + static_cast<unsigned int>(gZeroed & 0xFFUL);
 }
 )";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::FreestandingKernel;
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        const auto res = compiler::CompilerDriver::compileSource(src, opts);
+        compiler::driver::CompileOptions opts;
+        opts.mode       = compiler::target::TargetMode::FreestandingKernel;
+        opts.outputKind = compiler::x64::ELFOutputKind::RelocatableObject;
+        const auto res  = compiler::driver::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(res.success);
 
         const std::string elfStr(reinterpret_cast<const char*>(res.elfBytes.data()), res.elfBytes.size());
@@ -88,13 +88,14 @@ extern "C" unsigned long kernel_priv_ops(unsigned short port, unsigned char val,
     return cr0 + cr3 + static_cast<unsigned long>(inVal) + static_cast<unsigned long>(lo) + static_cast<unsigned long>(hi);
 }
 )";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::FreestandingKernel;
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        const auto res = compiler::CompilerDriver::compileSource(src, opts);
+        compiler::driver::CompileOptions opts;
+        opts.mode       = compiler::target::TargetMode::FreestandingKernel;
+        opts.outputKind = compiler::x64::ELFOutputKind::RelocatableObject;
+        const auto res  = compiler::driver::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(res.success);
 
-        // cli (0xFA), sti (0xFB), out dx, al (0xEE), in al, dx (0xEC), mov reg, cr0 (0F 20), rdmsr (0F 32), sgdt (0F 01 /0).
+        // cli (0xFA), sti (0xFB), out dx, al (0xEE), in al, dx (0xEC), mov reg, cr0 (0F 20), rdmsr (0F 32), sgdt (0F 01
+        // /0).
         COMPILER_EXPECT_TRUE(containsBytes(res.elfBytes, { 0xFAu }));
         COMPILER_EXPECT_TRUE(containsBytes(res.elfBytes, { 0xFBu }));
         COMPILER_EXPECT_TRUE(containsBytes(res.elfBytes, { 0xEEu }));
@@ -129,11 +130,11 @@ int main() {
     return sum + side + static_cast<int>(q & 0x0FU);
 }
 )";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions opts;
+        opts.mode         = compiler::target::TargetMode::HostedUserspace;
         opts.targetTriple = "x86_64-unknown-linux-gnu";
-        opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        const auto res = compiler::CompilerDriver::compileSource(src, opts);
+        opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+        const auto res    = compiler::driver::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_FALSE(res.elfBytes.empty());
     }

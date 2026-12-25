@@ -44,7 +44,7 @@ static_assert(checkConstEval());
 static void writeOutPtr(int** pp)
 {
     static int val = 99;
-    *pp = &val;
+    *pp            = &val;
 }
 
 int main()
@@ -67,7 +67,7 @@ int main()
         return 2;
     }
 
-    int buf[4] = { 1, 2, 3, 4 };
+    int buf[4]   = { 1, 2, 3, 4 };
     int* started = std::start_lifetime_as_array<int>(buf, 4);
     if (started[3] != 4) {
         return 3;
@@ -80,7 +80,7 @@ int main()
         return 4;
     }
     std::shared_ptr<int> expected = sp;
-    std::shared_ptr<int> next = std::make_shared<int>(77);
+    std::shared_ptr<int> next     = std::make_shared<int>(77);
     if (!asp.compare_exchange_strong(expected, next)) {
         return 5;
     }

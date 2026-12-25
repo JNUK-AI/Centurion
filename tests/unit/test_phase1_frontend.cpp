@@ -50,11 +50,11 @@ extern "C" int kernel_probe() {
     return static_cast<int>(view.size()) + std::popcount(0x55U);
 }
 )";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::FreestandingKernel;
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
+        compiler::driver::CompileOptions opts;
+        opts.mode       = compiler::target::TargetMode::FreestandingKernel;
+        opts.outputKind = compiler::x64::ELFOutputKind::RelocatableObject;
         opts.includeDirs.push_back(stdlibDir);
-        const auto res = compiler::CompilerDriver::compileSource(src, opts);
+        const auto res = compiler::driver::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_FALSE(res.elfBytes.empty());
     }
@@ -76,10 +76,10 @@ static_assert(sizeof(Gdtr) == 10);
 static_assert(alignof(Gdtr) == 1);
 int main() { return static_cast<int>(sizeof(Gdtr)); }
 )";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        const auto res = compiler::CompilerDriver::compileSource(src, opts);
+        compiler::driver::CompileOptions opts;
+        opts.mode       = compiler::target::TargetMode::HostedUserspace;
+        opts.outputKind = compiler::x64::ELFOutputKind::RelocatableObject;
+        const auto res  = compiler::driver::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(res.success);
     }
 
@@ -89,10 +89,10 @@ int main() { return static_cast<int>(sizeof(Gdtr)); }
 static_assert(2 + 2 == 5, "math failed");
 int main() { return 0; }
 )";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        const auto res = compiler::CompilerDriver::compileSource(src, opts);
+        compiler::driver::CompileOptions opts;
+        opts.mode       = compiler::target::TargetMode::HostedUserspace;
+        opts.outputKind = compiler::x64::ELFOutputKind::RelocatableObject;
+        const auto res  = compiler::driver::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_FALSE(res.success);
     }
 
@@ -110,10 +110,10 @@ extern "C" unsigned int irq_double() {
     return kern::twice<unsigned int>(static_cast<unsigned int>(kern::Irq::Keyboard));
 }
 )";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::FreestandingKernel;
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        const auto res = compiler::CompilerDriver::compileSource(src, opts);
+        compiler::driver::CompileOptions opts;
+        opts.mode       = compiler::target::TargetMode::FreestandingKernel;
+        opts.outputKind = compiler::x64::ELFOutputKind::RelocatableObject;
+        const auto res  = compiler::driver::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(res.success);
     }
 

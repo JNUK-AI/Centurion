@@ -7,11 +7,11 @@
 #include "compiler/diag/Diagnostics.hpp"
 #include "compiler/hir/HIR.hpp"
 
-namespace compiler {
+namespace compiler::hir {
 
 /**
  * @brief Validates HIR structural, symbol, and type invariants before SSA lowering.
- * @satisfies REQ-ARCH-HIR-01
+ * @satisfies REQ-ARCH-HIR-01-L13
  */
 class HIRVerifier {
 public:
@@ -20,9 +20,9 @@ public:
      * @param module HIR module to check.
      * @param diag Diagnostic engine for verifier error reports.
      * @return True when all HIR invariants hold.
-     * @satisfies REQ-ARCH-HIR-01
+     * @satisfies REQ-ARCH-HIR-01-L13
      */
-    static bool verify(const HIRModule& module, DiagnosticsEngine& diag);
+    static bool verify(const HIRModule& module, compiler::diag::DiagnosticsEngine& diag);
 };
 
-} // namespace compiler
+} // namespace compiler::hir

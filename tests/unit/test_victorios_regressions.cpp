@@ -27,18 +27,16 @@ namespace {
  * @param functionSections Enable separate function sections when true.
  * @return CompileResult produced by CompilerDriver.
  */
-compiler::CompileResult compileHosted(
-    const std::string& src,
-    compiler::ELFOutputKind kind,
-    bool functionSections = false)
+compiler::driver::CompileResult compileHosted(
+    const std::string& src, compiler::x64::ELFOutputKind kind, bool functionSections = false)
 {
-    compiler::CompileOptions opts;
-    opts.mode = compiler::TargetMode::HostedUserspace;
-    opts.targetTriple = "x86_64-unknown-linux-gnu";
-    opts.outputKind = kind;
-    opts.optLevel = compiler::OptLevel::O1;
+    compiler::driver::CompileOptions opts;
+    opts.mode             = compiler::target::TargetMode::HostedUserspace;
+    opts.targetTriple     = "x86_64-unknown-linux-gnu";
+    opts.outputKind       = kind;
+    opts.optLevel         = compiler::target::OptLevel::O1;
     opts.functionSections = functionSections;
-    return compiler::CompilerDriver::compileSource(src, opts);
+    return compiler::driver::CompilerDriver::compileSource(src, opts);
 }
 
 /**
@@ -49,9 +47,9 @@ compiler::CompileResult compileHosted(
  */
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_vreg_" + tag + "_" + std::to_string(::getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_vreg_" + tag + "_" + std::to_string(::getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = std::system(tmpExe.string().c_str());
@@ -112,7 +110,7 @@ int main()
                 return 0;
             }
         )cpp";
-        const auto res = compileHosted(src, compiler::ELFOutputKind::StaticExecutable);
+        const auto res        = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "fwd_packed_arrref"), 0);
     }
@@ -155,7 +153,7 @@ int main()
                 return 0;
             }
         )cpp";
-        const auto res = compileHosted(src, compiler::ELFOutputKind::StaticExecutable);
+        const auto res        = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "nsdmi_ctor_inplace"), 0);
     }
@@ -193,7 +191,7 @@ int main()
                 return 0;
             }
         )cpp";
-        const auto res = compileHosted(src, compiler::ELFOutputKind::StaticExecutable);
+        const auto res        = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "postfix_arr_decay"), 0);
     }
@@ -227,7 +225,7 @@ int main()
                 return 0;
             }
         )cpp";
-        const auto res = compileHosted(src, compiler::ELFOutputKind::StaticExecutable);
+        const auto res        = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "initlist_assign_ternary"), 0);
     }
@@ -272,7 +270,7 @@ int main()
                 return 0;
             }
         )cpp";
-        const auto res = compileHosted(src, compiler::ELFOutputKind::StaticExecutable);
+        const auto res        = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "lambda_stream_zone"), 0);
     }
@@ -308,7 +306,7 @@ int main()
                 return 0;
             }
         )cpp";
-        const auto res = compileHosted(src, compiler::ELFOutputKind::StaticExecutable, true);
+        const auto res        = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable, true);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "fp_ld_weak_qref"), 0);
     }

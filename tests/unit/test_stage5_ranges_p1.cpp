@@ -21,7 +21,7 @@ static_assert(std::ranges::end(arr3) - std::ranges::begin(arr3) == 3);
 static_assert(std::ranges::size(std::array { 1, 2, 3 }) == 3);
 static_assert(std::ranges::ssize(std::array { 1, 2, 3 }) == 3);
 static_assert(!std::ranges::empty(std::array { 1 }));
-static_assert(std::ranges::empty(std::array<int, 0> { }));
+static_assert(std::ranges::empty(std::array<int, 0> {}));
 static_assert(*std::ranges::data(std::array { 7, 8 }) == 7);
 static_assert(*std::ranges::cbegin(std::array { 4, 5 }) == 4);
 static_assert(*std::ranges::crbegin(std::array { 4, 5 }) == 5);
@@ -46,10 +46,10 @@ constexpr bool subrange_test()
 {
     int a[] = { 1, 2, 3, 4, 5 };
     std::ranges::subrange sr(a + 1, a + 4);
-    bool ok = sr.size() == 3 && sr[0] == 2 && sr.front() == 2 && sr.back() == 4;
-    ok = ok && !sr.empty() && *sr.begin() == 2;
+    bool ok  = sr.size() == 3 && sr[0] == 2 && sr.front() == 2 && sr.back() == 4;
+    ok       = ok && !sr.empty() && *sr.begin() == 2;
     auto sr2 = sr.next(1);
-    ok = ok && sr2.front() == 3;
+    ok       = ok && sr2.front() == 3;
     std::ranges::subrange full(a, a + 5);
     ok = ok && full.size() == 5;
     return ok;
@@ -60,16 +60,16 @@ static_assert(subrange_test());
 constexpr bool all_test()
 {
     std::array a { 1, 2, 3 };
-    auto v = std::ranges::views::all(a);
+    auto v  = std::ranges::views::all(a);
     bool ok = v.size() == 3 && v[1] == 2 && std::ranges::begin(v) == a.begin();
     auto ov = std::ranges::views::all(std::array { 5, 6 });
-    ok = ok && ov[0] == 5 && ov.size() == 2; // owning_view over prvalue
+    ok      = ok && ov[0] == 5 && ov.size() == 2; // owning_view over prvalue
     return ok;
 }
 static_assert(all_test());
 
 // --- empty_view / single_view / iota_view --------------------------------------------
-static_assert(std::ranges::empty_view<int> { }.size() == 0);
+static_assert(std::ranges::empty_view<int> {}.size() == 0);
 static_assert(std::ranges::single_view { 42 }.front() == 42);
 constexpr bool iota_test()
 {
@@ -89,8 +89,8 @@ constexpr bool filter_t()
 {
     std::array a { 1, 2, 3, 4, 5, 6 };
     auto evens = a | std::ranges::views::filter([](int x) { return x % 2 == 0; });
-    int cnt = 0;
-    int first = 0;
+    int cnt    = 0;
+    int first  = 0;
     for (int x : evens) {
         if (cnt == 0) {
             first = x;
@@ -105,7 +105,7 @@ constexpr bool transform_t()
 {
     std::array a { 1, 2, 3, 4, 5, 6 };
     auto dbl = a | std::ranges::views::transform([](int x) { return x * 2; });
-    auto b = std::ranges::begin(dbl);
+    auto b   = std::ranges::begin(dbl);
     return *b == 2 && *(b + 2) == 6;
 }
 static_assert(transform_t());
@@ -129,7 +129,7 @@ static_assert(take_while_t());
 constexpr bool drop_t()
 {
     std::array a { 1, 2, 3, 4, 5, 6 };
-    auto dr = a | std::ranges::views::drop(4);
+    auto dr  = a | std::ranges::views::drop(4);
     auto drb = std::ranges::begin(dr);
     return *drb == 5 && *(drb + 1) == 6;
 }
@@ -147,13 +147,13 @@ static_assert(drop_while_t());
 constexpr bool rev_test()
 {
     std::array a { 1, 2, 3 };
-    auto r = a | std::ranges::views::reverse;
-    bool ok = *std::ranges::begin(r) == 3 && r.front() == 3 && r.back() == 1;
-    int c[] = { 9, 8 };
-    auto cv = std::ranges::views::counted(c, 2);
-    ok = ok && cv.size() == 2 && cv[0] == 9;
+    auto r      = a | std::ranges::views::reverse;
+    bool ok     = *std::ranges::begin(r) == 3 && r.front() == 3 && r.back() == 1;
+    int c[]     = { 9, 8 };
+    auto cv     = std::ranges::views::counted(c, 2);
+    ok          = ok && cv.size() == 2 && cv[0] == 9;
     auto common = a | std::ranges::views::common;
-    ok = ok && std::ranges::begin(common) == std::ranges::end(common) - 3;
+    ok          = ok && std::ranges::begin(common) == std::ranges::end(common) - 3;
     return ok;
 }
 static_assert(rev_test());
@@ -162,9 +162,9 @@ static_assert(rev_test());
 constexpr bool join_test()
 {
     std::array<std::array<int, 2>, 2> nested { std::array<int, 2> { 1, 2 }, std::array<int, 2> { 3, 4 } };
-    auto j = nested | std::ranges::views::join;
+    auto j  = nested | std::ranges::views::join;
     int sum = 0;
-    int n = 0;
+    int n   = 0;
     for (int x : j) {
         sum += x;
         ++n;
@@ -172,11 +172,11 @@ constexpr bool join_test()
     bool ok = n == 4 && sum == 10;
     std::array<std::pair<int, int>, 2> ps { std::pair<int, int> { 1, 10 }, std::pair<int, int> { 2, 20 } };
     auto ks = ps | std::ranges::views::keys;
-    ok = ok && *std::ranges::begin(ks) == 1;
+    ok      = ok && *std::ranges::begin(ks) == 1;
     auto vs = ps | std::ranges::views::values;
-    ok = ok && *std::ranges::begin(vs) == 10;
+    ok      = ok && *std::ranges::begin(vs) == 10;
     auto el = ps | std::ranges::views::elements<1>;
-    ok = ok && *std::ranges::begin(el) == 10;
+    ok      = ok && *std::ranges::begin(el) == 10;
     return ok;
 }
 static_assert(join_test());
@@ -185,9 +185,10 @@ static_assert(join_test());
 constexpr bool pipe_test()
 {
     std::array a { 1, 2, 3, 4, 5, 6, 7, 8 };
-    auto v = a | std::ranges::views::filter([](int x) { return x % 2 == 1; }) | std::ranges::views::transform([](int x) { return x * x; }) | std::ranges::views::take(2);
+    auto v = a | std::ranges::views::filter([](int x) { return x % 2 == 1; })
+        | std::ranges::views::transform([](int x) { return x * x; }) | std::ranges::views::take(2);
     int vals[2] = { 0, 0 };
-    int n = 0;
+    int n       = 0;
     for (int x : v) {
         vals[n++] = x;
     }

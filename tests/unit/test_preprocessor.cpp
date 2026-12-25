@@ -15,7 +15,7 @@
 
 int main()
 {
-    const auto tmpRoot = std::filesystem::temp_directory_path() / "cc23_pp_test";
+    const auto tmpRoot = std::filesystem::temp_directory_path() / "ccc_pp_test";
     std::filesystem::create_directories(tmpRoot / "sys");
 
     {
@@ -29,8 +29,8 @@ int main()
     }
 
     {
-        compiler::DiagnosticsEngine diag;
-        compiler::Preprocessor pp(diag, true);
+        compiler::diag::DiagnosticsEngine diag;
+        compiler::lex::Preprocessor pp(diag, true);
         pp.addIncludeDir(tmpRoot.string());
         pp.addSystemIncludeDir((tmpRoot / "sys").string());
         pp.defineMacro("ENABLE_BRANCH", "1");
@@ -62,52 +62,53 @@ int main()
 
     {
         // Missing include file must emit IncludeNotFound error.
-        compiler::DiagnosticsEngine diag;
-        compiler::Preprocessor pp(diag, false);
+        compiler::diag::DiagnosticsEngine diag;
+        compiler::lex::Preprocessor pp(diag, false);
         pp.preprocess("input.cpp", "#include <no_such_header>\n");
         COMPILER_EXPECT_TRUE(diag.hasErrors());
-        COMPILER_EXPECT_TRUE(diag.diagnostics()[0].id == compiler::DiagnosticId::IncludeNotFound);
+        COMPILER_EXPECT_TRUE(diag.diagnostics()[0].id == compiler::diag::DiagnosticId::IncludeNotFound);
     }
 
     {
         // Verify __has_include and stdlib/version feature-test macros.
-        compiler::DiagnosticsEngine diag;
-        compiler::Preprocessor pp(diag, false);
+        compiler::diag::DiagnosticsEngine diag;
+        compiler::lex::Preprocessor pp(diag, false);
         pp.addIncludeDir(tmpRoot.string());
         pp.addSystemIncludeDir((tmpRoot / "sys").string());
         const auto repoStdlib = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "stdlib";
         pp.addSystemIncludeDir(repoStdlib.string());
 
-        const std::string src = "#ifdef __has_include\n"
-                                "int has_macro_ifdef = 1;\n"
-                                "#else\n"
-                                "int has_macro_ifdef = 0;\n"
-                                "#endif\n"
-                                "#ifndef __has_include\n"
-                                "int bad_ifndef = 1;\n"
-                                "#endif\n"
-                                "#if defined(__has_include) && __has_include(<cstdint>) && __has_include(\"local.hpp\")\n"
-                                "int found_headers = 1;\n"
-                                "#else\n"
-                                "int found_headers = 0;\n"
-                                "#endif\n"
-                                "#if __has_include(<no_such_header_xyz>) || __has_include(\"missing_local.hpp\")\n"
-                                "int bad_missing = 1;\n"
-                                "#else\n"
-                                "int ok_missing = 1;\n"
-                                "#endif\n"
-                                "#if __has_include(<version>)\n"
-                                "#include <version>\n"
-                                "#endif\n"
-                                "long exp_macro = __cpp_lib_expected;\n"
-                                "long opt_macro = __cpp_lib_optional;\n"
-                                "long bit_macro = __cpp_lib_bit_cast;\n"
-                                "long inv_macro = __cpp_lib_invoke_r;\n"
-                                "#if defined(__cpp_lib_ranges_zip) || defined(__cpp_lib_algorithms_as_dispensers)\n"
-                                "int bad_unimpl_macro = 1;\n"
-                                "#else\n"
-                                "int ok_unimpl_macro = 1;\n"
-                                "#endif\n";
+        const std::string src
+            = "#ifdef __has_include\n"
+              "int has_macro_ifdef = 1;\n"
+              "#else\n"
+              "int has_macro_ifdef = 0;\n"
+              "#endif\n"
+              "#ifndef __has_include\n"
+              "int bad_ifndef = 1;\n"
+              "#endif\n"
+              "#if defined(__has_include) && __has_include(<cstdint>) && __has_include(\"local.hpp\")\n"
+              "int found_headers = 1;\n"
+              "#else\n"
+              "int found_headers = 0;\n"
+              "#endif\n"
+              "#if __has_include(<no_such_header_xyz>) || __has_include(\"missing_local.hpp\")\n"
+              "int bad_missing = 1;\n"
+              "#else\n"
+              "int ok_missing = 1;\n"
+              "#endif\n"
+              "#if __has_include(<version>)\n"
+              "#include <version>\n"
+              "#endif\n"
+              "long exp_macro = __cpp_lib_expected;\n"
+              "long opt_macro = __cpp_lib_optional;\n"
+              "long bit_macro = __cpp_lib_bit_cast;\n"
+              "long inv_macro = __cpp_lib_invoke_r;\n"
+              "#if defined(__cpp_lib_ranges_zip) || defined(__cpp_lib_algorithms_as_dispensers)\n"
+              "int bad_unimpl_macro = 1;\n"
+              "#else\n"
+              "int ok_unimpl_macro = 1;\n"
+              "#endif\n";
 
         const std::string out = pp.preprocess((tmpRoot / "check_has_inc.cpp").string(), src);
         COMPILER_EXPECT_FALSE(diag.hasErrors());
@@ -125,9 +126,10 @@ int main()
     }
 
     {
-        // Stage 2 M2.1: #warning, #line, __FILE__, __LINE__, __COUNTER__, __VA_OPT__, __has_cpp_attribute, _Pragma, computed #include, alt ops, raw string #.
-        compiler::DiagnosticsEngine diag;
-        compiler::Preprocessor pp(diag, false);
+        // Stage 2 M2.1: #warning, #line, __FILE__, __LINE__, __COUNTER__, __VA_OPT__, __has_cpp_attribute, _Pragma,
+        // computed #include, alt ops, raw string #.
+        compiler::diag::DiagnosticsEngine diag;
+        compiler::lex::Preprocessor pp(diag, false);
         pp.addIncludeDir(tmpRoot.string());
         pp.addSystemIncludeDir((tmpRoot / "sys").string());
 
@@ -141,7 +143,8 @@ int main()
                                 "int v0 = LOG(\"a\");\n"
                                 "int v1 = LOG(\"b\", 1, 2);\n"
                                 "#ifdef __has_cpp_attribute\n"
-                                "#if __has_cpp_attribute(nodiscard) && __has_cpp_attribute(assume) >= 202207L && !__has_cpp_attribute(unknown_attr)\n"
+                                "#if __has_cpp_attribute(nodiscard) && __has_cpp_attribute(assume) >= 202207L && "
+                                "!__has_cpp_attribute(unknown_attr)\n"
                                 "int attr_ok = 1;\n"
                                 "#endif\n"
                                 "#endif\n"
@@ -162,8 +165,8 @@ int main()
         COMPILER_EXPECT_FALSE(diag.hasErrors());
         bool sawWarning = false;
         for (const auto& d : diag.diagnostics()) {
-            if (d.id == compiler::DiagnosticId::PreprocessorWarning
-                && d.severity == compiler::DiagnosticSeverity::Warning) {
+            if (d.id == compiler::diag::DiagnosticId::PreprocessorWarning
+                && d.severity == compiler::diag::DiagnosticSeverity::Warning) {
                 sawWarning = true;
             }
         }
@@ -209,8 +212,8 @@ int main()
                << "int ok_only_once = 1;\n"
                << "#endif\n";
         }
-        compiler::DiagnosticsEngine diag;
-        compiler::Preprocessor pp(diag, false);
+        compiler::diag::DiagnosticsEngine diag;
+        compiler::lex::Preprocessor pp(diag, false);
         pp.addSystemIncludeDir((tmpRoot / "inc1").string());
         pp.addSystemIncludeDir((tmpRoot / "inc2").string());
 
@@ -228,8 +231,8 @@ int main()
 
     {
         // Verify __has_builtin advertises all Phase 6 C++23 compiler intrinsics.
-        compiler::DiagnosticsEngine diag;
-        compiler::Preprocessor pp(diag, false);
+        compiler::diag::DiagnosticsEngine diag;
+        compiler::lex::Preprocessor pp(diag, false);
         const std::string src = "#if __has_builtin(__builtin_is_constant_evaluated)"
                                 " && __has_builtin(__builtin_addressof)"
                                 " && __has_builtin(__underlying_type)"
@@ -258,114 +261,116 @@ int main()
     }
 
     {
-        // REQ-CPP23-15-02: #elifdef/#elifndef, macro-expanded __has_include/__has_cpp_attribute, and core __cpp_* macros.
-        compiler::DiagnosticsEngine diag;
-        compiler::Preprocessor pp(diag, false);
+        // REQ-CPP23-15-02: #elifdef/#elifndef, macro-expanded __has_include/__has_cpp_attribute, and core __cpp_*
+        // macros.
+        compiler::diag::DiagnosticsEngine diag;
+        compiler::lex::Preprocessor pp(diag, false);
         pp.addIncludeDir(tmpRoot.string());
         pp.addSystemIncludeDir((tmpRoot / "sys").string());
         pp.defineMacro("DEF_A", "1");
         pp.defineMacro("TEMP_FLAG", "1");
         pp.undefineMacro("TEMP_FLAG");
 
-        const std::string src = "#ifdef TEMP_FLAG\n"
-                                "int bad_undef = 1;\n"
-                                "#else\n"
-                                "int ok_undef = 1;\n"
-                                "#endif\n"
-                                "#ifdef UNDEF_X\n"
-                                "int bad_c1 = 1;\n"
-                                "#elifdef DEF_A\n"
-                                "int ok_elifdef = 1;\n"
-                                "#elifndef UNDEF_Y\n"
-                                "int bad_c1_else = 1;\n"
-                                "#else\n"
-                                "int bad_c1_final = 1;\n"
-                                "#endif\n"
-                                "#ifdef UNDEF_1\n"
-                                "int bad_c2_a = 1;\n"
-                                "#elifdef UNDEF_2\n"
-                                "int bad_c2_b = 1;\n"
-                                "#elifndef UNDEF_3\n"
-                                "int ok_elifndef = 1;\n"
-                                "#else\n"
-                                "int bad_c2_else = 1;\n"
-                                "#endif\n"
-                                "#if 0\n"
-                                "#ifdef UNDEF_Z\n"
-                                "#warning \"must_not_fire\"\n"
-                                "#elifndef UNDEF_Z\n"
-                                "#warning \"must_not_fire\"\n"
-                                "int bad_inactive = 1;\n"
-                                "#endif\n"
-                                "#endif\n"
-                                "#define TEST_SYS_HDR <cstdint>\n"
-                                "#define TEST_LOCAL_HDR \"local.hpp\"\n"
-                                "#define TEST_MISSING_HDR <missing_xyz_hdr>\n"
-                                "#define TEST_ATTR nodiscard\n"
-                                "#if __has_include(TEST_SYS_HDR) && __has_include(TEST_LOCAL_HDR) && !__has_include(TEST_MISSING_HDR)\n"
-                                "int ok_macro_has_inc = 1;\n"
-                                "#else\n"
-                                "int bad_macro_has_inc = 1;\n"
-                                "#endif\n"
-                                "#if __has_cpp_attribute(TEST_ATTR) == 201907L && __has_cpp_attribute(vendor::unknown) == 0\n"
-                                "int ok_macro_has_attr = 1;\n"
-                                "#else\n"
-                                "int bad_macro_has_attr = 1;\n"
-                                "#endif\n"
-                                "#if __cpp_alias_templates == 200704L"
-                                " && __cpp_attributes == 200809L"
-                                " && __cpp_binary_literals == 201304L"
-                                " && __cpp_char8_t == 201811L"
-                                " && __cpp_concepts == 202002L"
-                                " && __cpp_consteval == 201811L"
-                                " && __cpp_constexpr == 201304L"
-                                " && __cpp_constinit == 201907L"
-                                " && __cpp_decltype == 200707L"
-                                " && __cpp_deduction_guides == 201703L"
-                                " && __cpp_delegating_constructors == 200604L"
-                                " && __cpp_exceptions == 199711L"
-                                " && __cpp_fold_expressions == 201603L"
-                                " && __cpp_if_constexpr == 201606L"
-                                " && __cpp_if_consteval == 202106L"
-                                " && __cpp_impl_coroutine == 201902L"
-                                " && __cpp_initializer_lists == 200806L"
-                                " && __cpp_inline_variables == 201606L"
-                                " && __cpp_lambdas == 200907L"
-                                " && __cpp_modules == 201907L"
-                                " && __cpp_nested_namespace_definitions == 201411L"
-                                " && __cpp_nsdmi == 200809L"
-                                " && __cpp_range_based_for == 201603L"
-                                " && __cpp_raw_strings == 200710L"
-                                " && __cpp_return_type_deduction == 201304L"
-                                " && __cpp_rtti == 199711L"
-                                " && __cpp_rvalue_references == 200610L"
-                                " && __cpp_size_t_suffix == 202011L"
-                                " && __cpp_static_assert == 201411L"
-                                " && __cpp_structured_bindings == 201606L"
-                                " && __cpp_using_enum == 201907L"
-                                " && __cpp_variable_templates == 201304L"
-                                " && __cpp_variadic_templates == 200704L\n"
-                                "int ok_core_macros = 1;\n"
-                                "#else\n"
-                                "int bad_core_macros = 1;\n"
-                                "#endif\n"
-                                "#if defined(__cpp_explicit_this_parameter)"
-                                " || defined(__cpp_multidimensional_subscript)"
-                                " || defined(__cpp_auto_cast)"
-                                " || defined(__cpp_static_call_operator)"
-                                " || defined(__cpp_conditional_explicit)"
-                                " || defined(__cpp_constexpr_dynamic_alloc)"
-                                " || defined(__cpp_named_character_escapes)"
-                                " || defined(__cpp_noexcept_function_type)\n"
-                                "int bad_unimpl_core = 1;\n"
-                                "#else\n"
-                                "int ok_unimpl_core = 1;\n"
-                                "#endif\n";
+        const std::string src
+            = "#ifdef TEMP_FLAG\n"
+              "int bad_undef = 1;\n"
+              "#else\n"
+              "int ok_undef = 1;\n"
+              "#endif\n"
+              "#ifdef UNDEF_X\n"
+              "int bad_c1 = 1;\n"
+              "#elifdef DEF_A\n"
+              "int ok_elifdef = 1;\n"
+              "#elifndef UNDEF_Y\n"
+              "int bad_c1_else = 1;\n"
+              "#else\n"
+              "int bad_c1_final = 1;\n"
+              "#endif\n"
+              "#ifdef UNDEF_1\n"
+              "int bad_c2_a = 1;\n"
+              "#elifdef UNDEF_2\n"
+              "int bad_c2_b = 1;\n"
+              "#elifndef UNDEF_3\n"
+              "int ok_elifndef = 1;\n"
+              "#else\n"
+              "int bad_c2_else = 1;\n"
+              "#endif\n"
+              "#if 0\n"
+              "#ifdef UNDEF_Z\n"
+              "#warning \"must_not_fire\"\n"
+              "#elifndef UNDEF_Z\n"
+              "#warning \"must_not_fire\"\n"
+              "int bad_inactive = 1;\n"
+              "#endif\n"
+              "#endif\n"
+              "#define TEST_SYS_HDR <cstdint>\n"
+              "#define TEST_LOCAL_HDR \"local.hpp\"\n"
+              "#define TEST_MISSING_HDR <missing_xyz_hdr>\n"
+              "#define TEST_ATTR nodiscard\n"
+              "#if __has_include(TEST_SYS_HDR) && __has_include(TEST_LOCAL_HDR) && !__has_include(TEST_MISSING_HDR)\n"
+              "int ok_macro_has_inc = 1;\n"
+              "#else\n"
+              "int bad_macro_has_inc = 1;\n"
+              "#endif\n"
+              "#if __has_cpp_attribute(TEST_ATTR) == 201907L && __has_cpp_attribute(vendor::unknown) == 0\n"
+              "int ok_macro_has_attr = 1;\n"
+              "#else\n"
+              "int bad_macro_has_attr = 1;\n"
+              "#endif\n"
+              "#if __cpp_alias_templates == 200704L"
+              " && __cpp_attributes == 200809L"
+              " && __cpp_binary_literals == 201304L"
+              " && __cpp_char8_t == 201811L"
+              " && __cpp_concepts == 202002L"
+              " && __cpp_consteval == 201811L"
+              " && __cpp_constexpr == 201304L"
+              " && __cpp_constinit == 201907L"
+              " && __cpp_decltype == 200707L"
+              " && __cpp_deduction_guides == 201703L"
+              " && __cpp_delegating_constructors == 200604L"
+              " && __cpp_exceptions == 199711L"
+              " && __cpp_fold_expressions == 201603L"
+              " && __cpp_if_constexpr == 201606L"
+              " && __cpp_if_consteval == 202106L"
+              " && __cpp_impl_coroutine == 201902L"
+              " && __cpp_initializer_lists == 200806L"
+              " && __cpp_inline_variables == 201606L"
+              " && __cpp_lambdas == 200907L"
+              " && __cpp_modules == 201907L"
+              " && __cpp_nested_namespace_definitions == 201411L"
+              " && __cpp_nsdmi == 200809L"
+              " && __cpp_range_based_for == 201603L"
+              " && __cpp_raw_strings == 200710L"
+              " && __cpp_return_type_deduction == 201304L"
+              " && __cpp_rtti == 199711L"
+              " && __cpp_rvalue_references == 200610L"
+              " && __cpp_size_t_suffix == 202011L"
+              " && __cpp_static_assert == 201411L"
+              " && __cpp_structured_bindings == 201606L"
+              " && __cpp_using_enum == 201907L"
+              " && __cpp_variable_templates == 201304L"
+              " && __cpp_variadic_templates == 200704L\n"
+              "int ok_core_macros = 1;\n"
+              "#else\n"
+              "int bad_core_macros = 1;\n"
+              "#endif\n"
+              "#if defined(__cpp_explicit_this_parameter)"
+              " || defined(__cpp_multidimensional_subscript)"
+              " || defined(__cpp_auto_cast)"
+              " || defined(__cpp_static_call_operator)"
+              " || defined(__cpp_conditional_explicit)"
+              " || defined(__cpp_constexpr_dynamic_alloc)"
+              " || defined(__cpp_named_character_escapes)"
+              " || defined(__cpp_noexcept_function_type)\n"
+              "int bad_unimpl_core = 1;\n"
+              "#else\n"
+              "int ok_unimpl_core = 1;\n"
+              "#endif\n";
 
         const std::string out = pp.preprocess((tmpRoot / "req_15_02.cpp").string(), src);
         COMPILER_EXPECT_FALSE(diag.hasErrors());
         for (const auto& d : diag.diagnostics()) {
-            COMPILER_EXPECT_FALSE(d.id == compiler::DiagnosticId::PreprocessorWarning);
+            COMPILER_EXPECT_FALSE(d.id == compiler::diag::DiagnosticId::PreprocessorWarning);
         }
         COMPILER_EXPECT_TRUE(out.find("int ok_undef = 1;") != std::string::npos);
         COMPILER_EXPECT_TRUE(out.find("int bad_undef = 1;") == std::string::npos);
@@ -384,8 +389,8 @@ int main()
         COMPILER_EXPECT_TRUE(out.find("int bad_unimpl_core = 1;") == std::string::npos);
 
         // Freestanding mode must omit __cpp_exceptions and __cpp_rtti while keeping core features.
-        compiler::DiagnosticsEngine fsDiag;
-        compiler::Preprocessor fsPp(fsDiag, true);
+        compiler::diag::DiagnosticsEngine fsDiag;
+        compiler::lex::Preprocessor fsPp(fsDiag, true);
         const std::string fsSrc = "#if !defined(__cpp_exceptions) && !defined(__cpp_rtti)"
                                   " && __cpp_concepts == 202002L && __cpp_if_consteval == 202106L\n"
                                   "int fs_macros_ok = 1;\n"
@@ -420,21 +425,21 @@ int main()
                                     "#line 500 \"gen.cpp\"\n"
                                     "int remapped = 50;\n";
 
-        compiler::SourceManager sm;
-        compiler::DiagnosticsEngine diag;
+        compiler::diag::SourceManager sm;
+        compiler::diag::DiagnosticsEngine diag;
         diag.setSourceManager(&sm);
-        compiler::Preprocessor pp(diag, false, &sm);
+        compiler::lex::Preprocessor pp(diag, false, &sm);
         pp.addIncludeDir(tmpRoot.string());
 
         const std::string rootPath = (tmpRoot / "root_map.cpp").string();
         const std::string expanded = pp.preprocess(rootPath, rootSrc);
-        const uint32_t rootId = sm.addFile(rootPath, expanded);
+        const uint32_t rootId      = sm.addFile(rootPath, expanded);
         pp.populateLineMap(sm, rootId, 0u);
 
-        auto locateSubstr = [&](std::string_view needle) -> compiler::SourceLocation {
+        auto locateSubstr = [&](std::string_view needle) -> compiler::diag::SourceLocation {
             const size_t pos = expanded.find(needle);
             if (pos == std::string::npos) {
-                return compiler::SourceLocation { };
+                return compiler::diag::SourceLocation {};
             }
             return sm.resolveLocation(rootId, static_cast<uint32_t>(pos));
         };
@@ -470,13 +475,13 @@ int main()
         COMPILER_EXPECT_EQ(locRemapped.line, 500u);
 
         COMPILER_EXPECT_TRUE(diag.hasErrors());
-        COMPILER_EXPECT_TRUE(diag.diagnostics()[0].id == compiler::DiagnosticId::PreprocessorError);
+        COMPILER_EXPECT_TRUE(diag.diagnostics()[0].id == compiler::diag::DiagnosticId::PreprocessorError);
         COMPILER_EXPECT_EQ(diag.diagnostics()[0].location.line, 3u);
         COMPILER_EXPECT_TRUE(diag.diagnostics()[0].filePath.find("inner_map.hpp") != std::string::npos);
 
         // Multiline block comment opened on a #define line must not leak text into output.
-        compiler::DiagnosticsEngine comDiag;
-        compiler::Preprocessor comPp(comDiag, false);
+        compiler::diag::DiagnosticsEngine comDiag;
+        compiler::lex::Preprocessor comPp(comDiag, false);
         const std::string comSrc = "#define FLAG 1 /* comment line 1\n"
                                    "    comment tail */\n"
                                    "/** Doxygen\n"

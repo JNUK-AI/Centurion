@@ -28,15 +28,15 @@ static_assert(std::is_same_v<std::iterator_traits<const int*>::value_type, int>)
 namespace {
 struct LegacyIt {
     using iterator_category = std::forward_iterator_tag;
-    using value_type = double;
-    using difference_type = long;
-    using pointer = double*;
-    using reference = double&;
+    using value_type        = double;
+    using difference_type   = long;
+    using pointer           = double*;
+    using reference         = double&;
 };
 struct ConceptOnlyIt {
     using iterator_concept = std::random_access_iterator_tag;
-    using value_type = char;
-    using difference_type = int;
+    using value_type       = char;
+    using difference_type  = int;
 };
 } // namespace
 
@@ -74,12 +74,21 @@ static_assert(std::writable<int*, int>);
 namespace {
 struct InputOnly {
     using iterator_category = std::input_iterator_tag;
-    using value_type = int;
-    using difference_type = std::ptrdiff_t;
-    mutable int storage = 0;
-    int& operator*() const { return storage; }
-    InputOnly& operator++() { return *this; }
-    InputOnly operator++(int) { return *this; }
+    using value_type        = int;
+    using difference_type   = std::ptrdiff_t;
+    mutable int storage     = 0;
+    int& operator*() const
+    {
+        return storage;
+    }
+    InputOnly& operator++()
+    {
+        return *this;
+    }
+    InputOnly operator++(int)
+    {
+        return *this;
+    }
     bool operator==(const InputOnly&) const = default;
 };
 } // namespace
@@ -101,12 +110,15 @@ static_assert(std::distance(std::next(arr), std::prev(arr + 5)) == 3);
 namespace {
 struct CountingIt {
     using iterator_category = std::forward_iterator_tag;
-    using value_type = int;
-    using difference_type = std::ptrdiff_t;
-    using pointer = const int*;
-    using reference = int;
-    int v = 0;
-    constexpr reference operator*() const { return v; }
+    using value_type        = int;
+    using difference_type   = std::ptrdiff_t;
+    using pointer           = const int*;
+    using reference         = int;
+    int v                   = 0;
+    constexpr reference operator*() const
+    {
+        return v;
+    }
     constexpr CountingIt& operator++()
     {
         ++v;
@@ -127,7 +139,7 @@ constexpr bool advance_test()
     std::advance(it, 3);
     if (it.v != 3)
         return false;
-    if (std::distance(CountingIt { }, it) != 3)
+    if (std::distance(CountingIt {}, it) != 3)
         return false;
     return true;
 }
@@ -206,10 +218,13 @@ static_assert(common_it_test());
 // --- insert iterators ---------------------------------------------------------
 struct SimpleVec {
     using value_type = int;
-    using iterator = int*;
-    int data[8] = { };
-    int n = 0;
-    void push_back(int x) { data[n++] = x; }
+    using iterator   = int*;
+    int data[8]      = {};
+    int n            = 0;
+    void push_back(int x)
+    {
+        data[n++] = x;
+    }
     int* insert(int* pos, int x)
     {
         for (int* p = data + n; p > pos; --p)
@@ -218,8 +233,14 @@ struct SimpleVec {
         ++n;
         return pos;
     }
-    int* begin() { return data; }
-    int* end() { return data + n; }
+    int* begin()
+    {
+        return data;
+    }
+    int* end()
+    {
+        return data + n;
+    }
 };
 bool insert_test()
 {
@@ -227,7 +248,7 @@ bool insert_test()
     v.push_back(1);
     v.push_back(3);
     *std::inserter(v, v.begin() + 1) = 2;
-    *std::back_inserter(v) = 4;
+    *std::back_inserter(v)           = 4;
     return v.n == 4 && v.data[0] == 1 && v.data[1] == 2 && v.data[2] == 3 && v.data[3] == 4;
 }
 
@@ -240,21 +261,27 @@ static_assert(std::ranges::size(arr) == 5);
 static_assert(std::is_same_v<decltype(std::ssize(arr)), std::ptrdiff_t>);
 
 struct NonContiguousRange {
-    int* begin() { return nullptr; }
-    int* end() { return nullptr; }
+    int* begin()
+    {
+        return nullptr;
+    }
+    int* end()
+    {
+        return nullptr;
+    }
 };
 
 struct ContiguousRange {
-    int buf[4] = { };
-    int* data() { return buf; }
+    int buf[4] = {};
+    int* data()
+    {
+        return buf;
+    }
 };
 
-template <typename R, typename = void>
-struct HasRangesData : std::false_type {
-};
+template <typename R, typename = void> struct HasRangesData : std::false_type { };
 template <typename R>
-struct HasRangesData<R, std::void_t<decltype(std::ranges::data(std::declval<R&>()))>> : std::true_type {
-};
+struct HasRangesData<R, std::void_t<decltype(std::ranges::data(std::declval<R&>()))>> : std::true_type { };
 static_assert(!HasRangesData<NonContiguousRange>::value);
 static_assert(HasRangesData<ContiguousRange>::value);
 static_assert(std::is_same_v<std::ostream_iterator<int>::iterator_category, std::output_iterator_tag>);

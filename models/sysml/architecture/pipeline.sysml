@@ -25,7 +25,7 @@ package CenturionPipeline {
     port def SsaPort {
         doc /* Delivers verified SSA modules from ssa to x64. */
     }
-    port def ElfArtifactPort {
+    port def ElfArtefactPort {
         doc /* Emits ELF64 relocatable objects and executables. */
     }
 
@@ -99,7 +99,7 @@ package CenturionPipeline {
     }
 
     part def SsaModule {
-        doc /* SSA IR, optimization passes, and SSAVerifier (ssa/). */
+        doc /* SSA IR, optimisation passes, and SSAVerifier (ssa/). */
         port diagIn : DiagnosticsPort;
         port hirIn : HirPort;
         port ssaOut : SsaPort;
@@ -113,7 +113,7 @@ package CenturionPipeline {
         port targetIn : TargetInfoPort;
         port diagIn : DiagnosticsPort;
         port ssaIn : SsaPort;
-        port elfOut : ElfArtifactPort;
+        port elfOut : ElfArtefactPort;
         part machine : X64MachineUnit;
         part verifier : MirVerifierUnit;
         part encoder : X64EncoderUnit;
@@ -124,7 +124,7 @@ package CenturionPipeline {
         doc /* CLI front-end and end-to-end compilation pipeline orchestrator (driver/). */
         port targetIn : TargetInfoPort;
         port diagIn : DiagnosticsPort;
-        port elfIn : ElfArtifactPort;
+        port elfIn : ElfArtefactPort;
         part driver : CompilerDriverUnit;
     }
 

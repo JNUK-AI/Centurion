@@ -1,4 +1,5 @@
 #include <stdint.h>
+#include "compiler/parse/ASTVerifier.hpp"
 
 extern "C" {
 /// @brief Symbolic boolean supplied by the model checker.
@@ -67,7 +68,7 @@ int main()
 {
     verifyAstVerifierInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
-    CENTURION_VERIFY_ASSERT(false);
+    __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif
     return 0;
 }

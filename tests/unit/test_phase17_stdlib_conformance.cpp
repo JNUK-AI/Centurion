@@ -44,7 +44,7 @@ struct MoveOnlyError {
         : code(c)
     {
     }
-    MoveOnlyError(const MoveOnlyError&) = delete;
+    MoveOnlyError(const MoveOnlyError&)            = delete;
     MoveOnlyError& operator=(const MoveOnlyError&) = delete;
 
     /**
@@ -64,21 +64,21 @@ struct MoveOnlyError {
      */
     MoveOnlyError& operator=(MoveOnlyError&& other) noexcept
     {
-        code = other.code;
+        code       = other.code;
         other.code = -1;
         return *this;
     }
 };
 
 static_assert(std::is_same_v<std::integral_constant<int, 7>::type, std::integral_constant<int, 7>>);
-static_assert(std::integral_constant<int, 7> { }() == 7);
+static_assert(std::integral_constant<int, 7> {}() == 7);
 static_assert(std::is_same_v<std::bool_constant<true>, std::true_type>);
 static_assert(std::is_same_v<std::true_type, std::integral_constant<bool, true>>);
 static_assert(std::is_same_v<std::false_type, std::integral_constant<bool, false>>);
 static_assert(sizeof(std::basic_common_reference<int, int, std::type_identity_t, std::type_identity_t>) >= 1);
 static_assert(std::is_same_v<std::common_reference_t<int*&&, int*&>, int* const&>);
 static_assert(std::is_same_v<decltype(std::allocator_arg), const std::allocator_arg_t>);
-static_assert(std::divides<> { }(10, 2) == 5);
+static_assert(std::divides<> {}(10, 2) == 5);
 static_assert(std::is_same_v<std::views::all_t<int (&)[3]>, std::ranges::ref_view<int[3]>>);
 static_assert(std::ranges::enable_borrowed_range<std::ranges::empty_view<int>>);
 
@@ -135,7 +135,7 @@ int main()
     if (lsv.base().size() != 3) {
         return 7;
     }
-    std::string left = "abcdef";
+    std::string left  = "abcdef";
     std::string right = "xxcdyy";
     if (left.compare(2, 2, right, 2, 2) != 0) {
         return 8;
@@ -167,7 +167,7 @@ int main()
     (void)pld(mt64);
 
     // Clause 28: <valarray> slice proxies, shifts, and math functions.
-    std::valarray<int> va = { 1, 2, 3, 4 };
+    std::valarray<int> va    = { 1, 2, 3, 4 };
     std::valarray<size_t> gl = { 2, 2 };
     std::valarray<size_t> gs = { 2, 1 };
     std::gslice gsl(0, gl, gs);
@@ -175,17 +175,17 @@ int main()
     if (gval.size() != 4 || gval[0] != 1 || gval[3] != 4) {
         return 11;
     }
-    std::slice_array<int> sa = va[std::slice(0, 2, 1)];
-    sa = 5;
+    std::slice_array<int> sa  = va[std::slice(0, 2, 1)];
+    sa                        = 5;
     std::gslice_array<int> ga = va[gsl];
     ga += std::valarray<int>(1, 4);
-    std::valarray<bool> mask = { true, false, true, false };
-    std::mask_array<int> ma = va[mask];
-    ma = 9;
-    std::valarray<size_t> ind = { 1, 3 };
+    std::valarray<bool> mask    = { true, false, true, false };
+    std::mask_array<int> ma     = va[mask];
+    ma                          = 9;
+    std::valarray<size_t> ind   = { 1, 3 };
     std::indirect_array<int> ia = va[ind];
-    ia = 7;
-    std::valarray<int> shifted = va.shift(1);
+    ia                          = 7;
+    std::valarray<int> shifted  = va.shift(1);
     std::valarray<int> cshifted = va.cshift(1);
     if (shifted[3] != 0 || cshifted[0] != 7) {
         return 12;
@@ -226,7 +226,7 @@ int main()
     std::istringstream miss("");
     miss >> std::get_money(money);
     oss << std::put_money(money);
-    std::tm tmb { };
+    std::tm tmb {};
     miss >> std::get_time(&tmb, "%Y");
     oss << std::put_time(&tmb, "%Y");
     return 0;

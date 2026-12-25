@@ -33,7 +33,7 @@ static_assert(std::optional<int>() < std::optional<int>(0));
 constexpr std::optional<int> opt_constexpr_test()
 {
     std::optional<int> o;
-    o = 5;
+    o                    = 5;
     std::optional<int> p = o;
     p.emplace(6);
     return p;
@@ -43,9 +43,9 @@ static_assert(opt_constexpr_test().value() == 6);
 constexpr int opt_monadic_test()
 {
     std::optional<int> o = 2;
-    auto a = o.and_then([](int v) { return std::optional<long>(v * 10L); });
-    auto b = std::optional<int>().or_else([] { return std::optional<int>(7); });
-    auto c = o.transform([](int v) { return v + 1; });
+    auto a               = o.and_then([](int v) { return std::optional<long>(v * 10L); });
+    auto b               = std::optional<int>().or_else([] { return std::optional<int>(7); });
+    auto c               = o.transform([](int v) { return v + 1; });
     return static_cast<int>(a.value()) + b.value() + c.value();
 }
 static_assert(opt_monadic_test() == 20 + 7 + 3);
@@ -59,12 +59,12 @@ static_assert(std::expected<void, int>().has_value());
 
 constexpr int exp_monadic_test()
 {
-    std::expected<int, int> ok = 3;
+    std::expected<int, int> ok  = 3;
     std::expected<int, int> err = std::unexpected<int>(4);
-    auto a = ok.and_then([](int v) { return std::expected<int, int>(v * 2); });
-    auto b = err.or_else([](int e) { return std::expected<int, int>(e + 1); });
-    auto c = ok.transform([](int v) { return v * 3; });
-    auto d = err.transform_error([](int e) { return e * 2; });
+    auto a                      = ok.and_then([](int v) { return std::expected<int, int>(v * 2); });
+    auto b                      = err.or_else([](int e) { return std::expected<int, int>(e + 1); });
+    auto c                      = ok.transform([](int v) { return v * 3; });
+    auto d                      = err.transform_error([](int e) { return e * 2; });
     return a.value() + b.value() + c.value() + d.error();
 }
 static_assert(exp_monadic_test() == 6 + 5 + 9 + 8);
@@ -76,7 +76,10 @@ static_assert(std::expected<int, int>(std::unexpected<int>(1)) == std::unexpecte
 static_assert(std::variant<int, std::string>(std::in_place_index<1>, "hi").index() == 1);
 static_assert(std::get<1>(std::variant<int, std::string>(std::in_place_index<1>, "hi")) == "hi");
 static_assert(std::holds_alternative<int>(std::variant<int, std::string>(42)));
-static_assert([] { std::variant<int, std::string> v(42); return std::get_if<0>(&v) != nullptr; }());
+static_assert([] {
+    std::variant<int, std::string> v(42);
+    return std::get_if<0>(&v) != nullptr;
+}());
 static_assert(std::variant<int, std::string>(42) == std::variant<int, std::string>(42));
 static_assert(std::variant<int, std::string>(42) != std::variant<int, std::string>(43));
 static_assert(std::variant_size_v<std::variant<int, double, char>> == 3);
@@ -85,12 +88,26 @@ static_assert(std::is_same_v<std::variant_alternative_t<2, std::variant<int, dou
 constexpr int visit_test()
 {
     std::variant<int, std::string> v = 5;
-    int a = std::visit([](auto&& x) -> int { if constexpr (std::is_same_v<std::decay_t<decltype(x)>, int>) return x; else return 100; }, v);
-    v = std::string("ignored");
-    int b = std::visit([](auto&& x) -> int { if constexpr (std::is_same_v<std::decay_t<decltype(x)>, int>) return x; else return 100; }, v);
+    int a                            = std::visit(
+        [](auto&& x) -> int {
+            if constexpr (std::is_same_v<std::decay_t<decltype(x)>, int>)
+                return x;
+            else
+                return 100;
+        },
+        v);
+    v     = std::string("ignored");
+    int b = std::visit(
+        [](auto&& x) -> int {
+            if constexpr (std::is_same_v<std::decay_t<decltype(x)>, int>)
+                return x;
+            else
+                return 100;
+        },
+        v);
     std::variant<int, long> w = 3;
     std::variant<int, long> u = 7;
-    int c = std::visit([](auto x, auto y) { return static_cast<int>(x + y); }, u, w);
+    int c                     = std::visit([](auto x, auto y) { return static_cast<int>(x + y); }, u, w);
     return a + b + c;
 }
 static_assert(visit_test() == 5 + 100 + 10);
@@ -205,7 +222,7 @@ int main()
         return 8;
     }
     std::expected<int, std::string> e = std::unexpected<std::string>("boom");
-    e = 11;
+    e                                 = 11;
     if (!e.has_value() || e.value() != 11) {
         return 9;
     }

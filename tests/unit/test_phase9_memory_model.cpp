@@ -49,9 +49,9 @@ std::string captureCommandOutput(const std::string& cmd)
  */
 std::string objdumpIntel(const std::vector<uint8_t>& objBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
-        / ("cc23_p9_" + tag + "_" + std::to_string(::getpid()) + ".o");
-    if (!compiler::ELF64Writer::writeToFile(tmpObj.string(), objBytes, false)) {
+    const std::filesystem::path tmpObj
+        = std::filesystem::temp_directory_path() / ("ccc_p9_" + tag + "_" + std::to_string(::getpid()) + ".o");
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpObj.string(), objBytes, false)) {
         return "";
     }
     const std::string out = captureCommandOutput("objdump -d -M intel " + tmpObj.string() + " 2>&1");
@@ -68,9 +68,9 @@ std::string objdumpIntel(const std::vector<uint8_t>& objBytes, const std::string
  */
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_p9_" + tag + "_" + std::to_string(::getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_p9_" + tag + "_" + std::to_string(::getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = std::system(tmpExe.string().c_str());
@@ -88,27 +88,41 @@ int main()
 {
     // 1. Directly encode all memory-model atomic instructions and verify objdump output.
     {
-        compiler::X64Module mir;
-        compiler::X64Function fn;
+        compiler::x64::X64Module mir;
+        compiler::x64::X64Function fn;
         fn.symbolName = "atomic_enc_audit";
-        fn.hasBody = true;
-        fn.instructions.push_back(compiler::X64Instruction { compiler::X64Mnemonic::Lfence, compiler::X64Width::Bits64, { }, { }, { }, compiler::RelocationKind::None });
-        fn.instructions.push_back(compiler::X64Instruction { compiler::X64Mnemonic::Sfence, compiler::X64Width::Bits64, { }, { }, { }, compiler::RelocationKind::None });
-        fn.instructions.push_back(compiler::X64Instruction { compiler::X64Mnemonic::Mfence, compiler::X64Width::Bits64, { }, { }, { }, compiler::RelocationKind::None });
-        fn.instructions.push_back(compiler::X64Instruction { compiler::X64Mnemonic::Xchg, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeMem(compiler::X64Register::RDI, 0), compiler::X64Operand::makeReg(compiler::X64Register::RAX), compiler::RelocationKind::None });
-        fn.instructions.push_back(compiler::X64Instruction { compiler::X64Mnemonic::LockXadd, compiler::X64Width::Bits32, { }, compiler::X64Operand::makeMem(compiler::X64Register::RDI, 0), compiler::X64Operand::makeReg(compiler::X64Register::RAX), compiler::RelocationKind::None });
-        fn.instructions.push_back(compiler::X64Instruction { compiler::X64Mnemonic::LockCmpxchg, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeMem(compiler::X64Register::RDI, 0), compiler::X64Operand::makeReg(compiler::X64Register::RDX), compiler::RelocationKind::None });
-        fn.instructions.push_back(compiler::X64Instruction { compiler::X64Mnemonic::LockCmpxchg16b, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeMem(compiler::X64Register::RDI, 0), { }, compiler::RelocationKind::None });
-        fn.instructions.push_back(compiler::X64Instruction { compiler::X64Mnemonic::LockCmpxchg16b, compiler::X64Width::Bits64, { }, compiler::X64Operand::makeMem(compiler::X64Register::R10, 0), { }, compiler::RelocationKind::None });
-        fn.instructions.push_back(compiler::X64Instruction { compiler::X64Mnemonic::Ret, compiler::X64Width::Bits64, { }, { }, { }, compiler::RelocationKind::None });
+        fn.hasBody    = true;
+        fn.instructions.push_back(compiler::x64::X64Instruction { compiler::x64::X64Mnemonic::Lfence,
+            compiler::x64::X64Width::Bits64, {}, {}, {}, compiler::x64::RelocationKind::None });
+        fn.instructions.push_back(compiler::x64::X64Instruction { compiler::x64::X64Mnemonic::Sfence,
+            compiler::x64::X64Width::Bits64, {}, {}, {}, compiler::x64::RelocationKind::None });
+        fn.instructions.push_back(compiler::x64::X64Instruction { compiler::x64::X64Mnemonic::Mfence,
+            compiler::x64::X64Width::Bits64, {}, {}, {}, compiler::x64::RelocationKind::None });
+        fn.instructions.push_back(compiler::x64::X64Instruction { compiler::x64::X64Mnemonic::Xchg,
+            compiler::x64::X64Width::Bits64, {}, compiler::x64::X64Operand::makeMem(compiler::x64::X64Register::RDI, 0),
+            compiler::x64::X64Operand::makeReg(compiler::x64::X64Register::RAX), compiler::x64::RelocationKind::None });
+        fn.instructions.push_back(compiler::x64::X64Instruction { compiler::x64::X64Mnemonic::LockXadd,
+            compiler::x64::X64Width::Bits32, {}, compiler::x64::X64Operand::makeMem(compiler::x64::X64Register::RDI, 0),
+            compiler::x64::X64Operand::makeReg(compiler::x64::X64Register::RAX), compiler::x64::RelocationKind::None });
+        fn.instructions.push_back(compiler::x64::X64Instruction { compiler::x64::X64Mnemonic::LockCmpxchg,
+            compiler::x64::X64Width::Bits64, {}, compiler::x64::X64Operand::makeMem(compiler::x64::X64Register::RDI, 0),
+            compiler::x64::X64Operand::makeReg(compiler::x64::X64Register::RDX), compiler::x64::RelocationKind::None });
+        fn.instructions.push_back(compiler::x64::X64Instruction { compiler::x64::X64Mnemonic::LockCmpxchg16b,
+            compiler::x64::X64Width::Bits64, {}, compiler::x64::X64Operand::makeMem(compiler::x64::X64Register::RDI, 0),
+            {}, compiler::x64::RelocationKind::None });
+        fn.instructions.push_back(compiler::x64::X64Instruction { compiler::x64::X64Mnemonic::LockCmpxchg16b,
+            compiler::x64::X64Width::Bits64, {}, compiler::x64::X64Operand::makeMem(compiler::x64::X64Register::R10, 0),
+            {}, compiler::x64::RelocationKind::None });
+        fn.instructions.push_back(compiler::x64::X64Instruction { compiler::x64::X64Mnemonic::Ret,
+            compiler::x64::X64Width::Bits64, {}, {}, {}, compiler::x64::RelocationKind::None });
         mir.functions.push_back(std::move(fn));
 
-        compiler::DiagnosticsEngine diag;
-        const compiler::EncodedModule encoded = compiler::X64Encoder::encode(mir, diag);
+        compiler::diag::DiagnosticsEngine diag;
+        const compiler::x64::EncodedModule encoded = compiler::x64::X64Encoder::encode(mir, diag);
         COMPILER_EXPECT_FALSE(diag.hasErrors());
 
-        const std::vector<uint8_t> objBytes = compiler::ELF64Writer::writeObject(encoded);
-        const std::string disasm = objdumpIntel(objBytes, "enc");
+        const std::vector<uint8_t> objBytes = compiler::x64::ELF64Writer::writeObject(encoded);
+        const std::string disasm            = objdumpIntel(objBytes, "enc");
         COMPILER_EXPECT_TRUE(disasm.find("lfence") != std::string::npos);
         COMPILER_EXPECT_TRUE(disasm.find("sfence") != std::string::npos);
         COMPILER_EXPECT_TRUE(disasm.find("mfence") != std::string::npos);
@@ -160,12 +174,12 @@ int main() {
     return 0;
 }
 )";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
-        opts.inputPath = "p9_memmodel.cpp";
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        compiler::CompilerDriver driver;
-        const compiler::CompileResult objRes = driver.compileSource(src, opts);
+        compiler::driver::CompileOptions opts;
+        opts.mode       = compiler::target::TargetMode::HostedUserspace;
+        opts.inputPath  = "p9_memmodel.cpp";
+        opts.outputKind = compiler::x64::ELFOutputKind::RelocatableObject;
+        compiler::driver::CompilerDriver driver;
+        const compiler::driver::CompileResult objRes = driver.compileSource(src, opts);
         COMPILER_EXPECT_TRUE(objRes.success);
         const std::string disasm = objdumpIntel(objRes.elfBytes, "ops");
         COMPILER_EXPECT_TRUE(disasm.find("lfence") != std::string::npos);
@@ -184,8 +198,8 @@ int main() {
         COMPILER_EXPECT_TRUE(relSlice.find("lfence") == std::string::npos);
         COMPILER_EXPECT_TRUE(relSlice.find("sfence") == std::string::npos);
 
-        opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        const compiler::CompileResult exeRes = driver.compileSource(src, opts);
+        opts.outputKind                              = compiler::x64::ELFOutputKind::StaticExecutable;
+        const compiler::driver::CompileResult exeRes = driver.compileSource(src, opts);
         COMPILER_EXPECT_TRUE(exeRes.success);
         COMPILER_EXPECT_EQ(runElf(exeRes.elfBytes, "ops_run"), 0);
     }

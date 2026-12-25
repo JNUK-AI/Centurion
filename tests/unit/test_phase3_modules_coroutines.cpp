@@ -35,9 +35,9 @@ std::string findStdlibPath()
  */
 int runElfExecutable(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_phase3_mc_" + tag + "_" + std::to_string(getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_phase3_mc_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = std::system(tmpExe.string().c_str());
@@ -55,9 +55,9 @@ int runElfExecutable(const std::vector<uint8_t>& elfBytes, const std::string& ta
  * @param expected Expected diagnostic identifier.
  * @return True if present.
  */
-bool hasDiagnostic(const std::vector<compiler::Diagnostic>& diags, compiler::DiagnosticId expected)
+bool hasDiagnostic(const std::vector<compiler::diag::Diagnostic>& diags, compiler::diag::DiagnosticId expected)
 {
-    for (const compiler::Diagnostic& d : diags) {
+    for (const compiler::diag::Diagnostic& d : diags) {
         if (d.id == expected) {
             return true;
         }
@@ -84,17 +84,17 @@ int main()
         }
     )cpp";
 
-    compiler::CompileOptions modOpts;
-    modOpts.mode = compiler::TargetMode::HostedUserspace;
-    modOpts.emitBmi = true;
-    modOpts.optLevel = compiler::OptLevel::O2;
+    compiler::driver::CompileOptions modOpts;
+    modOpts.mode     = compiler::target::TargetMode::HostedUserspace;
+    modOpts.emitBmi  = true;
+    modOpts.optLevel = compiler::target::OptLevel::O2;
 
-    const compiler::CompileResult modRes = compiler::CompilerDriver::compileSource(moduleSrc, modOpts);
+    const compiler::driver::CompileResult modRes = compiler::driver::CompilerDriver::compileSource(moduleSrc, modOpts);
     COMPILER_EXPECT_TRUE(modRes.success);
     COMPILER_EXPECT_TRUE(!modRes.bmiContent.empty());
 
-    compiler::ModuleInterface parsedBmi;
-    COMPILER_EXPECT_TRUE(compiler::ModuleInterface::deserialize(modRes.bmiContent, parsedBmi));
+    compiler::driver::ModuleInterface parsedBmi;
+    COMPILER_EXPECT_TRUE(compiler::driver::ModuleInterface::deserialize(modRes.bmiContent, parsedBmi));
     COMPILER_EXPECT_EQ(parsedBmi.moduleName, std::string("math.core"));
     COMPILER_EXPECT_EQ(parsedBmi.privateSymbols.size(), size_t(1));
     COMPILER_EXPECT_EQ(parsedBmi.privateSymbols[0], std::string("secret_bias"));
@@ -107,22 +107,23 @@ int main()
                 return add_scaled(5, 6);
             }
         )cpp";
-        compiler::CompileOptions appOpts;
-        appOpts.mode = compiler::TargetMode::HostedUserspace;
-        appOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        appOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        appOpts.optLevel = compiler::OptLevel::O2;
+        compiler::driver::CompileOptions appOpts;
+        appOpts.mode                         = compiler::target::TargetMode::HostedUserspace;
+        appOpts.targetTriple                 = "x86_64-unknown-linux-gnu";
+        appOpts.outputKind                   = compiler::x64::ELFOutputKind::StaticExecutable;
+        appOpts.optLevel                     = compiler::target::OptLevel::O2;
         appOpts.inMemoryModules["math.core"] = modRes.bmiContent;
 
-        const compiler::CompileResult appRes = compiler::CompilerDriver::compileSource(consumerSrc, appOpts);
+        const compiler::driver::CompileResult appRes
+            = compiler::driver::CompilerDriver::compileSource(consumerSrc, appOpts);
         COMPILER_EXPECT_TRUE(appRes.success);
         COMPILER_EXPECT_EQ(runElfExecutable(appRes.elfBytes, "mod_mem"), 37);
     }
 
     // Import via filesystem .pcm directory search.
     {
-        const std::filesystem::path modDir = std::filesystem::temp_directory_path()
-            / ("cc23_pcm_dir_" + std::to_string(getpid()));
+        const std::filesystem::path modDir
+            = std::filesystem::temp_directory_path() / ("ccc_pcm_dir_" + std::to_string(getpid()));
         std::filesystem::create_directories(modDir);
         const std::filesystem::path pcmPath = modDir / "math.core.pcm";
         {
@@ -136,13 +137,14 @@ int main()
                 return add_scaled(3, 9);
             }
         )cpp";
-        compiler::CompileOptions appOpts;
-        appOpts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions appOpts;
+        appOpts.mode         = compiler::target::TargetMode::HostedUserspace;
         appOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        appOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        appOpts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
         appOpts.moduleSearchDirs.push_back(modDir.string());
 
-        const compiler::CompileResult appRes = compiler::CompilerDriver::compileSource(consumerSrc, appOpts);
+        const compiler::driver::CompileResult appRes
+            = compiler::driver::CompilerDriver::compileSource(consumerSrc, appOpts);
         std::error_code ec;
         std::filesystem::remove_all(modDir, ec);
 
@@ -156,10 +158,11 @@ int main()
             import missing.unit;
             int main() { return 0; }
         )cpp";
-        compiler::CompileOptions appOpts;
-        const compiler::CompileResult res = compiler::CompilerDriver::compileSource(missingSrc, appOpts);
+        compiler::driver::CompileOptions appOpts;
+        const compiler::driver::CompileResult res
+            = compiler::driver::CompilerDriver::compileSource(missingSrc, appOpts);
         COMPILER_EXPECT_TRUE(!res.success);
-        COMPILER_EXPECT_TRUE(hasDiagnostic(res.diagnostics, compiler::DiagnosticId::ModuleNotFound));
+        COMPILER_EXPECT_TRUE(hasDiagnostic(res.diagnostics, compiler::diag::DiagnosticId::ModuleNotFound));
     }
 
     // Reject access to non-exported module declaration with ModulePrivateAccess.
@@ -170,11 +173,11 @@ int main()
                 return secret_bias();
             }
         )cpp";
-        compiler::CompileOptions appOpts;
-        appOpts.inMemoryModules["math.core"] = modRes.bmiContent;
-        const compiler::CompileResult res = compiler::CompilerDriver::compileSource(privSrc, appOpts);
+        compiler::driver::CompileOptions appOpts;
+        appOpts.inMemoryModules["math.core"]      = modRes.bmiContent;
+        const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(privSrc, appOpts);
         COMPILER_EXPECT_TRUE(!res.success);
-        COMPILER_EXPECT_TRUE(hasDiagnostic(res.diagnostics, compiler::DiagnosticId::ModulePrivateAccess));
+        COMPILER_EXPECT_TRUE(hasDiagnostic(res.diagnostics, compiler::diag::DiagnosticId::ModulePrivateAccess));
     }
 
     // 2. Stackless C++20/23 coroutine generator execution and InvalidCoroutine check.
@@ -230,14 +233,14 @@ int main()
             }
         )cpp";
 
-        compiler::CompileOptions coroOpts;
-        coroOpts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions coroOpts;
+        coroOpts.mode         = compiler::target::TargetMode::HostedUserspace;
         coroOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        coroOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        coroOpts.optLevel = compiler::OptLevel::O2;
+        coroOpts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+        coroOpts.optLevel     = compiler::target::OptLevel::O2;
         coroOpts.systemIncludeDirs.push_back(stdlibDir);
 
-        const compiler::CompileResult res = compiler::CompilerDriver::compileSource(coroSrc, coroOpts);
+        const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(coroSrc, coroOpts);
         COMPILER_EXPECT_TRUE(res.success);
         // Sum of 2 + 4 + 6 + 8 + 10 + 12 = 42.
         COMPILER_EXPECT_EQ(runElfExecutable(res.elfBytes, "coro_gen"), 42);
@@ -251,10 +254,10 @@ int main()
             }
             int main() { return 0; }
         )cpp";
-        compiler::CompileOptions opts;
-        const compiler::CompileResult res = compiler::CompilerDriver::compileSource(badCoro, opts);
+        compiler::driver::CompileOptions opts;
+        const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(badCoro, opts);
         COMPILER_EXPECT_TRUE(!res.success);
-        COMPILER_EXPECT_TRUE(hasDiagnostic(res.diagnostics, compiler::DiagnosticId::InvalidCoroutine));
+        COMPILER_EXPECT_TRUE(hasDiagnostic(res.diagnostics, compiler::diag::DiagnosticId::InvalidCoroutine));
     }
 
     return 0;

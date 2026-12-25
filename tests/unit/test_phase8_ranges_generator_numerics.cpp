@@ -1,6 +1,7 @@
 /**
  * @file test_phase8_ranges_generator_numerics.cpp
- * @brief Phase 8 tests for Clauses 25-28 (<generator>, <ranges>, <execution>, <numbers>, <cfenv>, <complex>, <random>, <valarray>, <algorithm>, <numeric>, <cmath>).
+ * @brief Phase 8 tests for Clauses 25-28 (<generator>, <ranges>, <execution>, <numbers>, <cfenv>, <complex>, <random>,
+ * <valarray>, <algorithm>, <numeric>, <cmath>).
  * @verifies REQ-CPP23-26-02
  * @verifies REQ-CPP23-27-02
  */
@@ -59,7 +60,7 @@ int main()
     }
 
     std::vector<int> vals = { 1, 2, 3, 4 };
-    const int fr = std::ranges::fold_right(vals, 0, [](int a, int b) { return a + b; });
+    const int fr          = std::ranges::fold_right(vals, 0, [](int a, int b) { return a + b; });
     if (fr != 10) {
         return 4;
     }
@@ -120,7 +121,7 @@ int main()
         return 13;
     }
     std::slice_array<int> sa = vc[std::slice(0, 2, 1)];
-    sa = 5;
+    sa                       = 5;
     if (vc[0] != 5 || vc[1] != 5) {
         return 14;
     }

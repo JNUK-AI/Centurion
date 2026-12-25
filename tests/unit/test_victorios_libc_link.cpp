@@ -22,13 +22,14 @@ namespace {
 std::filesystem::path findVictoriosRoot()
 {
     const std::filesystem::path thisFile(__FILE__);
-    const std::filesystem::path candidate = thisFile.parent_path().parent_path().parent_path().parent_path() / "victorios";
+    const std::filesystem::path candidate
+        = thisFile.parent_path().parent_path().parent_path().parent_path() / "victorios";
     std::error_code ec;
     if (std::filesystem::is_directory(candidate / "libc" / "include", ec)
         && std::filesystem::is_regular_file(candidate / "build" / "libc" / "libc.a", ec)) {
         return candidate;
     }
-    return { };
+    return {};
 }
 
 /**
@@ -101,20 +102,20 @@ int main()
         }
     )cpp";
 
-    compiler::CompileOptions opts;
-    opts.mode = compiler::TargetMode::HostedUserspace;
-    opts.targetTriple = "x86_64-unknown-victorios";
-    opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-    opts.optLevel = compiler::OptLevel::O2;
+    compiler::driver::CompileOptions opts;
+    opts.mode          = compiler::target::TargetMode::HostedUserspace;
+    opts.targetTriple  = "x86_64-unknown-victorios";
+    opts.outputKind    = compiler::x64::ELFOutputKind::StaticExecutable;
+    opts.optLevel      = compiler::target::OptLevel::O2;
     opts.victoriosRoot = victoriosRoot.string();
 
-    const compiler::CompileResult res = compiler::CompilerDriver::compileSource(smokeSrc, opts);
+    const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(smokeSrc, opts);
     COMPILER_EXPECT_TRUE(res.success);
     COMPILER_EXPECT_FALSE(res.elfBytes.empty());
 
-    const std::filesystem::path tmpElf = std::filesystem::temp_directory_path()
-        / ("cc23_victorios_smoke_" + std::to_string(::getpid()) + ".elf");
-    COMPILER_EXPECT_TRUE(compiler::ELF64Writer::writeToFile(tmpElf.string(), res.elfBytes, true));
+    const std::filesystem::path tmpElf
+        = std::filesystem::temp_directory_path() / ("ccc_victorios_smoke_" + std::to_string(::getpid()) + ".elf");
+    COMPILER_EXPECT_TRUE(compiler::x64::ELF64Writer::writeToFile(tmpElf.string(), res.elfBytes, true));
 
     std::string readelfOut;
     COMPILER_EXPECT_TRUE(runCmdCapture("readelf -h -l " + tmpElf.string(), readelfOut));

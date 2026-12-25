@@ -2,19 +2,19 @@
 
 - **Generated (UTC):** 2026-12-23 14:26:09 UTC
 - **Git SHA:** `5adb176`
-- **Compiler:** `/home/jon/Documents/Code/JNUKAi/Centurion/build/cc23`
+- **Compiler:** `/home/jon/Documents/Code/JNUKAi/Centurion/build/ccc`
 - **Overall Evaluated:** 4798 / 16456 (29.16%) | Positive Pass: 3732 / 14319 (26.06%) | Negative Pass: 1066 / 2137 (49.88%) | XFAIL: 11658 | Regressions: 0 | ICEs: 0 | Runtime Crashes: 47 (Total Crashes: 47) | Skipped: 231
 
 ## Pure ISO/IEC 14882:2024 (C++23) Compliance Scorecard
 
-- **Centurion (`cc23`) Pure-ISO Summary:** 2409 / 9286 (25.94%) | Positive Pass: 1516 / 7651 (19.81%) | Negative Pass (ISO §4.1/2): 893 / 1635 (54.62%) | ICEs: 0 | Runtime Crashes: 40 | Excluded Non-ISO: 359
+- **Centurion (`ccc`) Pure-ISO Summary:** 2409 / 9286 (25.94%) | Positive Pass: 1516 / 7651 (19.81%) | Negative Pass (ISO §4.1/2): 893 / 1635 (54.62%) | ICEs: 0 | Runtime Crashes: 40 | Excluded Non-ISO: 359
 - **All Suites Pure-ISO Summary:** 4836 / 15942 (30.33%) | Positive Pass: 3638 / 13965 (26.05%) | Negative Pass (ISO §4.1/2): 1198 / 1977 (60.60%) | ICEs: 0 | Runtime Crashes: 44 | Excluded Non-ISO: 514
 
 | Suite | Pure-ISO Eval | Passed | Pass % | Positive Pass | Negative Pass (ISO §4.1/2) | ICEs | Runtime Crashes | Excluded Non-ISO |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `clang-cxx` | 797 | 401 | 50.31% | 130/204 (63.73%) | 271/593 (45.70%) | 0 | 0 | 75 |
 | `gcc-cpp23` | 1833 | 989 | 53.96% | 618/1133 (54.55%) | 371/700 (53.00%) | 0 | 0 | 129 |
-| `libcxx-stdlib[cc23]` | 6656 | 1019 | 15.31% | 768/6314 (12.16%) | 251/342 (73.39%) | 0 | 40 | 155 |
+| `libcxx-stdlib[ccc]` | 6656 | 1019 | 15.31% | 768/6314 (12.16%) | 251/342 (73.39%) | 0 | 40 | 155 |
 | `libcxx-stdlib[host-header-audit]` | 6656 | 2427 | 36.46% | 2122/6314 (33.61%) | 305/342 (89.18%) | 0 | 4 | 155 |
 
 ## Suite Summary
@@ -23,7 +23,7 @@
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `clang-cxx` | 872 | 333 | 38.19% | 147/242 (60.74%) | 186/630 (29.52%) | 539 | 0 | 0 | 0 | 0 | 22 |
 | `gcc-cpp23` | 1962 | 964 | 49.13% | 681/1255 (54.26%) | 283/707 (40.03%) | 998 | 0 | 0 | 0 | 2 | 21 |
-| `libcxx-stdlib[cc23]` | 6811 | 1049 | 15.40% | 776/6411 (12.10%) | 273/400 (68.25%) | 5762 | 0 | 0 | 40 | 4 | 94 |
+| `libcxx-stdlib[ccc]` | 6811 | 1049 | 15.40% | 776/6411 (12.10%) | 273/400 (68.25%) | 5762 | 0 | 0 | 40 | 4 | 94 |
 | `libcxx-stdlib[host-header-audit]` | 6811 | 2452 | 36.00% | 2128/6411 (33.19%) | 324/400 (81.00%) | 4359 | 0 | 0 | 7 | 6 | 94 |
 
 ## Breakdown: `clang-cxx`
@@ -58,7 +58,7 @@
 | `cpp23` | 221 | 84 | 38.01% | 61/145 (42.07%) | 23/76 (30.26%) | 137 | 0 | 19 |
 | `cpp2a` | 1276 | 661 | 51.80% | 481/810 (59.38%) | 180/466 (38.63%) | 615 | 0 | 2 |
 
-## Breakdown: `libcxx-stdlib[cc23]`
+## Breakdown: `libcxx-stdlib[ccc]`
 
 | Bucket (Clause / Header) | Evaluated | Passed | Pass % | Positive Pass | Negative Pass | XFAIL | Crashes | Skipped |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

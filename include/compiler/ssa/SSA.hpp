@@ -10,11 +10,11 @@
 #include <string>
 #include <vector>
 
-namespace compiler {
+namespace compiler::ssa {
 
 /**
  * @brief SSA instruction opcodes.
- * @satisfies REQ-ARCH-SSA-01
+ * @satisfies REQ-ARCH-SSA-01-L01
  */
 enum class SSAOpcode {
     ConstInt, ///< Integer or boolean immediate value.
@@ -36,7 +36,7 @@ enum class SSAOpcode {
     LandingPad, ///< Receive unwind exception pointer in RAX and selector in RDX.
     EhSelector, ///< Read unwind selector index produced by personality routine.
     Resume, ///< Resume unwinding to caller frame with _Unwind_Resume.
-    VaStart, ///< Initialize SysV AMD64 va_list descriptor.
+    VaStart, ///< Initialise SysV AMD64 variadic argument descriptor.
     AtomicLoad, ///< Atomic memory load.
     AtomicStore, ///< Atomic memory store.
     AtomicExchange, ///< Atomic exchange (XCHG).
@@ -51,7 +51,7 @@ enum class SSAOpcode {
 
 /**
  * @brief Inline assembly metadata attached to an InlineAsm SSA instruction.
- * @satisfies REQ-ARCH-SSA-01
+ * @satisfies REQ-ARCH-SSA-01-L01
  */
 struct SSAAsmPayload {
     bool isVolatile { false }; ///< True when marked volatile.
@@ -63,15 +63,15 @@ struct SSAAsmPayload {
 
 /**
  * @brief Global data object or constant literal in an SSA module.
- * @satisfies REQ-ARCH-SSA-01
+ * @satisfies REQ-ARCH-SSA-01-L01
  */
 struct SSAGlobal {
     std::string symbolName; ///< Unique ELF symbol name.
-    SectionKind section { SectionKind::Rodata }; ///< Target ELF section placement.
+    compiler::hir::SectionKind section { compiler::hir::SectionKind::Rodata }; ///< Target ELF section placement.
     uint64_t sizeBytes { 0 }; ///< Object size in bytes.
     uint64_t alignBytes { 1 }; ///< Object alignment in bytes.
-    std::vector<uint8_t> bytes; ///< Initialized data bytes for .rodata and .data.
-    std::vector<HIRDataReloc> relocations; ///< 64-bit data relocations for vtables and RTTI.
+    std::vector<uint8_t> bytes; ///< Initialised data bytes for .rodata and .data.
+    std::vector<compiler::hir::HIRDataReloc> relocations; ///< 64-bit data relocations for vtables and RTTI.
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
     bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
@@ -79,15 +79,15 @@ struct SSAGlobal {
 
 /**
  * @brief Single immutable SSA instruction inside a basic block.
- * @satisfies REQ-ARCH-SSA-01
+ * @satisfies REQ-ARCH-SSA-01-L01
  */
 struct SSAInstruction {
     uint32_t id { 0 }; ///< Unique SSA value identifier when hasResult is true.
     SSAOpcode opcode { SSAOpcode::ConstInt }; ///< Instruction opcode.
-    TypeKind type { TypeKind::Int32 }; ///< Result or operation scalar type.
+    compiler::parse::TypeKind type { compiler::parse::TypeKind::Int32 }; ///< Result or operation scalar type.
     int64_t immValue { 0 }; ///< Immediate value, parameter index, or output count.
-    UnaryOp unaryOp { UnaryOp::Negate }; ///< Unary sub-opcode for Unary.
-    BinaryOp binaryOp { BinaryOp::Add }; ///< Binary sub-opcode for Binary.
+    compiler::parse::UnaryOp unaryOp { compiler::parse::UnaryOp::Negate }; ///< Unary sub-opcode for Unary.
+    compiler::parse::BinaryOp binaryOp { compiler::parse::BinaryOp::Add }; ///< Binary sub-opcode for Binary.
     std::vector<uint32_t> operands; ///< Input SSA value identifiers.
     std::string callee; ///< Target ELF or global symbol name.
     uint32_t targetBlockA { 0 }; ///< Jump target or true-branch block id.
@@ -100,22 +100,22 @@ struct SSAInstruction {
     bool srcUnsigned { false }; ///< Source value signedness flag for Cast instructions.
     bool isFloat { false }; ///< True when result or operation uses IEEE-754 floating-point semantics.
     bool srcIsFloat { false }; ///< True when source operand uses IEEE-754 floating-point semantics.
-    std::vector<TypeKind> callArgTypes { }; ///< Ordered argument TypeKinds for SysV call lowering.
-    std::vector<SysVParamABI> callArgABIs { }; ///< Ordered SysV argument ABI descriptors.
-    SysVAggregateABI callReturnABI { }; ///< SysV aggregate return classification for Call/CallIndirect.
+    std::vector<compiler::parse::TypeKind> callArgTypes {}; ///< Ordered argument TypeKinds for SysV call lowering.
+    std::vector<compiler::hir::SysVParamABI> callArgABIs {}; ///< Ordered SysV argument ABI descriptors.
+    compiler::hir::SysVAggregateABI callReturnABI {}; ///< SysV aggregate return classification for Call/CallIndirect.
     bool callHasSret { false }; ///< True when arg 0 is a hidden sret output pointer.
     bool callIsVariadic { false }; ///< True when calling a variadic function.
     bool hasAggRetDest { false }; ///< True when last operand is 1-16B aggregate return destination address.
     bool isThreadLocal { false }; ///< True when GlobalAddr targets a TLS (.tdata/.tbss) symbol.
     int64_t atomicMemOrder { 5 }; ///< Memory ordering constant for atomic instructions.
     uint32_t unwindBlock { 0xFFFFFFFFu }; ///< Optional landing-pad block index for Call/CallIndirect.
-    SSAAsmPayload asmData { }; ///< Inline assembly payload when opcode is InlineAsm.
+    SSAAsmPayload asmData {}; ///< Inline assembly payload when opcode is InlineAsm.
 };
 
 /**
  * @brief Exception handler or cleanup action recorded on a landing-pad block.
- * @satisfies REQ-ARCH-SSA-01
- * @satisfies REQ-CPP23-14-01
+ * @satisfies REQ-ARCH-SSA-01-L01
+ * @satisfies REQ-CPP23-14-01-L09
  */
 struct SSALandingPadAction {
     bool isCleanup { false }; ///< True for RAII cleanup action (ttypeIndex == 0).
@@ -126,7 +126,7 @@ struct SSALandingPadAction {
 
 /**
  * @brief Single-entry single-exit basic block in an SSA control-flow graph.
- * @satisfies REQ-ARCH-SSA-01
+ * @satisfies REQ-ARCH-SSA-01-L01
  */
 struct SSABasicBlock {
     uint32_t id { 0 }; ///< Zero-based basic block index inside the function.
@@ -140,17 +140,17 @@ struct SSABasicBlock {
 
 /**
  * @brief Lowered SSA function with explicit control-flow blocks.
- * @satisfies REQ-ARCH-SSA-01
+ * @satisfies REQ-ARCH-SSA-01-L01
  */
 struct SSAFunction {
     std::string symbolName; ///< Mangled or extern "C" ELF symbol name.
-    TypeKind returnType { TypeKind::Int32 }; ///< Function return type.
-    std::vector<TypeKind> paramTypes; ///< Ordered parameter types.
+    compiler::parse::TypeKind returnType { compiler::parse::TypeKind::Int32 }; ///< Function return type.
+    std::vector<compiler::parse::TypeKind> paramTypes; ///< Ordered parameter types.
     bool hasBody { false }; ///< True when function has executable blocks.
     bool isVariadic { false }; ///< True when function accepts C variadic arguments.
     bool hasSretParam { false }; ///< True when param 0 is a hidden sret output pointer.
-    SysVAggregateABI returnABI; ///< SysV aggregate return classification.
-    std::vector<SysVParamABI> paramABIs; ///< Ordered SysV parameter ABI descriptors.
+    compiler::hir::SysVAggregateABI returnABI; ///< SysV aggregate return classification.
+    std::vector<compiler::hir::SysVParamABI> paramABIs; ///< Ordered SysV parameter ABI descriptors.
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
     bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
@@ -161,7 +161,7 @@ struct SSAFunction {
 
 /**
  * @brief Complete SSA translation unit passed to x86-64 lowering.
- * @satisfies REQ-ARCH-SSA-01
+ * @satisfies REQ-ARCH-SSA-01-L02
  */
 struct SSAModule {
     std::vector<SSAGlobal> globals; ///< Global variables and constant literals.
@@ -171,7 +171,7 @@ struct SSAModule {
 
 /**
  * @brief Builds verified SSA CFG modules from HIR.
- * @satisfies REQ-ARCH-SSA-01
+ * @satisfies REQ-ARCH-SSA-01-L02
  */
 class SSABuilder {
 public:
@@ -179,9 +179,9 @@ public:
      * @brief Lower an HIRModule into an SSAModule.
      * @param hir Verified HIR module.
      * @return Lowered SSAModule.
-     * @satisfies REQ-ARCH-SSA-01
+     * @satisfies REQ-ARCH-SSA-01-L02
      */
-    static SSAModule build(const HIRModule& hir);
+    static SSAModule build(const compiler::hir::HIRModule& hir);
 };
 
-} // namespace compiler
+} // namespace compiler::ssa

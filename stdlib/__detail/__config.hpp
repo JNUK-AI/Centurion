@@ -12,7 +12,7 @@
 #define CENTURION_STDLIB_VERSION 202403L
 
 /// Non-zero when the translation unit is compiled by the Centurion compiler.
-/// The driver defines __CENTURION__ for every Centurion compile [src/driver/CompilerDriver.cpp].
+/// The driver defines __CENTURION__ for every Centurion compile [src/compiler/driver/CompilerDriver.cpp].
 #if defined(__CENTURION__)
 #define CENTURION_STDLIB_IS_CENTURION 1
 #else
@@ -41,12 +41,12 @@
 #endif
 
 /// Non-zero when the compiler provides the full __is_* type-trait builtin family
-/// plus __underlying_type, __builtin_is_constant_evaluated, and
-/// __builtin_is_implicit_lifetime.
-/// __is_convertible_to and __builtin_is_within_lifetime are probed separately
-/// because GCC 16 lacks them while providing everything else.
+/// plus __underlying_type and __builtin_is_constant_evaluated.
+/// __is_convertible_to, __is_constructible, __builtin_is_implicit_lifetime, and
+/// __builtin_is_within_lifetime are probed separately because older Clang and GCC
+/// versions may lack individual builtins while providing everything else.
 #if defined(__has_builtin)
-#if __has_builtin(__is_class) && __has_builtin(__is_enum) && __has_builtin(__underlying_type) && __has_builtin(__builtin_is_constant_evaluated) && __has_builtin(__builtin_is_implicit_lifetime)
+#if __has_builtin(__is_class) && __has_builtin(__is_enum) && __has_builtin(__underlying_type) && __has_builtin(__builtin_is_constant_evaluated)
 #define CENTURION_STDLIB_HAS_TYPE_BUILTINS 1
 #endif
 #if __has_builtin(__is_convertible_to)
@@ -54,6 +54,12 @@
 #endif
 #if __has_builtin(__is_constructible)
 #define CENTURION_STDLIB_HAS_IS_CONSTRUCTIBLE 1
+#endif
+#if __has_builtin(__is_trivially_destructible)
+#define CENTURION_STDLIB_HAS_IS_TRIVIALLY_DESTRUCTIBLE 1
+#endif
+#if __has_builtin(__builtin_is_implicit_lifetime)
+#define CENTURION_STDLIB_HAS_IS_IMPLICIT_LIFETIME 1
 #endif
 #if __has_builtin(__builtin_is_within_lifetime)
 #define CENTURION_STDLIB_HAS_IS_WITHIN_LIFETIME 1
@@ -68,8 +74,11 @@
 #ifndef CENTURION_STDLIB_HAS_IS_CONSTRUCTIBLE
 #define CENTURION_STDLIB_HAS_IS_CONSTRUCTIBLE 0
 #endif
-#ifndef CENTURION_STDLIB_HAS_IS_CONSTRUCTIBLE
-#define CENTURION_STDLIB_HAS_IS_CONSTRUCTIBLE 0
+#ifndef CENTURION_STDLIB_HAS_IS_TRIVIALLY_DESTRUCTIBLE
+#define CENTURION_STDLIB_HAS_IS_TRIVIALLY_DESTRUCTIBLE 0
+#endif
+#ifndef CENTURION_STDLIB_HAS_IS_IMPLICIT_LIFETIME
+#define CENTURION_STDLIB_HAS_IS_IMPLICIT_LIFETIME 0
 #endif
 #ifndef CENTURION_STDLIB_HAS_IS_WITHIN_LIFETIME
 #define CENTURION_STDLIB_HAS_IS_WITHIN_LIFETIME 0

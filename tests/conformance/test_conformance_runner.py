@@ -13,7 +13,7 @@ from unittest import mock
 
 ROOT_DIR = pathlib.Path(__file__).resolve().parent.parent.parent
 TOOLS_DIR = ROOT_DIR / "tools"
-CC23_BIN = ROOT_DIR / "build" / "cc23"
+CCC_BIN = ROOT_DIR / "build" / "ccc"
 
 
 def import_runner():
@@ -294,7 +294,7 @@ class CrashClassificationTests(unittest.TestCase):
             bucket="basic",
             path=pathlib.Path("crash.cpp"),
             kind="negative",
-            mode="cc23",
+            mode="ccc",
         )
         outcome_sigsegv = rc.classify_process_result(spec, compile_rc=-11, run_rc=None, timed_out=False, output_exists=False)
         self.assertEqual(outcome_sigsegv.status, "FAIL")
@@ -347,13 +347,13 @@ class CrashClassificationTests(unittest.TestCase):
                 bucket="basic",
                 path=clang_basic / "neg.cpp",
                 kind="negative",
-                mode="cc23",
+                mode="ccc",
             )
-            fake_completed = subprocess.CompletedProcess(args=["cc23"], returncode=-11, stdout="", stderr="segfault")
+            fake_completed = subprocess.CompletedProcess(args=["ccc"], returncode=-11, stdout="", stderr="segfault")
             with mock.patch("subprocess.run", return_value=fake_completed):
                 res = rc.execute_single_test(
                     spec=spec,
-                    cc23=CC23_BIN,
+                    ccc=CCC_BIN,
                     host_cxx=pathlib.Path("/usr/bin/clang++"),
                     stdlib_dir=ROOT_DIR / "stdlib",
                     cache_dir=cache_dir,
@@ -382,12 +382,12 @@ class CrashClassificationTests(unittest.TestCase):
             src_path.write_text("int main() { return 0; }\n", encoding="utf-8")
 
             spec = rc.TestSpec(
-                test_id="libcxx-stdlib[cc23]::utilities/abort.pass.cpp",
-                suite="libcxx-stdlib[cc23]",
+                test_id="libcxx-stdlib[ccc]::utilities/abort.pass.cpp",
+                suite="libcxx-stdlib[ccc]",
                 bucket="utilities",
                 path=src_path,
                 kind="positive_run",
-                mode="cc23",
+                mode="ccc",
             )
             recorded_preexec: list[tuple[list[str], object]] = []
 
@@ -402,7 +402,7 @@ class CrashClassificationTests(unittest.TestCase):
             with mock.patch("subprocess.run", side_effect=fake_run):
                 res = rc.execute_single_test(
                     spec=spec,
-                    cc23=CC23_BIN,
+                    ccc=CCC_BIN,
                     host_cxx=pathlib.Path("/usr/bin/clang++"),
                     stdlib_dir=ROOT_DIR / "stdlib",
                     cache_dir=cache_dir,
@@ -428,7 +428,7 @@ class NegativeDiagnosticFidelityTests(unittest.TestCase):
             bucket="temp",
             path=pathlib.Path("sem.cpp"),
             kind="negative",
-            mode="cc23",
+            mode="ccc",
             expected_error_lines=(12,),
             allows_syntax_error=False,
             allows_any_line=False,
@@ -448,7 +448,7 @@ class NegativeDiagnosticFidelityTests(unittest.TestCase):
             bucket="basic",
             path=pathlib.Path("sem.cpp"),
             kind="negative",
-            mode="cc23",
+            mode="ccc",
             expected_error_lines=(20,),
             allows_syntax_error=False,
             allows_any_line=False,
@@ -473,7 +473,7 @@ class NegativeDiagnosticFidelityTests(unittest.TestCase):
             bucket="lex",
             path=pathlib.Path("syn.cpp"),
             kind="negative",
-            mode="cc23",
+            mode="ccc",
             expected_error_lines=(5,),
             allows_syntax_error=True,
             allows_any_line=False,
@@ -485,12 +485,12 @@ class NegativeDiagnosticFidelityTests(unittest.TestCase):
         self.assertEqual(out_syn.status, "PASS")
 
         any_spec = rc.TestSpec(
-            test_id="libcxx-stdlib[cc23]::concepts/c.verify.cpp",
-            suite="libcxx-stdlib[cc23]",
+            test_id="libcxx-stdlib[ccc]::concepts/c.verify.cpp",
+            suite="libcxx-stdlib[ccc]",
             bucket="concepts",
             path=pathlib.Path("c.verify.cpp"),
             kind="negative",
-            mode="cc23",
+            mode="ccc",
             expected_error_lines=(),
             allows_syntax_error=False,
             allows_any_line=True,
@@ -509,7 +509,7 @@ class NegativeDiagnosticFidelityTests(unittest.TestCase):
             bucket="expr",
             path=pathlib.Path("pos.cpp"),
             kind="positive_compile",
-            mode="cc23",
+            mode="ccc",
         )
         out_syn = rc.classify_process_result(
             pos_spec,
@@ -547,7 +547,7 @@ class NegativeDiagnosticFidelityTests(unittest.TestCase):
             bucket="basic",
             path=pathlib.Path("neg.cpp"),
             kind="negative",
-            mode="cc23",
+            mode="ccc",
             expected_error_lines=(10,),
             allows_syntax_error=False,
             allows_any_line=False,
@@ -569,11 +569,11 @@ class NegativeDiagnosticFidelityTests(unittest.TestCase):
 
         hist = rc.build_failure_histograms(
             [
-                rc.TestResult("t1", "clang-cxx", "expr", "positive_compile", "cc23", "FAIL", False, False, "compile failed", "syntax_error"),
-                rc.TestResult("t2", "clang-cxx", "expr", "positive_compile", "cc23", "PASS", False, False, "ok", ""),
-                rc.TestResult("t3", "clang-cxx", "basic", "negative", "cc23", "FAIL", False, False, "missed line", "wrong_diag_line"),
+                rc.TestResult("t1", "clang-cxx", "expr", "positive_compile", "ccc", "FAIL", False, False, "compile failed", "syntax_error"),
+                rc.TestResult("t2", "clang-cxx", "expr", "positive_compile", "ccc", "PASS", False, False, "ok", ""),
+                rc.TestResult("t3", "clang-cxx", "basic", "negative", "ccc", "FAIL", False, False, "missed line", "wrong_diag_line"),
             ],
-            pathlib.Path("build/cc23"),
+            pathlib.Path("build/ccc"),
             ROOT_DIR,
         )
         self.assertEqual(hist["total_failures"], 2)
@@ -589,7 +589,7 @@ class NegativeDiagnosticFidelityTests(unittest.TestCase):
             bucket="temp",
             path=pathlib.Path("sem.cpp"),
             kind="negative",
-            mode="cc23",
+            mode="ccc",
             expected_error_lines=(20,),
             allows_syntax_error=False,
             allows_any_line=False,
@@ -638,7 +638,7 @@ class NegativeDiagnosticFidelityTests(unittest.TestCase):
             bucket="cpp23",
             path=pathlib.Path("run.C"),
             kind="positive_run",
-            mode="cc23",
+            mode="ccc",
         )
         out_run_crash = rc.classify_process_result(
             run_spec, compile_rc=0, run_rc=-11, timed_out=False, output_exists=True
@@ -664,12 +664,12 @@ class NegativeDiagnosticFidelityTests(unittest.TestCase):
             (False, "vendor_extension"),
         )
         self.assertEqual(
-            rc.classify_iso_purity("libcxx-stdlib[cc23]", pathlib.Path("assert.foo.pass.cpp"), "int main(){}", "positive_run"),
+            rc.classify_iso_purity("libcxx-stdlib[ccc]", pathlib.Path("assert.foo.pass.cpp"), "int main(){}", "positive_run"),
             (False, "libcxx_hardening"),
         )
         self.assertEqual(
             rc.classify_iso_purity(
-                "libcxx-stdlib[cc23]",
+                "libcxx-stdlib[ccc]",
                 pathlib.Path("portable.pass.cpp"),
                 "// _LIBCPP_DISABLE_DEPRECATION_WARNINGS\nLIBCPP_ASSERT(true);\nint main(){}",
                 "positive_run",
@@ -679,13 +679,13 @@ class NegativeDiagnosticFidelityTests(unittest.TestCase):
 
         # Report aggregation checks.
         results = [
-            rc.TestResult("c1", "clang-cxx", "temp", "negative", "cc23", "FAIL", False, False, "missed line", "wrong_diag_line", False, False, True, "PASS", ""),
-            rc.TestResult("c2", "clang-cxx", "temp", "positive_compile", "cc23", "FAIL", True, False, "compiler crash rc=-11", "compiler_ice", True, False, True, "FAIL", ""),
-            rc.TestResult("c3", "clang-cxx", "temp", "positive_compile", "cc23", "FAIL", False, False, "ext", "sema_reject", False, False, False, "FAIL", "vendor_extension"),
-            rc.TestResult("g1", "gcc-cpp23", "cpp23", "positive_run", "cc23", "FAIL", True, False, "runtime crash rc=-11", "runtime_crash", False, True, True, "FAIL", ""),
+            rc.TestResult("c1", "clang-cxx", "temp", "negative", "ccc", "FAIL", False, False, "missed line", "wrong_diag_line", False, False, True, "PASS", ""),
+            rc.TestResult("c2", "clang-cxx", "temp", "positive_compile", "ccc", "FAIL", True, False, "compiler crash rc=-11", "compiler_ice", True, False, True, "FAIL", ""),
+            rc.TestResult("c3", "clang-cxx", "temp", "positive_compile", "ccc", "FAIL", False, False, "ext", "sema_reject", False, False, False, "FAIL", "vendor_extension"),
+            rc.TestResult("g1", "gcc-cpp23", "cpp23", "positive_run", "ccc", "FAIL", True, False, "runtime crash rc=-11", "runtime_crash", False, True, True, "FAIL", ""),
             rc.TestResult("h1", "libcxx-stdlib[host-header-audit]", "bit", "positive_run", "host-header-audit", "PASS", False, False, "run ok", "", False, False, True, "PASS", ""),
         ]
-        report = rc.build_report(results, {}, pathlib.Path("build/cc23"), pathlib.Path(".cache"), ROOT_DIR)
+        report = rc.build_report(results, {}, pathlib.Path("build/ccc"), pathlib.Path(".cache"), ROOT_DIR)
         self.assertEqual(report["totals"]["compiler_crashes"], 1)
         self.assertEqual(report["totals"]["runtime_crashes"], 1)
         self.assertEqual(report["totals"]["crashes"], 2)
@@ -695,13 +695,13 @@ class NegativeDiagnosticFidelityTests(unittest.TestCase):
         self.assertEqual(report["runtime_crashes"][0]["test_id"], "g1")
 
         iso = report["iso_compliance"]
-        self.assertEqual(iso["cc23_totals"]["evaluated"], 3)
-        self.assertEqual(iso["cc23_totals"]["passed"], 1)
-        self.assertEqual(iso["cc23_totals"]["negative_passed"], 1)
-        self.assertEqual(iso["cc23_totals"]["compiler_crashes"], 1)
-        self.assertEqual(iso["cc23_totals"]["runtime_crashes"], 1)
-        self.assertEqual(iso["cc23_totals"]["excluded_non_iso"], 1)
-        self.assertEqual(iso["cc23_totals"]["excluded_by_reason"]["vendor_extension"], 1)
+        self.assertEqual(iso["ccc_totals"]["evaluated"], 3)
+        self.assertEqual(iso["ccc_totals"]["passed"], 1)
+        self.assertEqual(iso["ccc_totals"]["negative_passed"], 1)
+        self.assertEqual(iso["ccc_totals"]["compiler_crashes"], 1)
+        self.assertEqual(iso["ccc_totals"]["runtime_crashes"], 1)
+        self.assertEqual(iso["ccc_totals"]["excluded_non_iso"], 1)
+        self.assertEqual(iso["ccc_totals"]["excluded_by_reason"]["vendor_extension"], 1)
         self.assertEqual(iso["totals"]["evaluated"], 4)
         self.assertEqual(iso["totals"]["passed"], 2)
         md = rc.render_markdown(report)
@@ -710,7 +710,7 @@ class NegativeDiagnosticFidelityTests(unittest.TestCase):
 
 
 class SyntheticSuiteIntegrationTests(unittest.TestCase):
-    """End-to-end integration tests running tools/run_conformance.py against real cc23."""
+    """End-to-end integration tests running tools/run_conformance.py against real ccc."""
 
     def _build_synthetic_cache(self, cache_dir: pathlib.Path) -> pathlib.Path:
         clang_basic = cache_dir / "llvm-project" / "clang" / "test" / "CXX" / "basic"
@@ -770,7 +770,7 @@ class SyntheticSuiteIntegrationTests(unittest.TestCase):
         return clang_basic / "ok.cpp"
 
     def test_end_to_end_baseline_and_regression_check(self) -> None:
-        self.assertTrue(CC23_BIN.exists(), f"Missing cc23 binary at {CC23_BIN}")
+        self.assertTrue(CCC_BIN.exists(), f"Missing ccc binary at {CCC_BIN}")
         runner_script = TOOLS_DIR / "run_conformance.py"
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -785,8 +785,8 @@ class SyntheticSuiteIntegrationTests(unittest.TestCase):
             cmd = [
                 sys.executable,
                 str(runner_script),
-                "--cc23",
-                str(CC23_BIN),
+                "--ccc",
+                str(CCC_BIN),
                 "--cache-dir",
                 str(cache_dir),
                 "--stdlib-dir",
@@ -829,8 +829,8 @@ class SyntheticSuiteIntegrationTests(unittest.TestCase):
             self.assertIn("gcc-cpp23::cpp23/run_ok.C", baseline["passing_tests"]["gcc-cpp23"])
             self.assertNotIn("gcc-cpp23::cpp23/bad_gap.C", baseline["passing_tests"]["gcc-cpp23"])
             self.assertIn(
-                "libcxx-stdlib[cc23]::numerics/bit/bit.pow.two/bit_ceil.pass.cpp",
-                baseline["passing_tests"]["libcxx-stdlib[cc23]"],
+                "libcxx-stdlib[ccc]::numerics/bit/bit.pow.two/bit_ceil.pass.cpp",
+                baseline["passing_tests"]["libcxx-stdlib[ccc]"],
             )
             self.assertIn(
                 "libcxx-stdlib[host-header-audit]::numerics/bit/bit.pow.two/bit_ceil.pass.cpp",
@@ -838,7 +838,7 @@ class SyntheticSuiteIntegrationTests(unittest.TestCase):
             )
 
             report = json.loads(out_json.read_text(encoding="utf-8"))
-            for key in ("generated_utc", "cc23", "git_sha", "manifest", "totals", "suites"):
+            for key in ("generated_utc", "ccc", "git_sha", "manifest", "totals", "suites"):
                 self.assertIn(key, report)
             self.assertEqual(report["totals"]["crashes"], 0)
             self.assertEqual(report["totals"]["regressions"], 0)
@@ -869,8 +869,8 @@ class SyntheticSuiteIntegrationTests(unittest.TestCase):
             check_cmd = [
                 sys.executable,
                 str(runner_script),
-                "--cc23",
-                str(CC23_BIN),
+                "--ccc",
+                str(CCC_BIN),
                 "--cache-dir",
                 str(cache_dir),
                 "--stdlib-dir",
@@ -906,5 +906,5 @@ class SyntheticSuiteIntegrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     if len(sys.argv) > 1 and not sys.argv[1].startswith("-"):
-        CC23_BIN = pathlib.Path(sys.argv.pop(1)).resolve()
+        CCC_BIN = pathlib.Path(sys.argv.pop(1)).resolve()
     unittest.main()

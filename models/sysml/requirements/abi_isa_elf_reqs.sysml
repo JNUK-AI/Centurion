@@ -1,6 +1,6 @@
 package CenturionAbiIsaElfRequirements {
     doc /* Normative ABI, HIR, SSA, x86-64 ISA encoding, and ELF64 requirements. */
-    private import CenturionNormativeRef::*;
+    private import VanguardNormative::*;
     private import CenturionPipeline::*;
 
     requirement def <'REQ-SYSV-3.2.3-01'> SysVAmd64ParameterAndAggregateAbi {
@@ -10,10 +10,7 @@ package CenturionAbiIsaElfRequirements {
             clause = "3.2.3";
             normType = "shall";
         }
-        doc /*
-         * ABIInfo shall classify scalar and aggregate parameters and return
-         * values into Integer, SSE, X87, Memory, or hidden sret classes.
-         */
+        doc /* ABIInfo shall classify scalar and aggregate arguments into SysV ABI classes. */
         subject hir : HirModule;
     }
 
@@ -24,10 +21,7 @@ package CenturionAbiIsaElfRequirements {
             clause = "2.5 / 5.1";
             normType = "shall";
         }
-        doc /*
-         * ABIInfo shall compute Itanium class layouts, primary and secondary
-         * virtual tables, RTTI descriptors, and mangled ELF symbol names.
-         */
+        doc /* ABIInfo shall compute Itanium layouts, virtual tables, RTTI, and mangled names. */
         subject hir : HirModule;
     }
 
@@ -52,10 +46,7 @@ package CenturionAbiIsaElfRequirements {
             clause = "1";
             normType = "shall";
         }
-        doc /*
-         * HIR and HIRVerifier shall lower verified AST constructs with ABI
-         * metadata and reject malformed sections, types, or control flow.
-         */
+        doc /* HIR and HIRVerifier shall lower verified AST nodes and reject malformed IR. */
         subject hir : HirModule;
     }
 
@@ -66,24 +57,18 @@ package CenturionAbiIsaElfRequirements {
             clause = "1";
             normType = "shall";
         }
-        doc /*
-         * SSA and SSAVerifier shall construct immutable SSA basic blocks and
-         * enforce single-definition, dominance, and valid terminator rules.
-         */
+        doc /* SSA and SSAVerifier shall build basic blocks enforcing single-definition and dominance rules. */
         subject ssa : SsaModule;
     }
 
-    requirement def <'REQ-ARCH-OPT-01'> SsaOptimizationPassesRefinement {
+    requirement def <'REQ-ARCH-OPT-01'> SsaOptimisationPassesRefinement {
         @NormativeRef {
             'standard' = "CENTURION-ARCH";
             volume = "SSAOptimizer";
             clause = "1";
             normType = "shall";
         }
-        doc /*
-         * SSAOptimizer passes shall preserve observable program semantics
-         * while eliminating redundant loads, constants, dead code, and calls.
-         */
+        doc /* SSAOptimizer shall preserve observable semantics while removing redundant IR operations. */
         subject ssa : SsaModule;
     }
 
@@ -94,10 +79,7 @@ package CenturionAbiIsaElfRequirements {
             clause = "3.2.2";
             normType = "shall";
         }
-        doc /*
-         * X64Machine and MIRVerifier shall enforce frame alignment, disallow
-         * negative RSP accesses under -mno-red-zone, and reject Abs32 in kernel mode.
-         */
+        doc /* X64Machine and MIRVerifier shall enforce alignment, red-zone, and kernel relocation rules. */
         subject x64 : X64Module;
     }
 
@@ -108,10 +90,7 @@ package CenturionAbiIsaElfRequirements {
             clause = "2.2";
             normType = "shall";
         }
-        doc /*
-         * X64Encoder shall emit accurate x86-64 opcode, REX, ModR/M, SIB,
-         * displacement, and immediate byte encodings matching Intel SDM rules.
-         */
+        doc /* X64Encoder shall encode accurate x86-64 opcodes, prefixes, displacements, and immediates. */
         subject x64 : X64Module;
     }
 
@@ -122,10 +101,7 @@ package CenturionAbiIsaElfRequirements {
             clause = "1.2 / 4.4";
             normType = "shall";
         }
-        doc /*
-         * ELF64Writer and ELFValidator shall emit and validate structurally
-         * sound ET_REL objects, ET_EXEC binaries, sections, symbols, and relocs.
-         */
+        doc /* ELF64Writer and ELFValidator shall process relocatable objects and executables. */
         subject x64 : X64Module;
     }
 
@@ -136,10 +112,7 @@ package CenturionAbiIsaElfRequirements {
             clause = "2.2 / 8";
             normType = "shall";
         }
-        doc /*
-         * X64Machine and X64Encoder shall model and encode kernel system,
-         * SSE2, and x87 FPU mnemonics matching X64MnemonicValues ordinals.
-         */
+        doc /* X64Machine and X64Encoder shall encode system, SSE2, and x87 mnemonics. */
         subject x64 : X64Module;
     }
 
@@ -150,11 +123,7 @@ package CenturionAbiIsaElfRequirements {
             clause = "4.3 / 4.4";
             normType = "shall";
         }
-        doc /*
-         * HIR, SSA, x64, and ELF64Writer shall emit STB_LOCAL internal linkage,
-         * explicit and undefined STB_WEAK linkage with GotPcRel, data symbol
-         * relocations, and per-function .text sections under -ffunction-sections.
-         */
+        doc /* The backend shall emit local, weak, and per-function ELF64 section symbols. */
         subject x64 : X64Module;
     }
 
@@ -165,11 +134,7 @@ package CenturionAbiIsaElfRequirements {
             clause = "2.5 / 3.2";
             normType = "shall";
         }
-        doc /*
-         * HirModule shall split AST-to-HIR lowering across declaration,
-         * expression, statement, and class-ABI units and prove refinement
-         * across all SSA -O2 optimization passes with Z3 validation.
-         */
+        doc /* HirModule shall split AST-to-HIR lowering into modular units with verified SSA optimisation refinement. */
         subject hir : HirModule;
     }
 }

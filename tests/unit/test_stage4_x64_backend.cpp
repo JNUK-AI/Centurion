@@ -49,9 +49,9 @@ std::string captureCommandOutput(const std::string& cmd)
  */
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_m44_" + tag + "_" + std::to_string(::getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_m44_" + tag + "_" + std::to_string(::getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = std::system(tmpExe.string().c_str());
@@ -71,9 +71,9 @@ int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
  */
 std::string objdumpIntel(const std::vector<uint8_t>& objBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
-        / ("cc23_m44_" + tag + "_" + std::to_string(::getpid()) + ".o");
-    if (!compiler::ELF64Writer::writeToFile(tmpObj.string(), objBytes, false)) {
+    const std::filesystem::path tmpObj
+        = std::filesystem::temp_directory_path() / ("ccc_m44_" + tag + "_" + std::to_string(::getpid()) + ".o");
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpObj.string(), objBytes, false)) {
         return "";
     }
     const std::string out = captureCommandOutput("objdump -d -M intel " + tmpObj.string() + " 2>&1");
@@ -91,9 +91,9 @@ std::string objdumpIntel(const std::vector<uint8_t>& objBytes, const std::string
  */
 std::string runReadelf(const std::vector<uint8_t>& elfBytes, const std::string& flags, const std::string& tag)
 {
-    const std::filesystem::path tmpFile = std::filesystem::temp_directory_path()
-        / ("cc23_m44_" + tag + "_" + std::to_string(::getpid()) + ".elf");
-    if (!compiler::ELF64Writer::writeToFile(tmpFile.string(), elfBytes, false)) {
+    const std::filesystem::path tmpFile
+        = std::filesystem::temp_directory_path() / ("ccc_m44_" + tag + "_" + std::to_string(::getpid()) + ".elf");
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpFile.string(), elfBytes, false)) {
         return "";
     }
     const std::string out = captureCommandOutput("readelf " + flags + " " + tmpFile.string() + " 2>&1");
@@ -110,15 +110,15 @@ std::string runReadelf(const std::vector<uint8_t>& elfBytes, const std::string& 
  */
 int linkAndRunWithHost(const std::vector<uint8_t>& objBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
-        / ("cc23_m44_" + tag + "_" + std::to_string(::getpid()) + ".o");
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_m44_" + tag + "_" + std::to_string(::getpid()) + ".out");
-    if (!compiler::ELF64Writer::writeToFile(tmpObj.string(), objBytes, false)) {
+    const std::filesystem::path tmpObj
+        = std::filesystem::temp_directory_path() / ("ccc_m44_" + tag + "_" + std::to_string(::getpid()) + ".o");
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_m44_" + tag + "_" + std::to_string(::getpid()) + ".out");
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpObj.string(), objBytes, false)) {
         return -1;
     }
-    const std::string cmd = std::string("g++ -no-pie ") + tmpObj.string() + " "
-        + COMPILER_RUNTIME_OBJ_PATH + " -o " + tmpExe.string();
+    const std::string cmd
+        = std::string("g++ -no-pie ") + tmpObj.string() + " " + COMPILER_RUNTIME_OBJ_PATH + " -o " + tmpExe.string();
     const int linkStatus = std::system(cmd.c_str());
     std::error_code ec;
     std::filesystem::remove(tmpObj, ec);
@@ -162,18 +162,18 @@ int main()
             }
         )cpp";
 
-        compiler::CompileOptions exeOpts;
-        exeOpts.mode = compiler::TargetMode::HostedUserspace;
-        exeOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        exeOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        exeOpts.optLevel = compiler::OptLevel::O1;
-        const compiler::CompileResult exeRes = compiler::CompilerDriver::compileSource(src, exeOpts);
+        compiler::driver::CompileOptions exeOpts;
+        exeOpts.mode                                 = compiler::target::TargetMode::HostedUserspace;
+        exeOpts.targetTriple                         = "x86_64-unknown-linux-gnu";
+        exeOpts.outputKind                           = compiler::x64::ELFOutputKind::StaticExecutable;
+        exeOpts.optLevel                             = compiler::target::OptLevel::O1;
+        const compiler::driver::CompileResult exeRes = compiler::driver::CompilerDriver::compileSource(src, exeOpts);
         COMPILER_EXPECT_TRUE(exeRes.success);
         COMPILER_EXPECT_EQ(runElf(exeRes.elfBytes, "atomics_exe"), 42);
 
-        compiler::CompileOptions objOpts = exeOpts;
-        objOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        const compiler::CompileResult objRes = compiler::CompilerDriver::compileSource(src, objOpts);
+        compiler::driver::CompileOptions objOpts     = exeOpts;
+        objOpts.outputKind                           = compiler::x64::ELFOutputKind::RelocatableObject;
+        const compiler::driver::CompileResult objRes = compiler::driver::CompilerDriver::compileSource(src, objOpts);
         COMPILER_EXPECT_TRUE(objRes.success);
         const std::string disasm = objdumpIntel(objRes.elfBytes, "atomics_obj");
         COMPILER_EXPECT_TRUE(disasm.find("(bad)") == std::string::npos);
@@ -196,12 +196,12 @@ int main()
                 return g_tls_init + g_tls_bss;
             }
         )cpp";
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
-        opts.targetTriple = "x86_64-unknown-linux-gnu";
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        opts.optLevel = compiler::OptLevel::O1;
-        const compiler::CompileResult res = compiler::CompilerDriver::compileSource(src, opts);
+        compiler::driver::CompileOptions opts;
+        opts.mode                                 = compiler::target::TargetMode::HostedUserspace;
+        opts.targetTriple                         = "x86_64-unknown-linux-gnu";
+        opts.outputKind                           = compiler::x64::ELFOutputKind::RelocatableObject;
+        opts.optLevel                             = compiler::target::OptLevel::O1;
+        const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(src, opts);
         COMPILER_EXPECT_TRUE(res.success);
 
         const std::string re = runReadelf(res.elfBytes, "-S -s -r", "tls_elf");
@@ -240,62 +240,71 @@ int main()
                 return compute_pressure(1);
             }
         )cpp";
-        compiler::CompileOptions hostedOpts;
-        hostedOpts.mode = compiler::TargetMode::HostedUserspace;
-        hostedOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        hostedOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        hostedOpts.disableRedZone = true;
-        hostedOpts.optLevel = compiler::OptLevel::O2;
-        const compiler::CompileResult res = compiler::CompilerDriver::compileSource(src, hostedOpts);
+        compiler::driver::CompileOptions hostedOpts;
+        hostedOpts.mode                           = compiler::target::TargetMode::HostedUserspace;
+        hostedOpts.targetTriple                   = "x86_64-unknown-linux-gnu";
+        hostedOpts.outputKind                     = compiler::x64::ELFOutputKind::StaticExecutable;
+        hostedOpts.disableRedZone                 = true;
+        hostedOpts.optLevel                       = compiler::target::OptLevel::O2;
+        const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(src, hostedOpts);
         COMPILER_EXPECT_TRUE(res.success);
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "regalloc_o2"), 42);
 
-        compiler::CompileOptions kernOpts;
-        kernOpts.mode = compiler::TargetMode::FreestandingKernel;
-        kernOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        kernOpts.disableRedZone = true;
-        kernOpts.useKernelCodeModel = true;
-        kernOpts.optLevel = compiler::OptLevel::O2;
-        const compiler::CompileResult kernRes = compiler::CompilerDriver::compileSource(src, kernOpts);
+        compiler::driver::CompileOptions kernOpts;
+        kernOpts.mode                                 = compiler::target::TargetMode::FreestandingKernel;
+        kernOpts.outputKind                           = compiler::x64::ELFOutputKind::RelocatableObject;
+        kernOpts.disableRedZone                       = true;
+        kernOpts.useKernelCodeModel                   = true;
+        kernOpts.optLevel                             = compiler::target::OptLevel::O2;
+        const compiler::driver::CompileResult kernRes = compiler::driver::CompilerDriver::compileSource(src, kernOpts);
         COMPILER_EXPECT_TRUE(kernRes.success);
         const std::string disasm = objdumpIntel(kernRes.elfBytes, "regalloc_kern");
         COMPILER_EXPECT_TRUE(disasm.find("(bad)") == std::string::npos);
-        const bool usesCalleeSaved = disasm.find("rbx") != std::string::npos
-            || disasm.find("r12") != std::string::npos
-            || disasm.find("r13") != std::string::npos
-            || disasm.find("r14") != std::string::npos
+        const bool usesCalleeSaved = disasm.find("rbx") != std::string::npos || disasm.find("r12") != std::string::npos
+            || disasm.find("r13") != std::string::npos || disasm.find("r14") != std::string::npos
             || disasm.find("r15") != std::string::npos;
         COMPILER_EXPECT_TRUE(usesCalleeSaved);
     }
 
     // 4. x87 80-bit long double instruction encodings verified via objdump -d -M intel.
     {
-        compiler::X64Module mir;
-        compiler::X64Function fn;
-        fn.symbolName = "x87_audit";
-        fn.hasBody = true;
+        compiler::x64::X64Module mir;
+        compiler::x64::X64Function fn;
+        fn.symbolName     = "x87_audit";
+        fn.hasBody        = true;
         fn.frameSizeBytes = 32u;
-        using M = compiler::X64Mnemonic;
-        using Op = compiler::X64Operand;
-        using R = compiler::X64Register;
-        fn.instructions.push_back(compiler::X64Instruction { M::Fild64, compiler::X64Width::Bits64, compiler::X64Condition::Equal, Op::makeMem(R::RBP, -8), Op { } });
-        fn.instructions.push_back(compiler::X64Instruction { M::Fld80, compiler::X64Width::Bits64, compiler::X64Condition::Equal, Op::makeMem(R::RBP, -24), Op { } });
-        fn.instructions.push_back(compiler::X64Instruction { M::Faddp, compiler::X64Width::Bits64, compiler::X64Condition::Equal, Op { }, Op { } });
-        fn.instructions.push_back(compiler::X64Instruction { M::Fsubp, compiler::X64Width::Bits64, compiler::X64Condition::Equal, Op { }, Op { } });
-        fn.instructions.push_back(compiler::X64Instruction { M::Fmulp, compiler::X64Width::Bits64, compiler::X64Condition::Equal, Op { }, Op { } });
-        fn.instructions.push_back(compiler::X64Instruction { M::Fdivp, compiler::X64Width::Bits64, compiler::X64Condition::Equal, Op { }, Op { } });
-        fn.instructions.push_back(compiler::X64Instruction { M::Fchs, compiler::X64Width::Bits64, compiler::X64Condition::Equal, Op { }, Op { } });
-        fn.instructions.push_back(compiler::X64Instruction { M::Fucomip, compiler::X64Width::Bits64, compiler::X64Condition::Equal, Op { }, Op { } });
-        fn.instructions.push_back(compiler::X64Instruction { M::Fstp80, compiler::X64Width::Bits64, compiler::X64Condition::Equal, Op::makeMem(R::RBP, -24), Op { } });
-        fn.instructions.push_back(compiler::X64Instruction { M::Fistp64, compiler::X64Width::Bits64, compiler::X64Condition::Equal, Op::makeMem(R::RBP, -8), Op { } });
-        fn.instructions.push_back(compiler::X64Instruction { M::Ret, compiler::X64Width::Bits64, compiler::X64Condition::Equal, Op { }, Op { } });
+        using M           = compiler::x64::X64Mnemonic;
+        using Op          = compiler::x64::X64Operand;
+        using R           = compiler::x64::X64Register;
+        fn.instructions.push_back(compiler::x64::X64Instruction { M::Fild64, compiler::x64::X64Width::Bits64,
+            compiler::x64::X64Condition::Equal, Op::makeMem(R::RBP, -8), Op {} });
+        fn.instructions.push_back(compiler::x64::X64Instruction { M::Fld80, compiler::x64::X64Width::Bits64,
+            compiler::x64::X64Condition::Equal, Op::makeMem(R::RBP, -24), Op {} });
+        fn.instructions.push_back(compiler::x64::X64Instruction {
+            M::Faddp, compiler::x64::X64Width::Bits64, compiler::x64::X64Condition::Equal, Op {}, Op {} });
+        fn.instructions.push_back(compiler::x64::X64Instruction {
+            M::Fsubp, compiler::x64::X64Width::Bits64, compiler::x64::X64Condition::Equal, Op {}, Op {} });
+        fn.instructions.push_back(compiler::x64::X64Instruction {
+            M::Fmulp, compiler::x64::X64Width::Bits64, compiler::x64::X64Condition::Equal, Op {}, Op {} });
+        fn.instructions.push_back(compiler::x64::X64Instruction {
+            M::Fdivp, compiler::x64::X64Width::Bits64, compiler::x64::X64Condition::Equal, Op {}, Op {} });
+        fn.instructions.push_back(compiler::x64::X64Instruction {
+            M::Fchs, compiler::x64::X64Width::Bits64, compiler::x64::X64Condition::Equal, Op {}, Op {} });
+        fn.instructions.push_back(compiler::x64::X64Instruction {
+            M::Fucomip, compiler::x64::X64Width::Bits64, compiler::x64::X64Condition::Equal, Op {}, Op {} });
+        fn.instructions.push_back(compiler::x64::X64Instruction { M::Fstp80, compiler::x64::X64Width::Bits64,
+            compiler::x64::X64Condition::Equal, Op::makeMem(R::RBP, -24), Op {} });
+        fn.instructions.push_back(compiler::x64::X64Instruction { M::Fistp64, compiler::x64::X64Width::Bits64,
+            compiler::x64::X64Condition::Equal, Op::makeMem(R::RBP, -8), Op {} });
+        fn.instructions.push_back(compiler::x64::X64Instruction {
+            M::Ret, compiler::x64::X64Width::Bits64, compiler::x64::X64Condition::Equal, Op {}, Op {} });
         mir.functions.push_back(std::move(fn));
 
-        compiler::DiagnosticsEngine diag;
-        const compiler::EncodedModule enc = compiler::X64Encoder::encode(mir, diag);
+        compiler::diag::DiagnosticsEngine diag;
+        const compiler::x64::EncodedModule enc = compiler::x64::X64Encoder::encode(mir, diag);
         COMPILER_EXPECT_TRUE(!diag.hasErrors());
-        const std::vector<uint8_t> objBytes = compiler::ELF64Writer::writeObject(enc);
-        const std::string disasm = objdumpIntel(objBytes, "x87_audit");
+        const std::vector<uint8_t> objBytes = compiler::x64::ELF64Writer::writeObject(enc);
+        const std::string disasm            = objdumpIntel(objBytes, "x87_audit");
         COMPILER_EXPECT_TRUE(disasm.find("(bad)") == std::string::npos);
         COMPILER_EXPECT_TRUE(disasm.find("fild") != std::string::npos);
         COMPILER_EXPECT_TRUE(disasm.find("fld") != std::string::npos);
@@ -317,12 +326,12 @@ int main()
                 return a + b + g_external_bias;
             }
         )cpp";
-        compiler::CompileOptions picObjOpts;
-        picObjOpts.mode = compiler::TargetMode::HostedUserspace;
-        picObjOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        picObjOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        picObjOpts.isPic = true;
-        const compiler::CompileResult objRes = compiler::CompilerDriver::compileSource(src, picObjOpts);
+        compiler::driver::CompileOptions picObjOpts;
+        picObjOpts.mode                              = compiler::target::TargetMode::HostedUserspace;
+        picObjOpts.targetTriple                      = "x86_64-unknown-linux-gnu";
+        picObjOpts.outputKind                        = compiler::x64::ELFOutputKind::RelocatableObject;
+        picObjOpts.isPic                             = true;
+        const compiler::driver::CompileResult objRes = compiler::driver::CompilerDriver::compileSource(src, picObjOpts);
         COMPILER_EXPECT_TRUE(objRes.success);
         const std::string rels = runReadelf(objRes.elfBytes, "-r", "pic_rel");
         COMPILER_EXPECT_TRUE(rels.find("R_X86_64_GOTPCREL") != std::string::npos);
@@ -333,12 +342,12 @@ int main()
                 return a + b + g_bias;
             }
         )cpp";
-        compiler::CompileOptions soOpts;
-        soOpts.mode = compiler::TargetMode::HostedUserspace;
-        soOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        soOpts.outputKind = compiler::ELFOutputKind::SharedLibrary;
-        soOpts.isPic = true;
-        const compiler::CompileResult soRes = compiler::CompilerDriver::compileSource(soSrc, soOpts);
+        compiler::driver::CompileOptions soOpts;
+        soOpts.mode                                 = compiler::target::TargetMode::HostedUserspace;
+        soOpts.targetTriple                         = "x86_64-unknown-linux-gnu";
+        soOpts.outputKind                           = compiler::x64::ELFOutputKind::SharedLibrary;
+        soOpts.isPic                                = true;
+        const compiler::driver::CompileResult soRes = compiler::driver::CompilerDriver::compileSource(soSrc, soOpts);
         COMPILER_EXPECT_TRUE(soRes.success);
         const std::string hdr = runReadelf(soRes.elfBytes, "-h", "pic_so");
         COMPILER_EXPECT_TRUE(hdr.find("DYN (Shared object file)") != std::string::npos);
@@ -350,13 +359,13 @@ int main()
             int helper_fn(int x) { return x + 2; }
             int main() { return helper_fn(40); }
         )cpp";
-        compiler::CompileOptions dbgOpts;
-        dbgOpts.mode = compiler::TargetMode::HostedUserspace;
-        dbgOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        dbgOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        dbgOpts.inputPath = "debug_sample.cpp";
-        dbgOpts.emitDebugInfo = true;
-        const compiler::CompileResult dbgRes = compiler::CompilerDriver::compileSource(src, dbgOpts);
+        compiler::driver::CompileOptions dbgOpts;
+        dbgOpts.mode                                 = compiler::target::TargetMode::HostedUserspace;
+        dbgOpts.targetTriple                         = "x86_64-unknown-linux-gnu";
+        dbgOpts.outputKind                           = compiler::x64::ELFOutputKind::RelocatableObject;
+        dbgOpts.inputPath                            = "debug_sample.cpp";
+        dbgOpts.emitDebugInfo                        = true;
+        const compiler::driver::CompileResult dbgRes = compiler::driver::CompilerDriver::compileSource(src, dbgOpts);
         COMPILER_EXPECT_TRUE(dbgRes.success);
 
         const std::string secs = runReadelf(dbgRes.elfBytes, "-S", "dbg_secs");
@@ -375,19 +384,19 @@ int main()
         const std::string libSrc = R"cpp(
             extern "C" int archive_answer() { return 42; }
         )cpp";
-        compiler::CompileOptions libOpts;
-        libOpts.mode = compiler::TargetMode::HostedUserspace;
-        libOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        libOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        const compiler::CompileResult libRes = compiler::CompilerDriver::compileSource(libSrc, libOpts);
+        compiler::driver::CompileOptions libOpts;
+        libOpts.mode                                 = compiler::target::TargetMode::HostedUserspace;
+        libOpts.targetTriple                         = "x86_64-unknown-linux-gnu";
+        libOpts.outputKind                           = compiler::x64::ELFOutputKind::RelocatableObject;
+        const compiler::driver::CompileResult libRes = compiler::driver::CompilerDriver::compileSource(libSrc, libOpts);
         COMPILER_EXPECT_TRUE(libRes.success);
 
-        const std::filesystem::path tmpDir = std::filesystem::temp_directory_path()
-            / ("cc23_m44_ar_" + std::to_string(::getpid()));
+        const std::filesystem::path tmpDir
+            = std::filesystem::temp_directory_path() / ("ccc_m44_ar_" + std::to_string(::getpid()));
         std::filesystem::create_directories(tmpDir);
         const std::filesystem::path libObj = tmpDir / "helper.o";
-        const std::filesystem::path libAr = tmpDir / "libm44helper.a";
-        COMPILER_EXPECT_TRUE(compiler::ELF64Writer::writeToFile(libObj.string(), libRes.elfBytes, false));
+        const std::filesystem::path libAr  = tmpDir / "libm44helper.a";
+        COMPILER_EXPECT_TRUE(compiler::x64::ELF64Writer::writeToFile(libObj.string(), libRes.elfBytes, false));
         const int arStatus = std::system(("ar rcs " + libAr.string() + " " + libObj.string()).c_str());
         COMPILER_EXPECT_EQ(arStatus, 0);
 
@@ -395,12 +404,12 @@ int main()
             extern "C" int archive_answer();
             int main() { return archive_answer(); }
         )cpp";
-        compiler::CompileOptions appOpts;
-        appOpts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions appOpts;
+        appOpts.mode         = compiler::target::TargetMode::HostedUserspace;
         appOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        appOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
+        appOpts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
         appOpts.extraObjectPaths.push_back(libAr.string());
-        const compiler::CompileResult appRes = compiler::CompilerDriver::compileSource(appSrc, appOpts);
+        const compiler::driver::CompileResult appRes = compiler::driver::CompilerDriver::compileSource(appSrc, appOpts);
         std::error_code ec;
         std::filesystem::remove_all(tmpDir, ec);
         COMPILER_EXPECT_TRUE(appRes.success);

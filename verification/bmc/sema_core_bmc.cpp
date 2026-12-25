@@ -1,4 +1,8 @@
+// @esbmc-extra-flags: -D__ESBMC__=1
 #include <stdint.h>
+#include "compiler/parse/AST.hpp"
+#include "compiler/sema/Sema.hpp"
+#include "compiler/parse/Parser.hpp"
 
 extern "C" {
 /// @brief Symbolic boolean supplied by the model checker.
@@ -139,7 +143,7 @@ int main()
     verifyPhase6DeclaratorInvariants();
     verifyValueCategoryAndElisionInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
-    CENTURION_VERIFY_ASSERT(false);
+    __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif
     return 0;
 }

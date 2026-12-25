@@ -23,9 +23,9 @@ namespace {
  */
 int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_phase4_fp_" + tag + "_" + std::to_string(getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_phase4_fp_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return -1;
     }
     const int status = ::system(tmpExe.string().c_str());
@@ -45,13 +45,13 @@ int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
  */
 std::string runObjdump(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
-    const std::filesystem::path tmpObj = std::filesystem::temp_directory_path()
-        / ("cc23_phase4_obj_" + tag + "_" + std::to_string(getpid()) + ".o");
-    if (!compiler::ELF64Writer::writeToFile(tmpObj.string(), elfBytes, false)) {
+    const std::filesystem::path tmpObj
+        = std::filesystem::temp_directory_path() / ("ccc_phase4_obj_" + tag + "_" + std::to_string(getpid()) + ".o");
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpObj.string(), elfBytes, false)) {
         return "";
     }
     const std::string cmd = "objdump -d -M intel " + tmpObj.string();
-    FILE* pipe = ::popen(cmd.c_str(), "r");
+    FILE* pipe            = ::popen(cmd.c_str(), "r");
     std::string out;
     if (pipe != nullptr) {
         char buf[512];
@@ -90,15 +90,15 @@ int main()
                 return i + okBig + okNeg;
             }
         )cpp";
-        for (const auto level : { compiler::OptLevel::O0, compiler::OptLevel::O2 }) {
-            compiler::CompileOptions opts;
-            opts.mode = compiler::TargetMode::HostedUserspace;
+        for (const auto level : { compiler::target::OptLevel::O0, compiler::target::OptLevel::O2 }) {
+            compiler::driver::CompileOptions opts;
+            opts.mode         = compiler::target::TargetMode::HostedUserspace;
             opts.targetTriple = "x86_64-unknown-linux-gnu";
-            opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-            opts.optLevel = level;
-            const auto res = compiler::CompilerDriver::compileSource(src, opts);
+            opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+            opts.optLevel     = level;
+            const auto res    = compiler::driver::CompilerDriver::compileSource(src, opts);
             COMPILER_EXPECT_TRUE(res.success);
-            COMPILER_EXPECT_EQ(runElf(res.elfBytes, level == compiler::OptLevel::O0 ? "fp_o0" : "fp_o2"), 15);
+            COMPILER_EXPECT_EQ(runElf(res.elfBytes, level == compiler::target::OptLevel::O0 ? "fp_o0" : "fp_o2"), 15);
         }
     }
 
@@ -121,15 +121,16 @@ int main()
                 return score;
             }
         )cpp";
-        for (const auto level : { compiler::OptLevel::O0, compiler::OptLevel::O2 }) {
-            compiler::CompileOptions opts;
-            opts.mode = compiler::TargetMode::HostedUserspace;
+        for (const auto level : { compiler::target::OptLevel::O0, compiler::target::OptLevel::O2 }) {
+            compiler::driver::CompileOptions opts;
+            opts.mode         = compiler::target::TargetMode::HostedUserspace;
             opts.targetTriple = "x86_64-unknown-linux-gnu";
-            opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-            opts.optLevel = level;
-            const auto res = compiler::CompilerDriver::compileSource(src, opts);
+            opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+            opts.optLevel     = level;
+            const auto res    = compiler::driver::CompilerDriver::compileSource(src, opts);
             COMPILER_EXPECT_TRUE(res.success);
-            COMPILER_EXPECT_EQ(runElf(res.elfBytes, level == compiler::OptLevel::O0 ? "nan_o0" : "nan_o2"), 137);
+            COMPILER_EXPECT_EQ(
+                runElf(res.elfBytes, level == compiler::target::OptLevel::O0 ? "nan_o0" : "nan_o2"), 137);
         }
     }
 
@@ -157,26 +158,29 @@ int main()
                 return s8 + static_cast<int>(s10) + static_cast<int>(mx); // 59 + 21 + 18 = 98
             }
         )cpp";
-        for (const auto level : { compiler::OptLevel::O0, compiler::OptLevel::O2 }) {
-            compiler::CompileOptions opts;
-            opts.mode = compiler::TargetMode::HostedUserspace;
+        for (const auto level : { compiler::target::OptLevel::O0, compiler::target::OptLevel::O2 }) {
+            compiler::driver::CompileOptions opts;
+            opts.mode         = compiler::target::TargetMode::HostedUserspace;
             opts.targetTriple = "x86_64-unknown-linux-gnu";
-            opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-            opts.optLevel = level;
-            const auto res = compiler::CompilerDriver::compileSource(src, opts);
+            opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+            opts.optLevel     = level;
+            const auto res    = compiler::driver::CompilerDriver::compileSource(src, opts);
             COMPILER_EXPECT_TRUE(res.success);
-            COMPILER_EXPECT_EQ(runElf(res.elfBytes, level == compiler::OptLevel::O0 ? "sysv_o0" : "sysv_o2"), 98);
+            COMPILER_EXPECT_EQ(
+                runElf(res.elfBytes, level == compiler::target::OptLevel::O0 ? "sysv_o0" : "sysv_o2"), 98);
         }
     }
 
     // 4. Negative Sema checks on invalid float operators and objdump SSE2 instruction verification.
     {
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        const auto badMod = compiler::CompilerDriver::compileSource("int main() { double a = 1.5; return static_cast<int>(a % 2.0); }\n", opts);
+        compiler::driver::CompileOptions opts;
+        opts.mode         = compiler::target::TargetMode::HostedUserspace;
+        opts.outputKind   = compiler::x64::ELFOutputKind::RelocatableObject;
+        const auto badMod = compiler::driver::CompilerDriver::compileSource(
+            "int main() { double a = 1.5; return static_cast<int>(a % 2.0); }\n", opts);
         COMPILER_EXPECT_FALSE(badMod.success);
-        const auto badNot = compiler::CompilerDriver::compileSource("int main() { float a = 1.0f; return static_cast<int>(~a); }\n", opts);
+        const auto badNot = compiler::driver::CompilerDriver::compileSource(
+            "int main() { float a = 1.0f; return static_cast<int>(~a); }\n", opts);
         COMPILER_EXPECT_FALSE(badNot.success);
 
         const std::string objSrc = R"cpp(
@@ -185,12 +189,12 @@ int main()
                 return d - 1.25;
             }
         )cpp";
-        compiler::CompileOptions kernelObjOpts;
-        kernelObjOpts.mode = compiler::TargetMode::FreestandingKernel;
-        kernelObjOpts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        kernelObjOpts.disableRedZone = true;
+        compiler::driver::CompileOptions kernelObjOpts;
+        kernelObjOpts.mode               = compiler::target::TargetMode::FreestandingKernel;
+        kernelObjOpts.outputKind         = compiler::x64::ELFOutputKind::RelocatableObject;
+        kernelObjOpts.disableRedZone     = true;
         kernelObjOpts.useKernelCodeModel = true;
-        const auto objRes = compiler::CompilerDriver::compileSource(objSrc, kernelObjOpts);
+        const auto objRes                = compiler::driver::CompilerDriver::compileSource(objSrc, kernelObjOpts);
         COMPILER_EXPECT_TRUE(objRes.success);
         const std::string dis = runObjdump(objRes.elfBytes, "sse2_audit");
         COMPILER_EXPECT_TRUE(dis.find("(bad)") == std::string::npos);

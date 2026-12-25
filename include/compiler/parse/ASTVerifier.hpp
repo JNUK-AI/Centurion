@@ -7,11 +7,11 @@
 #include "compiler/diag/Diagnostics.hpp"
 #include "compiler/parse/AST.hpp"
 
-namespace compiler {
+namespace compiler::parse {
 
 /**
  * @brief Validates structural invariants on AST nodes before Sema.
- * @satisfies REQ-ARCH-AST-01
+ * @satisfies REQ-ARCH-AST-01-L01
  */
 class ASTVerifier {
 public:
@@ -20,9 +20,9 @@ public:
      * @param tu Translation unit root to inspect.
      * @param diag Diagnostic engine receiving verifier error reports.
      * @return True when the AST satisfies all structural invariants.
-     * @satisfies REQ-ARCH-AST-01
+     * @satisfies REQ-ARCH-AST-01-L01
      */
-    static bool verify(const TranslationUnit* tu, DiagnosticsEngine& diag);
+    static bool verify(const TranslationUnit* tu, compiler::diag::DiagnosticsEngine& diag);
 };
 
-} // namespace compiler
+} // namespace compiler::parse

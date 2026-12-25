@@ -43,9 +43,9 @@ struct RunOutput {
 RunOutput runAndCapture(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
     RunOutput out;
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_phase3_host_" + tag + "_" + std::to_string(getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_phase3_host_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return out;
     }
 
@@ -93,8 +93,8 @@ int main()
                 dyn[0] = p.first + p.second;
                 dyn[1] = nums[1];
 
-                std::string_view tag("cc23-hosted-ok");
-                if (tag.starts_with("cc23") && tag.length() == 14UL) {
+                std::string_view tag("ccc-hosted-ok");
+                if (tag.starts_with("ccc") && tag.length() == 13UL) {
                     std::puts(tag.data());
                 }
 
@@ -105,25 +105,25 @@ int main()
             }
         )cpp";
 
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions opts;
+        opts.mode         = compiler::target::TargetMode::HostedUserspace;
         opts.targetTriple = "x86_64-unknown-linux-gnu";
-        opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        opts.optLevel = compiler::OptLevel::O2;
+        opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+        opts.optLevel     = compiler::target::OptLevel::O2;
         opts.systemIncludeDirs.push_back(stdlibDir);
 
-        const compiler::CompileResult res = compiler::CompilerDriver::compileSource(hostedSrc, opts);
+        const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(hostedSrc, opts);
         COMPILER_EXPECT_TRUE(res.success);
 
         const RunOutput run = runAndCapture(res.elfBytes, "hosted_stdlib");
-        COMPILER_EXPECT_EQ(run.stdoutText, std::string("cc23-hosted-ok\n"));
+        COMPILER_EXPECT_EQ(run.stdoutText, std::string("ccc-hosted-ok\n"));
         // 30 + 5 + 20 = 55.
         COMPILER_EXPECT_EQ(run.exitCode, 55);
     }
 
     // 2. Deterministic Stage-1 -> Stage-2 self-hosting native compiler binary smoke test.
     {
-        // A clean-room hosted mini-compiler built by cc23 -O2 that lexes an expression,
+        // A clean-room hosted mini-compiler built by ccc -O2 that lexes an expression,
         // folds AST ops to native code output via std::puts, and evaluates exit code cleanly.
         const std::string stage1MiniCompilerSrc = R"cpp(
             #include <array>
@@ -198,15 +198,17 @@ int main()
             }
         )cpp";
 
-        compiler::CompileOptions stage1Opts;
-        stage1Opts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions stage1Opts;
+        stage1Opts.mode         = compiler::target::TargetMode::HostedUserspace;
         stage1Opts.targetTriple = "x86_64-unknown-linux-gnu";
-        stage1Opts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        stage1Opts.optLevel = compiler::OptLevel::O2;
+        stage1Opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+        stage1Opts.optLevel     = compiler::target::OptLevel::O2;
         stage1Opts.systemIncludeDirs.push_back(stdlibDir);
 
-        const compiler::CompileResult stage1A = compiler::CompilerDriver::compileSource(stage1MiniCompilerSrc, stage1Opts);
-        const compiler::CompileResult stage1B = compiler::CompilerDriver::compileSource(stage1MiniCompilerSrc, stage1Opts);
+        const compiler::driver::CompileResult stage1A
+            = compiler::driver::CompilerDriver::compileSource(stage1MiniCompilerSrc, stage1Opts);
+        const compiler::driver::CompileResult stage1B
+            = compiler::driver::CompilerDriver::compileSource(stage1MiniCompilerSrc, stage1Opts);
         COMPILER_EXPECT_TRUE(stage1A.success);
         COMPILER_EXPECT_TRUE(stage1B.success);
         // Reproducibility invariant: identical inputs and flags produce identical ELF64 outputs.

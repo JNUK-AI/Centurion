@@ -1,6 +1,6 @@
 /**
  * @file test_phase10_selfhost_conformance.cpp
- * @brief Phase 10 tests for deterministic cc23 self-hosting and conformance closure.
+ * @brief Phase 10 tests for deterministic ccc self-hosting and conformance closure.
  * @verifies REQ-CPP23-4.1-02
  */
 
@@ -58,9 +58,9 @@ struct ExecResult {
 ExecResult runExecutable(const std::vector<uint8_t>& elfBytes, const std::string& tag)
 {
     ExecResult res;
-    const std::filesystem::path tmpExe = std::filesystem::temp_directory_path()
-        / ("cc23_phase10_" + tag + "_" + std::to_string(getpid()));
-    if (!compiler::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
+    const std::filesystem::path tmpExe
+        = std::filesystem::temp_directory_path() / ("ccc_phase10_" + tag + "_" + std::to_string(getpid()));
+    if (!compiler::x64::ELF64Writer::writeToFile(tmpExe.string(), elfBytes, true)) {
         return res;
     }
 
@@ -83,7 +83,7 @@ ExecResult runExecutable(const std::vector<uint8_t>& elfBytes, const std::string
 
 /**
  * @brief Verify that a byte buffer begins with a valid ELF64 relocatable object header.
- * @param bytes Object file bytes emitted by cc23.
+ * @param bytes Object file bytes emitted by ccc.
  * @return True when the ELF64 magic, class, and ET_REL type match.
  */
 bool isValidElf64Object(const std::vector<uint8_t>& bytes)
@@ -91,10 +91,10 @@ bool isValidElf64Object(const std::vector<uint8_t>& bytes)
     if (bytes.size() < 20) {
         return false;
     }
-    const bool magicOk = bytes[0] == 0x7F && bytes[1] == 'E' && bytes[2] == 'L' && bytes[3] == 'F';
-    const bool class64 = bytes[4] == 2;
+    const bool magicOk      = bytes[0] == 0x7F && bytes[1] == 'E' && bytes[2] == 'L' && bytes[3] == 'F';
+    const bool class64      = bytes[4] == 2;
     const bool littleEndian = bytes[5] == 1;
-    const uint16_t eType = static_cast<uint16_t>(bytes[16]) | static_cast<uint16_t>(bytes[17] << 8);
+    const uint16_t eType    = static_cast<uint16_t>(bytes[16]) | static_cast<uint16_t>(bytes[17] << 8);
     return magicOk && class64 && littleEndian && eType == 1;
 }
 
@@ -102,26 +102,28 @@ bool isValidElf64Object(const std::vector<uint8_t>& bytes)
 
 int main()
 {
-    const std::filesystem::path root = findRepoRoot();
+    const std::filesystem::path root       = findRepoRoot();
     const std::filesystem::path includeDir = root / "include";
-    const std::filesystem::path stdlibDir = root / "stdlib";
+    const std::filesystem::path stdlibDir  = root / "stdlib";
 
-    // 1. Self-host a real Centurion compiler translation unit (src/target/TargetInfo.cpp)
+    // 1. Self-host a real Centurion compiler translation unit (src/compiler/target/TargetInfo.cpp)
     //    into a deterministic ELF64 relocatable object twice and assert byte-for-byte parity.
     {
-        const std::string targetInfoSrc = readFileText(root / "src" / "target" / "TargetInfo.cpp");
+        const std::string targetInfoSrc = readFileText(root / "src" / "compiler" / "target" / "TargetInfo.cpp");
         COMPILER_EXPECT_TRUE(!targetInfoSrc.empty());
 
-        compiler::CompileOptions opts;
-        opts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions opts;
+        opts.mode         = compiler::target::TargetMode::HostedUserspace;
         opts.targetTriple = "x86_64-unknown-linux-gnu";
-        opts.outputKind = compiler::ELFOutputKind::RelocatableObject;
-        opts.optLevel = compiler::OptLevel::O2;
+        opts.outputKind   = compiler::x64::ELFOutputKind::RelocatableObject;
+        opts.optLevel     = compiler::target::OptLevel::O2;
         opts.includeDirs.push_back(includeDir.string());
         opts.systemIncludeDirs.push_back(stdlibDir.string());
 
-        const compiler::CompileResult objA = compiler::CompilerDriver::compileSource(targetInfoSrc, opts);
-        const compiler::CompileResult objB = compiler::CompilerDriver::compileSource(targetInfoSrc, opts);
+        const compiler::driver::CompileResult objA
+            = compiler::driver::CompilerDriver::compileSource(targetInfoSrc, opts);
+        const compiler::driver::CompileResult objB
+            = compiler::driver::CompilerDriver::compileSource(targetInfoSrc, opts);
         COMPILER_EXPECT_TRUE(objA.success);
         COMPILER_EXPECT_TRUE(objB.success);
         COMPILER_EXPECT_TRUE(isValidElf64Object(objA.elfBytes));
@@ -168,15 +170,17 @@ int main()
             }
         )cpp";
 
-        compiler::CompileOptions stageOpts;
-        stageOpts.mode = compiler::TargetMode::HostedUserspace;
+        compiler::driver::CompileOptions stageOpts;
+        stageOpts.mode         = compiler::target::TargetMode::HostedUserspace;
         stageOpts.targetTriple = "x86_64-unknown-linux-gnu";
-        stageOpts.outputKind = compiler::ELFOutputKind::StaticExecutable;
-        stageOpts.optLevel = compiler::OptLevel::O2;
+        stageOpts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+        stageOpts.optLevel     = compiler::target::OptLevel::O2;
         stageOpts.systemIncludeDirs.push_back(stdlibDir.string());
 
-        const compiler::CompileResult stageA = compiler::CompilerDriver::compileSource(miniCompilerSrc, stageOpts);
-        const compiler::CompileResult stageB = compiler::CompilerDriver::compileSource(miniCompilerSrc, stageOpts);
+        const compiler::driver::CompileResult stageA
+            = compiler::driver::CompilerDriver::compileSource(miniCompilerSrc, stageOpts);
+        const compiler::driver::CompileResult stageB
+            = compiler::driver::CompilerDriver::compileSource(miniCompilerSrc, stageOpts);
         COMPILER_EXPECT_TRUE(stageA.success);
         COMPILER_EXPECT_TRUE(stageB.success);
         COMPILER_EXPECT_EQ(stageA.elfBytes.size(), stageB.elfBytes.size());

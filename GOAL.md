@@ -1,14 +1,14 @@
-# GOAL
-**Centurion** (`cc23`) — A C++23 compliant compiler for the x86-64 achitecture.
+# Goal
+**Centurion** (`ccc`) is a C++23 compiler for the x86-64 architecture.
 
-# Technical Requirements
-ASD-STE100 documentation standard upheld.
-Designed in SysML v2 first with formal verification and requirement traceability.
-Developed via test-driven-development.
-doxygen for all datastructures, objects, methods, constants.
-Code written using C++23.
-Code formatted using the webkit style.
-Comments of high-value, cited, and in-line where possible.
+## Technical Requirements
+- Uphold the STE100 (Simplified Technical English) documentation standard with British English and metric SI units.
+- Design in `SysML` v2 first with formal verification and requirement traceability.
+- Develop via test-driven development.
+- Document every data structure, object, method, and constant with Doxygen.
+- Write all compiler code in C++23.
+- Format all C++ code with WebKit style.
+- Write high-value, cited, inline comments.
 
 
 

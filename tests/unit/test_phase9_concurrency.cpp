@@ -1,6 +1,7 @@
 /**
  * @file test_phase9_concurrency.cpp
- * @brief Phase 9 tests for Clause 33 (<atomic>, <thread>, <stop_token>, <mutex>, <shared_mutex>, <condition_variable>, <semaphore>, <latch>, <barrier>, <future>).
+ * @brief Phase 9 tests for Clause 33 (<atomic>, <thread>, <stop_token>, <mutex>, <shared_mutex>, <condition_variable>,
+ * <semaphore>, <latch>, <barrier>, <future>).
  * @verifies REQ-CPP23-33-01
  */
 
@@ -26,7 +27,7 @@ int main()
     if (!counter.compare_exchange_strong(expected, 42)) {
         return 1;
     }
-    std::atomic_flag fl { };
+    std::atomic_flag fl {};
     if (fl.test_and_set() || !fl.test()) {
         return 2;
     }
@@ -49,7 +50,7 @@ int main()
     int sharedSum = 0;
     std::once_flag once;
     int onceCount = 0;
-    auto worker = [&]() {
+    auto worker   = [&]() {
         std::call_once(once, [&]() { ++onceCount; });
         for (int i = 0; i < 1000; ++i) {
             std::lock_guard<std::mutex> lk(mtx);

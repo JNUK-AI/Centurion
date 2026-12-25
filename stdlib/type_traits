@@ -2199,6 +2199,7 @@ struct is_trivially_move_assignable : __detail::__trait<__is_trivially_assignabl
     static constexpr bool value = __is_trivially_assignable(add_lvalue_reference_t<T>, add_rvalue_reference_t<T>); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
+#if CENTURION_STDLIB_HAS_IS_TRIVIALLY_DESTRUCTIBLE
 /**
  * @brief Check whether T is trivially destructible (builtin-backed).
  * @tparam T Candidate type.
@@ -2207,6 +2208,16 @@ template <typename T>
 struct is_trivially_destructible : __detail::__trait<__is_trivially_destructible(T)> {
     static constexpr bool value = __is_trivially_destructible(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
+#else
+/**
+ * @brief Check whether T is trivially destructible (GCC fallback).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_trivially_destructible : __detail::__trait<!is_void<T>::value && !is_function<T>::value && !is_unbounded_array<T>::value && __has_trivial_destructor(T)> {
+    static constexpr bool value = !is_void<T>::value && !is_function<T>::value && !is_unbounded_array<T>::value && __has_trivial_destructor(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
+};
+#endif
 
 /**
  * @brief Check whether T is an empty class type (builtin-backed).
@@ -2321,6 +2332,7 @@ struct is_pointer_interconvertible_base_of : __detail::__trait<__is_pointer_inte
     static constexpr bool value = __is_pointer_interconvertible_base_of(Base, Derived); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
+#if CENTURION_STDLIB_HAS_IS_IMPLICIT_LIFETIME
 /**
  * @brief Check whether T has an implicit lifetime (builtin-backed).
  * @tparam T Candidate type.
@@ -2329,6 +2341,16 @@ template <typename T>
 struct is_implicit_lifetime : __detail::__trait<__builtin_is_implicit_lifetime(T)> {
     static constexpr bool value = __builtin_is_implicit_lifetime(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
+#else
+/**
+ * @brief Check whether T has an implicit lifetime (pure C++23 fallback).
+ * @tparam T Candidate type.
+ */
+template <typename T>
+struct is_implicit_lifetime : __detail::__trait<is_scalar<T>::value || is_array<T>::value || is_trivial<T>::value || is_aggregate<T>::value> {
+    static constexpr bool value = is_scalar<T>::value || is_array<T>::value || is_trivial<T>::value || is_aggregate<T>::value; ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
+};
+#endif
 
 #if CENTURION_STDLIB_HAS_IS_WITHIN_LIFETIME
 /**

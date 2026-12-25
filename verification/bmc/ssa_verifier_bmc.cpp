@@ -1,6 +1,7 @@
 #include "compiler/ssa/SSA.hpp"
 
 #include <stdint.h>
+#include "compiler/ssa/SSAVerifier.hpp"
 
 extern "C" {
 /// @brief Symbolic unsigned 32-bit integer supplied by the model checker.
@@ -35,22 +36,22 @@ extern "C" void __VERIFIER_assert(int condition);
 /// @brief Check whether an SSAOpcode terminates a basic block.
 /// @param op SSA opcode.
 /// @return True for Return, Branch, CondBranch, and Resume.
-static bool isTerminatorOpcode(compiler::SSAOpcode op)
+static bool isTerminatorOpcode(compiler::ssa::SSAOpcode op)
 {
-    return op == compiler::SSAOpcode::Return
-        || op == compiler::SSAOpcode::Branch
-        || op == compiler::SSAOpcode::CondBranch
-        || op == compiler::SSAOpcode::Resume;
+    return op == compiler::ssa::SSAOpcode::Return
+        || op == compiler::ssa::SSAOpcode::Branch
+        || op == compiler::ssa::SSAOpcode::CondBranch
+        || op == compiler::ssa::SSAOpcode::Resume;
 }
 
 /// @brief Verify SSAVerifier terminator, target-range, and def-before-use invariants.
 static void verifySsaInvariants()
 {
-    CENTURION_VERIFY_ASSERT(isTerminatorOpcode(compiler::SSAOpcode::Return));
-    CENTURION_VERIFY_ASSERT(isTerminatorOpcode(compiler::SSAOpcode::Branch));
-    CENTURION_VERIFY_ASSERT(isTerminatorOpcode(compiler::SSAOpcode::CondBranch));
-    CENTURION_VERIFY_ASSERT(isTerminatorOpcode(compiler::SSAOpcode::Resume));
-    CENTURION_VERIFY_ASSERT(!isTerminatorOpcode(compiler::SSAOpcode::Binary));
+    CENTURION_VERIFY_ASSERT(isTerminatorOpcode(compiler::ssa::SSAOpcode::Return));
+    CENTURION_VERIFY_ASSERT(isTerminatorOpcode(compiler::ssa::SSAOpcode::Branch));
+    CENTURION_VERIFY_ASSERT(isTerminatorOpcode(compiler::ssa::SSAOpcode::CondBranch));
+    CENTURION_VERIFY_ASSERT(isTerminatorOpcode(compiler::ssa::SSAOpcode::Resume));
+    CENTURION_VERIFY_ASSERT(!isTerminatorOpcode(compiler::ssa::SSAOpcode::Binary));
 
     const uint32_t blockCount = __VERIFIER_nondet_uint();
     const uint32_t targetA = __VERIFIER_nondet_uint();
@@ -76,7 +77,7 @@ int main()
 {
     verifySsaInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
-    CENTURION_VERIFY_ASSERT(false);
+    __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif
     return 0;
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Differential oracle test suite comparing cc23 against clang++ and g++."""
+"""Differential oracle test suite comparing ccc against clang++ and g++."""
 
 from __future__ import annotations
 
@@ -1334,12 +1334,12 @@ def run_cmd(cmd: list[str]) -> subprocess.CompletedProcess[str]:
 def main() -> int:
     _disable_core_dumps()
     if len(sys.argv) < 2:
-        print("Usage: run_differential.py <cc23_path>", file=sys.stderr)
+        print("Usage: run_differential.py <ccc_path>", file=sys.stderr)
         return 2
 
-    cc23 = pathlib.Path(sys.argv[1])
-    if not cc23.exists():
-        print(f"cc23 binary not found: {cc23}", file=sys.stderr)
+    ccc = pathlib.Path(sys.argv[1])
+    if not ccc.exists():
+        print(f"ccc binary not found: {ccc}", file=sys.stderr)
         return 2
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -1347,7 +1347,7 @@ def main() -> int:
 
         stdlib_dir = pathlib.Path(__file__).resolve().parents[2] / "stdlib"
 
-        # 1. Compare executable outputs across cc23, clang++, and g++.
+        # 1. Compare executable outputs across ccc, clang++, and g++.
         all_cases: list[tuple[str, str, list[str], list[str]]] = [
             (name, src, [], []) for name, src in CASES
         ] + [
@@ -1402,7 +1402,7 @@ def main() -> int:
                 g_exe = tmp_dir / f"{name}.{opt_flag}.gcc"
 
                 for tool_cmd in (
-                    [str(cc23), "--mode=hosted", "--target=x86_64-unknown-linux-gnu", "--emit-exe", opt_flag, *posix_flags, str(src_path), "-o", str(p_exe)],
+                    [str(ccc), "--mode=hosted", "--target=x86_64-unknown-linux-gnu", "--emit-exe", opt_flag, *posix_flags, str(src_path), "-o", str(p_exe)],
                     ["/usr/bin/clang++", "-std=c++23", opt_flag, *host_flags, str(src_path), "-o", str(c_exe)],
                     ["/usr/bin/g++", "-std=c++23", opt_flag, *host_flags, str(src_path), "-o", str(g_exe)],
                 ):
@@ -1417,11 +1417,11 @@ def main() -> int:
 
                 if not (p_rc == c_rc == g_rc):
                     print(
-                        f"[{name} {opt_flag}] differential mismatch: cc23={p_rc}, clang++={c_rc}, g++={g_rc}",
+                        f"[{name} {opt_flag}] differential mismatch: ccc={p_rc}, clang++={c_rc}, g++={g_rc}",
                         file=sys.stderr,
                     )
                     return 1
-                print(f"[ORACLE PASS] {name} ({opt_flag}): exit={p_rc} (cc23 == clang++ == g++)")
+                print(f"[ORACLE PASS] {name} ({opt_flag}): exit={p_rc} (ccc == clang++ == g++)")
 
         # 2. Audit ET_REL object, Itanium mangling, objdump disassembly, and cross-linking.
         lib_src = tmp_dir / "abi_lib.cpp"
@@ -1433,7 +1433,7 @@ def main() -> int:
             encoding="utf-8",
         )
         lib_obj = tmp_dir / "abi_lib.o"
-        comp = run_cmd([str(cc23), "--mode=hosted", "--emit-obj", str(lib_src), "-o", str(lib_obj)])
+        comp = run_cmd([str(ccc), "--mode=hosted", "--emit-obj", str(lib_src), "-o", str(lib_obj)])
         if comp.returncode != 0:
             print(f"ET_REL compile failed: {comp.stderr}", file=sys.stderr)
             return 1
@@ -1482,7 +1482,7 @@ def main() -> int:
             encoding="utf-8",
         )
         fp_obj = tmp_dir / "abi_fp_lib.o"
-        fp_comp = run_cmd([str(cc23), "--mode=hosted", "--emit-obj", str(fp_src), "-o", str(fp_obj)])
+        fp_comp = run_cmd([str(ccc), "--mode=hosted", "--emit-obj", str(fp_src), "-o", str(fp_obj)])
         if fp_comp.returncode != 0:
             print(f"FP ET_REL compile failed: {fp_comp.stderr}", file=sys.stderr)
             return 1
@@ -1544,7 +1544,7 @@ def main() -> int:
             encoding="utf-8",
         )
         abi41_obj = tmp_dir / "abi41_lib.o"
-        comp41 = run_cmd([str(cc23), "--mode=hosted", "--emit-obj", "-I", str(stdlib_dir), str(abi41_lib), "-o", str(abi41_obj)])
+        comp41 = run_cmd([str(ccc), "--mode=hosted", "--emit-obj", "-I", str(stdlib_dir), str(abi41_lib), "-o", str(abi41_obj)])
         if comp41.returncode != 0:
             print(f"Stage 4.1 ET_REL compile failed: {comp41.stderr}", file=sys.stderr)
             return 1
@@ -1602,7 +1602,7 @@ def main() -> int:
             return 1
         print("[ORACLE PASS] Stage 4.1 SysV 1-64B structs + variadics + COMDAT cross-link (exit=154)")
 
-        # 2d. Stage 4.2 Exception Unwinding Cross-Link (cc23 throwing/catching .o + clang++ host).
+        # 2d. Stage 4.2 Exception Unwinding Cross-Link (ccc throwing/catching .o + clang++ host).
         eh42_lib = tmp_dir / "eh42_lib.cpp"
         eh42_lib.write_text(
             "struct BaseErr { int x; BaseErr(int v) : x(v) {} virtual ~BaseErr() {} };\n"
@@ -1617,7 +1617,7 @@ def main() -> int:
             encoding="utf-8",
         )
         eh42_obj = tmp_dir / "eh42_lib.o"
-        comp42 = run_cmd([str(cc23), "--mode=hosted", "--emit-obj", "-I", str(stdlib_dir), str(eh42_lib), "-o", str(eh42_obj)])
+        comp42 = run_cmd([str(ccc), "--mode=hosted", "--emit-obj", "-I", str(stdlib_dir), str(eh42_lib), "-o", str(eh42_obj)])
         if comp42.returncode != 0:
             print(f"Stage 4.2 ET_REL compile failed: {comp42.stderr}", file=sys.stderr)
             return 1
@@ -1649,16 +1649,16 @@ def main() -> int:
             return 1
         print("[ORACLE PASS] Stage 4.2 Zero-Cost DWARF EH cross-link with clang++ (exit=60)")
 
-        # 3. Verify cc23 CLI negative argument & diagnostic paths.
-        if run_cmd([str(cc23)]).returncode != 2:
+        # 3. Verify ccc CLI negative argument & diagnostic paths.
+        if run_cmd([str(ccc)]).returncode != 2:
             print("Expected exit code 2 for missing input argument", file=sys.stderr)
             return 1
-        if run_cmd([str(cc23), "--bad-flag"]).returncode != 2:
+        if run_cmd([str(ccc), "--bad-flag"]).returncode != 2:
             print("Expected exit code 2 for unknown CLI option", file=sys.stderr)
             return 1
         bad_src = tmp_dir / "bad_diag.cpp"
         bad_src.write_text("int main() { return nope; }\n", encoding="utf-8")
-        if run_cmd([str(cc23), str(bad_src), "-o", str(tmp_dir / "bad.out")]).returncode != 1:
+        if run_cmd([str(ccc), str(bad_src), "-o", str(tmp_dir / "bad.out")]).returncode != 1:
             print("Expected exit code 1 for semantic diagnostic failure", file=sys.stderr)
             return 1
 

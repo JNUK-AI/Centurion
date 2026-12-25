@@ -25,16 +25,16 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
         size = 512U;
     }
     const std::string input(reinterpret_cast<const char*>(data), size);
-    compiler::SourceManager sm;
-    compiler::DiagnosticsEngine diag;
+    compiler::diag::SourceManager sm;
+    compiler::diag::DiagnosticsEngine diag;
     const uint32_t fileId = sm.addFile("fuzz.cpp", input);
-    compiler::Lexer lexer(sm, diag, fileId);
-    const std::vector<compiler::Token> tokens = lexer.tokenize();
-    compiler::ASTContext ctx;
-    compiler::Parser parser(tokens, ctx, diag);
-    compiler::TranslationUnit* tu = parser.parseTranslationUnit();
+    compiler::lex::Lexer lexer(sm, diag, fileId);
+    const std::vector<compiler::lex::Token> tokens = lexer.tokenize();
+    compiler::parse::ASTContext ctx;
+    compiler::parse::Parser parser(tokens, ctx, diag);
+    compiler::parse::TranslationUnit* tu = parser.parseTranslationUnit();
     if (tu != nullptr && !diag.hasErrors()) {
-        (void)compiler::ASTVerifier::verify(tu, diag);
+        (void)compiler::parse::ASTVerifier::verify(tu, diag);
     }
     return 0;
 }

@@ -1,6 +1,7 @@
 /**
  * @file test_phase8_support_concepts_diag.cpp
- * @brief Phase 8 tests for Clauses 16-19 (<csetjmp>, <csignal>, <limits>, <source_location>, <typeinfo>, <concepts>, <stacktrace>, <system_error>).
+ * @brief Phase 8 tests for Clauses 16-19 (<csetjmp>, <csignal>, <limits>, <source_location>, <typeinfo>, <concepts>,
+ * <stacktrace>, <system_error>).
  * @verifies REQ-CPP23-16-01
  * @verifies REQ-CPP23-17-02
  * @verifies REQ-CPP23-18-02
@@ -77,7 +78,7 @@ int main()
         return 3;
     }
 
-    const std::type_info& tiInt = typeid(int);
+    const std::type_info& tiInt    = typeid(int);
     const std::type_info& tiDouble = typeid(double);
     if (tiInt == tiDouble) {
         return 4;

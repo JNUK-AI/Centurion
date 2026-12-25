@@ -86,9 +86,9 @@ static void verifyAbiInvariants()
     CENTURION_VERIFY_ASSERT(mergeClass(a, 3U) == 3U);
     CENTURION_VERIFY_ASSERT(mergeClass(2U, 1U) == 2U);
 
-    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::CtorDtorVariant::Complete) == 0);
-    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::CtorDtorVariant::Base) == 1);
-    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::CtorDtorVariant::Deleting) == 2);
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::hir::CtorDtorVariant::Complete) == 0);
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::hir::CtorDtorVariant::Base) == 1);
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::hir::CtorDtorVariant::Deleting) == 2);
 
     const uint64_t offset = __VERIFIER_nondet_ulong();
     const uint64_t align = __VERIFIER_nondet_ulong();
@@ -106,7 +106,7 @@ int main()
 {
     verifyAbiInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
-    CENTURION_VERIFY_ASSERT(false);
+    __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif
     return 0;
 }
