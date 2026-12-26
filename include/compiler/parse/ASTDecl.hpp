@@ -208,7 +208,6 @@ struct TypeAliasDecl : ASTNode {
 /**
  * @brief Namespace-scope or file-scope variable declaration.
  * @satisfies REQ-CPP23-7-01-L13
- * @satisfies REQ-CPP23-6.9.3.2-01-L01
  */
 struct GlobalVarDecl : ASTNode {
     std::string name; ///< Unqualified variable identifier.

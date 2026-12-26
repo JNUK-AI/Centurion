@@ -6,6 +6,7 @@
 #include "compiler/diag/Diagnostics.hpp"
 #include "compiler/lex/Preprocessor.hpp"
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -29,6 +30,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     const std::string input(reinterpret_cast<const char*>(data + 1U), bodyLen);
     compiler::diag::DiagnosticsEngine diag;
     compiler::lex::Preprocessor pp(diag, isFreestanding);
-    (void)pp.preprocess("<fuzz>", input);
+    const std::string output = pp.preprocess("<fuzz>", input);
+    assert(output.size() <= (16U * 1024U * 1024U));
+    if (input.empty() && !diag.hasErrors()) {
+        assert(output.empty());
+    }
     return 0;
 }

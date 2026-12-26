@@ -285,6 +285,25 @@ bool applyPathOrDefineFlag(
     return false;
 }
 
+void printUsage()
+{
+    std::cout << "Usage: ccc [options] <input.cpp> -o <output>\n"
+              << "Options:\n"
+              << "  -h, --help                     Show this help text and exit.\n"
+              << "  -c, --emit-obj                 Emit a relocatable ELF64 object.\n"
+              << "  -shared, --emit-so             Emit a shared ELF64 library.\n"
+              << "  --emit-exe                     Emit a static ELF64 executable.\n"
+              << "  -ffreestanding, --mode=kernel  Compile for freestanding kernel target.\n"
+              << "  -fhosted, --mode=hosted        Compile for hosted userspace target.\n"
+              << "  -O0, -O1, -O2, -O3, -Os        Select optimisation level.\n"
+              << "  -I <dir>, -isystem <dir>       Add header search directory.\n"
+              << "  -D<name>[=<value>]             Define preprocessor macro.\n"
+              << "  -fPIC, -fPIE, -fno-pie         Control position-independent code.\n"
+              << "  -mno-red-zone, -mno-sse2       Disable red zone or SSE instructions.\n"
+              << "  -mcmodel=kernel, -mcmodel=small Select x86-64 code model.\n"
+              << "  -MD, -MMD, -MF <file>          Emit header dependency file.\n";
+}
+
 bool applyNoValueFlag(std::string_view arg, compiler::driver::CompileOptions& options)
 {
     return applySimpleFlag(arg, options) || applyEmitBmiFlag(arg, options) || applyCodegenFlag(arg, options)
@@ -332,6 +351,11 @@ int main(int argc, char** argv)
     bool hasInput = false;
 
     for (int idx = 1; idx < argc; ++idx) {
+        const std::string_view arg(argv[idx]);
+        if ((arg == "--help") || (arg == "-h")) {
+            printUsage();
+            return 0;
+        }
         if (!applyOneArg(idx, argc, argv, options, hasInput)) {
             return 2;
         }

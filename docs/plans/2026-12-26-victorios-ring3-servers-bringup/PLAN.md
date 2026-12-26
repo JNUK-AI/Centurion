@@ -109,6 +109,14 @@ flowchart LR
 
 ## Model-First and Vanguard Verification Handoff
 
+Apply Vanguard `ef3c1d3` proof and traceability hygiene across every Stage 2 phase:
+
+- Bind every `status = "verified"` parent and leaf to a real `SMT`, `TLA+`, or `BMC` proof (`allow_proofless_verified = false`).
+- Reference at least one declared symbol from every traced `.hpp` leaf inside its bound `verification/bmc/*_bmc.cpp` harness (`_check_row_bmc_linkage`).
+- Enforce `vanguard/smt_hygiene.py` (`REQ-VG-005-07`) across every `Z3` proof script (non-tautological claim and feasible or relaxed-domain mutant).
+- Maintain `strict_symbol_component_match` in Doxygen XML (`<= 10` symbols per leaf, zero component mismatches).
+- Satisfy `11/11` testing matrix disciplines with `0` waivers (`usability_ccc_cli`, `accessibility_ccc_cli` on `{build_dir}/ccc`, and `require_fuzz_assertions = true`).
+
 Update `models/sysml/*.sysml` before editing source files. Then run:
 
 ```bash

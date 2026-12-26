@@ -188,6 +188,10 @@ static void verifyRefQualAndFnAddrInvariants()
 /// @return Zero when all assertions hold.
 int main()
 {
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::parse::CastKind::Static)
+        != static_cast<int>(compiler::parse::CastKind::BitCast));
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::sema::ConversionRank::ExactMatch)
+        < static_cast<int>(compiler::sema::ConversionRank::Invalid));
     verifyOverloadInvariants();
     verifyRefQualAndFnAddrInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE

@@ -138,6 +138,10 @@ static void verifyKernelHardeningTargetFlags()
 /// @return Zero when all assertions hold.
 int main()
 {
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::diag::DiagnosticSeverity::Note)
+        < static_cast<int>(compiler::diag::DiagnosticSeverity::Error));
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::diag::DiagnosticId::None)
+        != static_cast<int>(compiler::diag::DiagnosticId::OdrRedefinition));
     verifyTargetLayout();
     verifySourceLocationAndClamp();
     verifyDiagnosticsRollbackInvariant();

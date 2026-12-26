@@ -342,6 +342,8 @@ require_all_globs = [
     "src/compiler/lex/*.cpp",
     "src/compiler/parse/*.cpp",
 ]
+require_all_fuzz_globs = ["tests/fuzz/*.cpp"]
+require_fuzz_assertions = true
 
 [[sanitisers.fuzz_targets]]
 name = "fuzz_lexer_parser"
@@ -661,12 +663,16 @@ driver = "ctest"
 label = "resilience"
 min_tests = 1
 
-[[testing.waivers]]
+[[testing.gates]]
+id = "usability_ccc_cli"
 category = "usability"
-rationale = "The cli_ux_a11y driver probes Python entrypoints via sys.executable, whereas ccc is a native GCC-compatible ELF compiler binary."
-scope = "project"
+driver = "cli_ux_a11y"
+mode = "usability"
+entrypoint = "{build_dir}/ccc"
 
-[[testing.waivers]]
+[[testing.gates]]
+id = "accessibility_ccc_cli"
 category = "accessibility"
-rationale = "The cli_ux_a11y driver probes Python entrypoints via sys.executable, whereas ccc is a native plain-text ELF compiler emitting STE100 diagnostics."
-scope = "project"
+driver = "cli_ux_a11y"
+mode = "accessibility"
+entrypoint = "{build_dir}/ccc"

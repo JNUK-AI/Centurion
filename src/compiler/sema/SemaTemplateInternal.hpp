@@ -83,7 +83,7 @@ struct PackBindings {
  * @brief Check if a bound TemplateParam holds a symbolic non-numeric identifier.
  * @param t Bound template argument type.
  * @return True when t represents a symbolic non-type argument such as a function name.
- * @satisfies REQ-CPP23-13-03-L01
+ * @satisfies REQ-CPP23-13-03-L12
  */
 bool isSymbolicNonTypeArg(const compiler::parse::Type& t);
 
@@ -230,7 +230,7 @@ size_t findTemplateParamIndex(const std::vector<compiler::parse::TemplateParam>&
  * @param structs Optional struct table for matching nested template specialisation arguments.
  * @param typeSystem Optional TypeSystem for canonical equality checks.
  * @return True if pattern matches concrete cleanly.
- * @satisfies REQ-CPP23-13-03-L14
+ * @satisfies REQ-CPP23-13-03-L02
  */
 bool matchPatternType(const compiler::parse::Type& pattern, const compiler::parse::Type& concrete,
     const std::vector<compiler::parse::TemplateParam>& params,
@@ -383,7 +383,7 @@ bool bindTemplateParams(const std::vector<compiler::parse::TemplateParam>& param
  * @param fn Candidate templated function declaration.
  * @param argCount Call-site argument count.
  * @return True when argCount satisfies parameter arity.
- * @satisfies REQ-CPP23-13-03-L14
+ * @satisfies REQ-CPP23-13-03-L02
  */
 bool matchesTemplateFnArity(const compiler::parse::FunctionDecl* fn, size_t argCount);
 
@@ -400,7 +400,7 @@ bool matchesTemplateFnArity(const compiler::parse::FunctionDecl* fn, size_t argC
  * @param allTemplates Optional list of registered templates for alias lookup.
  * @param inTemplateArgList True when recursing inside a template argument list.
  * @return True when deduction succeeds without conflict.
- * @satisfies REQ-CPP23-13-03-L14
+ * @satisfies REQ-CPP23-13-03-L02
  */
 bool deducePatternAgainstArgType(const compiler::parse::Type& pt, compiler::parse::Type argType, bool isLValueArg,
     const std::vector<compiler::parse::TemplateParam>& fnParams, const std::unordered_set<std::string>& typeParamNames,
@@ -418,7 +418,7 @@ bool deducePatternAgainstArgType(const compiler::parse::Type& pt, compiler::pars
  * @param structs Optional registered struct table.
  * @param allTemplates Optional list of registered templates.
  * @return True when all required template parameters deduce consistently.
- * @satisfies REQ-CPP23-13-03-L14
+ * @satisfies REQ-CPP23-13-03-L02
  */
 bool deduceFunctionTemplateFromTypes(const compiler::parse::TemplateDecl* td,
     const std::vector<compiler::parse::Type>& explicitArgs, const std::vector<compiler::parse::Type>& argTypes,
@@ -435,7 +435,7 @@ bool deduceFunctionTemplateFromTypes(const compiler::parse::TemplateDecl* td,
  * @param structs Optional registered struct table.
  * @param allTemplates Optional list of registered templates.
  * @return True when deduction succeeds.
- * @satisfies REQ-CPP23-13-03-L14
+ * @satisfies REQ-CPP23-13-03-L02
  */
 bool deduceFunctionTemplateArgs(const compiler::parse::TemplateDecl* td,
     const std::vector<compiler::parse::Type>& explicitArgs, const std::vector<compiler::parse::Expr*>& callArgs,
@@ -449,7 +449,7 @@ bool deduceFunctionTemplateArgs(const compiler::parse::TemplateDecl* td,
  * @param targetTemplate Template that tries deduction from synthesized parameters.
  * @param structs Registered struct table.
  * @return True when targetTemplate is at least as general as srcTemplate on src parameters.
- * @satisfies REQ-CPP23-13-03-L15
+ * @satisfies REQ-CPP23-13-03-L03
  */
 bool canDeduceTemplateFromTemplate(const compiler::parse::TemplateDecl* srcTemplate,
     const compiler::parse::TemplateDecl* targetTemplate,
@@ -461,7 +461,7 @@ bool canDeduceTemplateFromTemplate(const compiler::parse::TemplateDecl* srcTempl
  * @param rhs Second candidate function template.
  * @param structs Registered struct table.
  * @return True when lhs parameters match rhs only in reverse (lhs strictly more specialised).
- * @satisfies REQ-CPP23-13-03-L15
+ * @satisfies REQ-CPP23-13-03-L03
  */
 bool isMoreSpecializedFunctionTemplate(const compiler::parse::TemplateDecl* lhs,
     const compiler::parse::TemplateDecl* rhs,
@@ -473,7 +473,7 @@ bool isMoreSpecializedFunctionTemplate(const compiler::parse::TemplateDecl* lhs,
  * @param rhs Second candidate partial specialisation.
  * @param structs Registered struct table.
  * @return True when rhs matches synthesized lhs specialisation args while lhs rejects rhs args.
- * @satisfies REQ-CPP23-13-03-L15
+ * @satisfies REQ-CPP23-13-03-L03
  */
 bool isMoreSpecializedPartialSpec(const compiler::parse::TemplateDecl* lhs, const compiler::parse::TemplateDecl* rhs,
     const std::unordered_map<std::string, compiler::parse::StructDecl*>* structs);
@@ -555,7 +555,7 @@ void expandFunctionParams(const std::vector<compiler::parse::ParamDecl>& srcPara
  * @brief Check if an analysed expression subtree uses only noexcept operations.
  * @param expr Analysed candidate expression in a compound requirement.
  * @return True when expr cannot throw an exception.
- * @satisfies REQ-CPP23-13-03-L15
+ * @satisfies REQ-CPP23-13-03-L03
  */
 bool isExprNoexcept(const compiler::parse::Expr* expr);
 
@@ -565,7 +565,7 @@ bool isExprNoexcept(const compiler::parse::Expr* expr);
  * @param packs Active parameter pack bindings.
  * @param outPackLen Receives pack element count when found.
  * @return True when at least one bound pack appears inside expr.
- * @satisfies REQ-CPP23-13-03-L15
+ * @satisfies REQ-CPP23-13-03-L03
  */
 bool findPackLengthInExpr(const compiler::parse::Expr* expr, const PackBindings& packs, size_t& outPackLen);
 

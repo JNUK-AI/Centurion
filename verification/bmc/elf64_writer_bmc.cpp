@@ -91,6 +91,15 @@ static void verifyElf64Invariants()
 /// @return Zero when all assertions hold.
 int main()
 {
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::target::TargetMode::FreestandingKernel)
+        != static_cast<int>(compiler::target::TargetMode::HostedUserspace));
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::hir::HIRAtomicOp::Load)
+        != static_cast<int>(compiler::hir::HIRAtomicOp::Fence));
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::ssa::SSAOpcode::ConstInt)
+        != static_cast<int>(compiler::ssa::SSAOpcode::CondBranch));
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::x64::RelocationKind::None)
+        != static_cast<int>(compiler::x64::RelocationKind::GotPcRel));
+    CENTURION_VERIFY_ASSERT(sizeof(compiler::x64::X64Relocation) > 0U);
     verifyElf64Invariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");

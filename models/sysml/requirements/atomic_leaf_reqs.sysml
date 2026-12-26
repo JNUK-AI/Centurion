@@ -1129,7 +1129,7 @@ package CenturionAtomicLeafRequirements {
             clause = "13.2 / 13.7";
             normType = "shall";
         }
-        doc /* AST.hpp shall satisfy REQ-CPP23-13.7-01 contract requirements. */
+        doc /* ASTDecl.hpp shall satisfy REQ-CPP23-13.7-01 contract requirements. */
     }
 
     requirement def <'REQ-CPP23-13.7-01-L08'> REQCPP2313701L08 {
@@ -1449,7 +1449,7 @@ package CenturionAtomicLeafRequirements {
             clause = "14.5 / 9.5.4";
             normType = "shall";
         }
-        doc /* HIRStmt.cpp shall satisfy REQ-CPP23-14-03 contract requirements. */
+        doc /* HIRStmtCoroUtil.cpp shall satisfy REQ-CPP23-14-03 contract requirements. */
     }
 
     requirement def <'REQ-CPP23-14-03-L05'> REQCPP231403L05 {
@@ -4649,7 +4649,7 @@ package CenturionAtomicLeafRequirements {
             clause = "7-9";
             normType = "shall";
         }
-        doc /* AST.hpp shall satisfy REQ-CPP23-7-02 contract requirements. */
+        doc /* ASTStmt.hpp shall satisfy REQ-CPP23-7-02 contract requirements. */
     }
 
     requirement def <'REQ-CPP23-7-02-L02'> REQCPP23702L02 {
@@ -4839,7 +4839,7 @@ package CenturionAtomicLeafRequirements {
             clause = "7";
             normType = "shall";
         }
-        doc /* AST.hpp shall satisfy REQ-CPP23-7-03 contract requirements. */
+        doc /* ASTExpr.hpp shall satisfy REQ-CPP23-7-03 contract requirements. */
     }
 
     requirement def <'REQ-CPP23-7-03-L07'> REQCPP23703L07 {
@@ -6610,7 +6610,7 @@ package CenturionAtomicLeafRequirements {
             clause = "13.7 / 13.10";
             normType = "shall";
         }
-        doc /* SemaTemplateInternal.hpp slice 12 shall satisfy REQ-CPP23-13-03 contract requirements. */
+        doc /* SemaTemplateDeduct.cpp slice 12 shall satisfy REQ-CPP23-13-03 contract requirements. */
     }
 
     requirement def <'REQ-CPP23-13-03-L13'> REQCPP231303L13 {
@@ -6620,7 +6620,7 @@ package CenturionAtomicLeafRequirements {
             clause = "13.7 / 13.10";
             normType = "shall";
         }
-        doc /* SemaTemplateInternal.hpp slice 13 shall satisfy REQ-CPP23-13-03 contract requirements. */
+        doc /* SemaTemplateDeduct.cpp slice 13 shall satisfy REQ-CPP23-13-03 contract requirements. */
     }
 
     requirement def <'REQ-CPP23-13-03-L14'> REQCPP231303L14 {
@@ -6650,7 +6650,7 @@ package CenturionAtomicLeafRequirements {
             clause = "13.7 / 13.10";
             normType = "shall";
         }
-        doc /* SemaTemplateInternal.hpp slice 16 shall satisfy REQ-CPP23-13-03 contract requirements. */
+        doc /* SemaTemplateDeduct.cpp slice 16 shall satisfy REQ-CPP23-13-03 contract requirements. */
     }
 
     requirement def <'REQ-SYSV-3.5.1-02-L01'> REQSYSV35102L01 {

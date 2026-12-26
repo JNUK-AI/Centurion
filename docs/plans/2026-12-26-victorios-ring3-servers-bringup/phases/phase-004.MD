@@ -70,9 +70,10 @@ Respect Clean Code limits (`<= 50` lines per function, `<= 5` parameters, `<= 4`
 | `security` | `objdump -d` check on `-fPIE` global and `-mstack-protector-guard=tls` objects | `REQ-SYSV-3.2.2-04-L02`, `REQ-SDM-2.2-04-L01` | `initServerStackGuard()` emits `0` canary ops; buffer frames emit `%fs:0x28` or `GOT` global guard loads. |
 | `ste100` | `python3 tools/vanguard/vanguard.py ste100 .` | Docs, models, code | Zero style, British English, or `SI` unit violations. |
 | `code-standards` | `python3 tools/vanguard/vanguard.py code-standards .` | Modified x64 files | Zero Clean Code or `MISRA C++:2023` violations; `X64Machine.cpp` stays `<= 800` lines. |
-| `sysml-verify` | `python3 tools/vanguard/vanguard.py sysml-verify . build` | Phase `004` leaves + `[[abi.enums]]` | Exact ordinal match (`MovFromFsDisp == 141`) and zero orphan symbols. |
+| `BMC` linkage | `verification/bmc/mir_verifier_bmc.cpp`, `x64_encoder_bmc.cpp` | `X64Machine.hpp` | Bound `BMC` harnesses reference declared `X64Machine.hpp` symbols including `MovFromFsDisp` and `X64Function`. |
+| `sysml-verify` | `python3 tools/vanguard/vanguard.py sysml-verify . build` | Phase `004` leaves + `[[abi.enums]]` | Exact ordinal match (`MovFromFsDisp == 141`), zero component mismatches, and zero orphan symbols. |
 
-Formal `Z3`/`ESBMC` updates and full `smoke`/`system`/`performance`/`coverage` suites execute in Phase `005`. Project waivers in `vanguard.toml` cover `usability` and `accessibility`.
+Formal `Z3`/`ESBMC` updates (obeying `smt_hygiene.py` `REQ-VG-005-07` non-vacuous mutant checks) and full `smoke`/`system`/`performance`/`coverage` suites execute in Phase `005` for `11/11` zero-waiver closure.
 
 ## Risks, Mitigations, and Rollback Strategy
 

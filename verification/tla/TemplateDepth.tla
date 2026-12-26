@@ -92,7 +92,7 @@ NoCycleOnActiveStack ==
     \A i, j \in 1..Len(stack) : i /= j => stack[i] /= stack[j]
 
 MemoValid ==
-    memo \subseteq Templates
+    (memo \cap Range(stack)) = {}
 
 HaltedHasValidStatus ==
     status /= "running" => status \in {"done", "error_depth", "error_cycle"}

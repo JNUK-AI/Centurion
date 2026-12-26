@@ -140,7 +140,7 @@ struct StructuredBindingStmt : Stmt {
 
 /**
  * @brief Recovery statement node emitted after synchronising past a syntax error.
- * @satisfies REQ-CPP23-7-03-L06
+ * @satisfies REQ-CPP23-7-01-L08
  */
 struct ErrorStmt : Stmt {
     std::string detail; ///< Brief parser failure context.

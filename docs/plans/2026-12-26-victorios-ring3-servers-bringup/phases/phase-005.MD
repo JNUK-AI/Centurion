@@ -69,9 +69,9 @@ Respect Clean Code limits (`<= 50` lines per function, `<= 5` parameters, `<= 4`
 | `coverage` | `python3 tools/vanguard/vanguard.py coverage .` | All Stage 2 leaves | Meets repository line, function, and branch coverage floors. |
 | `selfhost` | `ctest --test-dir build -R selfhost.three_stage_bootstrap` | All compiler modules | Byte-identical Stage 2 and Stage 3 compiler binaries (`SHA-256` fixed point). |
 | Formal Proof (`Z3` / `ESBMC`) | `mir_red_zone_proof.py`, `mir_verifier_bmc.cpp` | `REQ-SDM-2.2-04-L02`, `REQ-CPP23-4.1-06` | `Z3` soundness `unsat`, valid/mutant `sat`; `ESBMC` green and vacuity probe fails. |
-| `Vanguard` Gates | `format`, `dag`, `doxygen`, `ste100`, `code-standards`, `test-matrix`, `sysml-verify`, `commit-report` | All `833` requirements | Exit code `0` across every gate. |
+| `Vanguard` Gates | `format`, `dag`, `doxygen`, `ste100`, `code-standards`, `test-matrix`, `sysml-verify`, `commit-report` | All `833` requirements | Exit code `0` across every gate, `11/11` test disciplines, `0` waivers, `0` proof-hygiene findings, and `0` component mismatches. |
 
-Project waivers in `vanguard.toml` cover `usability` and `accessibility`.
+All `11` testing matrix disciplines execute without waivers under Vanguard `ef3c1d3`, including `usability_ccc_cli`, `accessibility_ccc_cli`, and `require_fuzz_assertions = true`.
 
 ## Risks, Mitigations, and Rollback Strategy
 

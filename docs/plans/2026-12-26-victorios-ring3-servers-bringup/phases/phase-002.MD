@@ -64,9 +64,9 @@ Respect Clean Code limits (`<= 50` lines per function, `<= 5` parameters, `<= 4`
 | `integration` | Compile `../VictoriOS/userspace/vfs/VfsMain.cpp` at `-O2` | `REQ-CPP23-13.8-03` | `VfsMain.cpp` compiles cleanly (`17/17` Ring-3 TUs succeed). |
 | `ste100` | `python3 tools/vanguard/vanguard.py ste100 .` | Docs, models, code | Zero style, British English, or `SI` unit violations. |
 | `code-standards` | `python3 tools/vanguard/vanguard.py code-standards .` | Modified Sema files | Zero Clean Code or `MISRA C++:2023` violations. |
-| `sysml-verify` | `python3 tools/vanguard/vanguard.py sysml-verify . build` | Phase `002` leaves | Zero orphan symbols and valid leaf bindings. |
+| `sysml-verify` | `python3 tools/vanguard/vanguard.py sysml-verify . build` | Phase `002` leaves | Zero orphan symbols, zero component mismatches, and valid leaf bindings. |
 
-`smoke`, `system`, `coverage`, `fuzz`, `performance`, `security`, and `resilience` run in Phase `005`. Project waivers in `vanguard.toml` cover `usability` and `accessibility`.
+`smoke`, `system`, `coverage`, `fuzz`, `performance`, `security`, and `resilience` run in Phase `005` for `11/11` zero-waiver test-matrix closure (`usability_ccc_cli` and `accessibility_ccc_cli` probe `{build_dir}/ccc`). Every `verified` Phase `002` trace binds a real `SMT`, `TLA+`, or `BMC` proof obeying Vanguard `ef3c1d3` hygiene rules.
 
 ## Risks, Mitigations, and Rollback Strategy
 

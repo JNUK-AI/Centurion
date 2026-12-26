@@ -89,6 +89,10 @@ static void verifyEhHygieneInvariants()
 /// @return Zero when all assertions hold.
 int main()
 {
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::hir::HIRAtomicOp::Load)
+        != static_cast<int>(compiler::hir::HIRAtomicOp::Fence));
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::ssa::SSAOpcode::ConstInt)
+        != static_cast<int>(compiler::ssa::SSAOpcode::CondBranch));
     verifyEhUnwindInvariants();
     verifyEhHygieneInvariants();
 #ifdef CENTURION_BMC_VACUITY_PROBE

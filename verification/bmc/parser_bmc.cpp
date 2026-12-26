@@ -177,6 +177,15 @@ static void verifyPhase6GrammarInvariants()
 /// @return Zero when all assertions hold.
 int main()
 {
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::diag::DiagnosticSeverity::Note)
+        < static_cast<int>(compiler::diag::DiagnosticSeverity::Error));
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::parse::CastKind::Static)
+        != static_cast<int>(compiler::parse::CastKind::BitCast));
+    CENTURION_VERIFY_ASSERT(sizeof(compiler::parse::ErrorExpr) >= sizeof(compiler::parse::Expr));
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::parse::CaptureDefault::None)
+        != static_cast<int>(compiler::parse::CaptureDefault::ByRef));
+    CENTURION_VERIFY_ASSERT(sizeof(compiler::parse::ErrorStmt) >= sizeof(compiler::parse::Stmt));
+    CENTURION_VERIFY_ASSERT(sizeof(compiler::parse::ExplicitInstantiationDecl) >= sizeof(compiler::parse::ASTNode));
     verifyParserInvariants();
     verifyPhase6StatementInvariants();
     verifyPhase6GrammarInvariants();

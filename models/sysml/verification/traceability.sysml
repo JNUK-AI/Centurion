@@ -1111,7 +1111,7 @@ package CenturionTraceability {
             subsystem = "Parse";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/compiler/parse/Parser.cpp, src/compiler/parse/ASTVerifier.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/ASTStmt.hpp, include/compiler/parse/Parser.hpp, src/compiler/parse/Parser.cpp, src/compiler/parse/ASTVerifier.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/parser_bmc.cpp";
             tlaModel = "";
@@ -1311,7 +1311,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/parse/Type.hpp, src/compiler/parse/Parser.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp";
+            component = "include/compiler/parse/Type.hpp, src/compiler/parse/Parser.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, include/compiler/parse/AST.hpp, include/compiler/parse/ASTDecl.hpp, include/compiler/parse/Parser.hpp";
             smtProof = "verification/smt/concept_subsumption_proof.py";
             bmcProof = "verification/bmc/sema_template_bmc.cpp";
             tlaModel = "verification/tla/TemplateDepth.tla";
@@ -1831,7 +1831,7 @@ package CenturionTraceability {
             subsystem = "Parse";
             status = "verified";
             targetPhase = "Phase 12";
-            component = "src/compiler/parse/Parser.cpp, src/compiler/parse/ParserInternal.hpp, src/compiler/parse/ParserExpr.cpp, src/compiler/parse/ParserStmt.cpp, src/compiler/parse/ParserInit.cpp, include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp";
+            component = "src/compiler/parse/Parser.cpp, src/compiler/parse/ParserInternal.hpp, src/compiler/parse/ParserExpr.cpp, src/compiler/parse/ParserStmt.cpp, src/compiler/parse/ParserInit.cpp, include/compiler/parse/AST.hpp, include/compiler/parse/ASTExpr.hpp, include/compiler/parse/Parser.hpp";
             smtProof = "";
             bmcProof = "verification/bmc/parser_bmc.cpp";
             tlaModel = "";
@@ -2031,7 +2031,7 @@ package CenturionTraceability {
             subsystem = "HIR";
             status = "runtime";
             targetPhase = "Phase 16";
-            component = "src/compiler/parse/Parser.cpp, src/compiler/parse/ParserDecl.cpp, src/compiler/sema/Sema.cpp, src/compiler/hir/HIRStmt.cpp, runtime/cxxabi_runtime.cpp";
+            component = "src/compiler/parse/Parser.cpp, src/compiler/parse/ParserDecl.cpp, src/compiler/sema/Sema.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRStmtCoroUtil.cpp, runtime/cxxabi_runtime.cpp";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";

@@ -74,9 +74,10 @@ Respect Clean Code limits (`<= 50` lines per function, `<= 5` parameters, `<= 4`
 | `security` | Verify `initServerStackGuard()` stays out-of-line under `-O2` | `REQ-ARCH-SSA-02-L03` | Caller and callee with mismatched `noStackProtector` flags never inline. |
 | `ste100` | `python3 tools/vanguard/vanguard.py ste100 .` | Docs, models, code | Zero style, British English, or `SI` unit violations. |
 | `code-standards` | `python3 tools/vanguard/vanguard.py code-standards .` | Modified HIR and SSA files | Zero Clean Code or `MISRA C++:2023` violations. |
-| `sysml-verify` | `python3 tools/vanguard/vanguard.py sysml-verify . build` | Phase `003` leaves | Zero orphan symbols and valid leaf bindings. |
+| `BMC` linkage | `verification/bmc/hir_verifier_bmc.cpp`, `ssa_verifier_bmc.cpp` | `HIR.hpp`, `SSA.hpp` | Both traced `.hpp` leaves expose at least one declared symbol referenced in their bound `BMC` harness. |
+| `sysml-verify` | `python3 tools/vanguard/vanguard.py sysml-verify . build` | Phase `003` leaves | Zero orphan symbols, zero component mismatches, and valid leaf bindings. |
 
-`smoke`, `system`, `coverage`, `fuzz`, `performance`, and `resilience` run in Phase `005`. Project waivers in `vanguard.toml` cover `usability` and `accessibility`.
+`smoke`, `system`, `coverage`, `fuzz`, `performance`, and `resilience` run in Phase `005` for `11/11` zero-waiver test-matrix closure (`usability_ccc_cli` and `accessibility_ccc_cli` probe `{build_dir}/ccc`). Every `verified` Phase `003` trace binds a real `SMT`, `TLA+`, or `BMC` proof obeying Vanguard `ef3c1d3` hygiene rules.
 
 ## Risks, Mitigations, and Rollback Strategy
 

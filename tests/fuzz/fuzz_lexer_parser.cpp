@@ -9,6 +9,7 @@
 #include "compiler/parse/ASTVerifier.hpp"
 #include "compiler/parse/Parser.hpp"
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -30,11 +31,14 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
     const uint32_t fileId = sm.addFile("fuzz.cpp", input);
     compiler::lex::Lexer lexer(sm, diag, fileId);
     const std::vector<compiler::lex::Token> tokens = lexer.tokenize();
+    assert(!tokens.empty());
+    assert(tokens.back().kind == compiler::lex::TokenKind::EndOfFile);
     compiler::parse::ASTContext ctx;
     compiler::parse::Parser parser(tokens, ctx, diag);
     compiler::parse::TranslationUnit* tu = parser.parseTranslationUnit();
     if (tu != nullptr && !diag.hasErrors()) {
-        (void)compiler::parse::ASTVerifier::verify(tu, diag);
+        const bool verified = compiler::parse::ASTVerifier::verify(tu, diag);
+        assert(verified || diag.hasErrors());
     }
     return 0;
 }

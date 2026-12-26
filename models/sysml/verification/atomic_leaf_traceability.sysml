@@ -2356,14 +2356,14 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP2313701L07 {
-        doc /* Traces REQ-CPP23-13.7-01-L07 to include/compiler/parse/AST.hpp evidence. */
+        doc /* Traces REQ-CPP23-13.7-01-L07 to include/compiler/parse/ASTDecl.hpp evidence. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-13.7-01-L07";
             parentRequirementId = "REQ-CPP23-13.7-01";
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/parse/AST.hpp";
+            component = "include/compiler/parse/ASTDecl.hpp";
             smtProof = "verification/smt/concept_subsumption_proof.py";
             bmcProof = "verification/bmc/sema_template_bmc.cpp";
             tlaModel = "verification/tla/TemplateDepth.tla";
@@ -3028,14 +3028,14 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP231403L04 {
-        doc /* Traces REQ-CPP23-14-03-L04 to src/compiler/hir/HIRStmt.cpp evidence. */
+        doc /* Traces REQ-CPP23-14-03-L04 to src/compiler/hir/HIRStmtCoroUtil.cpp evidence. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-14-03-L04";
             parentRequirementId = "REQ-CPP23-14-03";
             subsystem = "HIR";
             status = "runtime";
             targetPhase = "Phase 16";
-            component = "src/compiler/hir/HIRStmt.cpp";
+            component = "src/compiler/hir/HIRStmtCoroUtil.cpp";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
@@ -9748,14 +9748,14 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP23702L01 {
-        doc /* Traces REQ-CPP23-7-02-L01 to include/compiler/parse/AST.hpp evidence. */
+        doc /* Traces REQ-CPP23-7-02-L01 to include/compiler/parse/ASTStmt.hpp evidence. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-7-02-L01";
             parentRequirementId = "REQ-CPP23-7-02";
             subsystem = "Parse";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/AST.hpp";
+            component = "include/compiler/parse/ASTStmt.hpp";
             smtProof = "";
             bmcProof = "verification/bmc/parser_bmc.cpp";
             tlaModel = "";
@@ -10147,14 +10147,14 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP23703L06 {
-        doc /* Traces REQ-CPP23-7-03-L06 to include/compiler/parse/AST.hpp evidence. */
+        doc /* Traces REQ-CPP23-7-03-L06 to include/compiler/parse/ASTExpr.hpp evidence. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-7-03-L06";
             parentRequirementId = "REQ-CPP23-7-03";
             subsystem = "Parse";
             status = "verified";
             targetPhase = "Phase 12";
-            component = "include/compiler/parse/AST.hpp";
+            component = "include/compiler/parse/ASTExpr.hpp";
             smtProof = "";
             bmcProof = "verification/bmc/parser_bmc.cpp";
             tlaModel = "";
@@ -13865,14 +13865,14 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP231303L12 {
-        doc /* Traces REQ-CPP23-13-03-L12 to src/compiler/sema/SemaTemplateInternal.hpp evidence. */
+        doc /* Traces REQ-CPP23-13-03-L12 to src/compiler/sema/SemaTemplateDeduct.cpp evidence. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-13-03-L12";
             parentRequirementId = "REQ-CPP23-13-03";
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 14";
-            component = "src/compiler/sema/SemaTemplateInternal.hpp";
+            component = "src/compiler/sema/SemaTemplateDeduct.cpp";
             smtProof = "";
             bmcProof = "";
             tlaModel = "verification/tla/TemplateDepth.tla";
@@ -13886,14 +13886,14 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP231303L13 {
-        doc /* Traces REQ-CPP23-13-03-L13 to src/compiler/sema/SemaTemplateInternal.hpp evidence. */
+        doc /* Traces REQ-CPP23-13-03-L13 to src/compiler/sema/SemaTemplateDeduct.cpp evidence. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-13-03-L13";
             parentRequirementId = "REQ-CPP23-13-03";
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 14";
-            component = "src/compiler/sema/SemaTemplateInternal.hpp";
+            component = "src/compiler/sema/SemaTemplateDeduct.cpp";
             smtProof = "";
             bmcProof = "";
             tlaModel = "verification/tla/TemplateDepth.tla";
@@ -13949,14 +13949,14 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP231303L16 {
-        doc /* Traces REQ-CPP23-13-03-L16 to src/compiler/sema/SemaTemplateInternal.hpp evidence. */
+        doc /* Traces REQ-CPP23-13-03-L16 to src/compiler/sema/SemaTemplateDeduct.cpp evidence. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-13-03-L16";
             parentRequirementId = "REQ-CPP23-13-03";
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 14";
-            component = "src/compiler/sema/SemaTemplateInternal.hpp";
+            component = "src/compiler/sema/SemaTemplateDeduct.cpp";
             smtProof = "";
             bmcProof = "";
             tlaModel = "verification/tla/TemplateDepth.tla";

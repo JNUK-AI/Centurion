@@ -87,9 +87,10 @@ Respect Clean Code limits (`<= 50` lines per function, `<= 5` parameters, `<= 4`
 | `resilience` | Negative CLI and attribute unit checks | `REQ-ARCH-DRV-03-L03`, `REQ-CPP23-9.12-01-L03` | Invalid guard modes diagnose cleanly; duplicate attributes stay idempotent. |
 | `ste100` | `python3 tools/vanguard/vanguard.py ste100 .` | Docs, models, code | Zero style, British English, or `SI` unit violations. |
 | `code-standards` | `python3 tools/vanguard/vanguard.py code-standards .` | Modified C++23 files | Zero Clean Code or `MISRA C++:2023` violations; `Parser.hpp` stays `<= 800` lines. |
-| `sysml-verify` | `python3 tools/vanguard/vanguard.py sysml-verify . build` | Phase `001` leaves | Zero orphan symbols and intact `DataLayout::lp64` ABI hook. |
+| `BMC` linkage | `verification/bmc/target_diag_bmc.cpp`, `driver_options_bmc.cpp`, `parser_bmc.cpp` | `TargetInfo.hpp`, `CompilerDriver.hpp`, `ASTDecl.hpp`, `Parser.hpp` | Each traced `.hpp` has at least one declared symbol referenced in its bound `BMC` harness. |
+| `sysml-verify` | `python3 tools/vanguard/vanguard.py sysml-verify . build` | Phase `001` leaves | Zero orphan symbols, zero component mismatches, and intact `DataLayout::lp64` ABI hook. |
 
-`integration`, `system`, `coverage`, `fuzz`, `performance`, and `security` run in Phase `005`. Project waivers in `vanguard.toml` cover `usability` and `accessibility` because `ccc` is a native ELF compiler binary.
+`integration`, `system`, `coverage`, `fuzz`, `performance`, and `security` run in Phase `005` for `11/11` zero-waiver test-matrix closure (`usability_ccc_cli` and `accessibility_ccc_cli` probe `{build_dir}/ccc` directly).
 
 ## Risks, Mitigations, and Rollback Strategy
 
