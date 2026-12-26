@@ -11,7 +11,7 @@
 | Covered Regions | `R2` |
 | Prerequisite Phases | `001` |
 | Assigned Requirement Deltas | `REQ-CPP23-13.8-03`, `REQ-CPP23-13.8-03-L01`, `REQ-CPP23-13.8-03-L02` |
-| Status | `PLANNED` |
+| Status | `COMPLETE` |
 
 ## Objective
 
@@ -79,8 +79,8 @@ Respect Clean Code limits (`<= 50` lines per function, `<= 5` parameters, `<= 4`
 
 ## Exit Criteria Checklist
 
-- [ ] `hasDependentTemplateArg` classifies concrete evaluated NTTPs as non-dependent via `isUnboundTemplateArg`.
-- [ ] `SemaCoreType3.cpp` refreshes `canonicalType` for resolved concrete class template specialisations.
-- [ ] `VfsMain.cpp` compiles cleanly at `-O2` with `ccc` (`17/17` VictoriOS Ring-3 TUs green).
-- [ ] Existing Sema, template, and concept unit tests pass with zero regressions.
-- [ ] `ste100`, `code-standards`, `doxygen`, `dag`, and `sysml-verify` exit with code `0`.
+- [x] `hasDependentTemplateArg` classifies concrete evaluated NTTPs as non-dependent via `isUnboundTemplateArg`.
+- [x] `SemaCoreType3.cpp` refreshes `canonicalType` for resolved concrete class template specialisations.
+- [x] `VfsMain.cpp` compiles cleanly at `-O2` with `ccc` (`17/17` VictoriOS Ring-3 TUs green).
+- [x] Existing Sema, template, and concept unit tests pass with zero regressions.
+- [x] `ste100`, `code-standards`, `doxygen`, `dag`, and `sysml-verify` exit with code `0`.

@@ -2389,7 +2389,7 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-13.8-03";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/sema";
             smtProof = "";

@@ -104,12 +104,27 @@ void extractNonTypeBindings(const std::vector<compiler::parse::TemplateParam>& p
     }
 }
 
-/** @brief Test whether a template argument vector contains any TemplateParam node. */
+/**
+ * @brief Test whether a template argument vector contains any unbound template parameter.
+ * @param args Template argument list to inspect.
+ * @return True when any argument or nested template argument is an unbound template parameter.
+ * @satisfies REQ-CPP23-13.8-03-L01
+ */
 bool hasDependentTemplateArg(const std::vector<compiler::parse::Type>& args)
 {
+    std::vector<const compiler::parse::Type*> work;
+    work.reserve(args.size());
     for (const compiler::parse::Type& arg : args) {
-        if (arg.base == compiler::parse::BaseTypeKind::TemplateParam) {
+        work.push_back(&arg);
+    }
+    while (!work.empty()) {
+        const compiler::parse::Type* cur = work.back();
+        work.pop_back();
+        if (isUnboundTemplateArg(*cur)) {
             return true;
+        }
+        for (const compiler::parse::Type& nested : cur->templateArgs) {
+            work.push_back(&nested);
         }
     }
     return false;

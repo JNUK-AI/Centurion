@@ -14584,7 +14584,7 @@ package CenturionAtomicLeafTraceability {
             requirementId = "REQ-CPP23-13.8-03-L01";
             parentRequirementId = "REQ-CPP23-13.8-03";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/sema/SemaTemplateInstantiateHelpers.cpp";
             smtProof = "";
@@ -14605,7 +14605,7 @@ package CenturionAtomicLeafTraceability {
             requirementId = "REQ-CPP23-13.8-03-L02";
             parentRequirementId = "REQ-CPP23-13.8-03";
             subsystem = "Sema";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/sema/SemaCoreType3.cpp";
             smtProof = "";

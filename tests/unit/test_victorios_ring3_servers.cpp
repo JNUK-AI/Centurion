@@ -15,10 +15,55 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <sys/stat.h>
 #include <sys/wait.h>
+#include <unistd.h>
 #include <vector>
 
 namespace {
+
+int runProcess(const std::vector<std::string>& args)
+{
+    if (args.empty()) {
+        return -1;
+    }
+    std::vector<std::string> mutableArgs = args;
+    std::vector<char*> argv;
+    argv.reserve(mutableArgs.size() + 1u);
+    for (std::string& item : mutableArgs) {
+        argv.push_back(item.data());
+    }
+    argv.push_back(nullptr);
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        return -1;
+    }
+    if (pid == 0) {
+        ::execvp(argv[0], argv.data());
+        ::_exit(127);
+    }
+    int status = 0;
+    if (::waitpid(pid, &status, 0) < 0) {
+        return -1;
+    }
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+int runElfBytes(const std::vector<uint8_t>& elfBytes, const std::string& tag)
+{
+    const std::filesystem::path exePath = std::filesystem::temp_directory_path() / ("centurion_" + tag);
+    {
+        std::ofstream ofs(exePath, std::ios::binary | std::ios::trunc);
+        ofs.write(reinterpret_cast<const char*>(elfBytes.data()), static_cast<std::streamsize>(elfBytes.size()));
+    }
+    if (::chmod(exePath.c_str(), 0755) != 0) {
+        return -1;
+    }
+    const int rc = runProcess({ exePath.string() });
+    std::error_code ec;
+    std::filesystem::remove(exePath, ec);
+    return rc;
+}
 
 int runCmd(const std::string& cmd)
 {
@@ -156,10 +201,87 @@ int testParseNoStackProtectorAttrs()
     return 0;
 }
 
+/**
+ * @brief Verify concept-constrained class templates with concrete NTTPs and canonical record refresh.
+ * @return Zero on success, non-zero on failure.
+ * @verifies REQ-CPP23-13.8-03-L01
+ * @verifies REQ-CPP23-13.8-03-L02
+ */
+int testPhase2ConstrainedClassNttpAndCanonicalRefresh()
+{
+    const std::string okSrc = R"cpp(
+        using size_t = unsigned long;
+        template <typename D>
+        concept BlockDev = requires(D d) {
+            { d.sectorSize() } -> size_t;
+        };
+        struct MockDev {
+            size_t sectorSize() const { return 7UL; }
+        };
+        template <BlockDev Dev, size_t kSlots = 64UL>
+        struct CachedDev {
+            Dev inner {};
+            size_t slots { kSlots };
+            size_t sectorSize() const { return inner.sectorSize() + slots; }
+        };
+        template <BlockDev Dev>
+        struct MiniFs {
+            Dev dev {};
+            size_t probe() const { return dev.sectorSize(); }
+        };
+        template <typename D, size_t N>
+        struct Wrapper {
+            CachedDev<D, N> cached {};
+            size_t total() const { return cached.sectorSize(); }
+        };
+        struct State {
+            MiniFs<CachedDev<MockDev, 256UL>> fs {};
+            Wrapper<MockDev, 16UL> wrap {};
+        };
+        int main() {
+            State s {};
+            return ((s.fs.probe() == 263UL) && (s.wrap.total() == 23UL)) ? 0 : 1;
+        }
+    )cpp";
+
+    compiler::driver::CompileOptions opts;
+    opts.mode         = compiler::target::TargetMode::HostedUserspace;
+    opts.targetTriple = "x86_64-unknown-linux-gnu";
+    opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+    opts.optLevel     = compiler::target::OptLevel::O2;
+
+    const compiler::driver::CompileResult okRes = compiler::driver::CompilerDriver::compileSource(okSrc, opts);
+    COMPILER_EXPECT_TRUE(okRes.success);
+    COMPILER_EXPECT_EQ(runElfBytes(okRes.elfBytes, "ring3_p2_nttp"), 0);
+
+    const std::string badSrc                     = R"cpp(
+        using size_t = unsigned long;
+        template <typename D>
+        concept BlockDev = requires(D d) {
+            { d.sectorSize() } -> size_t;
+        };
+        struct BadDev {
+            int unrelated { 0 };
+        };
+        template <BlockDev Dev, size_t kSlots = 64UL>
+        struct CachedDev {
+            Dev inner {};
+            size_t slots { kSlots };
+        };
+        int main() {
+            CachedDev<BadDev, 16UL> bad {};
+            return static_cast<int>(bad.slots);
+        }
+    )cpp";
+    const compiler::driver::CompileResult badRes = compiler::driver::CompilerDriver::compileSource(badSrc, opts);
+    COMPILER_EXPECT_FALSE(badRes.success);
+    return 0;
+}
+
 } // namespace
 
 /**
- * @brief Execute Stage 2 Phase 001 Ring-3 server unit tests.
+ * @brief Execute Stage 2 Phase 001 and Phase 002 Ring-3 server unit tests.
  * @return Zero when all tests pass, non-zero otherwise.
  */
 int main()
@@ -171,6 +293,9 @@ int main()
         return 1;
     }
     if (testParseNoStackProtectorAttrs() != 0) {
+        return 1;
+    }
+    if (testPhase2ConstrainedClassNttpAndCanonicalRefresh() != 0) {
         return 1;
     }
     return 0;

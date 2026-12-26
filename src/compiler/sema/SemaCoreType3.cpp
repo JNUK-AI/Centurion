@@ -102,6 +102,21 @@ template <> struct SemaAccess<SemaCoreType3LocalTag> {
         return false;
     }
 
+    static void refreshInstantiatedCanonicalType(const Sema& self, compiler::parse::Type& type)
+    {
+        // @satisfies REQ-CPP23-13.8-03-L02
+        if ((self.tu_ == nullptr) || (self.tu_->typeSystem == nullptr)) {
+            return;
+        }
+        compiler::parse::TypeSystem& ts     = *self.tu_->typeSystem;
+        const compiler::parse::QualType old = type.canonicalType;
+        if (old.isValid() && ts.isArray(old) && ts.isArray(ts.nodeOf(old.id).pointee)) {
+            return;
+        }
+        type.canonicalType = compiler::parse::QualType {};
+        type.canonicalType = ts.internLegacyType(type);
+    }
+
     static compiler::parse::Type resolveInstantiatedStructType(
         Sema& self, compiler::parse::Type type, const std::string& instName)
     {
@@ -132,6 +147,7 @@ template <> struct SemaAccess<SemaCoreType3LocalTag> {
         type.templateArgs.clear();
         type.hasTemplateArgs = false;
         type.elaboratedTag   = 0;
+        refreshInstantiatedCanonicalType(self, type);
         return type;
     }
 

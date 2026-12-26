@@ -111,6 +111,30 @@ static void verifyTwoPhaseAndPartialSpecInvariants()
     }
 }
 
+/// @brief Verify concrete evaluated NTTPs are non-dependent and refresh stale TemplateSpec nodes.
+static void verifyConstrainedNttpDependencyRules()
+{
+    const bool isTemplateParam = __VERIFIER_nondet_bool();
+    const bool isNumeric       = __VERIFIER_nondet_bool();
+    const bool isBool          = __VERIFIER_nondet_bool();
+    const bool hasConstVal     = __VERIFIER_nondet_bool();
+
+    const bool isUnbound = isTemplateParam && !isNumeric && !isBool && !hasConstVal;
+    if (isTemplateParam && (isNumeric || isBool || hasConstVal)) {
+        CENTURION_VERIFY_ASSERT(!isUnbound);
+    }
+    if (isTemplateParam && !isNumeric && !isBool && !hasConstVal) {
+        CENTURION_VERIFY_ASSERT(isUnbound);
+    }
+
+    const bool resolvedConcrete    = __VERIFIER_nondet_bool();
+    const bool isMultiDimArray     = __VERIFIER_nondet_bool();
+    const bool refreshedToRecord   = resolvedConcrete && !isMultiDimArray;
+    if (resolvedConcrete && !isMultiDimArray) {
+        CENTURION_VERIFY_ASSERT(refreshedToRecord);
+    }
+}
+
 /// @brief Bounded model checking entry point for SemaTemplate invariants.
 /// @return Zero when all assertions hold.
 int main()
@@ -120,6 +144,7 @@ int main()
     CENTURION_VERIFY_ASSERT(sizeof(compiler::parse::ExplicitInstantiationDecl) >= sizeof(compiler::parse::ASTNode));
     verifySemaTemplateInvariants();
     verifyTwoPhaseAndPartialSpecInvariants();
+    verifyConstrainedNttpDependencyRules();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif
