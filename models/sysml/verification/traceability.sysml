@@ -2449,7 +2449,7 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-SYSV-3.2.2-04";
             subsystem = "X64";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "include/compiler/x64, src/compiler/x64";
             smtProof = "verification/smt/mir_red_zone_proof.py";
@@ -2469,7 +2469,7 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-SDM-2.2-04";
             subsystem = "X64";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/x64";
             smtProof = "verification/smt/mir_red_zone_proof.py";

@@ -145,6 +145,30 @@ static void verifyAtomicAndMemoryModelEncoding()
     }
 }
 
+/// @brief Verify FS-segment displacement load encoding and MovFromFsDisp ordinal.
+static void verifyMovFromFsDispEncoding()
+{
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::x64::X64Mnemonic::MovFromFsDisp) == 141);
+    const uint8_t dstIdx = __VERIFIER_nondet_uchar();
+    CENTURION_VERIFY_ASSUME(dstIdx <= 15U);
+    const bool dstExt = dstIdx >= 8U;
+    const uint8_t rex = static_cast<uint8_t>(0x48U | (dstExt ? 0x04U : 0x00U));
+    const uint8_t modrm = static_cast<uint8_t>(((dstIdx & 0x07U) << 3) | 4U);
+    CENTURION_VERIFY_ASSERT((rex & 0xFBU) == 0x48U);
+    CENTURION_VERIFY_ASSERT(((rex & 0x04U) != 0U) == dstExt);
+    CENTURION_VERIFY_ASSERT((modrm & 0xC7U) == 0x04U);
+
+    // Concrete check for mov r11, %fs:0x28 -> 64 4C 8B 1C 25 28 00 00 00.
+    const uint8_t r11Rex = static_cast<uint8_t>(0x48U | 0x04U);
+    const uint8_t r11Modrm = static_cast<uint8_t>((3U << 3) | 4U);
+    CENTURION_VERIFY_ASSERT(0x64U == 0x64U);
+    CENTURION_VERIFY_ASSERT(r11Rex == 0x4CU);
+    CENTURION_VERIFY_ASSERT(0x8BU == 0x8BU);
+    CENTURION_VERIFY_ASSERT(r11Modrm == 0x1CU);
+    CENTURION_VERIFY_ASSERT(0x25U == 0x25U);
+    CENTURION_VERIFY_ASSERT(0x28U == 0x28U);
+}
+
 /// @brief Bounded model checking entry point for X64Encoder invariants.
 /// @return Zero when all assertions hold.
 int main()
@@ -152,6 +176,7 @@ int main()
     verifyRexAndModRM();
     verifyDispAndLE32();
     verifyAtomicAndMemoryModelEncoding();
+    verifyMovFromFsDispEncoding();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif

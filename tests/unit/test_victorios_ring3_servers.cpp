@@ -15,6 +15,9 @@
 #include "compiler/ssa/SSA.hpp"
 #include "compiler/ssa/SSAOptimizer.hpp"
 #include "compiler/target/TargetInfo.hpp"
+#include "compiler/x64/MIRVerifier.hpp"
+#include "compiler/x64/X64Encoder.hpp"
+#include "compiler/x64/X64Machine.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -443,10 +446,228 @@ int testPhase3SsaAttributeAndCrossAttrInlineRejection()
     return 0;
 }
 
+bool lowerSourceToMir(
+    const std::string& src, const compiler::target::TargetInfo& target, compiler::x64::X64Module& outMir)
+{
+    compiler::diag::SourceManager sm;
+    compiler::diag::DiagnosticsEngine diag;
+    const uint32_t fid = sm.addFile("phase4.cpp", src);
+    compiler::lex::Lexer lexer(sm, diag, fid);
+    const std::vector<compiler::lex::Token> tokens = lexer.tokenize();
+    compiler::parse::ASTContext ctx;
+    compiler::parse::Parser parser(tokens, ctx, diag);
+    compiler::parse::TranslationUnit* tu = parser.parseTranslationUnit();
+    if ((tu == nullptr) || diag.hasErrors()) {
+        return false;
+    }
+    compiler::sema::Sema sema(target, diag);
+    if (!sema.analyze(tu) || diag.hasErrors()) {
+        return false;
+    }
+    const compiler::hir::ABIInfo abi(target);
+    const compiler::hir::HIRModule hir = compiler::hir::HIRLowerer::lower(*tu, abi);
+    compiler::ssa::SSAModule ssa       = compiler::ssa::SSABuilder::build(hir);
+    (void)compiler::ssa::SSAOptimizer::optimize(ssa, compiler::target::OptLevel::O2);
+    const compiler::x64::X64Machine mach(target);
+    outMir = mach.lower(ssa);
+    return compiler::x64::MIRVerifier::verify(outMir, target, diag);
+}
+
+const compiler::x64::X64Function* findX64FuncSubstr(const compiler::x64::X64Module& mir, const std::string& part)
+{
+    for (const compiler::x64::X64Function& fn : mir.functions) {
+        if (fn.symbolName.find(part) != std::string::npos) {
+            return &fn;
+        }
+    }
+    return nullptr;
+}
+
+bool containsBytes(const std::vector<uint8_t>& hay, const std::vector<uint8_t>& needle)
+{
+    if (needle.empty() || (hay.size() < needle.size())) {
+        return false;
+    }
+    for (size_t i = 0U; (i + needle.size()) <= hay.size(); ++i) {
+        bool match = true;
+        for (size_t j = 0U; j < needle.size(); ++j) {
+            if (hay[i + j] != needle[j]) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @brief Verify MovFromFsDisp ordinal, exact byte encoding, and MIRVerifier rejection cases.
+ * @return Zero on success, non-zero on failure.
+ * @verifies REQ-SYSV-3.2.2-04-L01
+ * @verifies REQ-SDM-2.2-04-L01
+ * @verifies REQ-SDM-2.2-04-L02
+ */
+int testPhase4MovFromFsDispEncodingAndMirVerifier()
+{
+    COMPILER_EXPECT_EQ(static_cast<int>(compiler::x64::X64Mnemonic::MovFromFsDisp), 141);
+    const compiler::target::TargetInfo target = compiler::target::TargetInfo::forVictoriosUserspace();
+
+    compiler::x64::X64Module validMir;
+    compiler::x64::X64Function fn;
+    fn.symbolName     = "fsRead";
+    fn.hasBody        = true;
+    fn.frameSizeBytes = 16U;
+    fn.instructions.push_back(compiler::x64::X64Instruction { compiler::x64::X64Mnemonic::MovFromFsDisp,
+        compiler::x64::X64Width::Bits64, {}, compiler::x64::X64Operand::makeReg(compiler::x64::X64Register::R11),
+        compiler::x64::X64Operand::makeImm(0x28), compiler::x64::RelocationKind::None });
+    validMir.functions.push_back(fn);
+
+    compiler::diag::DiagnosticsEngine diag;
+    COMPILER_EXPECT_TRUE(compiler::x64::MIRVerifier::verify(validMir, target, diag));
+    const compiler::x64::EncodedModule enc = compiler::x64::X64Encoder::encode(validMir, diag);
+    COMPILER_EXPECT_FALSE(diag.hasErrors());
+    const std::vector<uint8_t> expected = { 0x64U, 0x4CU, 0x8BU, 0x1CU, 0x25U, 0x28U, 0x00U, 0x00U, 0x00U };
+    COMPILER_EXPECT_EQ(enc.textBytes.size(), expected.size());
+    COMPILER_EXPECT_TRUE(containsBytes(enc.textBytes, expected));
+
+    compiler::x64::X64Module badCanaryMir      = validMir;
+    badCanaryMir.functions[0].noStackProtector = true;
+    badCanaryMir.functions[0].hasStackCanary   = true;
+    badCanaryMir.functions[0].canaryRbpOffset  = -8;
+    compiler::diag::DiagnosticsEngine d1;
+    COMPILER_EXPECT_FALSE(compiler::x64::MIRVerifier::verify(badCanaryMir, target, d1));
+
+    compiler::x64::X64Module badWidthMir           = validMir;
+    badWidthMir.functions[0].instructions[0].width = compiler::x64::X64Width::Bits32;
+    compiler::diag::DiagnosticsEngine d2;
+    COMPILER_EXPECT_FALSE(compiler::x64::MIRVerifier::verify(badWidthMir, target, d2));
+
+    compiler::x64::X64Module badRelocMir               = validMir;
+    badRelocMir.functions[0].instructions[0].relocKind = compiler::x64::RelocationKind::PC32;
+    compiler::diag::DiagnosticsEngine d3;
+    COMPILER_EXPECT_FALSE(compiler::x64::MIRVerifier::verify(badRelocMir, target, d3));
+    return 0;
+}
+
+/**
+ * @brief Verify no_stack_protector suppression, -fPIE GOT guard loads, and TLS %fs:0x28 canaries.
+ * @return Zero on success, non-zero on failure.
+ * @verifies REQ-SYSV-3.2.2-04-L02
+ * @verifies REQ-SDM-2.2-04-L01
+ */
+int testPhase4NoStackProtectorSuppressionAndTlsCanary()
+{
+    const std::string src = R"cpp(
+        __attribute__((no_stack_protector)) void initGuard() {
+            char buf[32];
+            buf[0] = 1;
+        }
+        int guardedFn(int v) {
+            char buf[32];
+            buf[0] = static_cast<char>(v);
+            return buf[0];
+        }
+    )cpp";
+
+    compiler::target::TargetInfo pieTarget = compiler::target::TargetInfo::forVictoriosUserspace();
+    pieTarget.stackProtectorStrong         = true;
+    pieTarget.stackProtectorGlobalGuard    = true;
+    pieTarget.isPic                        = true;
+    compiler::x64::X64Module pieMir;
+    COMPILER_EXPECT_TRUE(lowerSourceToMir(src, pieTarget, pieMir));
+
+    const compiler::x64::X64Function* pieInit    = findX64FuncSubstr(pieMir, "initGuard");
+    const compiler::x64::X64Function* pieGuarded = findX64FuncSubstr(pieMir, "guardedFn");
+    COMPILER_EXPECT_TRUE((pieInit != nullptr) && pieInit->noStackProtector && !pieInit->hasStackCanary);
+    COMPILER_EXPECT_TRUE((pieGuarded != nullptr) && !pieGuarded->noStackProtector && pieGuarded->hasStackCanary);
+    bool hasGotGuard = false;
+    bool hasFailCall = false;
+    for (const compiler::x64::X64Instruction& inst : pieGuarded->instructions) {
+        if ((inst.mnemonic == compiler::x64::X64Mnemonic::LeaRip)
+            && (inst.relocKind == compiler::x64::RelocationKind::GotPcRel)
+            && (inst.src.symbol == "__stack_chk_guard")) {
+            hasGotGuard = true;
+        }
+        if ((inst.mnemonic == compiler::x64::X64Mnemonic::Call) && (inst.dst.symbol == "__stack_chk_fail")) {
+            hasFailCall = true;
+        }
+    }
+    COMPILER_EXPECT_TRUE(hasGotGuard && hasFailCall);
+
+    compiler::target::TargetInfo tlsTarget = compiler::target::TargetInfo::forVictoriosUserspace();
+    tlsTarget.stackProtectorStrong         = true;
+    tlsTarget.stackProtectorGlobalGuard    = false;
+    tlsTarget.stackProtectorTlsGuard       = true;
+    compiler::x64::X64Module tlsMir;
+    COMPILER_EXPECT_TRUE(lowerSourceToMir(src, tlsTarget, tlsMir));
+    const compiler::x64::X64Function* tlsInit    = findX64FuncSubstr(tlsMir, "initGuard");
+    const compiler::x64::X64Function* tlsGuarded = findX64FuncSubstr(tlsMir, "guardedFn");
+    COMPILER_EXPECT_TRUE((tlsInit != nullptr) && !tlsInit->hasStackCanary);
+    COMPILER_EXPECT_TRUE((tlsGuarded != nullptr) && tlsGuarded->hasStackCanary);
+    int fsLoadCount = 0;
+    for (const compiler::x64::X64Instruction& inst : tlsGuarded->instructions) {
+        if ((inst.mnemonic == compiler::x64::X64Mnemonic::MovFromFsDisp) && (inst.src.imm == 0x28)) {
+            ++fsLoadCount;
+        }
+    }
+    COMPILER_EXPECT_EQ(fsLoadCount, 2);
+    compiler::diag::DiagnosticsEngine encDiag;
+    const compiler::x64::EncodedModule enc = compiler::x64::X64Encoder::encode(tlsMir, encDiag);
+    COMPILER_EXPECT_FALSE(encDiag.hasErrors());
+    COMPILER_EXPECT_TRUE(
+        containsBytes(enc.textBytes, { 0x64U, 0x4CU, 0x8BU, 0x1CU, 0x25U, 0x28U, 0x00U, 0x00U, 0x00U }));
+    return 0;
+}
+
+/**
+ * @brief Verify runtime stack-guard mutation inside a no_stack_protector function.
+ * @return Zero on success, non-zero on failure.
+ * @verifies REQ-SYSV-3.2.2-04-L02
+ */
+int testPhase4RuntimeGuardMutationNoStackProtector()
+{
+    const std::string src = R"cpp(
+        extern "C" unsigned long __stack_chk_guard = 0x595E9FBD94FDA766UL;
+        extern "C" void __stack_chk_fail() { asm volatile("ud2"); }
+        __attribute__((no_stack_protector)) inline void seedGuard() {
+            char buf[32];
+            buf[0] = 7;
+            if (buf[0] == 7) {
+                __stack_chk_guard = 0xCAFEBABE12345600UL;
+            }
+        }
+        int guardedWork(int v) {
+            char buf[32];
+            buf[0] = static_cast<char>(v);
+            return static_cast<int>(buf[0]);
+        }
+        __attribute__((no_stack_protector)) int main() {
+            seedGuard();
+            return (guardedWork(42) == 42) ? 0 : 1;
+        }
+    )cpp";
+
+    compiler::driver::CompileOptions opts;
+    opts.mode                      = compiler::target::TargetMode::HostedUserspace;
+    opts.targetTriple              = "x86_64-unknown-linux-gnu";
+    opts.outputKind                = compiler::x64::ELFOutputKind::StaticExecutable;
+    opts.optLevel                  = compiler::target::OptLevel::O2;
+    opts.stackProtectorStrong      = true;
+    opts.stackProtectorGlobalGuard = true;
+
+    const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(src, opts);
+    COMPILER_EXPECT_TRUE(res.success);
+    COMPILER_EXPECT_EQ(runElfBytes(res.elfBytes, "ring3_p4_seed_guard"), 0);
+    return 0;
+}
+
 } // namespace
 
 /**
- * @brief Execute Stage 2 Phase 001 through Phase 003 Ring-3 server unit tests.
+ * @brief Execute Stage 2 Phase 001 through Phase 004 Ring-3 server unit tests.
  * @return Zero when all tests pass, non-zero otherwise.
  */
 int main()
@@ -467,6 +688,15 @@ int main()
         return 1;
     }
     if (testPhase3SsaAttributeAndCrossAttrInlineRejection() != 0) {
+        return 1;
+    }
+    if (testPhase4MovFromFsDispEncodingAndMirVerifier() != 0) {
+        return 1;
+    }
+    if (testPhase4NoStackProtectorSuppressionAndTlsCanary() != 0) {
+        return 1;
+    }
+    if (testPhase4RuntimeGuardMutationNoStackProtector() != 0) {
         return 1;
     }
     return 0;

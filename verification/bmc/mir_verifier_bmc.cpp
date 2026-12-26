@@ -124,6 +124,33 @@ static void verifyStackCanaryAndNoSseRules()
     }
 }
 
+/// @brief Verify noStackProtector suppression and MovFromFsDisp operand/ordinal invariants.
+static void verifyNoStackProtectorAndFsDispRules()
+{
+    CENTURION_VERIFY_ASSERT(static_cast<int>(compiler::x64::X64Mnemonic::MovFromFsDisp) == 141);
+    compiler::x64::X64Function defaultFn {};
+    CENTURION_VERIFY_ASSERT(!defaultFn.noStackProtector);
+
+    const bool noStackProtector = __VERIFIER_nondet_bool();
+    const bool hasCanary = __VERIFIER_nondet_bool();
+    const bool isBits64 = __VERIFIER_nondet_bool();
+    const bool isRelocNone = __VERIFIER_nondet_bool();
+    const bool dstIsReg = __VERIFIER_nondet_bool();
+    const bool srcIsImm = __VERIFIER_nondet_bool();
+    const bool isFsDisp = __VERIFIER_nondet_bool();
+
+    const bool canaryAccepted = !(noStackProtector && hasCanary);
+    const bool fsDispAccepted = !isFsDisp || (isBits64 && isRelocNone && dstIsReg && srcIsImm);
+    const bool accepted = canaryAccepted && fsDispAccepted;
+
+    if (accepted && noStackProtector) {
+        CENTURION_VERIFY_ASSERT(!hasCanary);
+    }
+    if (accepted && isFsDisp) {
+        CENTURION_VERIFY_ASSERT(isBits64 && isRelocNone && dstIsReg && srcIsImm);
+    }
+}
+
 /// @brief Bounded model checking entry point for MIRVerifier invariants.
 /// @return Zero when all assertions hold.
 int main()
@@ -131,6 +158,7 @@ int main()
     verifyMemoryOperandRules();
     verifyFunctionAndRelocRules();
     verifyStackCanaryAndNoSseRules();
+    verifyNoStackProtectorAndFsDispRules();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif

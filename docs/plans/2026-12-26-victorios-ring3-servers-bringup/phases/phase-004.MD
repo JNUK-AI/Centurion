@@ -11,7 +11,7 @@
 | Covered Regions | `R4` |
 | Prerequisite Phases | `003` |
 | Assigned Requirement Deltas | `REQ-SYSV-3.2.2-04`, `REQ-SYSV-3.2.2-04-L01`, `REQ-SYSV-3.2.2-04-L02`, `REQ-SDM-2.2-04`, `REQ-SDM-2.2-04-L01`, `REQ-SDM-2.2-04-L02` |
-| Status | `PLANNED` |
+| Status | `COMPLETE` |
 
 ## Objective
 
@@ -59,7 +59,7 @@ Respect Clean Code limits (`<= 50` lines per function, `<= 5` parameters, `<= 4`
 | :--- | :--- | :--- | :--- | :--- |
 | `WP-004-01` | `ADD REQ-SYSV-3.2.2-04-L01` | `include/compiler/x64/X64Machine.hpp (modified)` | `X64Mnemonic::MovFromFsDisp`, `X64Function::noStackProtector` (`2` symbols) | Keep `MovFromFsDisp` at ordinal `141` matching `X64MnemonicValues`. |
 | `WP-004-02` | `ADD REQ-SYSV-3.2.2-04-L02` | `src/compiler/x64/X64Machine.cpp (modified)` | `needsStrongStackProtector`, `emitLoadStackCanaryGuard`, `emitPrologueCanaryStore`, `emitEpilogueCanaryCheck` (`4` helpers) | Deduplicate prologue and epilogue guard loads so `X64Machine.cpp` stays `<= 790` lines (`< 800`); suppress canaries when `ssaFn.noStackProtector` is true. |
-| `WP-004-03` | `ADD REQ-SDM-2.2-04-L01` | `src/compiler/x64/X64EncoderInsts.cpp (modified)` | `tryEmitSysOrTlsInst` (`1` helper) | Emit `0x64`, `REX.W`, `0x8B`, `ModRM(0, reg, 4)`, `0x25`, and `disp32` for `MovFromFsDisp`. |
+| `WP-004-03` | `ADD REQ-SDM-2.2-04-L01` | `src/compiler/x64/X64EncoderInsts.cpp (modified)` | `tryEmitAtomicAndTls`, `emitSegDispLoad` (`2` helpers) | Emit `0x64`, `REX.W`, `0x8B`, `ModRM(0, reg, 4)`, `0x25`, and `disp32` for `MovFromFsDisp`. |
 | `WP-004-04` | `ADD REQ-SDM-2.2-04-L02` | `src/compiler/x64/MIRVerifier.cpp (modified)` | `verifyInstruction`, `verifyFunction` (`2` helpers) | Reject `fn.noStackProtector && fn.hasStackCanary` and reject `MovFromFsDisp` with non-`Bits64` width or non-`RelocationKind::None`. |
 
 ## Verification, Formal Proof, and Regression Plan
@@ -87,9 +87,9 @@ Formal `Z3`/`ESBMC` updates (obeying `smt_hygiene.py` `REQ-VG-005-07` non-vacuou
 
 ## Exit Criteria Checklist
 
-- [ ] `models/sysml/abi/x64_elf64.sysml` and `X64Machine.hpp` agree on `MovFromFsDisp = 141`.
-- [ ] `X64Machine.cpp` remains strictly at or below `800` lines (`CC-009`).
-- [ ] `no_stack_protector` functions emit zero stack-canary stores or epilogue checks.
-- [ ] `-mstack-protector-guard=tls` emits exact `mov r11, %fs:0x28` (`64 4c 8b 1c 25 28 00 00 00`).
-- [ ] `MIRVerifier.cpp` rejects invalid `MovFromFsDisp` instructions and canaries on `noStackProtector` functions.
-- [ ] `ste100`, `code-standards`, `doxygen`, `dag`, and `sysml-verify` exit with code `0`.
+- [x] `models/sysml/abi/x64_elf64.sysml` and `X64Machine.hpp` agree on `MovFromFsDisp = 141`.
+- [x] `X64Machine.cpp` remains strictly at or below `800` lines (`CC-009`).
+- [x] `no_stack_protector` functions emit zero stack-canary stores or epilogue checks.
+- [x] `-mstack-protector-guard=tls` emits exact `mov r11, %fs:0x28` (`64 4c 8b 1c 25 28 00 00 00`).
+- [x] `MIRVerifier.cpp` rejects invalid `MovFromFsDisp` instructions and canaries on `noStackProtector` functions.
+- [x] `ste100`, `code-standards`, `doxygen`, `dag`, and `sysml-verify` exit with code `0`.

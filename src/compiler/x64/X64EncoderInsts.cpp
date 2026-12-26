@@ -514,6 +514,16 @@ bool tryEmitSysAndX87Mem(const X64Instruction& inst, std::vector<uint8_t>& out)
     return false;
 }
 
+static void emitSegDispLoad(uint8_t segPfx, X64Register dst, int32_t disp, std::vector<uint8_t>& out)
+{
+    // [Intel SDM Vol. 2A §2.1.5] FS (0x64) or GS (0x65) segment override + REX.W MOV r64, disp32.
+    // @satisfies REQ-SDM-2.2-04-L01
+    out.push_back(segPfx);
+    emitRex(out, RexFlags { true, isExt(dst), false, false, false });
+    out.insert(out.end(), { 0x8Bu, makeModRM(0u, regCode(dst), 4u), 0x25u });
+    appendLE<int32_t>(out, disp);
+}
+
 bool tryEmitAtomicAndTls(const X64Instruction& inst, EncodeCtx& ctx)
 {
     if (inst.mnemonic == X64Mnemonic::LockCmpxchg16b) {
@@ -530,18 +540,15 @@ bool tryEmitAtomicAndTls(const X64Instruction& inst, EncodeCtx& ctx)
         return true;
     }
     if (inst.mnemonic == X64Mnemonic::MovFsBase) {
-        ctx.out.push_back(0x64u);
-        emitRex(ctx.out, RexFlags { true, isExt(inst.dst.reg), false, false, false });
-        ctx.out.insert(ctx.out.end(), { 0x8Bu, makeModRM(0u, regCode(inst.dst.reg), 4u), 0x25u });
-        appendLE<int32_t>(ctx.out, 0);
+        emitSegDispLoad(0x64u, inst.dst.reg, 0, ctx.out);
+        return true;
+    }
+    if (inst.mnemonic == X64Mnemonic::MovFromFsDisp) {
+        emitSegDispLoad(0x64u, inst.dst.reg, static_cast<int32_t>(inst.src.imm), ctx.out);
         return true;
     }
     if (inst.mnemonic == X64Mnemonic::MovFromGsDisp) {
-        // [Intel SDM Vol. 2A §2.1.5] GS segment override (0x65) + REX.W MOV r64, disp32.
-        ctx.out.push_back(0x65u);
-        emitRex(ctx.out, RexFlags { true, isExt(inst.dst.reg), false, false, false });
-        ctx.out.insert(ctx.out.end(), { 0x8Bu, makeModRM(0u, regCode(inst.dst.reg), 4u), 0x25u });
-        appendLE<int32_t>(ctx.out, static_cast<int32_t>(inst.src.imm));
+        emitSegDispLoad(0x65u, inst.dst.reg, static_cast<int32_t>(inst.src.imm), ctx.out);
         return true;
     }
     if (inst.mnemonic == X64Mnemonic::AddTpoff32) {

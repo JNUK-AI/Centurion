@@ -99,6 +99,32 @@ bool verifyMemoryOperand(
 }
 
 /**
+ * @brief Return true when a MovFromFsDisp instruction uses valid 64-bit register-from-immediate form.
+ * @param inst MIR instruction to validate.
+ * @return True if width is Bits64, relocKind is None, dst is Register, and src is Immediate.
+ * @satisfies REQ-SDM-2.2-04-L02
+ */
+bool isValidMovFromFsDisp(const X64Instruction& inst)
+{
+    return (inst.width == X64Width::Bits64) && (inst.relocKind == RelocationKind::None)
+        && (inst.dst.kind == X64OperandKind::Register) && (inst.src.kind == X64OperandKind::Immediate);
+}
+
+/**
+ * @brief Return true when function canary metadata violates no_stack_protector or frame rules.
+ * @param fn Function descriptor to inspect.
+ * @return True when canary state is invalid.
+ * @satisfies REQ-SDM-2.2-04-L02
+ */
+bool hasInvalidCanaryMetadata(const X64Function& fn)
+{
+    if (fn.noStackProtector && fn.hasStackCanary) {
+        return true;
+    }
+    return fn.hasStackCanary ? ((fn.canaryRbpOffset != -8) || (fn.frameSizeBytes < 16u)) : (fn.canaryRbpOffset != 0);
+}
+
+/**
  * @brief Verify frame, relocation, and memory invariants for one MIR instruction.
  * @param inst Instruction to inspect.
  * @param fn Enclosing function.
@@ -123,6 +149,11 @@ bool verifyInstruction(const X64Instruction& inst, const X64Function& fn, const 
     }
     if ((inst.mnemonic == X64Mnemonic::AddTpoff32) && (inst.relocKind != RelocationKind::Tpoff32)) {
         diag.emitError(compiler::diag::DiagnosticId::VerifierFailure, compiler::diag::SourceLocation {}, fn.symbolName);
+        return false;
+    }
+    if ((inst.mnemonic == X64Mnemonic::MovFromFsDisp) && !isValidMovFromFsDisp(inst)) {
+        diag.emitError(compiler::diag::DiagnosticId::VerifierFailure, compiler::diag::SourceLocation {},
+            "Invalid MovFromFsDisp instruction");
         return false;
     }
     if (!verifyMemoryOperand(inst.dst, fn.frameSizeBytes, target.disableRedZone, diag)) {
@@ -159,9 +190,7 @@ bool verifyFunction(
             compiler::diag::DiagnosticId::InvalidRedZoneAccess, compiler::diag::SourceLocation {}, fn.symbolName);
         return false;
     }
-    const bool badCanary
-        = fn.hasStackCanary ? ((fn.canaryRbpOffset != -8) || (fn.frameSizeBytes < 16u)) : (fn.canaryRbpOffset != 0);
-    if (badCanary) {
+    if (hasInvalidCanaryMetadata(fn)) {
         diag.emitError(compiler::diag::DiagnosticId::VerifierFailure, compiler::diag::SourceLocation {},
             "Invalid stack-protector canary frame offset");
         return false;

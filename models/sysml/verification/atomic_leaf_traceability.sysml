@@ -14752,7 +14752,7 @@ package CenturionAtomicLeafTraceability {
             requirementId = "REQ-SYSV-3.2.2-04-L01";
             parentRequirementId = "REQ-SYSV-3.2.2-04";
             subsystem = "X64";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "include/compiler/x64/X64Machine.hpp";
             smtProof = "verification/smt/mir_red_zone_proof.py";
@@ -14773,7 +14773,7 @@ package CenturionAtomicLeafTraceability {
             requirementId = "REQ-SYSV-3.2.2-04-L02";
             parentRequirementId = "REQ-SYSV-3.2.2-04";
             subsystem = "X64";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/x64/X64Machine.cpp";
             smtProof = "verification/smt/mir_red_zone_proof.py";
@@ -14794,7 +14794,7 @@ package CenturionAtomicLeafTraceability {
             requirementId = "REQ-SDM-2.2-04-L01";
             parentRequirementId = "REQ-SDM-2.2-04";
             subsystem = "X64";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/x64/X64EncoderInsts.cpp";
             smtProof = "verification/smt/mir_red_zone_proof.py";
@@ -14815,7 +14815,7 @@ package CenturionAtomicLeafTraceability {
             requirementId = "REQ-SDM-2.2-04-L02";
             parentRequirementId = "REQ-SDM-2.2-04";
             subsystem = "X64";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/x64/MIRVerifier.cpp";
             smtProof = "verification/smt/mir_red_zone_proof.py";

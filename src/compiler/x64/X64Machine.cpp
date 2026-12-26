@@ -145,21 +145,10 @@ std::string stackCheckFailLabel(const std::string& fnSymbol)
     return ".L" + fnSymbol + ".stk_chk_fail";
 }
 
-/**
- * @brief Check whether a function requires strong stack-protector canary instrumentation.
- * @param ctx Lowering context.
- * @return True when target enables global strong stack protection and the frame holds stack buffers.
- * @satisfies REQ-SYSV-3.2.2-03-L02
- */
-bool needsStrongStackProtector(const LowerCtx& ctx)
+/// @brief Return true when any non-register-allocated Alloca exists in ctx. @param ctx Lowering context. @return True
+/// if found.
+bool hasUnallocatedAlloca(const LowerCtx& ctx)
 {
-    if (!ctx.target.stackProtectorStrong || !ctx.target.stackProtectorGlobalGuard
-        || (ctx.ssaFn.symbolName == "__stack_chk_fail")) {
-        return false;
-    }
-    if (ctx.ssaFn.isVariadic) {
-        return true;
-    }
     for (const compiler::ssa::SSABasicBlock& bb : ctx.ssaFn.blocks) {
         for (const compiler::ssa::SSAInstruction& inst : bb.instructions) {
             if (inst.hasResult && (inst.opcode == compiler::ssa::SSAOpcode::Alloca) && !ctx.regMap.contains(inst.id)) {
@@ -171,13 +160,32 @@ bool needsStrongStackProtector(const LowerCtx& ctx)
 }
 
 /**
- * @brief Load global __stack_chk_guard into the frame canary slot and scrub R11.
+ * @brief Check whether a function requires strong stack-protector canary instrumentation.
  * @param ctx Lowering context.
+ * @return True when target enables strong stack protection and the frame holds stack buffers.
  * @satisfies REQ-SYSV-3.2.2-03-L02
+ * @satisfies REQ-SYSV-3.2.2-04-L02
  */
-void emitPrologueCanaryStore(LowerCtx& ctx)
+bool needsStrongStackProtector(const LowerCtx& ctx)
 {
-    if (!ctx.x64Fn.hasStackCanary) {
+    const bool guardEnabled = ctx.target.stackProtectorGlobalGuard || ctx.target.stackProtectorTlsGuard;
+    if (!ctx.target.stackProtectorStrong || !guardEnabled || ctx.ssaFn.noStackProtector
+        || (ctx.ssaFn.symbolName == "__stack_chk_fail")) {
+        return false;
+    }
+    return ctx.ssaFn.isVariadic || hasUnallocatedAlloca(ctx);
+}
+
+/**
+ * @brief Load the active stack-protector guard value into R11 via TLS %fs:0x28 or global symbol.
+ * @param ctx Lowering context.
+ * @satisfies REQ-SYSV-3.2.2-04-L02
+ */
+void emitLoadStackCanaryGuard(LowerCtx& ctx)
+{
+    if (ctx.target.stackProtectorTlsGuard) {
+        emitOp(ctx, X64Mnemonic::MovFromFsDisp, X64Width::Bits64, X64Operand::makeReg(X64Register::R11),
+            X64Operand::makeImm(0x28));
         return;
     }
     const bool useGot = ctx.target.isPic || ctx.weakUndefSet.contains("__stack_chk_guard");
@@ -186,6 +194,20 @@ void emitPrologueCanaryStore(LowerCtx& ctx)
             X64Operand::makeRipSymbol("__stack_chk_guard"), useGot ? RelocationKind::GotPcRel : RelocationKind::PC32 });
     emitOp(ctx, X64Mnemonic::Mov, X64Width::Bits64, X64Operand::makeReg(X64Register::R11),
         X64Operand::makeMem(X64Register::R11, 0));
+}
+
+/**
+ * @brief Load stack-protector guard into the frame canary slot and scrub R11.
+ * @param ctx Lowering context.
+ * @satisfies REQ-SYSV-3.2.2-03-L02
+ * @satisfies REQ-SYSV-3.2.2-04-L02
+ */
+void emitPrologueCanaryStore(LowerCtx& ctx)
+{
+    if (!ctx.x64Fn.hasStackCanary) {
+        return;
+    }
+    emitLoadStackCanaryGuard(ctx);
     emitOp(ctx, X64Mnemonic::Mov, X64Width::Bits64, X64Operand::makeMem(X64Register::RBP, ctx.x64Fn.canaryRbpOffset),
         X64Operand::makeReg(X64Register::R11));
     emitOp(ctx, X64Mnemonic::Xor, X64Width::Bits64, X64Operand::makeReg(X64Register::R11),
@@ -193,9 +215,10 @@ void emitPrologueCanaryStore(LowerCtx& ctx)
 }
 
 /**
- * @brief Verify the frame stack canary against __stack_chk_guard before function return.
+ * @brief Verify the frame stack canary against the active guard before function return.
  * @param ctx Lowering context.
  * @satisfies REQ-SYSV-3.2.2-03-L02
+ * @satisfies REQ-SYSV-3.2.2-04-L02
  */
 void emitEpilogueCanaryCheck(LowerCtx& ctx)
 {
@@ -203,14 +226,9 @@ void emitEpilogueCanaryCheck(LowerCtx& ctx)
         return;
     }
     ctx.emittedCanaryCheck = true;
-    const bool useGot      = ctx.target.isPic || ctx.weakUndefSet.contains("__stack_chk_guard");
     emitOp(ctx, X64Mnemonic::Mov, X64Width::Bits64, X64Operand::makeReg(X64Register::R10),
         X64Operand::makeMem(X64Register::RBP, ctx.x64Fn.canaryRbpOffset));
-    emitInst(ctx,
-        X64Instruction { X64Mnemonic::LeaRip, X64Width::Bits64, {}, X64Operand::makeReg(X64Register::R11),
-            X64Operand::makeRipSymbol("__stack_chk_guard"), useGot ? RelocationKind::GotPcRel : RelocationKind::PC32 });
-    emitOp(ctx, X64Mnemonic::Mov, X64Width::Bits64, X64Operand::makeReg(X64Register::R11),
-        X64Operand::makeMem(X64Register::R11, 0));
+    emitLoadStackCanaryGuard(ctx);
     emitOp(ctx, X64Mnemonic::Xor, X64Width::Bits64, X64Operand::makeReg(X64Register::R10),
         X64Operand::makeReg(X64Register::R11));
     emitInst(ctx,
@@ -522,11 +540,12 @@ X64Function lowerOneFunction(const compiler::target::TargetInfo& target,
     const std::unordered_set<std::string>& weakUndefSet, const compiler::ssa::SSAFunction& ssaFn)
 {
     X64Function x64Fn;
-    x64Fn.symbolName  = ssaFn.symbolName;
-    x64Fn.hasBody     = ssaFn.hasBody;
-    x64Fn.comdatGroup = ssaFn.comdatGroup;
-    x64Fn.isWeak      = ssaFn.isWeak;
-    x64Fn.isLocal     = ssaFn.isLocal;
+    x64Fn.symbolName       = ssaFn.symbolName;
+    x64Fn.hasBody          = ssaFn.hasBody;
+    x64Fn.comdatGroup      = ssaFn.comdatGroup;
+    x64Fn.isWeak           = ssaFn.isWeak;
+    x64Fn.isLocal          = ssaFn.isLocal;
+    x64Fn.noStackProtector = ssaFn.noStackProtector;
     if (!ssaFn.hasBody) {
         return x64Fn;
     }

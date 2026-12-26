@@ -355,7 +355,12 @@ enum class X64Mnemonic {
     Rdrand, ///< Read hardware random integer into RAX and set carry flag.
     Rdseed, ///< Read hardware random seed into RAX and set carry flag.
     Fxsave64, ///< Save 64-bit x87 and SSE state to 512-byte memory area.
-    Fxrstor64 ///< Restore 64-bit x87 and SSE state from 512-byte memory area.
+    Fxrstor64, ///< Restore 64-bit x87 and SSE state from 512-byte memory area.
+    /**
+     * @brief Load 64-bit value from FS-segment base displacement into a GPR.
+     * @satisfies REQ-SYSV-3.2.2-04-L01
+     */
+    MovFromFsDisp
 };
 
 /**
@@ -430,6 +435,11 @@ struct X64Function {
      * @satisfies REQ-SYSV-3.2.2-03-L01
      */
     int32_t canaryRbpOffset { 0 };
+    /**
+     * @brief True when marked with no_stack_protector to omit stack canaries.
+     * @satisfies REQ-SYSV-3.2.2-04-L01
+     */
+    bool noStackProtector { false };
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
     bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.

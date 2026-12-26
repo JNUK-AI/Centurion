@@ -228,6 +228,7 @@ package CenturionX64ElfAbi {
         attribute Rdseed : Integer = 138;
         attribute Fxsave64 : Integer = 139;
         attribute Fxrstor64 : Integer = 140;
+        attribute MovFromFsDisp : Integer = 141;
     }
 
     part x64RegisterValues : X64RegisterValues;
