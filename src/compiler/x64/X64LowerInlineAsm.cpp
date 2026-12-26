@@ -96,6 +96,7 @@ struct AsmEmitState {
     const compiler::ssa::SSAInstruction& inst;
     size_t outCount { 0 };
     uint64_t outStoreWidth { 8 };
+    uint32_t directOutputMask { 0u };
     bool outWrittenDirectly { false };
     bool stopTemplate { false };
 
@@ -136,7 +137,7 @@ bool tryEmitSimpleExactAsm(AsmEmitState& st, const std::string& stmt)
         X64Mnemonic mnem;
         uint64_t storeWidth;
     };
-    static const std::array<ExactEntry, 18> kTable = { {
+    static const std::array<ExactEntry, 19> kTable = { {
         { "cli", X64Mnemonic::Cli, 0u },
         { "sti", X64Mnemonic::Sti, 0u },
         { "hlt", X64Mnemonic::Hlt, 0u },
@@ -146,6 +147,7 @@ bool tryEmitSimpleExactAsm(AsmEmitState& st, const std::string& stmt)
         { "int3", X64Mnemonic::Int3, 0u },
         { "pushfq", X64Mnemonic::Pushfq, 0u },
         { "cld", X64Mnemonic::Cld, 0u },
+        { "clts", X64Mnemonic::Clts, 0u },
         { "rep movsq", X64Mnemonic::RepMovsq, 0u },
         { "rep movsb", X64Mnemonic::RepMovsb, 0u },
         { "rep stosq", X64Mnemonic::RepStosq, 0u },
@@ -188,9 +190,10 @@ bool tryEmitPrefixUnaryAsm(AsmEmitState& st, const std::string& stmt)
         X64Mnemonic mnem;
         X64Width width;
     };
-    static const std::array<UnaryEntry, 5> kTable = { {
+    static const std::array<UnaryEntry, 6> kTable = { {
         { "invlpg", X64Mnemonic::Invlpg, X64Width::Bits64 },
         { "ldmxcsr", X64Mnemonic::Ldmxcsr, X64Width::Bits32 },
+        { "fxrstor64", X64Mnemonic::Fxrstor64, X64Width::Bits64 },
         { "fxrstor", X64Mnemonic::Fxrstor, X64Width::Bits64 },
         { "fldcw", X64Mnemonic::Fldcw, X64Width::Bits16 },
         { "fldenv", X64Mnemonic::Fldenv, X64Width::Bits64 },
@@ -221,8 +224,9 @@ bool tryEmitAsmFpuSave(AsmEmitState& st, const std::string& stmt)
         const char* prefix;
         X64Mnemonic mnem;
     };
-    static const std::array<SaveEntry, 5> kTable = { {
+    static const std::array<SaveEntry, 6> kTable = { {
         { "stmxcsr", X64Mnemonic::Stmxcsr },
+        { "fxsave64", X64Mnemonic::Fxsave64 },
         { "fxsave", X64Mnemonic::Fxsave },
         { "fnstsw", X64Mnemonic::FnstswMem },
         { "fnstcw", X64Mnemonic::Fnstcw },
@@ -469,6 +473,94 @@ bool tryEmitAsmSystem(AsmEmitState& st, const std::string& stmt)
 }
 
 /**
+ * @brief Parse a decimal byte displacement following "gs:" in an inline-asm statement.
+ * @param stmt Normalised statement text.
+ * @param gsPos Index of "gs:" within stmt.
+ * @return Parsed signed displacement.
+ */
+int64_t parseGsDisp(const std::string& stmt, size_t gsPos)
+{
+    size_t idx   = gsPos + 3u;
+    int64_t sign = 1;
+    if ((idx < stmt.size()) && (stmt[idx] == '-')) {
+        sign = -1;
+        ++idx;
+    }
+    int64_t val = 0;
+    while ((idx < stmt.size()) && (stmt[idx] >= '0') && (stmt[idx] <= '9')) {
+        val = (val * 10) + static_cast<int64_t>(stmt[idx] - '0');
+        ++idx;
+    }
+    return sign * val;
+}
+
+/**
+ * @brief Emit setc/setb byte output for an operand index in an inline-asm statement.
+ * @param st Inline-asm emission state.
+ * @param stmt Normalised statement text starting with "setc " or "setb ".
+ */
+void emitAsmSetCarryOut(AsmEmitState& st, const std::string& stmt)
+{
+    size_t outIdx    = 0u;
+    const size_t pct = stmt.find('%');
+    if ((pct != std::string::npos) && (pct + 1u < stmt.size()) && (stmt[pct + 1u] >= '0') && (stmt[pct + 1u] <= '9')) {
+        outIdx = static_cast<size_t>(stmt[pct + 1u] - '0');
+    }
+    emitInst(st.ctx,
+        X64Instruction { X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::Below,
+            X64Operand::makeReg(X64Register::RCX), {}, RelocationKind::None });
+    if ((outIdx >= st.outCount) || (outIdx >= st.inst.operands.size())) {
+        return;
+    }
+    emitOp(st.ctx, X64Mnemonic::Mov, X64Width::Bits64, X64Operand::makeReg(X64Register::R11),
+        X64Operand::makeMem(X64Register::RBP, st.ctx.valueOffsets[st.inst.operands[outIdx]]));
+    emitOp(st.ctx, X64Mnemonic::Mov, X64Width::Bits8, X64Operand::makeMem(X64Register::R11, 0),
+        X64Operand::makeReg(X64Register::RCX));
+    if (outIdx < 32u) {
+        st.directOutputMask |= (1u << static_cast<uint32_t>(outIdx));
+    }
+}
+
+/**
+ * @brief Emit GS-segment loads, RDRAND/RDSEED, and SETC carry-flag inline-asm statements.
+ * @param st Inline-asm emission state.
+ * @param stmt Normalised statement text.
+ * @return True if matched.
+ */
+bool tryEmitAsmGsAndRng(AsmEmitState& st, const std::string& stmt)
+{
+    const size_t gsPos = stmt.find("gs:");
+    if (gsPos != std::string::npos) {
+        emitOp(st.ctx, X64Mnemonic::MovFromGsDisp, X64Width::Bits64, X64Operand::makeReg(X64Register::RAX),
+            X64Operand::makeImm(parseGsDisp(stmt, gsPos)));
+        st.outStoreWidth = 8u;
+        return true;
+    }
+    if ((stmt.rfind("rdrand", 0) == 0u) || (stmt.rfind("rdseed", 0) == 0u)) {
+        const X64Mnemonic mn = (stmt.rfind("rdseed", 0) == 0u) ? X64Mnemonic::Rdseed : X64Mnemonic::Rdrand;
+        emitOp(st.ctx, mn, X64Width::Bits64, {}, {});
+        st.outStoreWidth = 8u;
+        return true;
+    }
+    if ((stmt.rfind("setc ", 0) == 0u) || (stmt.rfind("setb ", 0) == 0u)) {
+        emitAsmSetCarryOut(st, stmt);
+        return true;
+    }
+    return false;
+}
+
+/**
+ * @brief Emit port I/O, system/CR, GS-segment, or hardware-RNG inline-asm statements.
+ * @param st Inline-asm emission state.
+ * @param stmt Normalised statement text.
+ * @return True if matched.
+ */
+bool tryEmitAsmPrivileged(AsmEmitState& st, const std::string& stmt)
+{
+    return tryEmitAsmPortIo(st, stmt) || tryEmitAsmSystem(st, stmt) || tryEmitAsmGsAndRng(st, stmt);
+}
+
+/**
  * @brief Emit remaining misc inline-asm forms (mov %rcx, fs:0, lock cmpxchg, unwind_jump, call_r10, rdtsc/msr).
  * @param st Inline-asm emission state.
  * @param stmt Normalised statement text.
@@ -584,7 +676,7 @@ void storeAsmOutputs(AsmEmitState& st)
     for (size_t i = 0u; i < st.outCount; ++i) {
         const std::string& c
             = i < st.inst.asmData.outputConstraints.size() ? st.inst.asmData.outputConstraints[i] : std::string("=a");
-        if (c.find('m') != std::string::npos) {
+        if ((c.find('m') != std::string::npos) || ((st.directOutputMask & (1u << static_cast<uint32_t>(i))) != 0u)) {
             continue;
         }
         emitOp(st.ctx, X64Mnemonic::Mov, X64Width::Bits64, X64Operand::makeReg(X64Register::R11),
@@ -606,7 +698,7 @@ void emitOneAsmStmt(AsmEmitState& st, std::string& stmt)
     }
     if (stmt.empty() || tryEmitSimpleExactAsm(st, stmt) || tryEmitPrefixUnaryAsm(st, stmt)
         || tryEmitAsmFpuSave(st, stmt) || tryEmitAsmMath(st, stmt) || tryEmitAsmX87Binary(st, stmt)
-        || tryEmitAsmPortIo(st, stmt) || tryEmitAsmSystem(st, stmt)) {
+        || tryEmitAsmPrivileged(st, stmt)) {
         return;
     }
     emitAsmMisc(st, stmt);

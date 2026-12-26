@@ -450,8 +450,12 @@ template <> struct SemaAccess<SemaConceptsTag> {
         std::unordered_map<std::string, int64_t>& nestedVals)
     {
         if (param.isTypeParam) {
-            compiler::parse::Type argT = sema.resolveType(
-                substituteType(argSpec, typeBindings, nullptr, &valBindings, sema.tu_), cd->scopeNamespaces);
+            const compiler::parse::Type subT = substituteType(argSpec, typeBindings, nullptr, &valBindings, sema.tu_);
+            compiler::parse::Type argT       = sema.resolveType(subT, sema.activeNamespaces_);
+            if ((argT.base == compiler::parse::BaseTypeKind::Struct) && !sema.structs_.contains(argT.structName)
+                && !cd->scopeNamespaces.empty()) {
+                argT = sema.resolveType(subT, cd->scopeNamespaces);
+            }
             nestedTypes[param.name] = std::move(argT);
             return;
         }
@@ -483,26 +487,45 @@ template <> struct SemaAccess<SemaConceptsTag> {
         if ((sit == sema.structs_.end()) || (sit->second == nullptr)) {
             return;
         }
-        for (compiler::parse::FunctionDecl* method : sit->second->methods) {
+        compiler::parse::StructDecl* targetSd = sit->second;
+        const size_t methodSnapshot           = targetSd->methods.size();
+        for (size_t mi = 0; mi < methodSnapshot; ++mi) {
+            compiler::parse::FunctionDecl* method = targetSd->methods[mi];
             if ((method == nullptr) || method->qualifiedName.empty()) {
                 continue;
             }
-            std::vector<Sema::FunctionSignature>& ovList = sema.overloads_[method->qualifiedName];
-            const bool exists                            = std::any_of(ovList.begin(), ovList.end(),
-                                           [method](const Sema::FunctionSignature& sig) { return sig.decl == method; });
+            // @satisfies REQ-CPP23-13.8-02-L02
+            const std::vector<Sema::FunctionSignature>& prevOv = sema.overloads_[method->qualifiedName];
+            const bool exists                                  = std::any_of(prevOv.begin(), prevOv.end(),
+                                                 [method](const Sema::FunctionSignature& sig) { return sig.decl == method; });
             if (exists) {
                 continue;
             }
+            const std::vector<std::string>& mNs
+                = method->scopeNamespaces.empty() ? sema.activeNamespaces_ : method->scopeNamespaces;
             std::vector<compiler::parse::Type> expected;
             expected.reserve(method->params.size());
-            for (const compiler::parse::ParamDecl& mp : method->params) {
-                expected.push_back(sema.resolveType(mp.richType, sema.activeNamespaces_));
+            for (compiler::parse::ParamDecl& mp : method->params) {
+                mp.richType = sema.resolveType(mp.richType, mNs);
+                if (!mp.richType.isReference && mp.richType.isArray()) {
+                    mp.richType.arrayLength = 0;
+                    mp.richType.arrayLengthParam.clear();
+                    mp.richType.arrayLengthExpr = nullptr;
+                    ++mp.richType.pointerDepth;
+                    mp.richType.canonicalType = compiler::parse::QualType {};
+                }
+                mp.type = mp.richType.toTypeKind();
+                expected.push_back(mp.richType);
             }
-            Sema::FunctionSignature sig { sema.resolveType(method->returnRichType, sema.activeNamespaces_),
-                std::move(expected), method->linkage, !method->isDeclarationOnly,
-                method->isConstexpr || method->isConsteval, method->isMemberMethod, method->ownerStruct, method,
-                method->isConstMethod };
-            ovList.push_back(std::move(sig));
+            method->returnRichType = sema.resolveType(method->returnRichType, mNs);
+            method->returnType     = method->returnRichType.toTypeKind();
+            Sema::FunctionSignature sig { method->returnRichType, std::move(expected), method->linkage,
+                !method->isDeclarationOnly, method->isConstexpr || method->isConsteval, method->isMemberMethod,
+                method->ownerStruct, method, method->isConstMethod };
+            if (!sema.functions_.contains(method->qualifiedName)) {
+                sema.functions_[method->qualifiedName] = sig;
+            }
+            sema.overloads_[method->qualifiedName].push_back(std::move(sig));
         }
     }
 
@@ -657,14 +680,19 @@ template <> struct SemaAccess<SemaConceptsTag> {
         if (qref != nullptr) {
             bool conceptRes = false;
             if (sema.evaluateConceptId(qref, typeBindings, valBindings, conceptRes)) {
+                sema.constraintSatisfactionCache_[cacheKey] = conceptRes;
                 return conceptRes;
             }
         }
         const auto* rq = dynamic_cast<const compiler::parse::RequiresExpr*>(constraint);
         if (rq != nullptr) {
-            return satisfiesRequiresExpr(sema, rq, typeBindings, valBindings);
+            const bool rqRes                            = satisfiesRequiresExpr(sema, rq, typeBindings, valBindings);
+            sema.constraintSatisfactionCache_[cacheKey] = rqRes;
+            return rqRes;
         }
-        return satisfiesAtomicExpr(sema, constraint, typeBindings, valBindings);
+        const bool atomRes                          = satisfiesAtomicExpr(sema, constraint, typeBindings, valBindings);
+        sema.constraintSatisfactionCache_[cacheKey] = atomRes;
+        return atomRes;
     }
 
     static bool evaluateConceptIdImpl(Sema& sema, const compiler::parse::QualifiedRefExpr* qref,
@@ -685,7 +713,12 @@ template <> struct SemaAccess<SemaConceptsTag> {
             bindConceptArg(
                 sema, cd, cd->params[i], qref->templateArgs[i], typeBindings, valBindings, nestedTypes, nestedVals);
         }
-        outResult = sema.satisfiesConstraint(cd->constraintExpr, nestedTypes, nestedVals);
+        const std::vector<std::string> savedNs = sema.activeNamespaces_;
+        if (!cd->scopeNamespaces.empty()) {
+            sema.activeNamespaces_ = cd->scopeNamespaces;
+        }
+        outResult              = sema.satisfiesConstraint(cd->constraintExpr, nestedTypes, nestedVals);
+        sema.activeNamespaces_ = savedNs;
         return true;
     }
 

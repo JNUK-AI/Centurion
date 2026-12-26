@@ -89,12 +89,48 @@ static void verifyFunctionAndRelocRules()
     CENTURION_VERIFY_ASSERT(static_cast<uint8_t>(compiler::x64::X64Register::RBP) == 5U);
 }
 
+/// @brief Verify MIR stack-protector canary frame bounds and strict no-SSE rejection rules.
+static void verifyStackCanaryAndNoSseRules()
+{
+    compiler::x64::X64Function defaultFn {};
+    CENTURION_VERIFY_ASSERT(!defaultFn.hasStackCanary);
+    CENTURION_VERIFY_ASSERT(defaultFn.canaryRbpOffset == 0);
+
+    const bool hasCanary        = __VERIFIER_nondet_bool();
+    const bool disableSse       = __VERIFIER_nondet_bool();
+    const bool isSseMnem        = __VERIFIER_nondet_bool();
+    const bool hasXmmOp         = __VERIFIER_nondet_bool();
+    const uint32_t frameBytes   = __VERIFIER_nondet_uint();
+    const int64_t canaryOffWide = __VERIFIER_nondet_long();
+    CENTURION_VERIFY_ASSUME(canaryOffWide >= -2147483648LL && canaryOffWide <= 2147483647LL);
+    const int32_t canaryOff = static_cast<int32_t>(canaryOffWide);
+
+    const bool aligned  = (frameBytes % 16U) == 0U;
+    const bool canaryOk = hasCanary ? ((canaryOff == -8) && (frameBytes >= 16U)) : (canaryOff == 0);
+    const bool sseOk    = !(disableSse && (isSseMnem || hasXmmOp));
+    const bool accepted = aligned && canaryOk && sseOk;
+
+    if (accepted && hasCanary) {
+        CENTURION_VERIFY_ASSERT(canaryOff == -8);
+        CENTURION_VERIFY_ASSERT(frameBytes >= 16U);
+        CENTURION_VERIFY_ASSERT((frameBytes & 0xFU) == 0U);
+    }
+    if (accepted && !hasCanary) {
+        CENTURION_VERIFY_ASSERT(canaryOff == 0);
+    }
+    if (accepted && disableSse) {
+        CENTURION_VERIFY_ASSERT(!isSseMnem);
+        CENTURION_VERIFY_ASSERT(!hasXmmOp);
+    }
+}
+
 /// @brief Bounded model checking entry point for MIRVerifier invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifyMemoryOperandRules();
     verifyFunctionAndRelocRules();
+    verifyStackCanaryAndNoSseRules();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif

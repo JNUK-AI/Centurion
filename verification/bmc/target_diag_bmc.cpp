@@ -113,6 +113,27 @@ static void verifySourceManagerLineMap()
     CENTURION_VERIFY_ASSERT(m2 >= m1);
 }
 
+/// @brief Verify TargetInfo Ring-0 and userspace hardening flag defaults and independence.
+static void verifyKernelHardeningTargetFlags()
+{
+    compiler::target::TargetInfo kInfo = compiler::target::TargetInfo::forVictoriosKernel();
+    CENTURION_VERIFY_ASSERT(kInfo.isFreestanding);
+    CENTURION_VERIFY_ASSERT(kInfo.disableRedZone);
+    CENTURION_VERIFY_ASSERT(!kInfo.disableSse);
+    CENTURION_VERIFY_ASSERT(!kInfo.noThreadsafeStatics);
+    CENTURION_VERIFY_ASSERT(!kInfo.noBuiltin);
+    CENTURION_VERIFY_ASSERT(!kInfo.stackProtectorStrong);
+    CENTURION_VERIFY_ASSERT(!kInfo.stackProtectorGlobalGuard);
+
+    kInfo.disableSse                = __VERIFIER_nondet_bool();
+    kInfo.noThreadsafeStatics       = __VERIFIER_nondet_bool();
+    kInfo.noBuiltin                 = __VERIFIER_nondet_bool();
+    kInfo.stackProtectorStrong      = __VERIFIER_nondet_bool();
+    kInfo.stackProtectorGlobalGuard = __VERIFIER_nondet_bool();
+    CENTURION_VERIFY_ASSERT(kInfo.isKernelMode());
+    CENTURION_VERIFY_ASSERT(kInfo.layout.redZoneBytes == 0U);
+}
+
 /// @brief Bounded model checking entry point for target and diag modules.
 /// @return Zero when all assertions hold.
 int main()
@@ -121,6 +142,7 @@ int main()
     verifySourceLocationAndClamp();
     verifyDiagnosticsRollbackInvariant();
     verifySourceManagerLineMap();
+    verifyKernelHardeningTargetFlags();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif

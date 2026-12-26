@@ -112,10 +112,79 @@ void emitStructNsdmiWithEmptyInit(LoweringState& state, const compiler::parse::S
     }
 }
 
+void appendStructArrayInitLoop(uint32_t idxSlot, uint32_t elemPtrSlot, uint64_t arrLen, uint64_t elemSz,
+    std::vector<std::unique_ptr<HIRStmt>>& elemStmts)
+{
+    const compiler::parse::Type u64T = makeClassU64Type();
+    auto ws                          = std::make_unique<HIRWhileStmt>();
+    auto cond                        = std::make_unique<HIRBinaryExpr>();
+    cond->type                       = compiler::parse::TypeKind::Bool;
+    cond->richType                   = compiler::parse::Type::fromTypeKind(compiler::parse::TypeKind::Bool);
+    cond->op                         = compiler::parse::BinaryOp::Lt;
+    cond->lhs                        = makeLocalSlotRef(idxSlot, u64T);
+    cond->rhs                        = makeClassTypedIntConst(static_cast<int64_t>(arrLen), u64T);
+    ws->condition                    = std::move(cond);
+    for (std::unique_ptr<HIRStmt>& st : elemStmts) {
+        ws->body.push_back(std::move(st));
+    }
+    auto nextPtr        = std::make_unique<HIRAssignExpr>();
+    nextPtr->type       = compiler::parse::TypeKind::Int64;
+    nextPtr->richType   = u64T;
+    nextPtr->localIndex = elemPtrSlot;
+    nextPtr->value      = makeBinaryI64(compiler::parse::BinaryOp::Add, makeLocalSlotRef(elemPtrSlot, u64T),
+             makeClassTypedIntConst(static_cast<int64_t>(elemSz), u64T), u64T);
+    ws->body.push_back(makeClassExprStmt(std::move(nextPtr)));
+    auto nextIdx        = std::make_unique<HIRAssignExpr>();
+    nextIdx->type       = compiler::parse::TypeKind::Int64;
+    nextIdx->richType   = u64T;
+    nextIdx->localIndex = idxSlot;
+    nextIdx->value      = makeBinaryI64(
+        compiler::parse::BinaryOp::Add, makeLocalSlotRef(idxSlot, u64T), makeClassTypedIntConst(1, u64T), u64T);
+    ws->body.push_back(makeClassExprStmt(std::move(nextIdx)));
+    elemStmts.clear();
+    elemStmts.push_back(std::move(ws));
+}
+
+void emitStructArrayDefaultElements(LoweringState& state, const compiler::parse::TranslationUnit& tu,
+    const compiler::parse::StructField& field, const NsdmiTarget& target,
+    std::vector<std::unique_ptr<HIRStmt>>& outStmts)
+{
+    if (!field.type.isArray() || (field.type.arrayLength == 0u) || !isStructNonPtrField(field)) {
+        return;
+    }
+    const compiler::parse::StructDecl* mSd = findStructDecl(tu, field.type.structName);
+    if ((mSd == nullptr) || (mSd == target.ownerSd)) {
+        return;
+    }
+    const compiler::parse::Type u64T = makeClassU64Type();
+    const std::string tag            = std::to_string(target.baseSlot) + "_" + std::to_string(target.fieldOff);
+    const uint32_t elemPtrSlot       = state.declareLocal("__nsdmi_eptr_" + tag, u64T);
+    std::vector<std::unique_ptr<HIRStmt>> elemStmts;
+    std::string ctorSym;
+    if (canCallDefaultCtor(mSd, *target.symbols, ctorSym)) {
+        elemStmts.push_back(makeClassExprStmt(makeVoidCall(ctorSym, makeLocalSlotRef(elemPtrSlot, u64T))));
+    } else {
+        state.emitStructDefaultMemberInits(mSd, elemPtrSlot, 0u, {}, target.alreadyZeroed, elemStmts, true);
+    }
+    if (elemStmts.empty()) {
+        return;
+    }
+    const uint32_t idxSlot = state.declareLocal("__nsdmi_aidx_" + tag, u64T);
+    outStmts.push_back(makePtrSlotDecl(idxSlot, makeClassTypedIntConst(0, u64T)));
+    outStmts.push_back(makePtrSlotDecl(elemPtrSlot, buildNsdmiFieldPtr(state, target)));
+    appendStructArrayInitLoop(
+        idxSlot, elemPtrSlot, field.type.arrayLength, std::max<uint64_t>(1u, mSd->sizeBytes), elemStmts);
+    outStmts.push_back(std::move(elemStmts.front()));
+}
+
 void emitOmittedStructFieldInit(LoweringState& state, const compiler::parse::TranslationUnit& tu,
     const compiler::parse::StructField& field, const NsdmiTarget& target,
     std::vector<std::unique_ptr<HIRStmt>>& outStmts)
 {
+    if (field.type.isArray() && !field.type.isReference) {
+        emitStructArrayDefaultElements(state, tu, field, target, outStmts);
+        return;
+    }
     if (!isPlainStructValueField(field)) {
         return;
     }
@@ -172,13 +241,54 @@ void emitScalarOrRefNsdmi(LoweringState& state, const compiler::parse::StructFie
     outStmts.push_back(makeClassExprStmt(std::move(store)));
 }
 
-void emitArrayEmptyNsdmi(LoweringState& state, const compiler::parse::StructField& field, const NsdmiTarget& target,
+compiler::parse::Type peelAggArrayElemType(
+    const compiler::parse::TranslationUnit& tu, const compiler::parse::Type& arrT);
+
+void emitScalarArrayListNsdmi(LoweringState& state, const compiler::parse::TranslationUnit& tu,
+    const compiler::parse::StructField& field, const NsdmiTarget& target,
     std::vector<std::unique_ptr<HIRStmt>>& outStmts)
 {
     const auto* il = dynamic_cast<const compiler::parse::InitListExpr*>(field.defaultInit);
-    if ((il != nullptr) && il->elements.empty() && (!target.alreadyZeroed)) {
+    if (il == nullptr) {
+        return;
+    }
+    const compiler::parse::Type elemT = peelAggArrayElemType(tu, field.type);
+    const uint64_t elemSz             = std::max<uint64_t>(1u, elemT.scalarSizeBytes());
+    if (!target.alreadyZeroed && (il->elements.size() < field.type.arrayLength)) {
         state.emitZeroBytes(buildNsdmiFieldPtr(state, target), state.sizeOfType(field.type), outStmts);
     }
+    for (size_t ei = 0u; (ei < il->elements.size()) && (ei < field.type.arrayLength); ++ei) {
+        if ((il->elements[ei] == nullptr) || (target.alreadyZeroed && isTrivialZeroInitExpr(il->elements[ei]))) {
+            continue;
+        }
+        NsdmiTarget elemTarget = target;
+        elemTarget.fieldOff    = target.fieldOff + (ei * elemSz);
+        auto st                = std::make_unique<HIRStoreMemExpr>();
+        st->type               = elemT.toTypeKind();
+        st->richType           = elemT;
+        st->address            = buildNsdmiFieldPtr(state, elemTarget);
+        st->value              = state.wrapImplicitCast(state.lowerExpr(il->elements[ei]), elemT);
+        st->sizeBytes          = clampScalarStoreBytes(elemSz);
+        outStmts.push_back(makeClassExprStmt(std::move(st)));
+    }
+}
+
+void emitArrayEmptyNsdmi(LoweringState& state, const compiler::parse::TranslationUnit& tu,
+    const compiler::parse::StructField& field, const NsdmiTarget& target,
+    std::vector<std::unique_ptr<HIRStmt>>& outStmts)
+{
+    const auto* il = dynamic_cast<const compiler::parse::InitListExpr*>(field.defaultInit);
+    if ((il != nullptr) && !il->elements.empty() && !isStructNonPtrField(field)) {
+        emitScalarArrayListNsdmi(state, tu, field, target, outStmts);
+        return;
+    }
+    const bool zeroNow = (il != nullptr) && il->elements.empty() && (!target.alreadyZeroed);
+    if (zeroNow) {
+        state.emitZeroBytes(buildNsdmiFieldPtr(state, target), state.sizeOfType(field.type), outStmts);
+    }
+    NsdmiTarget elemTarget   = target;
+    elemTarget.alreadyZeroed = target.alreadyZeroed || zeroNow;
+    emitStructArrayDefaultElements(state, tu, field, elemTarget, outStmts);
 }
 
 void emitStructNsdmiValue(LoweringState& state, const compiler::parse::StructDecl* mSd,
@@ -228,16 +338,24 @@ void emitDirectOrMoveNsdmi(NsdmiDispatchCtx& dCtx, const compiler::parse::Struct
     }
 }
 
+bool isZeroArgDefaultStructInit(const compiler::parse::Expr* expr)
+{
+    const auto* call = dynamic_cast<const compiler::parse::CallExpr*>(expr);
+    return (call != nullptr) && call->args.empty()
+        && (((call->resolvedDecl != nullptr) && call->resolvedDecl->isConstructor)
+            || (call->callee == "__functional_cast"));
+}
+
 void emitStructNsdmiField(NsdmiDispatchCtx& dCtx, const compiler::parse::StructField& field, const NsdmiTarget& target)
 {
     const compiler::parse::StructDecl* mSd = findStructDecl(*dCtx.tu, field.type.structName);
     const auto* il                         = dynamic_cast<const compiler::parse::InitListExpr*>(field.defaultInit);
-    if ((il != nullptr) && il->elements.empty()) {
+    const compiler::parse::Expr* initVal
+        = ((il != nullptr) && (il->elements.size() == 1u)) ? il->elements[0] : field.defaultInit;
+    if (((il != nullptr) && il->elements.empty()) || isZeroArgDefaultStructInit(initVal)) {
         emitStructNsdmiWithEmptyInit(*dCtx.state, field, mSd, target, *dCtx.outStmts);
         return;
     }
-    const compiler::parse::Expr* initVal
-        = ((il != nullptr) && (il->elements.size() == 1u)) ? il->elements[0] : field.defaultInit;
     if ((initVal->richType.base != compiler::parse::BaseTypeKind::Struct) || initVal->richType.isPointer()) {
         return;
     }
@@ -271,8 +389,8 @@ void emitOneDefaultMemberInit(
     if ((!isStructField) && dCtx.alreadyZeroed && isTrivialZeroInitExpr(field.defaultInit)) {
         return;
     }
-    if (field.type.isArray()) {
-        emitArrayEmptyNsdmi(*dCtx.state, field, target, *dCtx.outStmts);
+    if (field.type.isArray() && !field.type.isReference) {
+        emitArrayEmptyNsdmi(*dCtx.state, *dCtx.tu, field, target, *dCtx.outStmts);
         return;
     }
     if (!isStructField) {
@@ -306,13 +424,19 @@ bool isSameOrDerivedStructType(const compiler::parse::TranslationUnit& tu, const
 compiler::parse::Type peelAggArrayElemType(
     const compiler::parse::TranslationUnit& tu, const compiler::parse::Type& arrT)
 {
+    compiler::parse::Type elemT = arrT;
     if (arrT.canonicalType.isValid() && (tu.typeSystem != nullptr)
         && (tu.typeSystem->kindOf(arrT.canonicalType) == compiler::parse::TypeNodeKind::Array)) {
-        return tu.typeSystem->toLegacyType(tu.typeSystem->nodeOf(arrT.canonicalType.id).elementType);
+        const compiler::parse::QualType elemQt = tu.typeSystem->nodeOf(arrT.canonicalType.id).elementType;
+        if (elemQt.isValid() && (tu.typeSystem->kindOf(elemQt) == compiler::parse::TypeNodeKind::Array)) {
+            elemT.arrayLength      = tu.typeSystem->nodeOf(elemQt.id).arrayLength;
+            elemT.arrayLengthParam = tu.typeSystem->nodeOf(elemQt.id).arrayLengthParam;
+            elemT.canonicalType    = elemQt;
+            return elemT;
+        }
     }
-    compiler::parse::Type elemT = arrT;
-    elemT.arrayLength           = 0u;
-    elemT.isUnboundedArray      = false;
+    elemT.arrayLength      = 0u;
+    elemT.isUnboundedArray = false;
     elemT.arrayLengthParam.clear();
     elemT.arrayLengthExpr = nullptr;
     elemT.canonicalType   = compiler::parse::QualType {};
@@ -498,7 +622,7 @@ void emitAggOneField(AggCtx& ctx, const compiler::parse::StructField& field, com
         ctx.outStmts->push_back(makeClassExprStmt(std::move(bf)));
         return;
     }
-    if (field.type.isArray() && (!field.type.isPointer())) {
+    if (field.type.isArray() && (!field.type.isPointer()) && (!field.type.isReference)) {
         emitAggArrayField(ctx, field, arg);
     } else if (field.type.isReference) {
         emitAggRefField(ctx, field, arg);
@@ -585,7 +709,7 @@ bool LoweringState::structHasAnyNsdmi(const compiler::parse::StructDecl* sd) con
             if (field.defaultInit != nullptr) {
                 return true;
             }
-            if (!isPlainStructValueField(field)) {
+            if (!isStructNonPtrField(field)) {
                 continue;
             }
             const compiler::parse::StructDecl* mSd = findStructDecl(tu_, field.type.structName);
@@ -650,13 +774,7 @@ void LoweringState::emitAggregateInitToPtr(const compiler::parse::StructDecl* sd
     // [ISO/IEC 14882:2024 §9.4.2] Parenthesized aggregate initialisation zeroes storage, then binds bases and fields.
     emitZeroBytes(makeLocalSlotRef(dstPtrSlot, makeClassU64Type()), std::max<uint64_t>(1u, sd->sizeBytes), outStmts);
     size_t localCount = func_.localTypes.size();
-    AggCtx ctx {};
-    ctx.state      = this;
-    ctx.tu         = &tu_;
-    ctx.abi        = &abi_;
-    ctx.dstPtrSlot = dstPtrSlot;
-    ctx.outStmts   = &outStmts;
-    ctx.localCount = &localCount;
+    AggCtx ctx { this, &tu_, &abi_, dstPtrSlot, &outStmts, &localCount };
 
     size_t argIdx = 0u;
     std::unordered_set<size_t> initializedFields;

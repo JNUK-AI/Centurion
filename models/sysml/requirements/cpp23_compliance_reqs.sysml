@@ -68,4 +68,15 @@ package CenturionCpp23ComplianceRequirements {
         doc /* CompilerSystem shall bootstrap three compiler stages to matching stage2 and stage3 digests. */
         subject compiler : CompilerSystem;
     }
+
+    requirement def <'REQ-CPP23-4.1-05'> VictoriosFreestandingKernelClosure {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.1";
+            normType = "shall";
+        }
+        doc /* CompilerSystem shall compile all freestanding Victorios microkernel units at O2 into bootable ELF64 objects. */
+        subject compiler : CompilerSystem;
+    }
 }

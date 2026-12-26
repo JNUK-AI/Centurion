@@ -90,4 +90,15 @@ package CenturionCpp23ParseTypeRequirements {
         doc /* Parser and DiagnosticsEngine shall parse complex declarators and emit granular STE100 diagnostics. */
         subject parse : ParseModule;
     }
+
+    requirement def <'REQ-CPP23-9.4-01'> DirectBraceArrayBoundsAndArrowConstness {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7.6.1.5 / 9.4.5";
+            normType = "shall";
+        }
+        doc /* ParseModule and SemaModule shall deduce direct-brace array bounds and preserve pointer-member pointee mutability. */
+        subject parse : ParseModule;
+    }
 }

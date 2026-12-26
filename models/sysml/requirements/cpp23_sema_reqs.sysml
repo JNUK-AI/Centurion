@@ -258,4 +258,26 @@ package CenturionCpp23SemaRequirements {
         doc /* ConstEvalVM shall reject ended lifetimes, double frees, and invalid constant initialisers. */
         subject sema : SemaModule;
     }
+
+    requirement def <'REQ-CPP23-13.8-02'> StructFieldConceptsAndDefaultEnclosingNttps {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.5.3 / 13.8";
+            normType = "shall";
+        }
+        doc /* SemaModule shall resolve struct-field concept constraints, empty-angle default NTTPs, and enclosing class NTTPs. */
+        subject sema : SemaModule;
+    }
+
+    requirement def <'REQ-CPP23-33.5-01'> PostOperationAtomicFetchBuiltins {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.7 / 33.5";
+            normType = "shall";
+        }
+        doc /* SemaModule and HirModule shall validate and lower post-operation atomic fetch builtins returning updated values. */
+        subject sema : SemaModule;
+    }
 }

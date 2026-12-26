@@ -218,7 +218,7 @@ void emitInitListStructFields(ExprCtx& ctx, const compiler::parse::StructDecl* s
         initializedFields.insert(fi);
         const bool isStructVal = (field->type.base == compiler::parse::BaseTypeKind::Struct) && !field->type.isPointer()
             && !field->type.isReference && (findStructDecl(*ctx.tu, field->type.structName) != nullptr);
-        if (field->type.isArray()) {
+        if (field->type.isArray() && !field->type.isReference) {
             emitInitListArrayField(ctx, InitListArrayArg { tmpSlot, field, init, &idx }, stmts);
         } else if (isStructVal) {
             if (!emitInitListStructField(ctx, tmpSlot, *field, init->elements[idx], stmts)) {

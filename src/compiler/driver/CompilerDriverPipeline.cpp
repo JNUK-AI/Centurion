@@ -302,6 +302,16 @@ std::vector<uint8_t> emitAndLinkElf(compiler::x64::EncodedModule& encoded, const
     return linkExecutable(encoded, target, options, victoriosRoot);
 }
 
+/**
+ * @brief Lower a verified AST through HIR, SSA, and x86-64 MIR stages into encoded machine bytes.
+ * @param tu Verified translation unit AST.
+ * @param target Target ABI and kernel or userspace constraints.
+ * @param options Driver optimisation and codegen options.
+ * @param diagnostics Diagnostic sink.
+ * @param encoded Output encoded x86-64 module.
+ * @return True when lowering, IR verification, and machine encoding succeed without errors.
+ * @satisfies REQ-CPP23-4.1-05-L01
+ */
 bool lowerMiddleAndBackend(const compiler::parse::TranslationUnit& tu, const compiler::target::TargetInfo& target,
     const CompileOptions& options, compiler::diag::DiagnosticsEngine& diagnostics,
     compiler::x64::EncodedModule& encoded)

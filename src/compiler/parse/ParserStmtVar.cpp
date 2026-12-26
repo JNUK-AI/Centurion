@@ -33,6 +33,7 @@ bool hasPackInitElem(const std::vector<Expr*>& vals)
 
 void deduceLocalArrayLength(ASTContext& ctx, VarDeclStmt* decl)
 {
+    // @satisfies REQ-CPP23-9.4-01-L01
     if (hasPackInitElem(decl->initValues) || (decl->richType.arrayLength != 0) || decl->initValues.empty()
         || !decl->richType.canonicalType.isValid()) {
         return;
@@ -40,9 +41,10 @@ void deduceLocalArrayLength(ASTContext& ctx, VarDeclStmt* decl)
     if (ctx.types().kindOf(decl->richType.canonicalType) != TypeNodeKind::Array) {
         return;
     }
-    decl->richType.arrayLength   = decl->initValues.size();
-    const QualType elemQt        = ctx.types().nodeOf(decl->richType.canonicalType.id).elementType;
-    decl->richType.canonicalType = ctx.types().getArrayOf(elemQt, decl->richType.arrayLength);
+    decl->richType.arrayLength      = decl->initValues.size();
+    decl->richType.isUnboundedArray = false;
+    const QualType elemQt           = ctx.types().nodeOf(decl->richType.canonicalType.id).elementType;
+    decl->richType.canonicalType    = ctx.types().getArrayOf(elemQt, decl->richType.arrayLength);
 }
 
 void deduceLocalStringArrayLength(ASTContext& ctx, VarDeclStmt* decl)
@@ -56,9 +58,10 @@ void deduceLocalStringArrayLength(ASTContext& ctx, VarDeclStmt* decl)
         return;
     }
     // [ISO/IEC 14882:2024 §9.4.3] Deduce char array bound from string literal initialiser.
-    decl->richType.arrayLength   = strLit->value.size() + 1u;
-    const QualType elemQt        = ctx.types().nodeOf(decl->richType.canonicalType.id).elementType;
-    decl->richType.canonicalType = ctx.types().getArrayOf(elemQt, decl->richType.arrayLength);
+    decl->richType.arrayLength      = strLit->value.size() + 1u;
+    decl->richType.isUnboundedArray = false;
+    const QualType elemQt           = ctx.types().nodeOf(decl->richType.canonicalType.id).elementType;
+    decl->richType.canonicalType    = ctx.types().getArrayOf(elemQt, decl->richType.arrayLength);
 }
 
 } // namespace
@@ -298,7 +301,11 @@ template <> struct ParserAccess<ParserStmtVarLocalTag> {
             return parseParenVarInit(p, decl, false);
         }
         if (p.match(compiler::lex::TokenKind::LBrace)) {
-            return parseDesignatedBraceInit(p, decl);
+            if (!parseDesignatedBraceInit(p, decl)) {
+                return false;
+            }
+            deduceLocalArrayLength(p.context_, decl);
+            return true;
         }
         return true;
     }
@@ -314,9 +321,13 @@ template <> struct ParserAccess<ParserStmtVarLocalTag> {
                 nextDecl->initValues      = std::move(il->elements);
                 nextDecl->initDesignators = std::move(il->designators);
                 nextDecl->hasBraceInit    = true;
+                deduceLocalArrayLength(p.context_, nextDecl);
                 return true;
             }
             nextDecl->initializer = p.parseAssignment();
+            if (nextDecl->initializer != nullptr) {
+                deduceLocalStringArrayLength(p.context_, nextDecl);
+            }
             return nextDecl->initializer != nullptr;
         }
         if (p.match(compiler::lex::TokenKind::LBrace)) {
@@ -327,6 +338,7 @@ template <> struct ParserAccess<ParserStmtVarLocalTag> {
             nextDecl->initValues      = std::move(il->elements);
             nextDecl->initDesignators = std::move(il->designators);
             nextDecl->hasBraceInit    = true;
+            deduceLocalArrayLength(p.context_, nextDecl);
             return true;
         }
         if (p.match(compiler::lex::TokenKind::LParen)) {

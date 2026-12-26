@@ -42,7 +42,7 @@ struct SlashRegSpec {
 /**
  * @brief Table of fixed byte sequences for operandless x86-64 instructions.
  */
-const std::array<FixedEncoding, 63> kFixedEncodings = { {
+const std::array<FixedEncoding, 68> kFixedEncodings = { {
     { X64Mnemonic::Ret, 1u, { 0xC3u } },
     { X64Mnemonic::Cdq, 1u, { 0x99u } },
     { X64Mnemonic::Cqo, 2u, { 0x48u, 0x99u } },
@@ -106,6 +106,11 @@ const std::array<FixedEncoding, 63> kFixedEncodings = { {
     { X64Mnemonic::FpremLoop, 9u, { 0xD9u, 0xF8u, 0xDFu, 0xE0u, 0xF6u, 0xC4u, 0x04u, 0x75u, 0xF7u } },
     { X64Mnemonic::Fprem1Loop, 9u, { 0xD9u, 0xF5u, 0xDFu, 0xE0u, 0xF6u, 0xC4u, 0x04u, 0x75u, 0xF7u } },
     { X64Mnemonic::FstpSt1, 2u, { 0xDDu, 0xD9u } },
+    { X64Mnemonic::Clts, 2u, { 0x0Fu, 0x06u } },
+    { X64Mnemonic::Rdrand, 4u, { 0x48u, 0x0Fu, 0xC7u, 0xF0u } },
+    { X64Mnemonic::Rdseed, 4u, { 0x48u, 0x0Fu, 0xC7u, 0xF8u } },
+    { X64Mnemonic::Fxsave64, 4u, { 0x48u, 0x0Fu, 0xAEu, 0x00u } },
+    { X64Mnemonic::Fxrstor64, 4u, { 0x48u, 0x0Fu, 0xAEu, 0x08u } },
 } };
 
 /**
@@ -529,6 +534,14 @@ bool tryEmitAtomicAndTls(const X64Instruction& inst, EncodeCtx& ctx)
         emitRex(ctx.out, RexFlags { true, isExt(inst.dst.reg), false, false, false });
         ctx.out.insert(ctx.out.end(), { 0x8Bu, makeModRM(0u, regCode(inst.dst.reg), 4u), 0x25u });
         appendLE<int32_t>(ctx.out, 0);
+        return true;
+    }
+    if (inst.mnemonic == X64Mnemonic::MovFromGsDisp) {
+        // [Intel SDM Vol. 2A §2.1.5] GS segment override (0x65) + REX.W MOV r64, disp32.
+        ctx.out.push_back(0x65u);
+        emitRex(ctx.out, RexFlags { true, isExt(inst.dst.reg), false, false, false });
+        ctx.out.insert(ctx.out.end(), { 0x8Bu, makeModRM(0u, regCode(inst.dst.reg), 4u), 0x25u });
+        appendLE<int32_t>(ctx.out, static_cast<int32_t>(inst.src.imm));
         return true;
     }
     if (inst.mnemonic == X64Mnemonic::AddTpoff32) {

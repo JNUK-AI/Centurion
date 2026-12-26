@@ -2143,4 +2143,184 @@ package CenturionTraceability {
             verify requirement req : DeterministicThreeStageBootstrap;
         }
     }
+
+    verification def TraceSysv35102 {
+        doc /* Traces REQ-SYSV-3.5.1-02 to kernel hardening and no-SSE TargetInfo flags. */
+        @VerificationTrace {
+            requirementId = "REQ-SYSV-3.5.1-02";
+            subsystem = "Target";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "include/compiler/target, src/compiler/target";
+            smtProof = "verification/smt/target_layout_proof.py";
+            bmcProof = "verification/bmc/target_diag_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_kernel_bringup.cpp";
+            testCategories = "unit, smoke";
+            testTargets = "unit_ctest, smoke_freestanding";
+        }
+        objective {
+            verify requirement req : KernelHardeningAndNoSseProfileFlags;
+        }
+    }
+
+    verification def TraceArchDrv02 {
+        doc /* Traces REQ-ARCH-DRV-02 to Victorios CLI flags, depfiles, and sibling root discovery. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-DRV-02";
+            subsystem = "Driver";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "include/compiler/driver, src/compiler/driver";
+            smtProof = "";
+            bmcProof = "verification/bmc/driver_options_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_kernel_bringup.cpp";
+            testCategories = "unit, integration, smoke";
+            testTargets = "unit_ctest, integration_differential_oracle, smoke_freestanding";
+        }
+        objective {
+            verify requirement req : VictoriosKernelCliAndDepfileDriver;
+        }
+    }
+
+    verification def TraceCpp2313802 {
+        doc /* Traces REQ-CPP23-13.8-02 to struct-field concept deferral and default/enclosing NTTPs. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.8-02";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/sema";
+            smtProof = "verification/smt/concept_subsumption_proof.py";
+            bmcProof = "verification/bmc/sema_template_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_kernel_bringup.cpp";
+            testCategories = "unit, integration, resilience";
+            testTargets = "unit_ctest, integration_differential_oracle, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : StructFieldConceptsAndDefaultEnclosingNttps;
+        }
+    }
+
+    verification def TraceCpp239401 {
+        doc /* Traces REQ-CPP23-9.4-01 to direct-brace array bounds and arrow receiver constness. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-9.4-01";
+            subsystem = "Parse";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/parse, src/compiler/sema";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_kernel_bringup.cpp";
+            testCategories = "unit, integration, resilience";
+            testTargets = "unit_ctest, integration_differential_oracle, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : DirectBraceArrayBoundsAndArrowConstness;
+        }
+    }
+
+    verification def TraceItan33201 {
+        doc /* Traces REQ-ITAN-3.3.2-01 to guardless static-local initialisation and builtin suppression. */
+        @VerificationTrace {
+            requirementId = "REQ-ITAN-3.3.2-01";
+            subsystem = "HIR";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "include/compiler/hir, src/compiler/hir";
+            smtProof = "";
+            bmcProof = "verification/bmc/abi_info_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_kernel_bringup.cpp";
+            testCategories = "unit, integration, smoke";
+            testTargets = "unit_ctest, integration_differential_oracle, smoke_freestanding";
+        }
+        objective {
+            verify requirement req : GuardlessStaticLocalsAndBuiltinSuppression;
+        }
+    }
+
+    verification def TraceCpp2333501 {
+        doc /* Traces REQ-CPP23-33.5-01 to post-operation atomic fetch builtin validation and lowering. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-33.5-01";
+            subsystem = "HIR";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/sema, src/compiler/hir";
+            smtProof = "verification/smt/ssa_translation_validation.py";
+            bmcProof = "verification/bmc/hir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_kernel_bringup.cpp";
+            testCategories = "unit, integration";
+            testTargets = "unit_ctest, integration_differential_oracle";
+        }
+        objective {
+            verify requirement req : PostOperationAtomicFetchBuiltins;
+        }
+    }
+
+    verification def TraceSysv32203 {
+        doc /* Traces REQ-SYSV-3.2.2-03 to global stack-protector canary frame layout and verification. */
+        @VerificationTrace {
+            requirementId = "REQ-SYSV-3.2.2-03";
+            subsystem = "X64";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "include/compiler/x64, src/compiler/x64";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/mir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_kernel_bringup.cpp";
+            testCategories = "unit, security, smoke";
+            testTargets = "unit_ctest, security_static, smoke_freestanding";
+        }
+        objective {
+            verify requirement req : GlobalStackProtectorCanaryFrames;
+        }
+    }
+
+    verification def TraceSdm2203 {
+        doc /* Traces REQ-SDM-2.2-03 to strict no-SSE lowering and MIRVerifier rejection. */
+        @VerificationTrace {
+            requirementId = "REQ-SDM-2.2-03";
+            subsystem = "X64";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/x64";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/mir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_kernel_bringup.cpp";
+            testCategories = "unit, security, smoke";
+            testTargets = "unit_ctest, security_static, smoke_freestanding";
+        }
+        objective {
+            verify requirement req : StrictNoSseCodegenAndMirVerification;
+        }
+    }
+
+    verification def TraceCpp234105 {
+        doc /* Traces REQ-CPP23-4.1-05 to end-to-end freestanding Victorios microkernel compilation. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-4.1-05";
+            subsystem = "Driver";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/driver, src/compiler/x64";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/mir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_kernel_bringup.cpp";
+            testCategories = "smoke, integration, system, performance";
+            testTargets = "smoke_freestanding, integration_differential_oracle, system_conformance_runner, performance_driver_budget";
+        }
+        objective {
+            verify requirement req : VictoriosFreestandingKernelClosure;
+        }
+    }
 }

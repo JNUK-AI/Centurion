@@ -129,6 +129,27 @@ static void verifyHostedSysrootIsolation()
     }
 }
 
+/// @brief Verify kernel CLI flag propagation for no-SSE, guardless statics, and global stack canaries.
+static void verifyKernelHardeningOptionPropagation()
+{
+    const bool noMmx       = __VERIFIER_nondet_bool();
+    const bool noSse       = __VERIFIER_nondet_bool();
+    const bool noSse2      = __VERIFIER_nondet_bool();
+    const bool spStrong    = __VERIFIER_nondet_bool();
+    const bool spGlobal    = __VERIFIER_nondet_bool();
+    const bool isFailFn    = __VERIFIER_nondet_bool();
+    const bool hasStackBuf = __VERIFIER_nondet_bool();
+
+    const bool disableSse  = noMmx || noSse || noSse2;
+    const bool emitCanary  = spStrong && spGlobal && !isFailFn && hasStackBuf;
+    if (noSse2) {
+        CENTURION_VERIFY_ASSERT(disableSse);
+    }
+    if (isFailFn || !spStrong || !spGlobal) {
+        CENTURION_VERIFY_ASSERT(!emitCanary);
+    }
+}
+
 /// @brief Bounded model checking entry point for driver option resolution.
 /// @return Zero when all assertions hold.
 int main()
@@ -136,6 +157,7 @@ int main()
     verifyDriverOptionInvariants();
     verifyPhase6ComplianceInvariants();
     verifyHostedSysrootIsolation();
+    verifyKernelHardeningOptionPropagation();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif

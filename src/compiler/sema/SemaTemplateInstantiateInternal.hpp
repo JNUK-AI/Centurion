@@ -196,8 +196,8 @@ template <typename Tag> struct SemaAccess;
 
 namespace detail {
 
-bool callEvalConst(
-    Sema& self, compiler::parse::Expr* expr, int64_t& outVal, const std::unordered_map<std::string, int64_t>* vals);
+bool callEvalConst(Sema& self, compiler::parse::Expr* expr, int64_t& outVal,
+    const std::unordered_map<std::string, int64_t>* vals, const std::vector<std::string>* scopeNs = nullptr);
 compiler::parse::Type callResolveType(Sema& self, const compiler::parse::Type& t, const std::vector<std::string>& ns);
 std::vector<std::string> buildNameCandidates(const Sema& self, const std::string& tmplName,
     const std::vector<std::string>& scopeNamespaces, bool prependScopeGraph);

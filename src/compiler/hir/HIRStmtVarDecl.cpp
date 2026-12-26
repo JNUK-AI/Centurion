@@ -301,6 +301,31 @@ void emitLocalStructArrayFieldInit(
     }
 }
 
+bool tryEmitLocalNestedStructField(StmtCtx& ctx, const LocalFieldInitArgs& args, const compiler::parse::Expr* valExpr,
+    std::vector<std::unique_ptr<HIRStmt>>& outStmts, bool& outHandledOk)
+{
+    const compiler::parse::StructField& field = *args.field;
+    const compiler::parse::StructDecl* fSd    = findStructDecl(*ctx.tu, field.type.structName);
+    if (fSd == nullptr) {
+        return false;
+    }
+    if ((valExpr != nullptr) && (valExpr->richType.base == compiler::parse::BaseTypeKind::Struct)
+        && !valExpr->richType.isPointer()) {
+        StructDestPair dsts { ctx.self->adjustPtrStatic(
+                                  makeAddrOfLocal(args.slotIdx), static_cast<int64_t>(field.offsetBytes), false),
+            ctx.self->adjustPtrStatic(makeAddrOfLocal(args.slotIdx), static_cast<int64_t>(field.offsetBytes), false),
+            ctx.self->sizeOfType(field.type), true };
+        emitStructInitToDest(ctx, fSd, valExpr, std::move(dsts), outStmts);
+        outHandledOk = true;
+        return true;
+    }
+    if (dynamic_cast<const compiler::parse::InitListExpr*>(valExpr) != nullptr) {
+        outHandledOk = false;
+        return true;
+    }
+    return false;
+}
+
 bool emitLocalStructFieldValue(
     StmtCtx& ctx, const LocalFieldInitArgs& args, std::vector<std::unique_ptr<HIRStmt>>& outStmts)
 {
@@ -314,25 +339,13 @@ bool emitLocalStructFieldValue(
         outStmts.push_back(makeStmtExprStmt(std::move(bfExpr)));
         return true;
     }
-    if (field.type.isArray()) {
+    if (field.type.isArray() && !field.type.isReference) {
         emitLocalStructArrayFieldInit(ctx, args, outStmts);
         return true;
     }
-    if (isStructValueType(field.type)) {
-        const compiler::parse::StructDecl* fSd = findStructDecl(*ctx.tu, field.type.structName);
-        if ((fSd != nullptr) && (valExpr != nullptr)
-            && (valExpr->richType.base == compiler::parse::BaseTypeKind::Struct) && !valExpr->richType.isPointer()) {
-            StructDestPair dsts { ctx.self->adjustPtrStatic(
-                                      makeAddrOfLocal(args.slotIdx), static_cast<int64_t>(field.offsetBytes), false),
-                ctx.self->adjustPtrStatic(
-                    makeAddrOfLocal(args.slotIdx), static_cast<int64_t>(field.offsetBytes), false),
-                ctx.self->sizeOfType(field.type), true };
-            emitStructInitToDest(ctx, fSd, valExpr, std::move(dsts), outStmts);
-            return true;
-        }
-        if ((fSd != nullptr) && (dynamic_cast<const compiler::parse::InitListExpr*>(valExpr) != nullptr)) {
-            return false;
-        }
+    bool nestedOk = true;
+    if (isStructValueType(field.type) && tryEmitLocalNestedStructField(ctx, args, valExpr, outStmts, nestedOk)) {
+        return nestedOk;
     }
     const bool isRefNonCall
         = field.type.isReference && (dynamic_cast<const compiler::parse::CallExpr*>(valExpr) == nullptr);

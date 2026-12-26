@@ -255,7 +255,8 @@ void populateInstTemplateArgs(const compiler::parse::TemplateDecl* td, const Tem
 /** @brief Strip trailing '<__spec_...' suffix from an owner struct template key. */
 std::string stripSpecOwnerSuffix(const std::string& ownerKey)
 {
-    const size_t specPos = ownerKey.find("<__spec_");
+    const size_t specPos
+        = (!ownerKey.empty() && (ownerKey.back() == '>')) ? ownerKey.find("<__spec_") : std::string::npos;
     return (specPos == std::string::npos) ? ownerKey : ownerKey.substr(0u, specPos);
 }
 
@@ -265,7 +266,8 @@ bool matchOwnerStructTemplate(const compiler::parse::TemplateDecl* ctd, const st
     if ((ctd == nullptr) || (ctd->templatedStruct == nullptr)) {
         return false;
     }
-    const size_t specPos = ownerKey.find("<__spec_");
+    const size_t specPos
+        = (!ownerKey.empty() && (ownerKey.back() == '>')) ? ownerKey.find("<__spec_") : std::string::npos;
     if (specPos == std::string::npos) {
         return (ctd->qualifiedName == ownerKey) || (ctd->templatedStruct->qualifiedName == ownerKey);
     }

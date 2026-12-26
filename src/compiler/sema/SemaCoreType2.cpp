@@ -42,12 +42,15 @@ template <> struct SemaAccess<SemaCoreType2LocalTag> {
             outLen = cit->second;
             return true;
         }
-        if (!self.activeStruct_.empty()) {
-            const decltype((self.constants_).end()) sit = self.constants_.find(self.activeStruct_ + "::" + pname);
+        std::string cls = self.activeStruct_;
+        while (!cls.empty() && self.structs_.contains(cls)) {
+            const decltype((self.constants_).end()) sit = self.constants_.find(cls + "::" + pname);
             if (sit != self.constants_.end()) {
                 outLen = sit->second;
                 return true;
             }
+            const size_t prev = cls.rfind("::");
+            cls               = (prev == std::string::npos) ? std::string {} : cls.substr(0u, prev);
         }
         return false;
     }
@@ -105,8 +108,10 @@ template <> struct SemaAccess<SemaCoreType2LocalTag> {
     static void resolveArrayBoundsOnType(
         Sema& self, compiler::parse::Type& type, const std::vector<std::string>& scopeNamespaces)
     {
-        if ((type.isArray() || !type.arrayLengthParam.empty())
-            && hasCanonicalKind(self, type, compiler::parse::TypeNodeKind::Array)) {
+        if ((type.arrayLength == 0) && (type.arrayLengthExpr != nullptr)) {
+            resolveArrayLengthExpr(self, type, scopeNamespaces);
+        }
+        if (hasCanonicalKind(self, type, compiler::parse::TypeNodeKind::Array)) {
             type.canonicalType = resolveCanonicalArrayIterative(self, type.canonicalType, scopeNamespaces);
             const compiler::parse::TypeNode& outerNode = self.tu_->typeSystem->nodeOf(type.canonicalType.id);
             if (outerNode.arrayLength > 0) {
@@ -123,9 +128,6 @@ template <> struct SemaAccess<SemaCoreType2LocalTag> {
             }
         }
         // No action required for remaining cases.
-        if ((type.arrayLength == 0) && (type.arrayLengthExpr != nullptr)) {
-            resolveArrayLengthExpr(self, type, scopeNamespaces);
-        }
     }
 
     static void resolvePointeeArrayBound(

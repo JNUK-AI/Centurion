@@ -4,9 +4,65 @@
  */
 #include "compiler/x64/MIRVerifier.hpp"
 
+#include <array>
+
 namespace compiler::x64 {
 
 namespace {
+
+/**
+ * @brief Return true when mnem is an SSE or SSE2 floating-point instruction.
+ * @param mnem MIR instruction mnemonic.
+ * @return True if mnem requires SSE hardware state.
+ * @satisfies REQ-SDM-2.2-03-L02
+ */
+bool isSseMnemonic(X64Mnemonic mnem)
+{
+    static constexpr std::array<X64Mnemonic, 24> kSseMnemonics = {
+        X64Mnemonic::Movss,
+        X64Mnemonic::Movsd,
+        X64Mnemonic::MovqXmmGpr,
+        X64Mnemonic::MovdXmmGpr,
+        X64Mnemonic::Addss,
+        X64Mnemonic::Subss,
+        X64Mnemonic::Mulss,
+        X64Mnemonic::Divss,
+        X64Mnemonic::Addsd,
+        X64Mnemonic::Subsd,
+        X64Mnemonic::Mulsd,
+        X64Mnemonic::Divsd,
+        X64Mnemonic::Xorps,
+        X64Mnemonic::Xorpd,
+        X64Mnemonic::Ucomiss,
+        X64Mnemonic::Ucomisd,
+        X64Mnemonic::Cvtsi2ss,
+        X64Mnemonic::Cvtsi2sd,
+        X64Mnemonic::Cvttss2si,
+        X64Mnemonic::Cvttsd2si,
+        X64Mnemonic::Cvtss2sd,
+        X64Mnemonic::Cvtsd2ss,
+        X64Mnemonic::Sqrtsd,
+        X64Mnemonic::Sqrtss,
+    };
+    for (const X64Mnemonic candidate : kSseMnemonics) {
+        if (candidate == mnem) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @brief Return true when inst uses an SSE mnemonic or XMM register operand.
+ * @param inst MIR instruction to inspect.
+ * @return True when inst touches XMM or SSE state.
+ * @satisfies REQ-SDM-2.2-03-L02
+ */
+bool hasSseUsage(const X64Instruction& inst)
+{
+    return isSseMnemonic(inst.mnemonic) || (inst.dst.kind == X64OperandKind::XmmRegister)
+        || (inst.src.kind == X64OperandKind::XmmRegister);
+}
 
 /**
  * @brief Check if an operand accesses negative RSP offsets or out-of-frame RBP offsets.
@@ -53,6 +109,12 @@ bool verifyMemoryOperand(
 bool verifyInstruction(const X64Instruction& inst, const X64Function& fn, const compiler::target::TargetInfo& target,
     compiler::diag::DiagnosticsEngine& diag)
 {
+    // [Intel SDM Vol. 1 §13.1] Reject SSE mnemonics and XMM operands when target SSE generation is disabled.
+    if (target.disableSse && hasSseUsage(inst)) {
+        diag.emitError(compiler::diag::DiagnosticId::VerifierFailure, compiler::diag::SourceLocation {},
+            "SSE instruction or XMM operand emitted while SSE is disabled");
+        return false;
+    }
     // [SysV AMD64 ABI §3.5.1] Kernel code model disallows unsigned 32-bit absolute relocations.
     if ((target.codeModel == compiler::target::CodeModel::Kernel) && (inst.relocKind == RelocationKind::Abs32)) {
         diag.emitError(
@@ -95,6 +157,13 @@ bool verifyFunction(
     if (target.disableRedZone && fn.usesRedZone) {
         diag.emitError(
             compiler::diag::DiagnosticId::InvalidRedZoneAccess, compiler::diag::SourceLocation {}, fn.symbolName);
+        return false;
+    }
+    const bool badCanary
+        = fn.hasStackCanary ? ((fn.canaryRbpOffset != -8) || (fn.frameSizeBytes < 16u)) : (fn.canaryRbpOffset != 0);
+    if (badCanary) {
+        diag.emitError(compiler::diag::DiagnosticId::VerifierFailure, compiler::diag::SourceLocation {},
+            "Invalid stack-protector canary frame offset");
         return false;
     }
     for (const X64Instruction& inst : fn.instructions) {

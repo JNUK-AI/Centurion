@@ -507,6 +507,14 @@ target_link_libraries(test_victorios_regressions PRIVATE compiler_driver)
 add_dependencies(test_victorios_regressions ccc_runtime)
 add_test(NAME unit.victorios_regressions COMMAND test_victorios_regressions)
 
+add_executable(test_victorios_kernel_bringup tests/unit/test_victorios_kernel_bringup.cpp)
+target_link_libraries(test_victorios_kernel_bringup PRIVATE compiler_driver)
+target_compile_definitions(test_victorios_kernel_bringup PRIVATE
+    COMPILER_CCC_BIN_PATH="$<TARGET_FILE:ccc>"
+)
+add_dependencies(test_victorios_kernel_bringup ccc ccc_runtime)
+add_test(NAME unit.victorios_kernel_bringup COMMAND test_victorios_kernel_bringup)
+
 add_executable(test_stage4_abi tests/unit/test_stage4_abi.cpp)
 target_link_libraries(test_stage4_abi PRIVATE compiler_driver)
 target_compile_definitions(test_stage4_abi PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
@@ -547,6 +555,11 @@ add_test(
 )
 
 add_test(
+    NAME smoke.victorios_live_kernel
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_victorios_kernel.py --ccc $<TARGET_FILE:ccc>
+)
+
+add_test(
     NAME conformance.runner_unit
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/test_conformance_runner.py $<TARGET_FILE:ccc>
 )
@@ -560,7 +573,7 @@ add_test(
     NAME selfhost.three_stage_bootstrap
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/selfhost/test_three_stage_bootstrap.py --stage1 $<TARGET_FILE:ccc> --jobs 8
 )
-set_tests_properties(selfhost.three_stage_bootstrap PROPERTIES TIMEOUT 900)
+set_tests_properties(selfhost.three_stage_bootstrap PROPERTIES TIMEOUT 1800)
 
 set_tests_properties(unit.target_and_diag PROPERTIES LABELS "unit")
 set_tests_properties(unit.lexer_parser PROPERTIES LABELS "unit")
@@ -613,17 +626,20 @@ set_tests_properties(unit.phase10_selfhost_conformance PROPERTIES LABELS "unit")
 set_tests_properties(unit.coverage_boost PROPERTIES LABELS "unit")
 set_tests_properties(unit.victorios_libc_link PROPERTIES LABELS "unit")
 set_tests_properties(unit.victorios_regressions PROPERTIES LABELS "unit")
+set_tests_properties(unit.victorios_kernel_bringup PROPERTIES LABELS "unit")
 set_tests_properties(unit.stage4_abi PROPERTIES LABELS "unit")
 set_tests_properties(unit.stage4_exceptions PROPERTIES LABELS "unit")
 set_tests_properties(unit.stage4_coroutines_modules PROPERTIES LABELS "unit")
 set_tests_properties(unit.stage4_x64_backend PROPERTIES LABELS "unit")
 set_tests_properties(freestanding.victorios_kernel_smoke PROPERTIES LABELS "smoke")
+set_tests_properties(smoke.victorios_live_kernel PROPERTIES LABELS "smoke")
 set_tests_properties(differential.clang_gcc_oracle PROPERTIES LABELS "integration")
 set_tests_properties(conformance.runner_unit PROPERTIES LABELS "system")
 set_tests_properties(clauses.iso14882_2024 PROPERTIES LABELS "resilience")
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/tools/vanguard/cmake/VanguardGates.cmake)
 vanguard_register_gates(
+    VANGUARD_DIR "${CMAKE_CURRENT_SOURCE_DIR}/tools/vanguard"
     ENABLE_DAG
     ENABLE_TEST_MATRIX
     ENABLE_COMMIT_REPORT

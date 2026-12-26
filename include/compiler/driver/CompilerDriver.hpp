@@ -108,6 +108,46 @@ struct CompileOptions {
     bool emitDebugInfo { false }; ///< True when -g DWARF debug emission is active.
     bool noStdLibInc { false }; ///< True when -nostdlibinc disables implicit system C/C++ includes.
     bool warningsAsErrors { false }; ///< True when -Werror or -pedantic-errors promotes warnings to errors.
+    /**
+     * @brief True when -mno-sse, -mno-sse2, or -mno-mmx disables XMM and SSE generation.
+     * @satisfies REQ-ARCH-DRV-02-L01
+     */
+    bool disableSse { false };
+    /**
+     * @brief True when -fno-threadsafe-statics disables static-local guard acquisition calls.
+     * @satisfies REQ-ARCH-DRV-02-L01
+     */
+    bool noThreadsafeStatics { false };
+    /**
+     * @brief True when -fno-builtin disables implicit standard C builtin call synthesis.
+     * @satisfies REQ-ARCH-DRV-02-L01
+     */
+    bool noBuiltin { false };
+    /**
+     * @brief True when -fstack-protector-strong enables stack-buffer canary instrumentation.
+     * @satisfies REQ-ARCH-DRV-02-L01
+     */
+    bool stackProtectorStrong { false };
+    /**
+     * @brief True when -mstack-protector-guard=global selects global __stack_chk_guard storage.
+     * @satisfies REQ-ARCH-DRV-02-L01
+     */
+    bool stackProtectorGlobalGuard { false };
+    /**
+     * @brief True when -MD or -MMD requests Make header dependency file output.
+     * @satisfies REQ-ARCH-DRV-02-L01
+     */
+    bool emitDepFile { false };
+    /**
+     * @brief Explicit -MF output path for the generated Make dependency file.
+     * @satisfies REQ-ARCH-DRV-02-L01
+     */
+    std::string depFilePath;
+    /**
+     * @brief Explicit -MT target rule name written into the Make dependency file.
+     * @satisfies REQ-ARCH-DRV-02-L01
+     */
+    std::string depTargetName;
     std::vector<std::string> moduleSearchDirs; ///< Search directories for .pcm module interfaces.
     std::unordered_map<std::string, std::string> inMemoryModules; ///< In-memory .pcm map for unit tests.
 };

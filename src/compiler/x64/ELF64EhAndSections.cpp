@@ -329,6 +329,17 @@ void pushDebugSections(ObjectWriteContext& ctx, std::vector<uint8_t> debugInfo, 
     }
 }
 
+uint64_t maxSectionAlign(const EncodedModule& encoded, X64Section sec)
+{
+    uint64_t maxAlign = 8u;
+    for (const EncodedGlobal& g : encoded.globals) {
+        if ((g.section == sec) && (g.alignBytes > maxAlign)) {
+            maxAlign = g.alignBytes;
+        }
+    }
+    return maxAlign;
+}
+
 } // namespace
 
 void initBaseSections(ObjectWriteContext& ctx)
@@ -337,12 +348,14 @@ void initBaseSections(ObjectWriteContext& ctx)
     ctx.sections[0] = SectionEntry { 0, kShtNull, 0, 0, 0, 0, 0, 0, 0, {}, false, false };
     ctx.sections[1] = SectionEntry { addStr(ctx.shstrtab, ".text"), kShtProgbits, kShfAlloc | kShfExecInstr, 0,
         ctx.encoded.textBytes.size(), 0, 0, 16, 0, ctx.encoded.textBytes, false, false };
-    ctx.sections[2] = SectionEntry { addStr(ctx.shstrtab, ".rodata"), kShtProgbits, kShfAlloc, 0,
-        ctx.encoded.rodataBytes.size(), 0, 0, 8, 0, ctx.encoded.rodataBytes, false, false };
+    ctx.sections[2]
+        = SectionEntry { addStr(ctx.shstrtab, ".rodata"), kShtProgbits, kShfAlloc, 0, ctx.encoded.rodataBytes.size(), 0,
+              0, maxSectionAlign(ctx.encoded, X64Section::Rodata), 0, ctx.encoded.rodataBytes, false, false };
     ctx.sections[3] = SectionEntry { addStr(ctx.shstrtab, ".data"), kShtProgbits, kShfAlloc | kShfWrite, 0,
-        ctx.encoded.dataBytes.size(), 0, 0, 8, 0, ctx.encoded.dataBytes, false, false };
+        ctx.encoded.dataBytes.size(), 0, 0, maxSectionAlign(ctx.encoded, X64Section::Data), 0, ctx.encoded.dataBytes,
+        false, false };
     ctx.sections[4] = SectionEntry { addStr(ctx.shstrtab, ".bss"), kShtNobits, kShfAlloc | kShfWrite, 0,
-        ctx.encoded.bssSizeBytes, 0, 0, 8, 0, {}, true, false };
+        ctx.encoded.bssSizeBytes, 0, 0, maxSectionAlign(ctx.encoded, X64Section::Bss), 0, {}, true, false };
 
     ctx.textBytes       = ctx.encoded.textBytes;
     ctx.textRelocs      = ctx.encoded.relocations;
@@ -401,13 +414,14 @@ void buildEhFrame(ObjectWriteContext& ctx)
 void appendMiddleSections(ObjectWriteContext& ctx)
 {
     if (ctx.hasTData) {
-        ctx.sections.push_back(
-            SectionEntry { addStr(ctx.shstrtab, ".tdata"), kShtProgbits, kShfAlloc | kShfWrite | kShfTls, 0,
-                ctx.encoded.tdataBytes.size(), 0, 0, 8, 0, ctx.encoded.tdataBytes, false, false });
+        ctx.sections.push_back(SectionEntry { addStr(ctx.shstrtab, ".tdata"), kShtProgbits,
+            kShfAlloc | kShfWrite | kShfTls, 0, ctx.encoded.tdataBytes.size(), 0, 0,
+            maxSectionAlign(ctx.encoded, X64Section::TData), 0, ctx.encoded.tdataBytes, false, false });
     }
     if (ctx.hasTBss) {
-        ctx.sections.push_back(SectionEntry { addStr(ctx.shstrtab, ".tbss"), kShtNobits,
-            kShfAlloc | kShfWrite | kShfTls, 0, ctx.encoded.tbssSizeBytes, 0, 0, 8, 0, {}, true, false });
+        ctx.sections.push_back(
+            SectionEntry { addStr(ctx.shstrtab, ".tbss"), kShtNobits, kShfAlloc | kShfWrite | kShfTls, 0,
+                ctx.encoded.tbssSizeBytes, 0, 0, maxSectionAlign(ctx.encoded, X64Section::TBss), 0, {}, true, false });
     }
     if (ctx.hasAnyRegularLsda) {
         ctx.sections.push_back(SectionEntry { addStr(ctx.shstrtab, ".gcc_except_table"), kShtProgbits, kShfAlloc, 0,

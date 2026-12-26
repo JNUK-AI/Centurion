@@ -104,16 +104,19 @@ bool Sema::lookupConstant(const std::string& name, int64_t& outValue) const
     if (detail::lookupConstInScopes(*this, name, outValue)) {
         return true;
     }
-    if (!activeStruct_.empty()) {
-        const decltype((constants_).end()) sit = constants_.find(activeStruct_ + "::" + name);
+    std::string cls = activeStruct_;
+    while (!cls.empty() && structs_.contains(cls)) {
+        const decltype((constants_).end()) sit = constants_.find(cls + "::" + name);
         if (sit != constants_.end()) {
             outValue = sit->second;
             return true;
         }
         if ((name.find("::") == std::string::npos)
-            && detail::lookupConstInStructBases(structs_, constants_, activeStruct_, name, outValue)) {
+            && detail::lookupConstInStructBases(structs_, constants_, cls, name, outValue)) {
             return true;
         }
+        const size_t prev = cls.rfind("::");
+        cls               = (prev == std::string::npos) ? std::string {} : cls.substr(0u, prev);
     }
     const size_t sep = name.rfind("::");
     if ((sep != std::string::npos)

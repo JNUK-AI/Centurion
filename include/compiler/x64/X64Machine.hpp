@@ -349,7 +349,13 @@ enum class X64Mnemonic {
     FstpSt1, ///< Copy ST(0) to ST(1) and pop x87 stack.
     Fistpll, ///< Store ST(0) as signed 64-bit integer to memory and pop.
     Ret, ///< Near return from procedure.
-    LockCmpxchg16b ///< Atomic 128-bit compare-and-exchange (LOCK CMPXCHG16B [mem]).
+    LockCmpxchg16b, ///< Atomic 128-bit compare-and-exchange (LOCK CMPXCHG16B [mem]).
+    Clts, ///< Clear task-switched flag in control register zero.
+    MovFromGsDisp, ///< Load 64-bit value from segment base displacement into RAX.
+    Rdrand, ///< Read hardware random integer into RAX and set carry flag.
+    Rdseed, ///< Read hardware random seed into RAX and set carry flag.
+    Fxsave64, ///< Save 64-bit x87 and SSE state to 512-byte memory area.
+    Fxrstor64 ///< Restore 64-bit x87 and SSE state from 512-byte memory area.
 };
 
 /**
@@ -414,6 +420,16 @@ struct X64Function {
     uint32_t frameSizeBytes { 0 }; ///< Allocated stack frame bytes below saved RBP.
     bool hasBody { false }; ///< True for defined functions.
     bool usesRedZone { false }; ///< True if any instruction accesses negative RSP offsets.
+    /**
+     * @brief True when the stack frame includes a global stack-protector canary slot.
+     * @satisfies REQ-SYSV-3.2.2-03-L01
+     */
+    bool hasStackCanary { false };
+    /**
+     * @brief Signed RBP-relative byte offset of the 8-byte stack canary slot.
+     * @satisfies REQ-SYSV-3.2.2-03-L01
+     */
+    int32_t canaryRbpOffset { 0 };
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
     bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.

@@ -22,23 +22,19 @@ namespace {
  */
 X64Section toX64Section(compiler::hir::SectionKind sec)
 {
-    switch (sec) {
-    case compiler::hir::SectionKind::Text:
-        return X64Section::Text;
-    case compiler::hir::SectionKind::Rodata:
-        return X64Section::Rodata;
-    case compiler::hir::SectionKind::Data:
-        return X64Section::Data;
-    case compiler::hir::SectionKind::Bss:
-        return X64Section::Bss;
-    case compiler::hir::SectionKind::InitArray:
-        return X64Section::InitArray;
-    case compiler::hir::SectionKind::TData:
-        return X64Section::TData;
-    case compiler::hir::SectionKind::TBss:
-        return X64Section::TBss;
-    default:
-        break;
+    static constexpr std::array<std::pair<compiler::hir::SectionKind, X64Section>, 7> kMap = { {
+        { compiler::hir::SectionKind::Text, X64Section::Text },
+        { compiler::hir::SectionKind::Rodata, X64Section::Rodata },
+        { compiler::hir::SectionKind::Data, X64Section::Data },
+        { compiler::hir::SectionKind::Bss, X64Section::Bss },
+        { compiler::hir::SectionKind::InitArray, X64Section::InitArray },
+        { compiler::hir::SectionKind::TData, X64Section::TData },
+        { compiler::hir::SectionKind::TBss, X64Section::TBss },
+    } };
+    for (const auto& [src, dst] : kMap) {
+        if (src == sec) {
+            return dst;
+        }
     }
     return X64Section::Rodata;
 }
@@ -139,23 +135,137 @@ void assignScalarLocation(SysVAssignedLoc& loc, const compiler::hir::SysVParamAB
 }
 
 /**
+ * @brief Build the local failure-trap label for a stack-protected function.
+ * @param fnSymbol Mangled or extern "C" function symbol.
+ * @return Local assembler label for the __stack_chk_fail call block.
+ * @satisfies REQ-SYSV-3.2.2-03-L02
+ */
+std::string stackCheckFailLabel(const std::string& fnSymbol)
+{
+    return ".L" + fnSymbol + ".stk_chk_fail";
+}
+
+/**
+ * @brief Check whether a function requires strong stack-protector canary instrumentation.
+ * @param ctx Lowering context.
+ * @return True when target enables global strong stack protection and the frame holds stack buffers.
+ * @satisfies REQ-SYSV-3.2.2-03-L02
+ */
+bool needsStrongStackProtector(const LowerCtx& ctx)
+{
+    if (!ctx.target.stackProtectorStrong || !ctx.target.stackProtectorGlobalGuard
+        || (ctx.ssaFn.symbolName == "__stack_chk_fail")) {
+        return false;
+    }
+    if (ctx.ssaFn.isVariadic) {
+        return true;
+    }
+    for (const compiler::ssa::SSABasicBlock& bb : ctx.ssaFn.blocks) {
+        for (const compiler::ssa::SSAInstruction& inst : bb.instructions) {
+            if (inst.hasResult && (inst.opcode == compiler::ssa::SSAOpcode::Alloca) && !ctx.regMap.contains(inst.id)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/**
+ * @brief Load global __stack_chk_guard into the frame canary slot and scrub R11.
+ * @param ctx Lowering context.
+ * @satisfies REQ-SYSV-3.2.2-03-L02
+ */
+void emitPrologueCanaryStore(LowerCtx& ctx)
+{
+    if (!ctx.x64Fn.hasStackCanary) {
+        return;
+    }
+    const bool useGot = ctx.target.isPic || ctx.weakUndefSet.contains("__stack_chk_guard");
+    emitInst(ctx,
+        X64Instruction { X64Mnemonic::LeaRip, X64Width::Bits64, {}, X64Operand::makeReg(X64Register::R11),
+            X64Operand::makeRipSymbol("__stack_chk_guard"), useGot ? RelocationKind::GotPcRel : RelocationKind::PC32 });
+    emitOp(ctx, X64Mnemonic::Mov, X64Width::Bits64, X64Operand::makeReg(X64Register::R11),
+        X64Operand::makeMem(X64Register::R11, 0));
+    emitOp(ctx, X64Mnemonic::Mov, X64Width::Bits64, X64Operand::makeMem(X64Register::RBP, ctx.x64Fn.canaryRbpOffset),
+        X64Operand::makeReg(X64Register::R11));
+    emitOp(ctx, X64Mnemonic::Xor, X64Width::Bits64, X64Operand::makeReg(X64Register::R11),
+        X64Operand::makeReg(X64Register::R11));
+}
+
+/**
+ * @brief Verify the frame stack canary against __stack_chk_guard before function return.
+ * @param ctx Lowering context.
+ * @satisfies REQ-SYSV-3.2.2-03-L02
+ */
+void emitEpilogueCanaryCheck(LowerCtx& ctx)
+{
+    if (!ctx.x64Fn.hasStackCanary) {
+        return;
+    }
+    ctx.emittedCanaryCheck = true;
+    const bool useGot      = ctx.target.isPic || ctx.weakUndefSet.contains("__stack_chk_guard");
+    emitOp(ctx, X64Mnemonic::Mov, X64Width::Bits64, X64Operand::makeReg(X64Register::R10),
+        X64Operand::makeMem(X64Register::RBP, ctx.x64Fn.canaryRbpOffset));
+    emitInst(ctx,
+        X64Instruction { X64Mnemonic::LeaRip, X64Width::Bits64, {}, X64Operand::makeReg(X64Register::R11),
+            X64Operand::makeRipSymbol("__stack_chk_guard"), useGot ? RelocationKind::GotPcRel : RelocationKind::PC32 });
+    emitOp(ctx, X64Mnemonic::Mov, X64Width::Bits64, X64Operand::makeReg(X64Register::R11),
+        X64Operand::makeMem(X64Register::R11, 0));
+    emitOp(ctx, X64Mnemonic::Xor, X64Width::Bits64, X64Operand::makeReg(X64Register::R10),
+        X64Operand::makeReg(X64Register::R11));
+    emitInst(ctx,
+        X64Instruction { X64Mnemonic::Jcc, X64Width::Bits64, X64Condition::NotEqual,
+            X64Operand::makeLabel(stackCheckFailLabel(ctx.ssaFn.symbolName)), {}, RelocationKind::None });
+    emitOp(ctx, X64Mnemonic::Xor, X64Width::Bits64, X64Operand::makeReg(X64Register::R11),
+        X64Operand::makeReg(X64Register::R11));
+}
+
+/**
  * @brief Emit callee-saved restores, frame teardown, and RET.
  * @param ctx Lowering context.
  */
 void emitEpilogueAndRet(LowerCtx& ctx)
 {
+    emitEpilogueCanaryCheck(ctx);
     for (size_t i = ctx.savedRegs.size(); i-- > 0u;) {
-        emitInst(ctx,
-            X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, {}, X64Operand::makeReg(ctx.savedRegs[i]),
-                X64Operand::makeMem(X64Register::RBP, ctx.calleeSaveOffsets[i]), RelocationKind::None });
+        emitOp(ctx, X64Mnemonic::Mov, X64Width::Bits64, X64Operand::makeReg(ctx.savedRegs[i]),
+            X64Operand::makeMem(X64Register::RBP, ctx.calleeSaveOffsets[i]));
     }
+    emitOp(ctx, X64Mnemonic::Mov, X64Width::Bits64, X64Operand::makeReg(X64Register::RSP),
+        X64Operand::makeReg(X64Register::RBP));
+    emitOp(ctx, X64Mnemonic::Pop, X64Width::Bits64, X64Operand::makeReg(X64Register::RBP), {});
+    emitOp(ctx, X64Mnemonic::Ret, X64Width::Bits64, {}, {});
+}
+
+/**
+ * @brief Save variadic argument registers into the Register Save Area, omitting XMM saves when SSE is disabled.
+ * @param ctx Lowering context.
+ * @satisfies REQ-SDM-2.2-03-L01
+ */
+void emitVariadicRsaPrologue(LowerCtx& ctx)
+{
+    // [SysV AMD64 ABI §3.5.7] Save 6 GPRs and conditionally 8 XMM registers into RSA.
+    for (size_t ri = 0u; ri < 6u; ++ri) {
+        emitOp(ctx, X64Mnemonic::Mov, X64Width::Bits64,
+            X64Operand::makeMem(X64Register::RBP, ctx.rsaRbpOffset + static_cast<int32_t>(ri * 8u)),
+            X64Operand::makeReg(sysVArgRegister(ri)));
+    }
+    // [Intel SDM Vol. 1 §13.1] Omit variadic XMM register saves when target SSE generation is disabled.
+    if (ctx.target.disableSse) {
+        return;
+    }
+    const std::string skipXmmLbl = blockLabel(ctx.ssaFn.symbolName, 0u) + ".va_skip_xmm";
+    emitOp(ctx, X64Mnemonic::Test, X64Width::Bits32, X64Operand::makeReg(X64Register::RAX),
+        X64Operand::makeReg(X64Register::RAX));
     emitInst(ctx,
-        X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, {}, X64Operand::makeReg(X64Register::RSP),
-            X64Operand::makeReg(X64Register::RBP), RelocationKind::None });
-    emitInst(ctx,
-        X64Instruction {
-            X64Mnemonic::Pop, X64Width::Bits64, {}, X64Operand::makeReg(X64Register::RBP), {}, RelocationKind::None });
-    emitInst(ctx, X64Instruction { X64Mnemonic::Ret, X64Width::Bits64, {}, {}, {}, RelocationKind::None });
+        X64Instruction { X64Mnemonic::Jcc, X64Width::Bits64, X64Condition::Equal, X64Operand::makeLabel(skipXmmLbl), {},
+            RelocationKind::None });
+    for (size_t xi = 0u; xi < 8u; ++xi) {
+        emitOp(ctx, X64Mnemonic::Movsd, X64Width::Bits64,
+            X64Operand::makeMem(X64Register::RBP, ctx.rsaRbpOffset + 48 + static_cast<int32_t>(xi * 16u)),
+            X64Operand::makeXmm(sysVFloatArgRegister(xi)));
+    }
+    emitOp(ctx, X64Mnemonic::Label, X64Width::Bits64, X64Operand::makeLabel(skipXmmLbl), {});
 }
 
 /**
@@ -165,49 +275,21 @@ void emitEpilogueAndRet(LowerCtx& ctx)
 void emitPrologue(LowerCtx& ctx)
 {
     // [SysV AMD64 ABI §3.2.2] Establish 16-byte aligned stack frame and never access below RSP.
-    emitInst(ctx,
-        X64Instruction {
-            X64Mnemonic::Push, X64Width::Bits64, {}, X64Operand::makeReg(X64Register::RBP), {}, RelocationKind::None });
-    emitInst(ctx,
-        X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, {}, X64Operand::makeReg(X64Register::RBP),
-            X64Operand::makeReg(X64Register::RSP), RelocationKind::None });
+    emitOp(ctx, X64Mnemonic::Push, X64Width::Bits64, X64Operand::makeReg(X64Register::RBP), {});
+    emitOp(ctx, X64Mnemonic::Mov, X64Width::Bits64, X64Operand::makeReg(X64Register::RBP),
+        X64Operand::makeReg(X64Register::RSP));
     if (ctx.x64Fn.frameSizeBytes > 0u) {
-        emitInst(ctx,
-            X64Instruction { X64Mnemonic::Sub, X64Width::Bits64, {}, X64Operand::makeReg(X64Register::RSP),
-                X64Operand::makeImm(ctx.x64Fn.frameSizeBytes), RelocationKind::None });
+        emitOp(ctx, X64Mnemonic::Sub, X64Width::Bits64, X64Operand::makeReg(X64Register::RSP),
+            X64Operand::makeImm(ctx.x64Fn.frameSizeBytes));
     }
+    emitPrologueCanaryStore(ctx);
     for (size_t i = 0u; i < ctx.savedRegs.size(); ++i) {
-        emitInst(ctx,
-            X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, {},
-                X64Operand::makeMem(X64Register::RBP, ctx.calleeSaveOffsets[i]), X64Operand::makeReg(ctx.savedRegs[i]),
-                RelocationKind::None });
+        emitOp(ctx, X64Mnemonic::Mov, X64Width::Bits64, X64Operand::makeMem(X64Register::RBP, ctx.calleeSaveOffsets[i]),
+            X64Operand::makeReg(ctx.savedRegs[i]));
     }
-    if (!ctx.ssaFn.isVariadic) {
-        return;
+    if (ctx.ssaFn.isVariadic) {
+        emitVariadicRsaPrologue(ctx);
     }
-    // [SysV AMD64 ABI §3.5.7] Save 6 GPRs and conditionally 8 XMM registers into RSA.
-    for (size_t ri = 0u; ri < 6u; ++ri) {
-        emitInst(ctx,
-            X64Instruction { X64Mnemonic::Mov, X64Width::Bits64, {},
-                X64Operand::makeMem(X64Register::RBP, ctx.rsaRbpOffset + static_cast<int32_t>(ri * 8u)),
-                X64Operand::makeReg(sysVArgRegister(ri)), RelocationKind::None });
-    }
-    const std::string skipXmmLbl = blockLabel(ctx.ssaFn.symbolName, 0u) + ".va_skip_xmm";
-    emitInst(ctx,
-        X64Instruction { X64Mnemonic::Test, X64Width::Bits32, {}, X64Operand::makeReg(X64Register::RAX),
-            X64Operand::makeReg(X64Register::RAX), RelocationKind::None });
-    emitInst(ctx,
-        X64Instruction { X64Mnemonic::Jcc, X64Width::Bits64, X64Condition::Equal, X64Operand::makeLabel(skipXmmLbl), {},
-            RelocationKind::None });
-    for (size_t xi = 0u; xi < 8u; ++xi) {
-        emitInst(ctx,
-            X64Instruction { X64Mnemonic::Movsd, X64Width::Bits64, {},
-                X64Operand::makeMem(X64Register::RBP, ctx.rsaRbpOffset + 48 + static_cast<int32_t>(xi * 16u)),
-                X64Operand::makeXmm(sysVFloatArgRegister(xi)), RelocationKind::None });
-    }
-    emitInst(ctx,
-        X64Instruction {
-            X64Mnemonic::Label, X64Width::Bits64, {}, X64Operand::makeLabel(skipXmmLbl), {}, RelocationKind::None });
 }
 
 /**
@@ -376,21 +458,42 @@ void lowerInstruction(LowerCtx& ctx, uint32_t bbId, const compiler::ssa::SSAInst
 }
 
 /**
+ * @brief Assign frame offsets for surviving Alloca instructions, placing multi-eightbyte buffers nearest the canary.
+ * @param ctx Lowering context.
+ * @param allocatedBelowRbp Running byte depth below RBP.
+ * @param largeBuffers True to place slots larger than 8 bytes, false for 8-byte scalar slots.
+ * @satisfies REQ-SYSV-3.2.2-03-L02
+ */
+void assignFrameAllocas(LowerCtx& ctx, uint32_t& allocatedBelowRbp, bool largeBuffers)
+{
+    for (const compiler::ssa::SSABasicBlock& bb : ctx.ssaFn.blocks) {
+        for (const compiler::ssa::SSAInstruction& inst : bb.instructions) {
+            if (!inst.hasResult || (inst.opcode != compiler::ssa::SSAOpcode::Alloca) || ctx.regMap.contains(inst.id)) {
+                continue;
+            }
+            if ((inst.sizeBytes > 8u) != largeBuffers) {
+                continue;
+            }
+            allocatedBelowRbp += largeBuffers ? align8(inst.sizeBytes) : 8u;
+            ctx.valueOffsets[inst.id] = -static_cast<int32_t>(allocatedBelowRbp);
+        }
+    }
+}
+
+/**
  * @brief Allocate stack frame offsets for Allocas, spills, RSA, EH selector, and callee-saved GPRs.
  * @param ctx Lowering context populated in place.
  */
 void layoutFunctionFrame(LowerCtx& ctx)
 {
     uint32_t allocatedBelowRbp = 0u;
-    for (const compiler::ssa::SSABasicBlock& bb : ctx.ssaFn.blocks) {
-        for (const compiler::ssa::SSAInstruction& inst : bb.instructions) {
-            if (inst.hasResult && (inst.opcode == compiler::ssa::SSAOpcode::Alloca) && !ctx.regMap.contains(inst.id)) {
-                const uint32_t slotBytes = (inst.sizeBytes > 8u) ? align8(inst.sizeBytes) : 8u;
-                allocatedBelowRbp += slotBytes;
-                ctx.valueOffsets[inst.id] = -static_cast<int32_t>(allocatedBelowRbp);
-            }
-        }
+    if (needsStrongStackProtector(ctx)) {
+        allocatedBelowRbp         = 8u;
+        ctx.x64Fn.hasStackCanary  = true;
+        ctx.x64Fn.canaryRbpOffset = -8;
     }
+    assignFrameAllocas(ctx, allocatedBelowRbp, true);
+    assignFrameAllocas(ctx, allocatedBelowRbp, false);
     assignSpillSlots(ctx.ssaFn, ctx.regMap, ctx.valueOffsets, allocatedBelowRbp);
     if (ctx.ssaFn.isVariadic) {
         allocatedBelowRbp = align16(allocatedBelowRbp) + 176u;
@@ -431,7 +534,7 @@ X64Function lowerOneFunction(const compiler::target::TargetInfo& target,
     LinearScanAllocator regAlloc;
     const std::unordered_map<uint32_t, X64Register> regMap = regAlloc.allocate(ssaFn);
     const std::vector<X64Register>& savedRegs              = regAlloc.usedCalleeSaved();
-    LowerCtx ctx { target, weakUndefSet, ssaFn, x64Fn, regMap, savedRegs, {}, {}, 0, 0, 0u, 0u, 0u, 0u, {} };
+    LowerCtx ctx { target, weakUndefSet, ssaFn, x64Fn, regMap, savedRegs, {}, {}, 0, 0, 0u, 0u, 0u, 0u, {}, false };
     layoutFunctionFrame(ctx);
     emitPrologue(ctx);
 
@@ -450,6 +553,13 @@ X64Function lowerOneFunction(const compiler::target::TargetInfo& target,
         for (const compiler::ssa::SSAInstruction& inst : bb.instructions) {
             lowerInstruction(ctx, bb.id, inst);
         }
+    }
+    if (ctx.emittedCanaryCheck) {
+        emitOp(ctx, X64Mnemonic::Label, X64Width::Bits64, X64Operand::makeLabel(stackCheckFailLabel(ssaFn.symbolName)),
+            {});
+        emitInst(ctx,
+            X64Instruction { X64Mnemonic::Call, X64Width::Bits64, {}, X64Operand::makeSymbol("__stack_chk_fail"), {},
+                RelocationKind::PLT32 });
     }
     return x64Fn;
 }
@@ -575,85 +685,56 @@ void storeValue(LowerCtx& ctx, uint32_t id, X64Register srcReg)
     const decltype((ctx.regMap).end()) it = ctx.regMap.find(id);
     const X64Operand dst                  = (it != ctx.regMap.end()) ? X64Operand::makeReg(it->second)
                                                                      : X64Operand::makeMem(X64Register::RBP, ctx.valueOffsets[id]);
-    emitInst(ctx,
-        X64Instruction {
-            X64Mnemonic::Mov, X64Width::Bits64, {}, dst, X64Operand::makeReg(srcReg), RelocationKind::None });
+    emitOp(ctx, X64Mnemonic::Mov, X64Width::Bits64, dst, X64Operand::makeReg(srcReg));
 }
 
 void emitExtendTo64(LowerCtx& ctx, X64Register reg, uint64_t sizeBytes, bool isUnsigned)
 {
+    const X64Operand op = X64Operand::makeReg(reg);
     if (sizeBytes == 1u) {
-        emitInst(ctx,
-            X64Instruction { isUnsigned ? X64Mnemonic::Movzx8To64 : X64Mnemonic::Movsx8To64, X64Width::Bits64, {},
-                X64Operand::makeReg(reg), X64Operand::makeReg(reg), RelocationKind::None });
+        emitOp(ctx, isUnsigned ? X64Mnemonic::Movzx8To64 : X64Mnemonic::Movsx8To64, X64Width::Bits64, op, op);
     } else if (sizeBytes == 2u) {
-        emitInst(ctx,
-            X64Instruction { isUnsigned ? X64Mnemonic::Movzx16To64 : X64Mnemonic::Movsx16To64, X64Width::Bits64, {},
-                X64Operand::makeReg(reg), X64Operand::makeReg(reg), RelocationKind::None });
+        emitOp(ctx, isUnsigned ? X64Mnemonic::Movzx16To64 : X64Mnemonic::Movsx16To64, X64Width::Bits64, op, op);
     } else if (sizeBytes == 4u) {
-        const X64Mnemonic mnem = isUnsigned ? X64Mnemonic::Mov : X64Mnemonic::Movsxd;
-        const X64Width w       = isUnsigned ? X64Width::Bits32 : X64Width::Bits64;
-        emitInst(ctx,
-            X64Instruction { mnem, w, {}, X64Operand::makeReg(reg), X64Operand::makeReg(reg), RelocationKind::None });
+        emitOp(ctx, isUnsigned ? X64Mnemonic::Mov : X64Mnemonic::Movsxd,
+            isUnsigned ? X64Width::Bits32 : X64Width::Bits64, op, op);
     }
     // No action required for remaining cases.
 }
 
 X64Operand X64Operand::makeReg(X64Register r)
 {
-    X64Operand op {};
-    op.kind = X64OperandKind::Register;
-    op.reg  = r;
-    return op;
+    return X64Operand { X64OperandKind::Register, r, X64XmmReg::XMM0, 0, {} };
 }
 
 X64Operand X64Operand::makeXmm(X64XmmReg r)
 {
-    X64Operand op {};
-    op.kind   = X64OperandKind::XmmRegister;
-    op.xmmReg = r;
-    return op;
+    return X64Operand { X64OperandKind::XmmRegister, X64Register::RAX, r, 0, {} };
 }
 
 X64Operand X64Operand::makeImm(int64_t value)
 {
-    X64Operand op {};
-    op.kind = X64OperandKind::Immediate;
-    op.imm  = value;
-    return op;
+    return X64Operand { X64OperandKind::Immediate, X64Register::RAX, X64XmmReg::XMM0, value, {} };
 }
 
 X64Operand X64Operand::makeMem(X64Register base, int32_t disp)
 {
-    X64Operand op {};
-    op.kind = X64OperandKind::Memory;
-    op.reg  = base;
-    op.imm  = disp;
-    return op;
+    return X64Operand { X64OperandKind::Memory, base, X64XmmReg::XMM0, disp, {} };
 }
 
 X64Operand X64Operand::makeLabel(std::string name)
 {
-    X64Operand op {};
-    op.kind   = X64OperandKind::Label;
-    op.symbol = std::move(name);
-    return op;
+    return X64Operand { X64OperandKind::Label, X64Register::RAX, X64XmmReg::XMM0, 0, std::move(name) };
 }
 
 X64Operand X64Operand::makeSymbol(std::string name)
 {
-    X64Operand op {};
-    op.kind   = X64OperandKind::Symbol;
-    op.symbol = std::move(name);
-    return op;
+    return X64Operand { X64OperandKind::Symbol, X64Register::RAX, X64XmmReg::XMM0, 0, std::move(name) };
 }
 
 X64Operand X64Operand::makeRipSymbol(std::string name)
 {
-    X64Operand op {};
-    op.kind   = X64OperandKind::RipSymbol;
-    op.symbol = std::move(name);
-    return op;
+    return X64Operand { X64OperandKind::RipSymbol, X64Register::RAX, X64XmmReg::XMM0, 0, std::move(name) };
 }
 
 X64Machine::X64Machine(const compiler::target::TargetInfo& target)

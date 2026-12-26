@@ -11,7 +11,7 @@
 | Covered Regions | `R1` |
 | Prerequisite Phases | `None` |
 | Assigned Requirement Deltas | `REQ-SYSV-3.5.1-02`, `REQ-SYSV-3.5.1-02-L01`, `REQ-SYSV-3.5.1-02-L02`, `REQ-ARCH-DRV-02`, `REQ-ARCH-DRV-02-L01`, `REQ-ARCH-DRV-02-L02`, `REQ-ARCH-DRV-02-L03` |
-| Status | `PLANNED` |
+| Status | `COMPLETE` |
 
 ## Objective
 

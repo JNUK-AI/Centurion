@@ -48,6 +48,47 @@ uint64_t countArrayElements(const compiler::parse::TranslationUnit& tu, const co
     return walkedCanonical ? totalCount : t.arrayLength;
 }
 
+void emitCopyLoop(uint32_t dstSlot, uint32_t srcSlot, uint32_t idxSlot, uint64_t loopEnd,
+    std::vector<std::unique_ptr<HIRStmt>>& outStmts)
+{
+    const compiler::parse::Type u64T = makeClassU64Type();
+    outStmts.push_back(makePtrSlotDecl(idxSlot, makeClassTypedIntConst(0, u64T)));
+    auto ws        = std::make_unique<HIRWhileStmt>();
+    auto cond      = std::make_unique<HIRBinaryExpr>();
+    cond->type     = compiler::parse::TypeKind::Bool;
+    cond->richType = compiler::parse::Type::fromTypeKind(compiler::parse::TypeKind::Bool);
+    cond->op       = compiler::parse::BinaryOp::Lt;
+    cond->lhs      = makeLocalSlotRef(idxSlot, u64T);
+    cond->rhs      = makeClassTypedIntConst(static_cast<int64_t>(loopEnd), u64T);
+    ws->condition  = std::move(cond);
+
+    auto ld      = std::make_unique<HIRLoadMemExpr>();
+    ld->type     = compiler::parse::TypeKind::Int64;
+    ld->richType = u64T;
+    ld->address  = makeBinaryI64(
+        compiler::parse::BinaryOp::Add, makeLocalSlotRef(srcSlot, u64T), makeLocalSlotRef(idxSlot, u64T), u64T);
+    ld->sizeBytes = 8u;
+    ld->isSigned  = false;
+
+    auto st      = std::make_unique<HIRStoreMemExpr>();
+    st->type     = compiler::parse::TypeKind::Int64;
+    st->richType = u64T;
+    st->address  = makeBinaryI64(
+        compiler::parse::BinaryOp::Add, makeLocalSlotRef(dstSlot, u64T), makeLocalSlotRef(idxSlot, u64T), u64T);
+    st->value     = std::move(ld);
+    st->sizeBytes = 8u;
+    ws->body.push_back(makeClassExprStmt(std::move(st)));
+
+    auto assign        = std::make_unique<HIRAssignExpr>();
+    assign->type       = compiler::parse::TypeKind::Int64;
+    assign->richType   = u64T;
+    assign->localIndex = idxSlot;
+    assign->value      = makeBinaryI64(
+        compiler::parse::BinaryOp::Add, makeLocalSlotRef(idxSlot, u64T), makeClassTypedIntConst(8, u64T), u64T);
+    ws->body.push_back(makeClassExprStmt(std::move(assign)));
+    outStmts.push_back(std::move(ws));
+}
+
 void emitZeroLoop(uint32_t dstSlot, uint32_t idxSlot, uint64_t loopEnd, std::vector<std::unique_ptr<HIRStmt>>& outStmts)
 {
     const compiler::parse::Type u64T = makeClassU64Type();
@@ -453,6 +494,12 @@ void LoweringState::emitCopyBytes(std::unique_ptr<HIRExpr> dstAddr, std::unique_
     outStmts.push_back(makePtrSlotDecl(srcSlot, std::move(srcAddr)));
 
     uint64_t off = 0u;
+    if (sizeBytes > 64u) {
+        const uint64_t loopEnd = (sizeBytes / 8u) * 8u;
+        const uint32_t idxSlot = declareLocal("__cp_idx_" + std::to_string(func_.localTypes.size()), u64T);
+        emitCopyLoop(dstSlot, srcSlot, idxSlot, loopEnd, outStmts);
+        off = loopEnd;
+    }
     while (off < sizeBytes) {
         const uint8_t chunk = chooseChunkSize(sizeBytes - off);
         auto ld             = std::make_unique<HIRLoadMemExpr>();

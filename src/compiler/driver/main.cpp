@@ -45,9 +45,9 @@ bool applyEmitBmiFlag(std::string_view arg, compiler::driver::CompileOptions& op
     return false;
 }
 
-bool applyCodegenFlag(std::string_view arg, compiler::driver::CompileOptions& options)
+bool applyPicOrDebugFlag(std::string_view arg, compiler::driver::CompileOptions& options)
 {
-    if ((arg == "-fPIC") || (arg == "-fpic")) {
+    if ((arg == "-fPIC") || (arg == "-fpic") || (arg == "-fPIE") || (arg == "-fpie")) {
         options.isPic = true;
         return true;
     }
@@ -59,8 +59,21 @@ bool applyCodegenFlag(std::string_view arg, compiler::driver::CompileOptions& op
         options.emitDebugInfo = true;
         return true;
     }
+    return false;
+}
+
+bool applyCodegenFlag(std::string_view arg, compiler::driver::CompileOptions& options)
+{
+    // @satisfies REQ-ARCH-DRV-02-L03
+    if (applyPicOrDebugFlag(arg, options)) {
+        return true;
+    }
     if (arg == "-mno-red-zone") {
         options.disableRedZone = true;
+        return true;
+    }
+    if ((arg == "-mno-sse") || (arg == "-mno-sse2") || (arg == "-mno-mmx")) {
+        options.disableSse = true;
         return true;
     }
     if (arg == "-mcmodel=kernel") {
@@ -69,6 +82,35 @@ bool applyCodegenFlag(std::string_view arg, compiler::driver::CompileOptions& op
     }
     if (arg == "-mcmodel=small") {
         options.useKernelCodeModel = false;
+        return true;
+    }
+    return false;
+}
+
+bool applyHardeningOrDepNoValFlag(std::string_view arg, compiler::driver::CompileOptions& options)
+{
+    if (arg == "-fno-threadsafe-statics") {
+        options.noThreadsafeStatics = true;
+        return true;
+    }
+    if (arg == "-fno-builtin") {
+        options.noBuiltin = true;
+        return true;
+    }
+    if (arg == "-fstack-protector-strong") {
+        options.stackProtectorStrong = true;
+        return true;
+    }
+    if (arg == "-fno-stack-protector") {
+        options.stackProtectorStrong = false;
+        return true;
+    }
+    if (arg == "-mstack-protector-guard=global") {
+        options.stackProtectorGlobalGuard = true;
+        return true;
+    }
+    if ((arg == "-MD") || (arg == "-MMD")) {
+        options.emitDepFile = true;
         return true;
     }
     return false;
@@ -125,9 +167,29 @@ bool applyIgnoredCompatFlag(std::string_view arg, compiler::driver::CompileOptio
         options.noStdLibInc = true;
         return true;
     }
-    if ((arg == "-fno-stack-protector") || (arg == "-std=c++23") || (arg == "-mno-mmx") || (arg == "-mno-sse")
-        || (arg == "-mno-sse2") || (arg == "-mno-stack-arg-probe") || (arg == "-fshort-wchar")
+    if ((arg == "-std=c++23") || (arg == "-mno-stack-arg-probe") || (arg == "-fshort-wchar")
         || (arg == "-fdata-sections") || arg.starts_with("-W")) {
+        return true;
+    }
+    return false;
+}
+
+bool applyDepValueFlag(std::string_view arg, int& idx, int argc, char** argv, compiler::driver::CompileOptions& options)
+{
+    if ((arg == "-MF") && ((idx + 1) < argc)) {
+        options.depFilePath = argv[++idx];
+        return true;
+    }
+    if (arg.starts_with("-MF") && (arg.size() > 3u)) {
+        options.depFilePath = std::string(arg.substr(3u));
+        return true;
+    }
+    if ((arg == "-MT") && ((idx + 1) < argc)) {
+        options.depTargetName = argv[++idx];
+        return true;
+    }
+    if (arg.starts_with("-MT") && (arg.size() > 3u)) {
+        options.depTargetName = std::string(arg.substr(3u));
         return true;
     }
     return false;
@@ -226,13 +288,14 @@ bool applyPathOrDefineFlag(
 bool applyNoValueFlag(std::string_view arg, compiler::driver::CompileOptions& options)
 {
     return applySimpleFlag(arg, options) || applyEmitBmiFlag(arg, options) || applyCodegenFlag(arg, options)
-        || applyOptAndDiagFlag(arg, options) || applyIgnoredCompatFlag(arg, options);
+        || applyHardeningOrDepNoValFlag(arg, options) || applyOptAndDiagFlag(arg, options)
+        || applyIgnoredCompatFlag(arg, options);
 }
 
 bool applyValueFlag(std::string_view arg, int& idx, int argc, char** argv, compiler::driver::CompileOptions& options)
 {
     return applyPrefixedValueFlag(arg, options) || applySplitValueFlag(arg, idx, argc, argv, options)
-        || applyPathOrDefineFlag(arg, idx, argc, argv, options);
+        || applyDepValueFlag(arg, idx, argc, argv, options) || applyPathOrDefineFlag(arg, idx, argc, argv, options);
 }
 
 bool applyOneArg(int& idx, int argc, char** argv, compiler::driver::CompileOptions& options, bool& hasInput)

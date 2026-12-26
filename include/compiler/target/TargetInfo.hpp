@@ -78,6 +78,31 @@ struct TargetInfo {
     bool noRtti; ///< True when RTTI generation is disabled.
     bool isPic { false }; ///< True when position-independent code generation is active.
     bool functionSections { false }; ///< True when -ffunction-sections emits per-function .text sections.
+    /**
+     * @brief True when -mno-sse, -mno-sse2, or -mno-mmx forbids XMM and SSE code generation.
+     * @satisfies REQ-SYSV-3.5.1-02-L01
+     */
+    bool disableSse { false };
+    /**
+     * @brief True when -fno-threadsafe-statics suppresses __cxa_guard static-local synchronisation.
+     * @satisfies REQ-SYSV-3.5.1-02-L01
+     */
+    bool noThreadsafeStatics { false };
+    /**
+     * @brief True when -fno-builtin suppresses implicit standard C library call synthesis.
+     * @satisfies REQ-SYSV-3.5.1-02-L01
+     */
+    bool noBuiltin { false };
+    /**
+     * @brief True when -fstack-protector-strong enables stack-buffer canary checks.
+     * @satisfies REQ-SYSV-3.5.1-02-L01
+     */
+    bool stackProtectorStrong { false };
+    /**
+     * @brief True when -mstack-protector-guard=global selects global __stack_chk_guard storage.
+     * @satisfies REQ-SYSV-3.5.1-02-L01
+     */
+    bool stackProtectorGlobalGuard { false };
     DataLayout layout; ///< LP64 type and stack layout constraints.
 
     /**

@@ -32,10 +32,30 @@ struct InstLookupLocalTag { };
 
 template <> struct SemaAccess<detail::InstLookupLocalTag> {
 
-    static bool callEvalConst(
-        Sema& self, compiler::parse::Expr* expr, int64_t& outVal, const std::unordered_map<std::string, int64_t>* vals)
+    static bool callEvalConst(Sema& self, compiler::parse::Expr* expr, int64_t& outVal,
+        const std::unordered_map<std::string, int64_t>* vals, const std::vector<std::string>* scopeNs = nullptr)
     {
-        return self.evalConstExpr(expr, outVal, vals);
+        if (expr == nullptr) {
+            return false;
+        }
+        // @satisfies REQ-CPP23-13.8-02-L03
+        const std::vector<std::string> savedNs = self.activeNamespaces_;
+        if ((scopeNs != nullptr) && !scopeNs->empty()) {
+            self.activeNamespaces_ = *scopeNs;
+        }
+        bool ok = self.evalConstExpr(expr, outVal, vals);
+        if (!ok && (self.tu_ != nullptr)) {
+            SFINAEGuard sfinae(self.diagnostics_);
+            const std::unordered_map<std::string, compiler::parse::Type> emptyTypes;
+            const std::unordered_map<std::string, int64_t> emptyVals;
+            compiler::parse::Expr* cloned
+                = cloneExpr(expr, emptyTypes, (vals != nullptr) ? *vals : emptyVals, self.tu_);
+            if ((cloned != nullptr) && self.analyzeExpr(cloned)) {
+                ok = self.evalConstExpr(cloned, outVal, vals);
+            }
+        }
+        self.activeNamespaces_ = savedNs;
+        return ok;
     }
 
     static compiler::parse::Type callResolveType(
@@ -254,8 +274,9 @@ template <> struct SemaAccess<detail::InstLookupLocalTag> {
         if (!usedSpecBindings) {
             auto valEval
                 = [&](compiler::parse::Expr* defExpr, const std::unordered_map<std::string, compiler::parse::Type>&,
-                      const std::unordered_map<std::string, int64_t>& vals,
-                      int64_t& outV) -> bool { return callEvalConst(self, defExpr, outV, &vals); };
+                      const std::unordered_map<std::string, int64_t>& vals, int64_t& outV) -> bool {
+                return callEvalConst(self, defExpr, outV, &vals, &chosenVarTmpl->scopeNamespaces);
+            };
             bindTemplateParams(
                 chosenVarTmpl->params, resolvedArgs, typeBindings, valBindings, packBindings, true,
                 [&](const compiler::parse::Type& defT) {
@@ -341,8 +362,9 @@ template <> struct SemaAccess<detail::InstLookupLocalTag> {
         std::vector<compiler::parse::Type> paddedArgs = args;
         auto valEval
             = [&](compiler::parse::Expr* defExpr, const std::unordered_map<std::string, compiler::parse::Type>&,
-                  const std::unordered_map<std::string, int64_t>& vals,
-                  int64_t& outV) -> bool { return callEvalConst(self, defExpr, outV, &vals); };
+                  const std::unordered_map<std::string, int64_t>& vals, int64_t& outV) -> bool {
+            return callEvalConst(self, defExpr, outV, &vals, &primaryTd->scopeNamespaces);
+        };
         if (bindTemplateParams(
                 primaryTd->params, paddedArgs, padTypes, padVals, padPacks, true,
                 [&](const compiler::parse::Type& defT) {
@@ -625,10 +647,10 @@ template <> struct SemaAccess<detail::InstLookupLocalTag> {
 
 namespace detail {
 
-bool callEvalConst(
-    Sema& self, compiler::parse::Expr* expr, int64_t& outVal, const std::unordered_map<std::string, int64_t>* vals)
+bool callEvalConst(Sema& self, compiler::parse::Expr* expr, int64_t& outVal,
+    const std::unordered_map<std::string, int64_t>* vals, const std::vector<std::string>* scopeNs)
 {
-    return SemaAccess<InstLookupLocalTag>::callEvalConst(self, expr, outVal, vals);
+    return SemaAccess<InstLookupLocalTag>::callEvalConst(self, expr, outVal, vals, scopeNs);
 }
 
 compiler::parse::Type callResolveType(Sema& self, const compiler::parse::Type& t, const std::vector<std::string>& ns)

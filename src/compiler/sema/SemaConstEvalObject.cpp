@@ -501,7 +501,7 @@ bool ConstEvalVM::applyAggregateInit(const compiler::parse::StructDecl* sd, cons
     for (; (fieldIdx < sd->fields.size()) && (elemIdx < elems.size()); ++fieldIdx) {
         const compiler::parse::StructField& field = sd->fields[fieldIdx];
         APValue fv;
-        if (field.type.isArray() && !field.type.isPointer()) {
+        if (field.type.isArray() && !field.type.isPointer() && !field.type.isReference) {
             if (!initAggregateArrayField(field, elems, elemIdx, frame, fv)) {
                 return false;
             }

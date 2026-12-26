@@ -276,8 +276,20 @@ template <> struct ParserAccess<ParserDeclTypeLocalTag> {
                 }
                 arr.arrayLengthExpr = lenExpr;
                 const auto* il      = dynamic_cast<const IntLiteralExpr*>(lenExpr);
+                const auto* qref    = dynamic_cast<const QualifiedRefExpr*>(lenExpr);
                 if (il != nullptr) {
                     arr.arrayLength = static_cast<uint64_t>(il->value);
+                } else if ((qref != nullptr) && qref->templateArgs.empty()) {
+                    std::string qname;
+                    for (size_t si = 0u; si < qref->scopes.size(); ++si) {
+                        if (si > 0u) {
+                            qname.append("::");
+                        }
+                        qname.append(qref->scopes[si]);
+                    }
+                    arr.arrayLengthParam = qname.empty() ? qref->name : (qname + "::" + qref->name);
+                } else {
+                    // Leave arbitrary non-qualified constant expressions in arrayLengthExpr.
                 }
             }
         }

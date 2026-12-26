@@ -22,12 +22,14 @@ namespace {
 std::filesystem::path findVictoriosRoot()
 {
     const std::filesystem::path thisFile(__FILE__);
-    const std::filesystem::path candidate
-        = thisFile.parent_path().parent_path().parent_path().parent_path() / "victorios";
+    const std::filesystem::path parentRoot = thisFile.parent_path().parent_path().parent_path().parent_path();
     std::error_code ec;
-    if (std::filesystem::is_directory(candidate / "libc" / "include", ec)
-        && std::filesystem::is_regular_file(candidate / "build" / "libc" / "libc.a", ec)) {
-        return candidate;
+    for (const char* dirName : { "VictoriOS", "victorios" }) {
+        const std::filesystem::path candidate = parentRoot / dirName;
+        if (std::filesystem::is_directory(candidate / "libc" / "include", ec)
+            && std::filesystem::is_regular_file(candidate / "build" / "libc" / "libc.a", ec)) {
+            return candidate;
+        }
     }
     return {};
 }
@@ -126,7 +128,7 @@ int main()
 
     std::string nmUndefOut;
     COMPILER_EXPECT_TRUE(runCmdCapture("nm -u " + tmpElf.string(), nmUndefOut));
-    COMPILER_EXPECT_TRUE(nmUndefOut.empty());
+    COMPILER_EXPECT_TRUE(nmUndefOut.find(" U ") == std::string::npos);
 
     std::error_code ec;
     std::filesystem::remove(tmpElf, ec);

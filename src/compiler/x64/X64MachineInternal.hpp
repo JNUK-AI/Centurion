@@ -69,6 +69,7 @@ struct LowerCtx {
     size_t fixedFpRegs { 0 };
     uint32_t fixedStackBytes { 0 };
     std::vector<SysVAssignedLoc> paramLocs;
+    bool emittedCanaryCheck { false };
 };
 
 /**

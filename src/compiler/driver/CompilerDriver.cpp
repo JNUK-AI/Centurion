@@ -55,6 +55,27 @@ void defineTargetPredefinedMacros(compiler::lex::Preprocessor& pp, const std::st
 
 namespace {
 
+bool isValidVictoriosRoot(const std::filesystem::path& p)
+{
+    std::error_code ec;
+    return !p.empty() && std::filesystem::is_directory(p / "libc" / "include", ec);
+}
+
+std::filesystem::path trySiblingVictoriosDir(const char* dirName)
+{
+    const std::filesystem::path cwdCandidate = std::filesystem::current_path() / ".." / dirName;
+    if (isValidVictoriosRoot(cwdCandidate)) {
+        return std::filesystem::weakly_canonical(cwdCandidate);
+    }
+#ifdef COMPILER_SOURCE_DIR
+    const std::filesystem::path srcCandidate = std::filesystem::path(COMPILER_SOURCE_DIR) / ".." / dirName;
+    if (isValidVictoriosRoot(srcCandidate)) {
+        return std::filesystem::weakly_canonical(srcCandidate);
+    }
+#endif
+    return {};
+}
+
 /**
  * @brief Locate the victorios root containing libc/include and build/libc.
  * @param options Compilation options with optional explicit victoriosRoot.
@@ -62,14 +83,10 @@ namespace {
  */
 std::filesystem::path resolveVictoriosRoot(const CompileOptions& options)
 {
-    auto isValidRoot = [](const std::filesystem::path& p) {
-        std::error_code ec;
-        return !p.empty() && std::filesystem::is_directory(p / "libc" / "include", ec);
-    };
     if (!options.victoriosRoot.empty()) {
         return std::filesystem::path(options.victoriosRoot);
     }
-    if (!options.sysroot.empty() && (isValidRoot(std::filesystem::path(options.sysroot)))) {
+    if (!options.sysroot.empty() && isValidVictoriosRoot(std::filesystem::path(options.sysroot))) {
         return std::filesystem::path(options.sysroot);
     }
     const char* envRoot = std::getenv("VICTORIOS_ROOT");
@@ -80,17 +97,9 @@ std::filesystem::path resolveVictoriosRoot(const CompileOptions& options)
     if ((envSysroot != nullptr) && (*envSysroot != '\0')) {
         return std::filesystem::path(envSysroot);
     }
-    const std::filesystem::path cwdCandidate = std::filesystem::current_path() / ".." / "victorios";
-    if (isValidRoot(cwdCandidate)) {
-        return std::filesystem::weakly_canonical(cwdCandidate);
-    }
-#ifdef COMPILER_SOURCE_DIR
-    const std::filesystem::path srcCandidate = std::filesystem::path(COMPILER_SOURCE_DIR) / ".." / "victorios";
-    if (isValidRoot(srcCandidate)) {
-        return std::filesystem::weakly_canonical(srcCandidate);
-    }
-#endif
-    return {};
+    // @satisfies REQ-ARCH-DRV-02-L02
+    const std::filesystem::path upper = trySiblingVictoriosDir("VictoriOS");
+    return upper.empty() ? trySiblingVictoriosDir("victorios") : upper;
 }
 
 /**
@@ -368,9 +377,46 @@ compiler::target::TargetInfo configureTargetInfo(const CompileOptions& options)
     if (options.noRtti) {
         target.noRtti = true;
     }
-    target.isPic            = options.isPic || (options.outputKind == compiler::x64::ELFOutputKind::SharedLibrary);
-    target.functionSections = options.functionSections;
+    const bool effectivePic = options.isPic || (options.outputKind == compiler::x64::ELFOutputKind::SharedLibrary);
+
+    target.isPic                     = effectivePic;
+    target.functionSections          = options.functionSections;
+    target.disableSse                = options.disableSse;
+    target.noThreadsafeStatics       = options.noThreadsafeStatics;
+    target.noBuiltin                 = options.noBuiltin;
+    target.stackProtectorStrong      = options.stackProtectorStrong;
+    target.stackProtectorGlobalGuard = options.stackProtectorGlobalGuard;
     return target;
+}
+
+bool writeDepFile(const CompileOptions& options, const compiler::diag::SourceManager& sourceManager)
+{
+    if (!options.emitDepFile) {
+        return true;
+    }
+    std::string depOutPath = options.depFilePath;
+    if (depOutPath.empty()) {
+        std::filesystem::path p(options.outputPath);
+        p.replace_extension(".d");
+        depOutPath = p.string();
+    }
+    std::ofstream out(depOutPath, std::ios::trunc);
+    if (!out) {
+        return false;
+    }
+    const std::string targetRule = options.depTargetName.empty() ? options.outputPath : options.depTargetName;
+    out << targetRule << ": " << options.inputPath;
+    std::vector<std::string> seen { options.inputPath };
+    for (size_t idx = 1u; idx <= sourceManager.fileCount(); ++idx) {
+        const std::string path(sourceManager.filePath(static_cast<uint32_t>(idx)));
+        if (path.empty() || (std::find(seen.begin(), seen.end(), path) != seen.end())) {
+            continue;
+        }
+        seen.push_back(path);
+        out << " \\\n  " << path;
+    }
+    out << "\n";
+    return static_cast<bool>(out);
 }
 
 bool isInSystemIncludeList(const CompileOptions& options, const std::filesystem::path& dir)
@@ -554,6 +600,7 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
         return failWithDiags();
     }
     result.bmiContent = buildSerializedBmi(*fe.tu, fe.preprocessed, target, fe.modState);
+    (void)writeDepFile(options, sourceManager);
     if (options.emitBmi) {
         result.success     = true;
         result.diagnostics = diagnostics.diagnostics();

@@ -161,6 +161,7 @@ template <> struct SemaAccess<SemaCoreCall1LocalTag> {
 
     static bool isAtomicRmwBuiltin(const std::string& name, size_t argc)
     {
+        // @satisfies REQ-CPP23-33.5-01-L01
         if ((name == "__atomic_load_n") && (argc == 2)) {
             return true;
         }
@@ -168,7 +169,9 @@ template <> struct SemaAccess<SemaCoreCall1LocalTag> {
             return false;
         }
         return (name == "__atomic_exchange_n") || (name == "__atomic_fetch_add") || (name == "__atomic_fetch_sub")
-            || (name == "__atomic_sub_fetch") || (name == "__atomic_and_fetch");
+            || (name == "__atomic_fetch_and") || (name == "__atomic_fetch_or") || (name == "__atomic_fetch_xor")
+            || (name == "__atomic_add_fetch") || (name == "__atomic_sub_fetch") || (name == "__atomic_and_fetch")
+            || (name == "__atomic_or_fetch") || (name == "__atomic_xor_fetch");
     }
 
     static bool tryAtomicBuiltin(Sema& self, compiler::parse::CallExpr* call, bool& handled)

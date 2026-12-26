@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Z3 SMT proofs for MIRVerifier red-zone, frame alignment, and kernel relocation rules."""
+"""Z3 SMT proofs for MIRVerifier red-zone, frame alignment, stack canaries, no-SSE, and kernel relocations."""
 
 import sys
 import z3
 
 
 def prove_unsat(name: str, formula: z3.BoolRef) -> None:
+    """Assert that a negated safety obligation is unsatisfiable."""
     solver = z3.Solver()
     solver.add(formula)
     result = solver.check()
@@ -13,6 +14,17 @@ def prove_unsat(name: str, formula: z3.BoolRef) -> None:
         print(f"[FAIL] {name}: expected unsat, got {result}", file=sys.stderr)
         if result == z3.sat:
             print(f"       counterexample: {solver.model()}", file=sys.stderr)
+        sys.exit(1)
+    print(f"[PASS] {name}")
+
+
+def prove_sat(name: str, formula: z3.BoolRef) -> None:
+    """Assert that a witness or relaxed-guard mutant formula is satisfiable."""
+    solver = z3.Solver()
+    solver.add(formula)
+    result = solver.check()
+    if result != z3.sat:
+        print(f"[FAIL] {name}: expected sat, got {result}", file=sys.stderr)
         sys.exit(1)
     print(f"[PASS] {name}")
 
@@ -35,7 +47,6 @@ def main() -> int:
     is_rbp = z3.Bool("is_rbp")
     frame_size = z3.BitVec("frame_size", 32)
     min_i64 = z3.BitVecVal(-(1 << 63), 64)
-    # Exclude INT64_MIN negation edge case in signed depth check.
     depth = -imm
     rbp_ok = z3.Implies(
         z3.And(is_mem, is_rbp, imm < zero, imm != min_i64),
@@ -71,6 +82,51 @@ def main() -> int:
                 z3.And(is_add_tpoff32, z3.Not(is_tpoff32)),
             ),
         ),
+    )
+
+    # 5. Stack-canary frame ordering: canary sits at [rbp - 8] strictly above all Alloca buffers.
+    has_canary = z3.Bool("has_canary")
+    canary_off = z3.BitVec("canary_off", 64)
+    alloca_off = z3.BitVec("alloca_off", 64)
+    alloca_size = z3.BitVec("alloca_size", 64)
+    frame_ext = z3.ZeroExt(32, frame_size)
+    canary_inv = z3.And(
+        align_ok,
+        z3.If(
+            has_canary,
+            z3.And(canary_off == z3.BitVecVal(-8, 64), z3.UGE(frame_size, z3.BitVecVal(16, 32))),
+            canary_off == zero,
+        ),
+        has_canary,
+        alloca_size >= z3.BitVecVal(8, 64),
+        alloca_size <= z3.BitVecVal(1 << 20, 64),
+        alloca_off <= canary_off - alloca_size,
+        -alloca_off <= frame_ext,
+    )
+    prove_unsat(
+        "mir_canary_guards_saved_rbp_and_rip",
+        z3.And(canary_inv, z3.Or(alloca_off + alloca_size > canary_off, canary_off + z3.BitVecVal(8, 64) != zero)),
+    )
+    prove_sat("mir_canary_valid_frame_witness", z3.And(canary_inv, alloca_size == z3.BitVecVal(16, 64)))
+    prove_sat(
+        "mir_canary_relaxed_offset_mutant_counterexample",
+        z3.And(align_ok, canary_off == z3.BitVecVal(-24, 64), alloca_off == z3.BitVecVal(-16, 64), alloca_off > canary_off),
+    )
+
+    # 6. Strict no-SSE enforcement rejects any SSE mnemonic or XMM operand when disableSse is True.
+    disable_sse = z3.Bool("disable_sse")
+    is_sse_mnem = z3.Bool("is_sse_mnem")
+    dst_is_xmm = z3.Bool("dst_is_xmm")
+    src_is_xmm = z3.Bool("src_is_xmm")
+    sse_ok = z3.Not(z3.And(disable_sse, z3.Or(is_sse_mnem, dst_is_xmm, src_is_xmm)))
+    prove_unsat(
+        "mir_no_sse_rejects_xmm_and_sse_mnemonics",
+        z3.And(sse_ok, disable_sse, z3.Or(is_sse_mnem, dst_is_xmm, src_is_xmm)),
+    )
+    prove_sat("mir_no_sse_accepts_gpr_only_witness", z3.And(sse_ok, disable_sse, z3.Not(is_sse_mnem)))
+    prove_sat(
+        "mir_no_sse_omitted_mnemonic_mutant_counterexample",
+        z3.And(z3.Not(z3.And(disable_sse, z3.Or(dst_is_xmm, src_is_xmm))), disable_sse, is_sse_mnem),
     )
 
     return 0

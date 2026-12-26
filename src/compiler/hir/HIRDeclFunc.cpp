@@ -556,6 +556,34 @@ void emitBaseCtorCall(const FuncLowerCtx& ctx, LoweringState& state, const BaseC
     hirFn.body.push_back(makeDeclExprStmt(std::move(bCall)));
 }
 
+void emitOneOmittedFieldNsdmi(const FuncLowerCtx& ctx, LoweringState& state, const compiler::parse::StructDecl* ownerSd,
+    const compiler::parse::StructField& field, HIRFunction& hirFn)
+{
+    if (field.type.isArray() && !field.type.isReference) {
+        const auto* il = dynamic_cast<const compiler::parse::InitListExpr*>(field.defaultInit);
+        if ((il != nullptr) && il->elements.empty()) {
+            std::unique_ptr<HIRExpr> addr = state.adjustPtrStatic(
+                makeDeclLocalRef(0u, makeDeclU64Type()), static_cast<int64_t>(field.offsetBytes), false);
+            state.emitZeroBytes(std::move(addr), state.sizeOfType(field.type), hirFn.body);
+        }
+        return;
+    }
+    if ((field.type.base == compiler::parse::BaseTypeKind::Struct) && (!field.type.isPointer())
+        && (!field.type.isReference)) {
+        emitOmittedStructFieldNsdmi(ctx, state, ownerSd, field, hirFn);
+        return;
+    }
+    if (field.defaultInit == nullptr) {
+        return;
+    }
+    const compiler::parse::Expr* initExpr = nullptr;
+    bool zeroInit                         = false;
+    if (unwrapScalarNsdmi(field.defaultInit, initExpr, zeroInit)) {
+        const ScalarStoreSpec spec { field.offsetBytes, zeroInit, initExpr };
+        emitScalarFieldStore(state, field, spec, hirFn.body);
+    }
+}
+
 void emitOmittedMemberNsdmis(
     const FuncLowerCtx& ctx, LoweringState& state, const compiler::parse::StructDecl* ownerSd, HIRFunction& hirFn)
 {
@@ -568,31 +596,8 @@ void emitOmittedMemberNsdmis(
     const size_t ownEnd   = std::min(ownerSd->ownFieldEndIndex, ownerSd->fields.size());
     for (size_t fi = ownStart; fi < ownEnd; ++fi) {
         const compiler::parse::StructField& field = ownerSd->fields[fi];
-        if (explicitMembers.contains(field.name)) {
-            continue;
-        }
-        if (field.type.isArray()) {
-            const auto* il = dynamic_cast<const compiler::parse::InitListExpr*>(field.defaultInit);
-            if ((il != nullptr) && il->elements.empty()) {
-                std::unique_ptr<HIRExpr> addr = state.adjustPtrStatic(
-                    makeDeclLocalRef(0u, makeDeclU64Type()), static_cast<int64_t>(field.offsetBytes), false);
-                state.emitZeroBytes(std::move(addr), state.sizeOfType(field.type), hirFn.body);
-            }
-            continue;
-        }
-        if ((field.type.base == compiler::parse::BaseTypeKind::Struct) && (!field.type.isPointer())
-            && (!field.type.isReference)) {
-            emitOmittedStructFieldNsdmi(ctx, state, ownerSd, field, hirFn);
-            continue;
-        }
-        if (field.defaultInit == nullptr) {
-            continue;
-        }
-        const compiler::parse::Expr* initExpr = nullptr;
-        bool zeroInit                         = false;
-        if (unwrapScalarNsdmi(field.defaultInit, initExpr, zeroInit)) {
-            const ScalarStoreSpec spec { field.offsetBytes, zeroInit, initExpr };
-            emitScalarFieldStore(state, field, spec, hirFn.body);
+        if (!explicitMembers.contains(field.name)) {
+            emitOneOmittedFieldNsdmi(ctx, state, ownerSd, field, hirFn);
         }
     }
 }

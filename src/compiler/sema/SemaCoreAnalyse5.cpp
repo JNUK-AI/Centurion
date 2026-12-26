@@ -384,7 +384,12 @@ template <> struct SemaAccess<SemaCoreAnalyse5LocalTag> {
             return false;
         }
         detail::preRegisterConstexprGlobals(self);
-        return detail::layoutAndCheckUsings(self) && detail::registerAllFunctions(self);
+        if (!detail::layoutAndCheckUsings(self) || !detail::registerAllFunctions(self)) {
+            return false;
+        }
+        std::erase_if(
+            self.constraintSatisfactionCache_, [](const std::pair<const std::string, bool>& kv) { return !kv.second; });
+        return true;
     }
 
     static bool analyzeGlobalsAndTemplates(Sema& self, AnalyzeState& st)

@@ -62,6 +62,12 @@ template <> struct SemaAccess<SemaClassVtableTag> {
         if (foundLen && (resolvedLen > 0)) {
             fieldType.arrayLength = static_cast<uint64_t>(resolvedLen);
             fieldType.arrayLengthParam.clear();
+            if (fieldType.canonicalType.isValid() && (self.tu_ != nullptr) && (self.tu_->typeSystem != nullptr)
+                && (self.tu_->typeSystem->kindOf(fieldType.canonicalType) == compiler::parse::TypeNodeKind::Array)) {
+                const compiler::parse::QualType elemQt
+                    = self.tu_->typeSystem->nodeOf(fieldType.canonicalType.id).elementType;
+                fieldType.canonicalType = self.tu_->typeSystem->getArrayOf(elemQt, fieldType.arrayLength);
+            }
         }
     }
 
@@ -126,6 +132,67 @@ template <> struct SemaAccess<SemaClassVtableTag> {
     }
 
     /**
+     * @brief Check whether a class static constant should be pre-evaluated before field layout.
+     */
+    static bool isPreEvalStaticConstCandidate(
+        const Sema& self, const std::string& ownerQual, const compiler::parse::VarDeclStmt* sc)
+    {
+        return (sc != nullptr) && !sc->name.starts_with("__type_alias__:") && (sc->initializer != nullptr)
+            && (sc->richType.base != compiler::parse::BaseTypeKind::TemplateParam)
+            && !self.constants_.contains(ownerQual + "::" + sc->name);
+    }
+
+    /**
+     * @brief Speculatively evaluate class-scope static constexpr integral constants before field layout.
+     */
+    static void preRegisterOneStructConstants(Sema& self, const compiler::parse::StructDecl* sd)
+    {
+        if ((sd == nullptr) || sd->isForwardDecl || isDependentNestedStruct(self, sd)) {
+            return;
+        }
+        const std::vector<std::string> savedNs = self.activeNamespaces_;
+        const std::string savedStruct          = self.activeStruct_;
+        self.activeNamespaces_                 = computeEnclosingNamespaces(self, sd->qualifiedName);
+        self.activeStruct_                     = sd->qualifiedName;
+        for (compiler::parse::VarDeclStmt* sc : sd->staticConstants) {
+            if (!isPreEvalStaticConstCandidate(self, sd->qualifiedName, sc)) {
+                continue;
+            }
+            const size_t snap = self.diagnostics_.snapshot();
+            sc->richType      = self.resolveType(sc->richType, self.activeNamespaces_);
+            int64_t val       = 0;
+            if (self.analyzeExpr(sc->initializer) && self.evalConstExpr(sc->initializer, val)
+                && (self.diagnostics_.snapshot() == snap)) {
+                self.constants_[sd->qualifiedName + "::" + sc->name] = val;
+            } else {
+                self.diagnostics_.restore(snap);
+            }
+        }
+        self.activeNamespaces_ = savedNs;
+        self.activeStruct_     = savedStruct;
+    }
+
+    /**
+     * @brief Pre-register static constexpr constants from enclosing classes and sd itself before field resolution.
+     */
+    static void preRegisterHierarchyConstants(Sema& self, const compiler::parse::StructDecl* sd)
+    {
+        std::vector<const compiler::parse::StructDecl*> chain;
+        std::string prefix = sd->qualifiedName;
+        while (!prefix.empty()) {
+            const decltype((self.structs_).end()) it = self.structs_.find(prefix);
+            if ((it != self.structs_.end()) && (it->second != nullptr)) {
+                chain.push_back(it->second);
+            }
+            const size_t prev = prefix.rfind("::");
+            prefix            = (prev == std::string::npos) ? std::string {} : prefix.substr(0u, prev);
+        }
+        for (size_t i = chain.size(); i > 0u; --i) {
+            preRegisterOneStructConstants(self, chain[i - 1u]);
+        }
+    }
+
+    /**
      * @brief Resolve own field types, array bounds, and nested by-value struct layouts.
      */
     static std::vector<compiler::parse::StructField> resolveOwnFields(Sema& self, compiler::parse::StructDecl* sd)
@@ -141,6 +208,7 @@ template <> struct SemaAccess<SemaClassVtableTag> {
             }
         }
         const std::vector<std::string> fieldScopeHints = splitQualifiedComponents(sd->qualifiedName, true);
+        preRegisterHierarchyConstants(self, sd);
         registerPreFieldAliases(self, sd, fieldScopeHints);
         for (compiler::parse::StructField& field : ownFields) {
             field.ownerStruct = sd->qualifiedName;

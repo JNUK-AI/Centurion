@@ -93,8 +93,28 @@ bool isWeakStaticOwnerFn(const compiler::parse::FunctionDecl* fn, bool fnIsLocal
     return isInlineOrConst || isSpecial || !fn->ownerStruct.empty();
 }
 
+const compiler::parse::StructDecl* resolveStaticAlignStruct(
+    const compiler::parse::TranslationUnit& tu, const compiler::parse::Type& richType)
+{
+    if ((richType.base != compiler::parse::BaseTypeKind::Struct) || richType.isPointer() || richType.isReference) {
+        return nullptr;
+    }
+    return findStructDecl(tu, richType.structName);
+}
+
+uint64_t computeStaticNaturalAlign(const compiler::parse::Type& richType, const compiler::parse::StructDecl* alignSd)
+{
+    if ((alignSd != nullptr) && (alignSd->alignBytes > 0u)) {
+        return alignSd->alignBytes;
+    }
+    return std::max<uint64_t>(1u, richType.scalarAlignBytes());
+}
+
 StaticGlobalMeta buildStaticGlobalMeta(StmtCtx& ctx, const compiler::parse::VarDeclStmt* varDecl)
 {
+    const compiler::parse::StructDecl* alignSd = resolveStaticAlignStruct(*ctx.tu, varDecl->richType);
+    const uint64_t naturalAlign                = computeStaticNaturalAlign(varDecl->richType, alignSd);
+
     StaticGlobalMeta meta;
     meta.disambig    = (*ctx.staticLocalDisambig)[varDecl->name]++;
     meta.varSym      = ctx.abi->mangleStaticLocalSymbol(*ctx.activeFuncDecl, varDecl->name, meta.disambig);
@@ -104,16 +124,14 @@ StaticGlobalMeta buildStaticGlobalMeta(StmtCtx& ctx, const compiler::parse::VarD
     meta.dataSec     = meta.isTls ? SectionKind::TData : SectionKind::Data;
     meta.rodataSec   = meta.isTls ? SectionKind::TData : SectionKind::Rodata;
     meta.objSz       = std::max<uint64_t>(1u, ctx.self->sizeOfType(varDecl->richType));
-    meta.objAlign    = (varDecl->alignAsBytes > 0u) ? varDecl->alignAsBytes
-                                                    : std::max<uint64_t>(1u, varDecl->richType.scalarAlignBytes());
+    meta.objAlign    = std::max<uint64_t>(naturalAlign, varDecl->alignAsBytes);
     meta.fnIsLocal   = ctx.activeFuncDecl->isStatic && ctx.activeFuncDecl->ownerStruct.empty();
     meta.fnIsWeak    = isWeakStaticOwnerFn(ctx.activeFuncDecl, meta.fnIsLocal);
     meta.varComdat   = meta.fnIsWeak ? meta.varSym : std::string {};
     meta.guardComdat = meta.fnIsWeak ? meta.guardSym : std::string {};
 
     (*ctx.staticLocalSymbols)[varDecl->name] = meta.varSym;
-    meta.staticSd
-        = isStructValueType(varDecl->richType) ? findStructDecl(*ctx.tu, varDecl->richType.structName) : nullptr;
+    meta.staticSd                            = isStructValueType(varDecl->richType) ? alignSd : nullptr;
     if (meta.staticSd != nullptr) {
         meta.needsDtor      = meta.staticSd->hasDestructor && (meta.staticSd->destructor != nullptr);
         meta.hasDefaultCtor = ctx.symbols->contains(meta.staticSd->qualifiedName + "::__ctor#0");
@@ -229,7 +247,9 @@ bool tryEmitStaticConstInit(StmtCtx& ctx, const compiler::parse::VarDeclStmt* va
 std::unique_ptr<HIRExpr> buildStaticGuardCondition(
     StmtCtx& ctx, const StaticGlobalMeta& meta, std::vector<std::unique_ptr<HIRStmt>>& outerThen)
 {
-    if (meta.isTls) {
+    // [Itanium C++ ABI §3.3.2] Suppress __cxa_guard and atomic CAS when -fno-threadsafe-statics is active.
+    // @satisfies REQ-ITAN-3.3.2-01-L01
+    if (meta.isTls || ctx.abi->noThreadsafeStatics()) {
         return makeStmtTypedIntConst(1, makeI32Type());
     }
     if (ctx.abi->target().isFreestanding) {
@@ -361,7 +381,8 @@ void emitStaticDynamicStructFieldArray(StmtCtx& ctx, const StaticGlobalMeta& met
 }
 
 void emitStaticDynamicStructFields(StmtCtx& ctx, const compiler::parse::VarDeclStmt* varDecl,
-    const StaticGlobalMeta& meta, std::vector<std::unique_ptr<HIRStmt>>& outStmts)
+    const StaticGlobalMeta& meta, std::unordered_set<size_t>& initializedFields,
+    std::vector<std::unique_ptr<HIRStmt>>& outStmts)
 {
     size_t fieldCursor = 0u;
     for (size_t idx = 0u; idx < varDecl->initValues.size(); ++idx) {
@@ -370,7 +391,8 @@ void emitStaticDynamicStructFields(StmtCtx& ctx, const compiler::parse::VarDeclS
         if ((field == nullptr) || (varDecl->initValues[idx] == nullptr)) {
             continue;
         }
-        if (field->type.isArray()) {
+        initializedFields.insert(static_cast<size_t>(field - meta.staticSd->fields.data()));
+        if (field->type.isArray() && !field->type.isReference) {
             const StaticFieldArrayArgs args { varDecl, field, &idx };
             emitStaticDynamicStructFieldArray(ctx, meta, args, outStmts);
         } else if (field->type.isReference) {
@@ -398,8 +420,18 @@ void emitStaticDynamicAggregateInit(StmtCtx& ctx, const compiler::parse::VarDecl
         }
         return;
     }
-    if (isStructValueType(varDecl->richType) && !varDecl->initValues.empty() && (meta.staticSd != nullptr)) {
-        emitStaticDynamicStructFields(ctx, varDecl, meta, outStmts);
+    if (isStructValueType(varDecl->richType) && (meta.staticSd != nullptr)) {
+        std::unordered_set<size_t> initializedFields;
+        if (!varDecl->initValues.empty()) {
+            emitStaticDynamicStructFields(ctx, varDecl, meta, initializedFields, outStmts);
+        }
+        if (meta.hasNsdmi) {
+            const compiler::parse::Type u64T = makeStmtU64Type();
+            const uint32_t ptrSlot
+                = ctx.self->declareLocal("__static_nsdmi_ptr_" + std::to_string(meta.disambig), u64T);
+            outStmts.push_back(makeVarDecl(ptrSlot, u64T, makeGlobalAddr(meta.varSym, meta.isTls)));
+            ctx.self->emitStructDefaultMemberInits(meta.staticSd, ptrSlot, 0u, initializedFields, true, outStmts, true);
+        }
     }
 }
 
@@ -449,7 +481,7 @@ void emitStaticGuardReleaseAndDtor(StmtCtx& ctx, const StaticGlobalMeta& meta, H
         atexitCall->callArgABIs.push_back(SysVParamABI {});
         innerIf.thenStmts.push_back(makeStmtExprStmt(std::move(atexitCall)));
     }
-    if (meta.isTls) {
+    if (meta.isTls || ctx.abi->noThreadsafeStatics()) {
         innerIf.thenStmts.push_back(makeStmtExprStmt(makeStoreMem(
             makeGlobalAddr(meta.guardSym, meta.isTls), makeStmtTypedIntConst(1, makeU8Type()), makeU8Type(), 1u)));
     } else if (ctx.abi->target().isFreestanding) {

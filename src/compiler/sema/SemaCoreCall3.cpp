@@ -268,7 +268,15 @@ template <> struct SemaAccess<SemaCoreCall3LocalTag> {
             self.diagnostics_.emitError(compiler::diag::DiagnosticId::TypeMismatch, call->location, mem->memberName);
             return false;
         }
+        // [ISO/IEC 14882:2024 §7.6.1.5] Dereferencing T* const transfers pointee cv-qualifiers to receiver.
+        // @satisfies REQ-CPP23-9.4-01-L02
         --objT.pointerDepth;
+        if (objT.pointerDepth == 0u) {
+            objT.isConst           = objT.isPointeeConst;
+            objT.isVolatile        = objT.isPointeeVolatile;
+            objT.isPointeeConst    = false;
+            objT.isPointeeVolatile = false;
+        }
         return true;
     }
 

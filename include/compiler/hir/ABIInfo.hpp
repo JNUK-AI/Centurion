@@ -99,6 +99,26 @@ public:
     }
 
     /**
+     * @brief Check whether -fno-threadsafe-statics disables static-local guard acquisition.
+     * @return True when static local guards use direct non-atomic byte flags.
+     * @satisfies REQ-ITAN-3.3.2-01-L02
+     */
+    bool noThreadsafeStatics() const
+    {
+        return target_.noThreadsafeStatics;
+    }
+
+    /**
+     * @brief Check whether -fno-builtin suppresses implicit C runtime builtin folding.
+     * @return True when implicit standard library call synthesis is disabled.
+     * @satisfies REQ-ITAN-3.3.2-01-L02
+     */
+    bool noBuiltin() const
+    {
+        return target_.noBuiltin;
+    }
+
+    /**
      * @brief Compute Itanium ABI size and alignment for a Phase 0 scalar type.
      * @param type Scalar type kind.
      * @return Byte size and alignment under LP64.

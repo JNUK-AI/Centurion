@@ -69,6 +69,10 @@ template <> struct SemaAccess<SemaCoreAnalyse1LocalTag> {
         self.declaredOwnFields_.clear();
         self.instantiatingStructs_.clear();
         self.deferredRelayoutDependents_.clear();
+        // @satisfies REQ-CPP23-13.8-02-L01
+        self.constraintSatisfactionCache_.clear();
+        self.activeConstraints_.clear();
+        self.constraintEvalDepth_ = 0u;
     }
 
     static bool isPrimaryStructDef(const compiler::parse::TemplateDecl* tmpl)

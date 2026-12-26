@@ -137,4 +137,37 @@ package CenturionAbiIsaElfRequirements {
         doc /* HirModule shall split AST-to-HIR lowering into modular units with verified SSA optimisation refinement. */
         subject hir : HirModule;
     }
+
+    requirement def <'REQ-ITAN-3.3.2-01'> GuardlessStaticLocalsAndBuiltinSuppression {
+        @NormativeRef {
+            'standard' = "Itanium C++ ABI";
+            volume = "Base";
+            clause = "3.3.2";
+            normType = "shall";
+        }
+        doc /* HirModule shall emit guardless static-local initialisation when threadsafe statics are disabled and honour builtin suppression. */
+        subject hir : HirModule;
+    }
+
+    requirement def <'REQ-SYSV-3.2.2-03'> GlobalStackProtectorCanaryFrames {
+        @NormativeRef {
+            'standard' = "System V AMD64 ABI";
+            volume = "Base";
+            clause = "3.2.2";
+            normType = "shall";
+        }
+        doc /* X64Module shall emit global stack-protector canary checks around protected stack frames while preserving 16-byte stack alignment. */
+        subject x64 : X64Module;
+    }
+
+    requirement def <'REQ-SDM-2.2-03'> StrictNoSseCodegenAndMirVerification {
+        @NormativeRef {
+            'standard' = "Intel SDM";
+            volume = "Vol. 1";
+            clause = "13.1";
+            normType = "shall";
+        }
+        doc /* X64Module shall suppress XMM register emission and reject SSE operands when target SSE generation is disabled. */
+        subject x64 : X64Module;
+    }
 }

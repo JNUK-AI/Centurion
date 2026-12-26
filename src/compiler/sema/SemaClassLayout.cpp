@@ -318,9 +318,12 @@ template <> struct SemaAccess<SemaClassLayoutTag> {
                     compiler::diag::DiagnosticId::TypeMismatch, sd->location, "alignas not power of two");
                 return false;
             }
-            auto [sz, al] = self.typeSizeAndAlign(field.type);
-            sz            = std::max<uint64_t>(1u, sz);
-            al            = sd->isPacked ? 1u : std::max(al, field.alignAsBytes);
+            // [Itanium C++ ABI §2.4] Reference data members occupy LP64 pointer storage regardless of referent array
+            // bound.
+            auto [sz, al]
+                = field.type.isReference ? std::pair<uint64_t, uint64_t> { 8u, 8u } : self.typeSizeAndAlign(field.type);
+            sz = std::max<uint64_t>(1u, sz);
+            al = sd->isPacked ? 1u : std::max(al, field.alignAsBytes);
             if (field.bitfieldWidth != nullptr) {
                 if (!placeBitfieldField(self, sd, ownFields[i], sz, al, st)) {
                     return false;

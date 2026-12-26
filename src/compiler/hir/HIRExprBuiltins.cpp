@@ -265,7 +265,7 @@ std::unique_ptr<HIRExpr> emitFpIsNormalResult(
     std::unique_ptr<HIRExpr> ni = exprBinary(
         compiler::parse::BinaryOp::Ne, exprLocalRef(expSlot, bitT), exprIntConst(infBits, bitT), exprBoolType());
     return ctx.self->wrapImplicitCast(
-        exprBinary(compiler::parse::BinaryOp::LogicalAnd, std::move(nz), std::move(ni), exprBoolType()), exprI32Type());
+        exprBinary(compiler::parse::BinaryOp::BitAnd, std::move(nz), std::move(ni), exprBoolType()), exprI32Type());
 }
 
 std::unique_ptr<HIRExpr> tryLowerCallFpClassBuiltins(
@@ -367,7 +367,7 @@ std::unique_ptr<HIRExpr> lowerCallBitCountBuiltin(
         std::unique_ptr<HIRExpr> bit0 = exprBinary(compiler::parse::BinaryOp::Eq,
             exprBinary(compiler::parse::BinaryOp::BitAnd, exprLocalRef(uSlot, uT), exprIntConst(mask, uT), uT),
             exprIntConst(0, uT), boolT);
-        wh->condition = exprBinary(compiler::parse::BinaryOp::LogicalAnd, std::move(cLt), std::move(bit0), boolT);
+        wh->condition = exprBinary(compiler::parse::BinaryOp::BitAnd, std::move(cLt), std::move(bit0), boolT);
         const compiler::parse::BinaryOp shiftOp
             = isCtz ? compiler::parse::BinaryOp::Shr : compiler::parse::BinaryOp::Shl;
         wh->body.push_back(exprStmt(
@@ -406,6 +406,9 @@ compiler::parse::BinaryOp resolveAtomicCasBinaryOp(const std::string& targetName
     }
     if (targetName.find("add") != std::string::npos) {
         return compiler::parse::BinaryOp::Add;
+    }
+    if (targetName.find("sub") != std::string::npos) {
+        return compiler::parse::BinaryOp::Sub;
     }
     return compiler::parse::BinaryOp::BitAnd;
 }
@@ -538,10 +541,12 @@ std::unique_ptr<HIRExpr> lowerCallAtomicDirect(
 
 bool isAtomicCasBuiltin(const std::string& targetName)
 {
+    // @satisfies REQ-CPP23-33.5-01-L02
     const bool isFetchFirst = (targetName == "__atomic_fetch_and") || (targetName == "__atomic_fetch_or")
         || (targetName == "__atomic_fetch_xor");
     const bool isOpFirst = (targetName == "__atomic_and_fetch") || (targetName == "__atomic_or_fetch")
-        || (targetName == "__atomic_xor_fetch") || (targetName == "__atomic_add_fetch");
+        || (targetName == "__atomic_xor_fetch") || (targetName == "__atomic_add_fetch")
+        || (targetName == "__atomic_sub_fetch");
     return isFetchFirst || isOpFirst;
 }
 
@@ -559,18 +564,6 @@ std::unique_ptr<HIRExpr> tryLowerCallAtomicBuiltins(
 {
     if (isAtomicCasBuiltin(targetName) && (call->args.size() == 3u)) {
         return lowerCallAtomicCasLoop(ctx, call, targetName);
-    }
-    if ((targetName == "__atomic_sub_fetch") && (call->args.size() == 3u)) {
-        std::unique_ptr<HIRAtomicExpr> at = std::make_unique<HIRAtomicExpr>();
-        at->type                          = call->inferredType;
-        at->richType                      = call->richType;
-        at->op                            = HIRAtomicOp::FetchSub;
-        at->ptr                           = ctx.self->lowerExpr(call->args[0]);
-        at->value       = ctx.self->wrapImplicitCast(ctx.self->lowerExpr(call->args[1]), call->richType);
-        at->memoryOrder = call->args[2]->hasConstValue ? call->args[2]->constValue : 5;
-        at->sizeBytes   = std::max<uint64_t>(1u, std::min<uint64_t>(8u, call->richType.scalarSizeBytes()));
-        return exprBinary(compiler::parse::BinaryOp::Sub, std::move(at),
-            ctx.self->wrapImplicitCast(ctx.self->lowerExpr(call->args[1]), call->richType), call->richType);
     }
     return isDirectAtomicBuiltin(targetName) ? lowerCallAtomicDirect(ctx, call, targetName) : nullptr;
 }
@@ -596,6 +589,9 @@ std::unique_ptr<HIRExpr> tryLowerCallBitOrAtomicBuiltins(
 std::unique_ptr<HIRExpr> tryLowerCallAllBuiltins(
     ExprCtx& ctx, const compiler::parse::CallExpr* call, const std::string& targetName)
 {
+    if (ctx.abi->noBuiltin() && !targetName.starts_with("__")) {
+        return nullptr;
+    }
     if ((targetName == "__centurion_fp_call") && (call->calleeExpr != nullptr)) {
         return lowerCallIndirectFp(ctx, call);
     }

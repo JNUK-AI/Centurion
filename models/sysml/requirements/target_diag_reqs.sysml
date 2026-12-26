@@ -68,4 +68,15 @@ package CenturionTargetDiagRequirements {
         doc /* SourceManager shall assign file identifiers, clamp byte offsets, and resolve source positions. */
         subject diag : DiagModule;
     }
+
+    requirement def <'REQ-SYSV-3.5.1-02'> KernelHardeningAndNoSseProfileFlags {
+        @NormativeRef {
+            'standard' = "System V AMD64 ABI";
+            volume = "Base";
+            clause = "3.5.1";
+            normType = "shall";
+        }
+        doc /* TargetInfo shall record freestanding SSE prohibition, static-guard suppression, builtin suppression, and global stack-protector flags. */
+        subject target : TargetModule;
+    }
 }

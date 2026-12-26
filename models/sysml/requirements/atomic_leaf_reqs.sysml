@@ -6652,4 +6652,214 @@ package CenturionAtomicLeafRequirements {
         }
         doc /* SemaTemplateInternal.hpp slice 16 shall satisfy REQ-CPP23-13-03 contract requirements. */
     }
+
+    requirement def <'REQ-SYSV-3.5.1-02-L01'> REQSYSV35102L01 {
+        @NormativeRef {
+            'standard' = "System V AMD64 ABI";
+            volume = "Base";
+            clause = "3.5.1";
+            normType = "shall";
+        }
+        doc /* TargetInfo.hpp shall declare boolean target fields controlling SSE, static guards, builtins, and global stack canaries. */
+    }
+
+    requirement def <'REQ-SYSV-3.5.1-02-L02'> REQSYSV35102L02 {
+        @NormativeRef {
+            'standard' = "System V AMD64 ABI";
+            volume = "Base";
+            clause = "3.5.1";
+            normType = "shall";
+        }
+        doc /* TargetInfo.cpp shall initialise default SSE, static-guard, builtin, and global stack-protector flags across target profiles. */
+    }
+
+    requirement def <'REQ-ARCH-DRV-02-L01'> REQARCHDRV02L01 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Driver";
+            clause = "2";
+            normType = "shall";
+        }
+        doc /* CompileOptions in CompilerDriver.hpp shall store kernel hardening flags and optional dependency output paths. */
+    }
+
+    requirement def <'REQ-ARCH-DRV-02-L02'> REQARCHDRV02L02 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Driver";
+            clause = "2";
+            normType = "shall";
+        }
+        doc /* CompilerDriver.cpp shall propagate kernel hardening flags to TargetInfo, locate sibling Victorios roots, and write dependency files. */
+    }
+
+    requirement def <'REQ-ARCH-DRV-02-L03'> REQARCHDRV02L03 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Driver";
+            clause = "2";
+            normType = "shall";
+        }
+        doc /* The driver entry in main.cpp shall accept freestanding kernel flags, PIE flags, and dependency-generation options. */
+    }
+
+    requirement def <'REQ-CPP23-13.8-02-L01'> REQCPP2313802L01 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.5.3 / 13.8";
+            normType = "shall";
+        }
+        doc /* SemaCoreAnalyse1.cpp shall defer struct-field concept checks until member and alias signatures register. */
+    }
+
+    requirement def <'REQ-CPP23-13.8-02-L02'> REQCPP2313802L02 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.5.3 / 13.8";
+            normType = "shall";
+        }
+        doc /* SemaConcepts.cpp shall resolve member signatures without caching provisional incomplete-pass constraint failures. */
+    }
+
+    requirement def <'REQ-CPP23-13.8-02-L03'> REQCPP2313802L03 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.5.3 / 13.8";
+            normType = "shall";
+        }
+        doc /* SemaTemplateInstantiateLookup.cpp shall bind default NTTP arguments when class templates specify empty angle brackets. */
+    }
+
+    requirement def <'REQ-CPP23-13.8-02-L04'> REQCPP2313802L04 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.5.3 / 13.8";
+            normType = "shall";
+        }
+        doc /* SemaTemplateInstantiate.cpp shall propagate enclosing class template NTTP values during member template instantiation. */
+    }
+
+    requirement def <'REQ-CPP23-9.4-01-L01'> REQCPP239401L01 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7.6.1.5 / 9.4.5";
+            normType = "shall";
+        }
+        doc /* ParserStmtVar.cpp shall deduce unsized array bounds from direct-list-initialiser brace element counts. */
+    }
+
+    requirement def <'REQ-CPP23-9.4-01-L02'> REQCPP239401L02 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7.6.1.5 / 9.4.5";
+            normType = "shall";
+        }
+        doc /* SemaCoreCall3.cpp shall determine arrow-call receiver constness from pointee qualification rather than top-level pointer constness. */
+    }
+
+    requirement def <'REQ-ITAN-3.3.2-01-L01'> REQITAN33201L01 {
+        @NormativeRef {
+            'standard' = "Itanium C++ ABI";
+            volume = "Base";
+            clause = "3.3.2";
+            normType = "shall";
+        }
+        doc /* HIRStmtStatic.cpp shall emit direct byte-flag static initialisation without __cxa_guard runtime calls when noThreadsafeStatics is active. */
+    }
+
+    requirement def <'REQ-ITAN-3.3.2-01-L02'> REQITAN33201L02 {
+        @NormativeRef {
+            'standard' = "Itanium C++ ABI";
+            volume = "Base";
+            clause = "3.3.2";
+            normType = "shall";
+        }
+        doc /* ABIInfo.hpp shall expose target threadsafe-static and builtin-suppression queries to HIR lowering units. */
+    }
+
+    requirement def <'REQ-CPP23-33.5-01-L01'> REQCPP2333501L01 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.7 / 33.5";
+            normType = "shall";
+        }
+        doc /* SemaCoreCall1.cpp shall type-check __atomic_add_fetch, __atomic_sub_fetch, __atomic_and_fetch, __atomic_or_fetch, and __atomic_xor_fetch calls. */
+    }
+
+    requirement def <'REQ-CPP23-33.5-01-L02'> REQCPP2333501L02 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.7 / 33.5";
+            normType = "shall";
+        }
+        doc /* HIRExprBuiltins.cpp shall lower post-operation __atomic_*_fetch calls to atomic read-modify-write sequences returning the updated result. */
+    }
+
+    requirement def <'REQ-SYSV-3.2.2-03-L01'> REQSYSV32203L01 {
+        @NormativeRef {
+            'standard' = "System V AMD64 ABI";
+            volume = "Base";
+            clause = "3.2.2";
+            normType = "shall";
+        }
+        doc /* X64Machine.hpp shall declare stack-protector frame metadata on X64Function descriptors. */
+    }
+
+    requirement def <'REQ-SYSV-3.2.2-03-L02'> REQSYSV32203L02 {
+        @NormativeRef {
+            'standard' = "System V AMD64 ABI";
+            volume = "Base";
+            clause = "3.2.2";
+            normType = "shall";
+        }
+        doc /* X64Machine.cpp shall load global __stack_chk_guard canaries in prologues, verify them before returns, and trap via __stack_chk_fail. */
+    }
+
+    requirement def <'REQ-SDM-2.2-03-L01'> REQSDM2203L01 {
+        @NormativeRef {
+            'standard' = "Intel SDM";
+            volume = "Vol. 1";
+            clause = "13.1";
+            normType = "shall";
+        }
+        doc /* X64Machine.cpp shall omit variadic XMM register saves and reject floating-point SSE lowering when disableSse is active. */
+    }
+
+    requirement def <'REQ-SDM-2.2-03-L02'> REQSDM2203L02 {
+        @NormativeRef {
+            'standard' = "Intel SDM";
+            volume = "Vol. 1";
+            clause = "13.1";
+            normType = "shall";
+        }
+        doc /* MIRVerifier.cpp shall reject any XMM operand or SSE mnemonic when TargetInfo::disableSse is active. */
+    }
+
+    requirement def <'REQ-CPP23-4.1-05-L01'> REQCPP234105L01 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.1";
+            normType = "shall";
+        }
+        doc /* CompilerDriverPipeline.cpp shall lower freestanding kernel translation units through verified HIR, SSA, and MIR stages. */
+    }
+
+    requirement def <'REQ-CPP23-4.1-05-L02'> REQCPP234105L02 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.1";
+            normType = "shall";
+        }
+        doc /* ELF64Writer.cpp shall emit kernel-model relocatable ELF64 objects compatible with ld.lld higher-half kernel scripts. */
+    }
 }

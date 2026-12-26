@@ -124,13 +124,9 @@ template <> struct SemaAccess<detail::InstClassLocalTag> {
     {
         std::vector<compiler::parse::Type> fwdArgs;
         TemplateBindings fwdBindings;
-        auto valEval
-            = [&](compiler::parse::Expr* defExpr, const std::unordered_map<std::string, compiler::parse::Type>&,
-                  const std::unordered_map<std::string, int64_t>& vals,
-                  int64_t& outV) -> bool { return detail::callEvalConst(self, defExpr, outV, &vals); };
         for (int exactPass = 0; (exactPass < 2) && (sel.chosen == nullptr); ++exactPass) {
             for (const std::string& cand : nameCandidates) {
-                tryBindPrimaryInPass(self, cand, exactPass == 0, valEval, sel, fwdArgs, fwdBindings);
+                tryBindPrimaryInPass(self, cand, exactPass == 0, sel, fwdArgs, fwdBindings);
                 if (sel.chosen != nullptr) {
                     return;
                 }
@@ -146,9 +142,8 @@ template <> struct SemaAccess<detail::InstClassLocalTag> {
     }
 
     /** @brief Try binding primary templates matching cand in exact or unqualified lookup pass. */
-    template <typename ValEvalFn>
     // clean-allow: CC-002 (pre-existing SemaAccess helper signature)
-    static void tryBindPrimaryInPass(Sema& self, const std::string& cand, bool exactMatch, const ValEvalFn& valEval,
+    static void tryBindPrimaryInPass(Sema& self, const std::string& cand, bool exactMatch,
         detail::SelectedClassTemplate& sel, std::vector<compiler::parse::Type>& fwdArgs,
         detail::TemplateBindings& fwdBindings)
     {
@@ -158,6 +153,11 @@ template <> struct SemaAccess<detail::InstClassLocalTag> {
                 || td->isExplicitSpecialization || td->isPartialSpecialization) {
                 continue;
             }
+            auto valEval
+                = [&](compiler::parse::Expr* defExpr, const std::unordered_map<std::string, compiler::parse::Type>&,
+                      const std::unordered_map<std::string, int64_t>& vals, int64_t& outV) -> bool {
+                return detail::callEvalConst(self, defExpr, outV, &vals, &td->scopeNamespaces);
+            };
             TemplateBindings local;
             std::vector<compiler::parse::Type> boundArgs = sel.args;
             if (!bindTemplateParams(

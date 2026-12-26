@@ -101,4 +101,15 @@ package CenturionCpp23EhCoroModRequirements {
         doc /* HirModule, Parser, and Sema shall enforce exception specifications and coroutine trait lookup. */
         subject hir : HirModule;
     }
+
+    requirement def <'REQ-ARCH-DRV-02'> VictoriosKernelCliAndDepfileDriver {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Driver";
+            clause = "2";
+            normType = "shall";
+        }
+        doc /* CompilerDriver shall parse Victorios kernel flags, emit dependency files, and locate sibling Victorios sysroots. */
+        subject driver : DriverModule;
+    }
 }

@@ -4,6 +4,8 @@
  */
 #include "SemaTemplateInstantiateInternal.hpp"
 
+#include <charconv>
+
 namespace compiler::sema {
 
 using compiler::sema::detail::bindTemplateParams;
@@ -73,7 +75,7 @@ template <> struct SemaAccess<detail::InstCoreLocalTag> {
         auto valEval
             = [&](compiler::parse::Expr* defExpr, const std::unordered_map<std::string, compiler::parse::Type>&,
                   const std::unordered_map<std::string, int64_t>& vals,
-                  int64_t& outV) -> bool { return detail::callEvalConst(self, defExpr, outV, &vals); };
+                  int64_t& outV) -> bool { return detail::callEvalConst(self, defExpr, outV, &vals, &typeLookupNs); };
         if (!bindTemplateParams(
                 chosen->params, boundArgs, bindings.types, bindings.vals, bindings.packs, false,
                 [&](const compiler::parse::Type& defT) { return detail::callResolveType(self, defT, typeLookupNs); },
@@ -369,6 +371,55 @@ bool Sema::checkTemplateDefinitionPhase1(compiler::parse::TemplateDecl* tmpl)
     return detail::checkPhase1Stmt(*this, ctx, tmpl->templatedFunction->body);
 }
 
+namespace {
+
+void parseEnclosingNttpTokens(const compiler::parse::TemplateDecl* ctd, const std::string& argText,
+    std::unordered_map<std::string, int64_t>& outVals)
+{
+    size_t pIdx = 0u;
+    size_t pos  = 0u;
+    while ((pos < argText.size()) && (pIdx < ctd->params.size())) {
+        const size_t comma = argText.find(',', pos);
+        std::string tok    = (comma == std::string::npos) ? argText.substr(pos) : argText.substr(pos, comma - pos);
+        while (!tok.empty() && (tok.front() == ' ')) {
+            tok.erase(tok.begin());
+        }
+        if (!ctd->params[pIdx].isTypeParam && !tok.empty()) {
+            int64_t parsedVal                  = 0;
+            const std::from_chars_result fcRes = std::from_chars(tok.data(), tok.data() + tok.size(), parsedVal);
+            if (fcRes.ec == std::errc {}) {
+                outVals[ctd->params[pIdx].name] = parsedVal;
+            }
+        }
+        ++pIdx;
+        if (comma == std::string::npos) {
+            break;
+        }
+        pos = comma + 1u;
+    }
+}
+
+void extractEnclosingClassNttpBindings(const std::vector<compiler::parse::TemplateDecl*>& templates,
+    const std::string& receiverStruct, std::unordered_map<std::string, int64_t>& outVals)
+{
+    // @satisfies REQ-CPP23-13.8-02-L04
+    const size_t lAngle = receiverStruct.find('<');
+    if ((lAngle == std::string::npos) || (receiverStruct.back() != '>')) {
+        return;
+    }
+    const std::string primaryQual = receiverStruct.substr(0u, lAngle);
+    for (const compiler::parse::TemplateDecl* ctd : templates) {
+        if ((ctd != nullptr) && (ctd->templatedStruct != nullptr) && !ctd->isPartialSpecialization
+            && !ctd->isExplicitSpecialization && (ctd->qualifiedName == primaryQual)) {
+            const std::string argText = receiverStruct.substr(lAngle + 1u, receiverStruct.size() - lAngle - 2u);
+            parseEnclosingNttpTokens(ctd, argText, outVals);
+            return;
+        }
+    }
+}
+
+} // namespace
+
 std::string Sema::instantiateMemberTemplate(compiler::parse::TemplateDecl* td,
     const std::vector<compiler::parse::Type>& explicitArgs, const std::string& receiverStruct, bool isConstReceiver)
 {
@@ -389,6 +440,7 @@ std::string Sema::instantiateMemberTemplate(compiler::parse::TemplateDecl* td,
         args.push_back(selfType);
     }
     TemplateBindings bindings;
+    extractEnclosingClassNttpBindings(templates_, receiverStruct, bindings.vals);
     for (size_t i = 0u; (i < td->params.size()) && (i < args.size()); ++i) {
         bindings.types[td->params[i].name] = args[i];
     }
