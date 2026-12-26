@@ -344,6 +344,32 @@ require_all_globs = [
 ]
 require_all_fuzz_globs = ["tests/fuzz/*.cpp"]
 require_fuzz_assertions = true
+require_stateful_differential_fuzz = true
+min_stateful_fuzz_runs = 5000
+
+[[sanitisers.fuzz_targets]]
+name = "fuzz_stateful_differential"
+kind = "stateful_differential"
+source = "tests/fuzz/fuzz_stateful_differential.cpp"
+flags = [
+    "-std=c++23",
+    "-O1",
+    "-g",
+    "-fsanitize=fuzzer,address,undefined",
+    "src/compiler/diag/SourceManager.cpp",
+    "src/compiler/diag/Diagnostics.cpp",
+    "src/compiler/parse/AST.cpp",
+    "src/compiler/parse/TypeSystem.cpp",
+    "src/compiler/parse/TypeSystemQueries.cpp",
+    "src/compiler/lex/Preprocessor.cpp",
+    "src/compiler/lex/PreprocessorCondExpr.cpp",
+    "src/compiler/lex/PreprocessorDirectives.cpp",
+    "src/compiler/lex/PreprocessorLines.cpp",
+    "src/compiler/lex/PreprocessorMacro.cpp",
+    "src/compiler/lex/PreprocessorProbes.cpp",
+    "src/compiler/lex/PreprocessorText.cpp",
+]
+run_args = ["-runs=5000", "-max_len=512", "-close_fd_mask=3"]
 
 [[sanitisers.fuzz_targets]]
 name = "fuzz_lexer_parser"
@@ -600,6 +626,8 @@ require_commit_date_match = true
 profile = "cli_tool"
 default_timeout_s = 120.0
 require_explicit_waivers = true
+require_resilience_rollback_gates = true
+min_resilience_fault_gates = 1
 
 [[testing.gates]]
 id = "unit_ctest"
@@ -661,6 +689,14 @@ id = "resilience_iso_clauses"
 category = "resilience"
 driver = "ctest"
 label = "resilience"
+min_tests = 1
+
+[[testing.gates]]
+id = "resilience_fault_injection"
+category = "resilience"
+fault_injection = true
+driver = "ctest"
+label = "resilience_fault"
 min_tests = 1
 
 [[testing.gates]]

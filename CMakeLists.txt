@@ -523,6 +523,14 @@ target_compile_definitions(test_victorios_ring3_servers PRIVATE
 add_dependencies(test_victorios_ring3_servers ccc ccc_runtime)
 add_test(NAME unit.victorios_ring3_servers COMMAND test_victorios_ring3_servers)
 
+add_executable(test_resilience_fault_injection tests/unit/test_resilience_fault_injection.cpp)
+target_link_libraries(test_resilience_fault_injection PRIVATE compiler_driver)
+target_compile_definitions(test_resilience_fault_injection PRIVATE
+    COMPILER_CCC_BIN_PATH="$<TARGET_FILE:ccc>"
+)
+add_dependencies(test_resilience_fault_injection ccc ccc_runtime)
+add_test(NAME resilience.fault_injection COMMAND test_resilience_fault_injection)
+
 add_executable(test_stage4_abi tests/unit/test_stage4_abi.cpp)
 target_link_libraries(test_stage4_abi PRIVATE compiler_driver)
 target_compile_definitions(test_stage4_abi PRIVATE COMPILER_TEST_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
@@ -645,6 +653,7 @@ set_tests_properties(smoke.victorios_live_kernel PROPERTIES LABELS "smoke")
 set_tests_properties(differential.clang_gcc_oracle PROPERTIES LABELS "integration")
 set_tests_properties(conformance.runner_unit PROPERTIES LABELS "system")
 set_tests_properties(clauses.iso14882_2024 PROPERTIES LABELS "resilience")
+set_tests_properties(resilience.fault_injection PROPERTIES LABELS "resilience;resilience_fault")
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/tools/vanguard/cmake/VanguardGates.cmake)
 vanguard_register_gates(
