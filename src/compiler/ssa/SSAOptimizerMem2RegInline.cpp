@@ -327,7 +327,10 @@ void inlineCallsInBlock(SSABasicBlock& bb, detail::InlineCallerState& state)
             continue;
         }
         const decltype((state.calleeCopies).end()) cit = state.calleeCopies.find(inst.callee);
-        if ((cit == state.calleeCopies.end()) || (inst.operands.size() != cit->second.paramTypes.size())) {
+        // Reject cross-attribute leaf inlining when caller and callee noStackProtector flags differ.
+        // @satisfies REQ-ARCH-SSA-02-L03
+        if ((cit == state.calleeCopies.end()) || (inst.operands.size() != cit->second.paramTypes.size())
+            || (state.caller.noStackProtector != cit->second.noStackProtector)) {
             rewritten.push_back(std::move(inst));
             continue;
         }

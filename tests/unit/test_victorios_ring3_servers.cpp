@@ -6,9 +6,14 @@
 #include "compiler/diag/Diagnostics.hpp"
 #include "compiler/diag/SourceManager.hpp"
 #include "compiler/driver/CompilerDriver.hpp"
+#include "compiler/hir/ABIInfo.hpp"
+#include "compiler/hir/HIR.hpp"
 #include "compiler/lex/Lexer.hpp"
 #include "compiler/parse/ASTDecl.hpp"
 #include "compiler/parse/Parser.hpp"
+#include "compiler/sema/Sema.hpp"
+#include "compiler/ssa/SSA.hpp"
+#include "compiler/ssa/SSAOptimizer.hpp"
 #include "compiler/target/TargetInfo.hpp"
 
 #include <cstdlib>
@@ -278,10 +283,170 @@ int testPhase2ConstrainedClassNttpAndCanonicalRefresh()
     return 0;
 }
 
+bool lowerSourceToHir(const std::string& src, compiler::hir::HIRModule& outHir)
+{
+    compiler::diag::SourceManager sm;
+    compiler::diag::DiagnosticsEngine diag;
+    const uint32_t fid = sm.addFile("phase3.cpp", src);
+    compiler::lex::Lexer lexer(sm, diag, fid);
+    const std::vector<compiler::lex::Token> tokens = lexer.tokenize();
+    compiler::parse::ASTContext ctx;
+    compiler::parse::Parser parser(tokens, ctx, diag);
+    compiler::parse::TranslationUnit* tu = parser.parseTranslationUnit();
+    if ((tu == nullptr) || diag.hasErrors()) {
+        return false;
+    }
+    const compiler::target::TargetInfo target = compiler::target::TargetInfo::forVictoriosUserspace();
+    compiler::sema::Sema sema(target, diag);
+    if (!sema.analyze(tu) || diag.hasErrors()) {
+        return false;
+    }
+    const compiler::hir::ABIInfo abi(target);
+    outHir = compiler::hir::HIRLowerer::lower(*tu, abi);
+    return true;
+}
+
+const compiler::hir::HIRGlobal* findHirGlobalSubstr(
+    const compiler::hir::HIRModule& hir, const std::string& partA, const std::string& partB)
+{
+    for (const compiler::hir::HIRGlobal& g : hir.globals) {
+        if ((g.symbolName.find(partA) != std::string::npos) && (g.symbolName.find(partB) != std::string::npos)) {
+            return &g;
+        }
+    }
+    return nullptr;
+}
+
+const compiler::hir::HIRFunction* findHirFuncSubstr(const compiler::hir::HIRModule& hir, const std::string& part)
+{
+    for (const compiler::hir::HIRFunction& fn : hir.functions) {
+        if (fn.symbolName.find(part) != std::string::npos) {
+            return &fn;
+        }
+    }
+    return nullptr;
+}
+
+const compiler::ssa::SSAFunction* findSsaFuncSubstr(const compiler::ssa::SSAModule& ssa, const std::string& part)
+{
+    for (const compiler::ssa::SSAFunction& fn : ssa.functions) {
+        if (fn.symbolName.find(part) != std::string::npos) {
+            return &fn;
+        }
+    }
+    return nullptr;
+}
+
+bool ssaFuncHasAnyCall(const compiler::ssa::SSAFunction& fn)
+{
+    for (const compiler::ssa::SSABasicBlock& bb : fn.blocks) {
+        for (const compiler::ssa::SSAInstruction& inst : bb.instructions) {
+            if (inst.opcode == compiler::ssa::SSAOpcode::Call) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/**
+ * @brief Verify weak-function static local COMDAT linkage and HIR noStackProtector propagation.
+ * @return Zero on success, non-zero on failure.
+ * @verifies REQ-ITAN-3.3.2-02-L01
+ * @verifies REQ-ITAN-3.3.2-02-L02
+ * @verifies REQ-ITAN-3.3.2-02-L03
+ */
+int testPhase3WeakFunctionStaticLocalComdat()
+{
+    const std::string src = R"cpp(
+        extern "C" __attribute__((weak)) const char* weakMsg() {
+            static const char kMsg[] = "weak";
+            return kMsg;
+        }
+        extern "C" __attribute__((weak)) int weakDyn(int x) {
+            static int cached = x + 1;
+            return cached;
+        }
+        static const char* localFn() {
+            static const char kLoc[] = "loc";
+            return kLoc;
+        }
+        __attribute__((no_stack_protector)) void noSpFn() {}
+        void normalFn() {}
+        extern "C" const char* useLocal() { return localFn(); }
+    )cpp";
+
+    compiler::hir::HIRModule hir;
+    COMPILER_EXPECT_TRUE(lowerSourceToHir(src, hir));
+
+    const compiler::hir::HIRGlobal* weakKMsg = findHirGlobalSubstr(hir, "weakMsg", "kMsg");
+    COMPILER_EXPECT_TRUE(weakKMsg != nullptr);
+    COMPILER_EXPECT_TRUE(weakKMsg->isWeak);
+    COMPILER_EXPECT_FALSE(weakKMsg->comdatGroup.empty());
+    COMPILER_EXPECT_FALSE(weakKMsg->isLocal);
+
+    const compiler::hir::HIRGlobal* weakCached = findHirGlobalSubstr(hir, "ZZweakDyn", "cached");
+    const compiler::hir::HIRGlobal* weakGuard  = findHirGlobalSubstr(hir, "ZGVZweakDyn", "cached");
+    COMPILER_EXPECT_TRUE(weakCached != nullptr);
+    COMPILER_EXPECT_TRUE(weakCached->isWeak && !weakCached->comdatGroup.empty() && !weakCached->isLocal);
+    COMPILER_EXPECT_TRUE(weakGuard != nullptr);
+    COMPILER_EXPECT_TRUE(weakGuard->isWeak && !weakGuard->comdatGroup.empty() && !weakGuard->isLocal);
+
+    const compiler::hir::HIRGlobal* localKLoc = findHirGlobalSubstr(hir, "localFn", "kLoc");
+    COMPILER_EXPECT_TRUE(localKLoc != nullptr);
+    COMPILER_EXPECT_FALSE(localKLoc->isWeak);
+    COMPILER_EXPECT_TRUE(localKLoc->comdatGroup.empty());
+    COMPILER_EXPECT_TRUE(localKLoc->isLocal);
+
+    const compiler::hir::HIRFunction* noSpFn   = findHirFuncSubstr(hir, "noSpFn");
+    const compiler::hir::HIRFunction* normalFn = findHirFuncSubstr(hir, "normalFn");
+    COMPILER_EXPECT_TRUE((noSpFn != nullptr) && noSpFn->noStackProtector);
+    COMPILER_EXPECT_TRUE((normalFn != nullptr) && !normalFn->noStackProtector);
+    return 0;
+}
+
+/**
+ * @brief Verify SSA noStackProtector propagation and cross-attribute inline rejection.
+ * @return Zero on success, non-zero on failure.
+ * @verifies REQ-ARCH-SSA-02-L01
+ * @verifies REQ-ARCH-SSA-02-L02
+ * @verifies REQ-ARCH-SSA-02-L03
+ */
+int testPhase3SsaAttributeAndCrossAttrInlineRejection()
+{
+    const std::string src = R"cpp(
+        __attribute__((no_stack_protector)) inline int noSpLeaf(int x) { return x + 7; }
+        inline int normalLeaf(int x) { return x + 3; }
+        int normalCallsNoSp(int x) { return noSpLeaf(x); }
+        __attribute__((no_stack_protector)) int noSpCallsNormal(int x) { return normalLeaf(x); }
+        __attribute__((no_stack_protector)) int noSpCallsNoSp(int x) { return noSpLeaf(x); }
+        int normalCallsNormal(int x) { return normalLeaf(x); }
+    )cpp";
+
+    compiler::hir::HIRModule hir;
+    COMPILER_EXPECT_TRUE(lowerSourceToHir(src, hir));
+    compiler::ssa::SSAModule ssa = compiler::ssa::SSABuilder::build(hir);
+
+    COMPILER_EXPECT_TRUE(findSsaFuncSubstr(ssa, "noSpLeaf") != nullptr);
+    COMPILER_EXPECT_TRUE(findSsaFuncSubstr(ssa, "noSpLeaf")->noStackProtector);
+    COMPILER_EXPECT_TRUE(findSsaFuncSubstr(ssa, "noSpCallsNormal")->noStackProtector);
+    COMPILER_EXPECT_TRUE(findSsaFuncSubstr(ssa, "noSpCallsNoSp")->noStackProtector);
+    COMPILER_EXPECT_FALSE(findSsaFuncSubstr(ssa, "normalLeaf")->noStackProtector);
+    COMPILER_EXPECT_FALSE(findSsaFuncSubstr(ssa, "normalCallsNoSp")->noStackProtector);
+    COMPILER_EXPECT_FALSE(findSsaFuncSubstr(ssa, "normalCallsNormal")->noStackProtector);
+
+    (void)compiler::ssa::SSAOptimizer::optimize(ssa, compiler::target::OptLevel::O2);
+    COMPILER_EXPECT_TRUE(ssaFuncHasAnyCall(*findSsaFuncSubstr(ssa, "normalCallsNoSp")));
+    COMPILER_EXPECT_TRUE(ssaFuncHasAnyCall(*findSsaFuncSubstr(ssa, "noSpCallsNormal")));
+    COMPILER_EXPECT_FALSE(ssaFuncHasAnyCall(*findSsaFuncSubstr(ssa, "noSpCallsNoSp")));
+    COMPILER_EXPECT_FALSE(ssaFuncHasAnyCall(*findSsaFuncSubstr(ssa, "normalCallsNormal")));
+    return 0;
+}
+
 } // namespace
 
 /**
- * @brief Execute Stage 2 Phase 001 and Phase 002 Ring-3 server unit tests.
+ * @brief Execute Stage 2 Phase 001 through Phase 003 Ring-3 server unit tests.
  * @return Zero when all tests pass, non-zero otherwise.
  */
 int main()
@@ -296,6 +461,12 @@ int main()
         return 1;
     }
     if (testPhase2ConstrainedClassNttpAndCanonicalRefresh() != 0) {
+        return 1;
+    }
+    if (testPhase3WeakFunctionStaticLocalComdat() != 0) {
+        return 1;
+    }
+    if (testPhase3SsaAttributeAndCrossAttrInlineRejection() != 0) {
         return 1;
     }
     return 0;

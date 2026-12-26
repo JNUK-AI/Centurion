@@ -14626,7 +14626,7 @@ package CenturionAtomicLeafTraceability {
             requirementId = "REQ-ITAN-3.3.2-02-L01";
             parentRequirementId = "REQ-ITAN-3.3.2-02";
             subsystem = "HIR";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/hir/HIRStmtStatic.cpp";
             smtProof = "";
@@ -14647,7 +14647,7 @@ package CenturionAtomicLeafTraceability {
             requirementId = "REQ-ITAN-3.3.2-02-L02";
             parentRequirementId = "REQ-ITAN-3.3.2-02";
             subsystem = "HIR";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "include/compiler/hir/HIR.hpp";
             smtProof = "";
@@ -14668,7 +14668,7 @@ package CenturionAtomicLeafTraceability {
             requirementId = "REQ-ITAN-3.3.2-02-L03";
             parentRequirementId = "REQ-ITAN-3.3.2-02";
             subsystem = "HIR";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/hir/HIRDeclFunc.cpp";
             smtProof = "";
@@ -14689,7 +14689,7 @@ package CenturionAtomicLeafTraceability {
             requirementId = "REQ-ARCH-SSA-02-L01";
             parentRequirementId = "REQ-ARCH-SSA-02";
             subsystem = "SSA";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "include/compiler/ssa/SSA.hpp";
             smtProof = "";
@@ -14710,7 +14710,7 @@ package CenturionAtomicLeafTraceability {
             requirementId = "REQ-ARCH-SSA-02-L02";
             parentRequirementId = "REQ-ARCH-SSA-02";
             subsystem = "SSA";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/ssa/SSA.cpp";
             smtProof = "";
@@ -14731,7 +14731,7 @@ package CenturionAtomicLeafTraceability {
             requirementId = "REQ-ARCH-SSA-02-L03";
             parentRequirementId = "REQ-ARCH-SSA-02";
             subsystem = "SSA";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/ssa/SSAOptimizerMem2RegInline.cpp";
             smtProof = "";

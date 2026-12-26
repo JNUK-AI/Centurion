@@ -521,6 +521,11 @@ struct HIRFunction {
     bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
     bool isExplicitWeak { false }; ///< True when marked explicitly with __attribute__((weak)).
     bool isNoexcept { false }; ///< True when the noexcept boundary stops unwinding.
+    /**
+     * @brief True when marked with no_stack_protector to suppress stack canaries.
+     * @satisfies REQ-ITAN-3.3.2-02-L02
+     */
+    bool noStackProtector { false };
     std::vector<std::unique_ptr<HIRStmt>> body; ///< Top-level body statements.
 };
 

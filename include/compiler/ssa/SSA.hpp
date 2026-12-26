@@ -155,6 +155,11 @@ struct SSAFunction {
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
     bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
     bool hasExceptionHandling { false }; ///< True when function contains landing pads or unwind calls.
+    /**
+     * @brief True when marked with no_stack_protector to suppress stack canaries.
+     * @satisfies REQ-ARCH-SSA-02-L01
+     */
+    bool noStackProtector { false };
     std::vector<SSABasicBlock> blocks; ///< Control-flow graph basic blocks.
     uint32_t nextValueId { 1 }; ///< Monotonic SSA value identifier counter.
 };

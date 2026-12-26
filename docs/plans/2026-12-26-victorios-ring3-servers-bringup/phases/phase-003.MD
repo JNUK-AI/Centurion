@@ -11,7 +11,7 @@
 | Covered Regions | `R3` |
 | Prerequisite Phases | `002` |
 | Assigned Requirement Deltas | `REQ-ITAN-3.3.2-02`, `REQ-ITAN-3.3.2-02-L01`, `REQ-ITAN-3.3.2-02-L02`, `REQ-ITAN-3.3.2-02-L03`, `REQ-ARCH-SSA-02`, `REQ-ARCH-SSA-02-L01`, `REQ-ARCH-SSA-02-L02`, `REQ-ARCH-SSA-02-L03` |
-| Status | `PLANNED` |
+| Status | `COMPLETE` |
 
 ## Objective
 
@@ -60,7 +60,7 @@ Respect Clean Code limits (`<= 50` lines per function, `<= 5` parameters, `<= 4`
 | :--- | :--- | :--- | :--- | :--- |
 | `WP-003-01` | `ADD REQ-ITAN-3.3.2-02-L01` | `src/compiler/hir/HIRStmtStatic.cpp (modified)` | `isWeakStaticOwnerFn` (`1` helper) | Include `fn->isWeak` in `isWeakStaticOwnerFn` so weak-function static locals and guards emit weak COMDAT linkage. |
 | `WP-003-02` | `ADD REQ-ITAN-3.3.2-02-L02` | `include/compiler/hir/HIR.hpp (modified)` | `noStackProtector` (`1` field) | Tag `HIRFunction::noStackProtector` with `@satisfies REQ-ITAN-3.3.2-02-L02`. |
-| `WP-003-03` | `ADD REQ-ITAN-3.3.2-02-L03` | `src/compiler/hir/HIRDeclFunc.cpp (modified)` | `initHIRFunctionMeta` (`1` helper) | Copy `fn->noStackProtector` onto `HIRFunction::noStackProtector`. |
+| `WP-003-03` | `ADD REQ-ITAN-3.3.2-02-L03` | `src/compiler/hir/HIRDeclFunc.cpp (modified)` | `assignFunctionSymbol` (`1` helper) | Copy `fn->noStackProtector` onto `HIRFunction::noStackProtector`. |
 | `WP-003-04` | `ADD REQ-ARCH-SSA-02-L01` | `include/compiler/ssa/SSA.hpp (modified)` | `noStackProtector` (`1` field) | Tag `SSAFunction::noStackProtector` with `@satisfies REQ-ARCH-SSA-02-L01`. |
 | `WP-003-05` | `ADD REQ-ARCH-SSA-02-L02` | `src/compiler/ssa/SSA.cpp (modified)` | `buildFunction` (`1` helper) | Copy `hirFn.noStackProtector` onto `SSAFunction::noStackProtector`. |
 | `WP-003-06` | `ADD REQ-ARCH-SSA-02-L03` | `src/compiler/ssa/SSAOptimizerMem2RegInline.cpp (modified)` | `inlineCallsInBlock` (`1` helper) | Skip inlining when `state.caller.noStackProtector != cit->second.noStackProtector`. |
@@ -90,8 +90,8 @@ Respect Clean Code limits (`<= 50` lines per function, `<= 5` parameters, `<= 4`
 
 ## Exit Criteria Checklist
 
-- [ ] Weak functions emit weak COMDAT linkage for block-scope static storage and guard variables.
-- [ ] `noStackProtector` propagates intact from `FunctionDecl` through `HIRFunction` to `SSAFunction`.
-- [ ] `SSAOptimizerMem2RegInline.cpp` rejects inlining across mismatched `noStackProtector` attributes.
-- [ ] All `8` VictoriOS Ring-3 PIE servers link cleanly with `ld.lld`.
-- [ ] `ste100`, `code-standards`, `doxygen`, `dag`, and `sysml-verify` exit with code `0`.
+- [x] Weak functions emit weak COMDAT linkage for block-scope static storage and guard variables.
+- [x] `noStackProtector` propagates intact from `FunctionDecl` through `HIRFunction` to `SSAFunction`.
+- [x] `SSAOptimizerMem2RegInline.cpp` rejects inlining across mismatched `noStackProtector` attributes.
+- [x] All `8` VictoriOS Ring-3 PIE servers link cleanly with `ld.lld`.
+- [x] `ste100`, `code-standards`, `doxygen`, `dag`, and `sysml-verify` exit with code `0`.

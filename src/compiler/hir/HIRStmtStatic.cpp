@@ -85,12 +85,14 @@ void padOrTrimBytes(std::vector<uint8_t>& bytes, uint64_t targetSz)
 
 bool isWeakStaticOwnerFn(const compiler::parse::FunctionDecl* fn, bool fnIsLocal)
 {
+    // [Itanium C++ ABI §3.3.2] Emit weak COMDAT linkage for static locals and guards in weak functions.
+    // @satisfies REQ-ITAN-3.3.2-02-L01
     if (fnIsLocal) {
         return false;
     }
     const bool isInlineOrConst = fn->isInline || fn->isConstexpr || fn->isConsteval;
     const bool isSpecial       = fn->isTemplateInstantiation || fn->isConstructor || fn->isDestructor;
-    return isInlineOrConst || isSpecial || !fn->ownerStruct.empty();
+    return fn->isWeak || isInlineOrConst || isSpecial || !fn->ownerStruct.empty();
 }
 
 const compiler::parse::StructDecl* resolveStaticAlignStruct(

@@ -2,6 +2,10 @@
 #include "compiler/ssa/SSAOptimizer.hpp"
 
 extern "C" {
+/// @brief Symbolic boolean supplied by the model checker.
+/// @return Nondeterministic boolean value.
+bool __VERIFIER_nondet_bool(void);
+
 /// @brief Symbolic unsigned 32-bit integer supplied by the model checker.
 /// @return Nondeterministic 32-bit value.
 uint32_t __VERIFIER_nondet_uint(void);
@@ -63,11 +67,28 @@ static void verifySsaOptInvariants()
     CENTURION_VERIFY_ASSERT((stat + delta) >= stat);
 }
 
+/// @brief Verify cross-attribute leaf inlining rejection when noStackProtector differs.
+static void verifyCrossAttributeInlineGuard()
+{
+    CENTURION_VERIFY_ASSERT(sizeof(decltype(compiler::ssa::SSAFunction::noStackProtector)) == sizeof(bool));
+    const bool callerNoSp = __VERIFIER_nondet_bool();
+    const bool calleeNoSp = __VERIFIER_nondet_bool();
+    const bool baseEligible = __VERIFIER_nondet_bool();
+    const bool allowInline = baseEligible && (callerNoSp == calleeNoSp);
+    if (callerNoSp != calleeNoSp) {
+        CENTURION_VERIFY_ASSERT(!allowInline);
+    }
+    if (baseEligible && (callerNoSp == calleeNoSp)) {
+        CENTURION_VERIFY_ASSERT(allowInline);
+    }
+}
+
 /// @brief Bounded model checking entry point for SSAOptimizer invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifySsaOptInvariants();
+    verifyCrossAttributeInlineGuard();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif

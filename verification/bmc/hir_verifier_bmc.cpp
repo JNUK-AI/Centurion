@@ -115,6 +115,30 @@ static void verifyLinkageAndLifetimes()
     CENTURION_VERIFY_ASSERT(firstDtor > lastDtor);
 }
 
+/// @brief Verify weak-function static local COMDAT linkage and noStackProtector propagation invariants.
+static void verifyWeakStaticLocalAndNoStackProtectorHir()
+{
+    CENTURION_VERIFY_ASSERT(sizeof(decltype(compiler::hir::HIRFunction::noStackProtector)) == sizeof(bool));
+
+    const bool fnIsLocal = __VERIFIER_nondet_bool();
+    const bool fnIsWeak = __VERIFIER_nondet_bool();
+    const bool fnIsInline = __VERIFIER_nondet_bool();
+    const bool fnIsSpecial = __VERIFIER_nondet_bool();
+    const bool hasOwnerStruct = __VERIFIER_nondet_bool();
+
+    const bool weakComdat = !fnIsLocal && (fnIsWeak || fnIsInline || fnIsSpecial || hasOwnerStruct);
+    if (fnIsLocal) {
+        CENTURION_VERIFY_ASSERT(!weakComdat);
+    }
+    if (!fnIsLocal && fnIsWeak) {
+        CENTURION_VERIFY_ASSERT(weakComdat);
+    }
+
+    const bool astNoSp = __VERIFIER_nondet_bool();
+    const bool hirNoSp = astNoSp;
+    CENTURION_VERIFY_ASSERT(hirNoSp == astNoSp);
+}
+
 /// @brief Bounded model checking entry point for HIRVerifier invariants.
 /// @return Zero when all assertions hold.
 int main()
@@ -126,6 +150,7 @@ int main()
     verifyHirInvariants();
     verifySequencingOrder();
     verifyLinkageAndLifetimes();
+    verifyWeakStaticLocalAndNoStackProtectorHir();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif

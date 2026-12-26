@@ -405,6 +405,9 @@ void assignFunctionSymbol(const FuncLowerCtx& ctx, HIRFunction& hirFn)
     hirFn.hasBody        = (!fn.isDeclarationOnly) && (fn.body != nullptr);
     hirFn.isVariadic     = fn.isVariadic;
     hirFn.isNoexcept     = fn.isNoexcept;
+    // [ISO/IEC 14882:2024 §9.12] Propagate no_stack_protector onto lowered HIRFunction.
+    // @satisfies REQ-ITAN-3.3.2-02-L03
+    hirFn.noStackProtector = fn.noStackProtector;
 }
 
 void assignFunctionLinkage(const FuncLowerCtx& ctx, HIRFunction& hirFn)

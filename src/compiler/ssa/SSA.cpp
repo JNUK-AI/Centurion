@@ -196,6 +196,8 @@ FunctionSSABuilder::FunctionSSABuilder(const compiler::hir::HIRFunction& hirFn)
     ssaFn_.comdatGroup  = hirFn.comdatGroup;
     ssaFn_.isWeak       = hirFn.isWeak;
     ssaFn_.isLocal      = hirFn.isLocal;
+    // @satisfies REQ-ARCH-SSA-02-L02
+    ssaFn_.noStackProtector = hirFn.noStackProtector;
 }
 
 SSAFunction FunctionSSABuilder::build()

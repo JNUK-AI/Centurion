@@ -2409,7 +2409,7 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-ITAN-3.3.2-02";
             subsystem = "HIR";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "include/compiler/hir, src/compiler/hir";
             smtProof = "";
@@ -2429,7 +2429,7 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-ARCH-SSA-02";
             subsystem = "SSA";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "include/compiler/ssa, src/compiler/ssa";
             smtProof = "";

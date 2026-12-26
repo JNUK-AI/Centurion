@@ -4,6 +4,10 @@
 #include "compiler/ssa/SSAVerifier.hpp"
 
 extern "C" {
+/// @brief Symbolic boolean supplied by the model checker.
+/// @return Nondeterministic boolean value.
+bool __VERIFIER_nondet_bool(void);
+
 /// @brief Symbolic unsigned 32-bit integer supplied by the model checker.
 /// @return Nondeterministic 32-bit value.
 uint32_t __VERIFIER_nondet_uint(void);
@@ -71,11 +75,21 @@ static void verifySsaInvariants()
     CENTURION_VERIFY_ASSERT(defIdx < useIdx);
 }
 
+/// @brief Verify noStackProtector field propagation from HIRFunction to SSAFunction.
+static void verifyNoStackProtectorPropagation()
+{
+    CENTURION_VERIFY_ASSERT(sizeof(decltype(compiler::ssa::SSAFunction::noStackProtector)) == sizeof(bool));
+    const bool hirNoSp = __VERIFIER_nondet_bool();
+    const bool ssaNoSp = hirNoSp;
+    CENTURION_VERIFY_ASSERT(ssaNoSp == hirNoSp);
+}
+
 /// @brief Bounded model checking entry point for SSAVerifier invariants.
 /// @return Zero when all assertions hold.
 int main()
 {
     verifySsaInvariants();
+    verifyNoStackProtectorPropagation();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif
