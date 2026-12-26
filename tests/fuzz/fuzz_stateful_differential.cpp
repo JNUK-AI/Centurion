@@ -76,6 +76,22 @@ void verifyShadowPreprocessor(const std::unordered_map<uint8_t, uint8_t>& shadow
 }
 
 /**
+ * @brief Verify byte-for-byte readback of a stored source buffer against the shadow copy.
+ * @param sm SourceManager under test.
+ * @param fid File identifier returned by addFile.
+ * @param expected Shadow copy of the stored file content.
+ */
+void verifyReadback(const compiler::diag::SourceManager& sm, uint32_t fid, const std::string& expected)
+{
+    const compiler::diag::SourceFile* file = sm.getFile(fid);
+    assert(file != nullptr);
+    assert(file->content.size() == expected.size());
+    for (size_t idx = 0U; idx < expected.size(); ++idx) {
+        assert(file->content[idx] == expected[idx]);
+    }
+}
+
+/**
  * @brief Verify canonical interning and ISO C++23 reference collapsing for a builtin type.
  * @param ts TypeSystem under test.
  * @param arg Fuzz byte selecting the built-in scalar kind.
@@ -152,6 +168,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
                 shadowFiles.push_back(std::move(content));
                 assert(fid == static_cast<uint32_t>(shadowFiles.size()));
                 assert(sm.fileCount() == shadowFiles.size());
+                verifyReadback(sm, fid, shadowFiles.back());
             }
             break;
         }
@@ -166,6 +183,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
                 assert(loc.fileId == fid);
                 assert(loc.line == expected.first);
                 assert(loc.column == expected.second);
+                verifyReadback(sm, fid, shadowFiles[fIdx]);
             }
             break;
         }

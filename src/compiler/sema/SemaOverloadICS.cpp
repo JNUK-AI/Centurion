@@ -298,7 +298,9 @@ template <> struct SemaAccess<SemaOverloadIcsTag> {
                 return ctx.ics;
             }
         }
-        (void)tryConversionOp(sema, ctx);
+        if (tryConversionOp(sema, ctx)) {
+            return ctx.ics;
+        }
         return ctx.ics;
     }
 
@@ -467,7 +469,9 @@ template <> struct SemaAccess<SemaOverloadIcsTag> {
             return ctx.ics;
         }
         if ((ctx.argType.base == ctx.paramType.base) && (ctx.argType.structName == ctx.paramType.structName)) {
-            (void)buildMultiLevelPtrICS(sema, ctx);
+            if (buildMultiLevelPtrICS(sema, ctx)) {
+                return ctx.ics;
+            }
             return ctx.ics;
         }
         if ((ctx.argType.base == compiler::parse::BaseTypeKind::Struct)

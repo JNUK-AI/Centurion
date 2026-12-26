@@ -443,7 +443,9 @@ compiler::parse::Expr* makeFloatLiteralFromNttp(
 {
     const bool isF32 = (sym.back() == 'f');
     uint64_t bits    = 0u;
-    (void)parseU64Exact(std::string_view(sym).substr(9u, sym.size() - 10u), bits);
+    if (!parseU64Exact(std::string_view(sym).substr(9u, sym.size() - 10u), bits)) {
+        bits = 0u;
+    }
     auto fl       = std::make_unique<compiler::parse::FloatLiteralExpr>();
     fl->location  = loc;
     fl->value     = std::bit_cast<double>(bits);
@@ -476,7 +478,9 @@ void expandNttpAggregateSlot(const NttpSlot& slot, const NttpCtx& ctx, bool isSt
         auto il      = std::make_unique<compiler::parse::IntLiteralExpr>();
         il->location = ctx.loc;
         int64_t val  = 0;
-        (void)parseI64Exact(text, val);
+        if (!parseI64Exact(text, val)) {
+            val = 0;
+        }
         il->value = val;
         *slot.dst = keepExpr(ctx.owner, std::move(il));
         return;
@@ -541,7 +545,9 @@ compiler::parse::Expr* parseNttpExpr(
             auto il      = std::make_unique<compiler::parse::IntLiteralExpr>();
             il->location = loc;
             int64_t val  = 0;
-            (void)parseI64Exact(item.text, val);
+            if (!parseI64Exact(item.text, val)) {
+                val = 0;
+            }
             il->value = val;
             *item.dst = keepExpr(owner, std::move(il));
         }

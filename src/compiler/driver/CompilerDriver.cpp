@@ -611,7 +611,10 @@ CompileResult CompilerDriver::compileSource(std::string source, const CompileOpt
         return failWithDiags();
     }
     result.bmiContent = buildSerializedBmi(*fe.tu, fe.preprocessed, target, fe.modState);
-    (void)writeDepFile(options, sourceManager);
+    if (!writeDepFile(options, sourceManager)) {
+        diagnostics.emitError(compiler::diag::DiagnosticId::VerifierFailure, {}, "Failed to write dependency file.");
+        return failWithDiags();
+    }
     if (options.emitBmi) {
         result.success     = true;
         result.diagnostics = diagnostics.diagnostics();

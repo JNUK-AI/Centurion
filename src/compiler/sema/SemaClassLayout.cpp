@@ -23,7 +23,8 @@ uint64_t alignUp(uint64_t value, uint64_t align)
     if (align <= 1u) {
         return value;
     }
-    return ((value + align - 1u) / align) * align;
+    const uint64_t quot = (value / align) + (((value % align) != 0u) ? 1u : 0u);
+    return quot * align;
 }
 
 /**

@@ -309,7 +309,9 @@ bool ConstEvalVM::isUnambiguousPublicBase(const std::string& derived, const std:
             allPublic = allPublic && item.pathPublic;
             continue;
         }
-        (void)visitBaseChildren(item, base, visitedVirtual, stack);
+        if (!visitBaseChildren(item, base, visitedVirtual, stack)) {
+            allPublic = false;
+        }
     }
     return (totalPaths == 1u) && allPublic;
 }

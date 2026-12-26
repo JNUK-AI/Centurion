@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <limits>
 #include <type_traits>
 #include <unordered_map>
 
@@ -83,8 +84,15 @@ bool isPointerLikeType(const compiler::parse::Type& type)
 
 bool markEightbyteRange(uint64_t byteOffset, uint64_t sizeBytes, SysVArgClass cls, SysVArgClass ebClasses[2])
 {
+    if (sizeBytes == 0u) {
+        return true;
+    }
+    const uint64_t span = sizeBytes - 1u;
+    if (byteOffset > (std::numeric_limits<uint64_t>::max() - span)) {
+        return false;
+    }
     const size_t startEb = static_cast<size_t>(byteOffset / 8u);
-    const size_t endEb   = static_cast<size_t>((byteOffset + sizeBytes - 1u) / 8u);
+    const size_t endEb   = static_cast<size_t>((byteOffset + span) / 8u);
     if (endEb >= 2u) {
         return false;
     }

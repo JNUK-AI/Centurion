@@ -374,7 +374,7 @@ compiler::parse::Type prepareBaseTypeOut(const compiler::parse::Type& t, const S
     compiler::parse::Type out = t;
     out.isPackExpansion       = false;
     if (isStructOrTemplateParam(out) && !out.isUnderlyingType) {
-        (void)rewriteDependentMemberName(out, *env.typeBindings);
+        [[maybe_unused]] const bool rewritten = rewriteDependentMemberName(out, *env.typeBindings);
     }
     outHadArgs = t.hasTemplateArgs || !t.templateArgs.empty();
     if (isStructOrTemplateParam(t) && !t.isUnderlyingType && outHadArgs) {

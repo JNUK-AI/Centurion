@@ -455,7 +455,7 @@ std::optional<uint32_t> FunctionSSABuilder::tryLowerSpecialExpr(const compiler::
     const auto* th = dynamic_cast<const compiler::hir::HIRThrowExpr*>(expr);
     if (th != nullptr) {
         if (th->value != nullptr) {
-            (void)lowerExpr(th->value.get());
+            [[maybe_unused]] const uint32_t thrownVal = lowerExpr(th->value.get());
         }
         emit(SSAInstruction {
             0, SSAOpcode::Call, compiler::parse::TypeKind::Void, 0, {}, {}, {}, "__cxa_rethrow", 0, 0, false });

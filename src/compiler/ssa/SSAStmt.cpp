@@ -361,7 +361,9 @@ void FunctionSSABuilder::lowerStmt(const compiler::hir::HIRStmt* stmt)
     if (tryLowerSimpleStmt(stmt) || tryLowerControlStmt(stmt)) {
         return;
     }
-    (void)tryLowerJumpStmt(stmt);
+    if (!tryLowerJumpStmt(stmt)) {
+        return;
+    }
 }
 
 bool FunctionSSABuilder::containsLabelStmt(const compiler::hir::HIRStmt* stmt)

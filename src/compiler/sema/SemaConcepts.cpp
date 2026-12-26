@@ -348,7 +348,12 @@ bool subsumesNormalized(
             SubsumptionFrame second;
             bool leafVal = false;
             bool isAnd   = false;
-            (void)classifySubsumptionFrame(top, leafVal, isAnd, dummyFirst, second);
+            if (!classifySubsumptionFrame(top, leafVal, isAnd, dummyFirst, second)) {
+                stack.pop_back();
+                hasValue = false;
+                stack.push_back(std::move(second));
+                continue;
+            }
             stack.pop_back();
             hasValue = false;
             stack.push_back(std::move(second));

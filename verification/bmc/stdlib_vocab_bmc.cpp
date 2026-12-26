@@ -67,10 +67,14 @@ static void verifyVocabStdlibInvariants()
     }
 
     // <bit> rotl and rotr are exact inverses on 32-bit unsigned values.
-    const uint32_t x = __VERIFIER_nondet_uint();
-    const uint8_t shift = __VERIFIER_nondet_uchar() & 31U;
-    const uint32_t rotL = (shift == 0U) ? x : ((x << shift) | (x >> (32U - shift)));
-    const uint32_t rotBack = (shift == 0U) ? rotL : ((rotL >> shift) | (rotL << (32U - shift)));
+    const uint32_t x       = __VERIFIER_nondet_uint();
+    const uint8_t shift    = __VERIFIER_nondet_uchar() & 31U;
+    const uint64_t x64     = static_cast<uint64_t>(x);
+    const uint32_t rotL    = (shift == 0U) ? x
+        : static_cast<uint32_t>(((x64 << shift) | (x64 >> (32U - shift))) & 0xFFFFFFFFULL);
+    const uint64_t r64     = static_cast<uint64_t>(rotL);
+    const uint32_t rotBack = (shift == 0U) ? rotL
+        : static_cast<uint32_t>(((r64 >> shift) | (r64 << (32U - shift))) & 0xFFFFFFFFULL);
     CENTURION_VERIFY_ASSERT(rotBack == x);
 
     // <bitset> flip is an involution.

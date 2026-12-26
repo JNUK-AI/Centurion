@@ -101,7 +101,9 @@ SourceLocation SourceManager::resolveLocation(uint32_t fileId, uint32_t offset) 
     const size_t lineIdx     = static_cast<size_t>((it - file->lineOffsets.begin()) - 1);
     const uint32_t lineStart = file->lineOffsets[lineIdx];
     const uint32_t physLine  = static_cast<uint32_t>(lineIdx + 1);
-    const uint32_t column    = (clamped - lineStart) + 1;
+    const uint32_t colDelta  = clamped - lineStart;
+    const uint32_t maxU32    = std::numeric_limits<uint32_t>::max();
+    const uint32_t column    = (colDelta < maxU32) ? (colDelta + 1u) : maxU32;
 
     // [ISO/IEC 14882:2024 §15.5] Remap physical buffer lines to origin file and logical line.
     if (!file->lineMap.empty()) {
@@ -111,7 +113,6 @@ SourceLocation SourceManager::resolveLocation(uint32_t fileId, uint32_t offset) 
         if (mapIt != file->lineMap.begin()) {
             const LineMapEntry& entry = *(mapIt - 1);
             const uint32_t delta      = physLine - entry.physicalLine;
-            const uint32_t maxU32     = std::numeric_limits<uint32_t>::max();
             const uint32_t mappedLine = (entry.originLine <= (maxU32 - delta)) ? (entry.originLine + delta) : maxU32;
             return SourceLocation { entry.originFileId, clamped, mappedLine, column };
         }
