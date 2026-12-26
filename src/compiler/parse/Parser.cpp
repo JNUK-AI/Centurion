@@ -180,7 +180,8 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
     if (match(compiler::lex::TokenKind::Semicolon)) {
         return true;
     }
-    bool ignoredPacked = false;
+    pendingNoStackProtector_ = false;
+    bool ignoredPacked       = false;
     TopLevelAttrs attrs;
     parseAttributes(ignoredPacked, nullptr, &attrs.isWeak, &attrs.isNoReturn, &attrs.isNoDiscard, &attrs.isDeprecated);
     if (match(compiler::lex::TokenKind::Semicolon)) {

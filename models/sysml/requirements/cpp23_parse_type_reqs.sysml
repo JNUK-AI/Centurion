@@ -101,4 +101,15 @@ package CenturionCpp23ParseTypeRequirements {
         doc /* ParseModule and SemaModule shall deduce direct-brace array bounds and preserve pointer-member pointee mutability. */
         subject parse : ParseModule;
     }
+
+    requirement def <'REQ-CPP23-9.12-01'> NoStackProtectorFunctionAttributeParsing {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "9.12";
+            normType = "shall";
+        }
+        doc /* ParseModule shall record GNU and standard no_stack_protector function attributes on parsed AST declarations. */
+        subject parse : ParseModule;
+    }
 }

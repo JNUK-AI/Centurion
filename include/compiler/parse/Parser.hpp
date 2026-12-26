@@ -759,6 +759,11 @@ private:
     bool silentProbe_ { false }; ///< True during speculative lookahead parsing.
     bool parsingExport_ { false }; ///< True when parsing inside a C++23 module export declaration.
     bool insideAnonNamespace_ { false }; ///< True while inside an anonymous namespace block.
+    /**
+     * @brief True when a parsed GNU or standard no_stack_protector attribute is pending for the next function.
+     * @satisfies REQ-CPP23-9.12-01-L02
+     */
+    bool pendingNoStackProtector_ { false };
     /// Active function language linkage for ISO §9.11/4 block-scope externs.
     LinkageKind currentFunctionLinkage_ { LinkageKind::CPlusPlus };
     uint32_t anonRecordCounter_ { 0 }; ///< Monotonic counter for unnamed struct and union names.

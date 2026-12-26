@@ -280,4 +280,15 @@ package CenturionCpp23SemaRequirements {
         doc /* SemaModule and HirModule shall validate and lower post-operation atomic fetch builtins returning updated values. */
         subject sema : SemaModule;
     }
+
+    requirement def <'REQ-CPP23-13.8-03'> ConstrainedClassNttpAndCanonicalRecordRefresh {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.8";
+            normType = "shall";
+        }
+        doc /* SemaModule shall instantiate concept-constrained class templates carrying concrete non-type arguments and refresh canonical record types. */
+        subject sema : SemaModule;
+    }
 }

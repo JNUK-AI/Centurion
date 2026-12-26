@@ -191,6 +191,17 @@ bool resolveBuiltinIntType(ASTContext& ctx, const DeclSpecFlags& f, Type& outTyp
     return false;
 }
 
+/**
+ * @brief Return true when lexeme names GNU or standard no_stack_protector attribute.
+ * @param lexeme Attribute identifier lexeme.
+ * @return True for no_stack_protector or __no_stack_protector__.
+ * @satisfies REQ-CPP23-9.12-01-L03
+ */
+bool isNoStackProtectorAttr(const std::string& lexeme)
+{
+    return (lexeme == "no_stack_protector") || (lexeme == "__no_stack_protector__");
+}
+
 void applyGnuAttrToken(const std::string& lexeme, bool& outPacked, bool* outWeak, bool* outNoReturn)
 {
     if (lexeme == "packed") {
@@ -247,6 +258,9 @@ template <> struct ParserAccess<ParserDeclAttrLocalTag> {
             } else if (p.check(compiler::lex::TokenKind::RParen)) {
                 --parenDepth;
             } else if (p.check(compiler::lex::TokenKind::Identifier)) {
+                if (isNoStackProtectorAttr(p.current().lexeme)) {
+                    p.pendingNoStackProtector_ = true;
+                }
                 applyGnuAttrToken(p.current().lexeme, outPacked, outWeak, outNoReturn);
             } else {
                 // Non-identifier token inside GNU attribute list.
@@ -293,6 +307,9 @@ template <> struct ParserAccess<ParserDeclAttrLocalTag> {
     static void handleTopLevelStdAttrToken(Parser& p, bool& sawAssume, const StdAttrTargets& targets)
     {
         if (p.check(compiler::lex::TokenKind::Identifier)) {
+            if (isNoStackProtectorAttr(p.current().lexeme)) {
+                p.pendingNoStackProtector_ = true;
+            }
             applyStdAttrIdentifier(p.current().lexeme, sawAssume, targets);
         } else if (p.check(compiler::lex::TokenKind::Comma)) {
             sawAssume = false;

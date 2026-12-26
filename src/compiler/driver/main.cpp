@@ -47,6 +47,7 @@ bool applyEmitBmiFlag(std::string_view arg, compiler::driver::CompileOptions& op
 
 bool applyPicOrDebugFlag(std::string_view arg, compiler::driver::CompileOptions& options)
 {
+    // @satisfies REQ-ARCH-DRV-03-L03
     if ((arg == "-fPIC") || (arg == "-fpic") || (arg == "-fPIE") || (arg == "-fpie")) {
         options.isPic = true;
         return true;
@@ -89,6 +90,7 @@ bool applyCodegenFlag(std::string_view arg, compiler::driver::CompileOptions& op
 
 bool applyHardeningOrDepNoValFlag(std::string_view arg, compiler::driver::CompileOptions& options)
 {
+    // @satisfies REQ-ARCH-DRV-03-L03
     if (arg == "-fno-threadsafe-statics") {
         options.noThreadsafeStatics = true;
         return true;
@@ -107,6 +109,12 @@ bool applyHardeningOrDepNoValFlag(std::string_view arg, compiler::driver::Compil
     }
     if (arg == "-mstack-protector-guard=global") {
         options.stackProtectorGlobalGuard = true;
+        options.stackProtectorTlsGuard    = false;
+        return true;
+    }
+    if (arg == "-mstack-protector-guard=tls") {
+        options.stackProtectorTlsGuard    = true;
+        options.stackProtectorGlobalGuard = false;
         return true;
     }
     if ((arg == "-MD") || (arg == "-MMD")) {
@@ -301,6 +309,8 @@ void printUsage()
               << "  -fPIC, -fPIE, -fno-pie         Control position-independent code.\n"
               << "  -mno-red-zone, -mno-sse2       Disable red zone or SSE instructions.\n"
               << "  -mcmodel=kernel, -mcmodel=small Select x86-64 code model.\n"
+              << "  -fstack-protector-strong       Enable stack-buffer canary checks.\n"
+              << "  -mstack-protector-guard=MODE   Select global or tls canary guard.\n"
               << "  -MD, -MMD, -MF <file>          Emit header dependency file.\n";
 }
 

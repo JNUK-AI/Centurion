@@ -176,6 +176,7 @@ template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
             return okPre;
         }
         MemberAttrs attrs;
+        p.pendingNoStackProtector_ = false;
         p.parseAttributes(attrs.ignoredPacked, &attrs.noUnique, &attrs.isWeak, &attrs.isNoReturn, &attrs.isNoDiscard,
             &attrs.isDeprecated);
         if (p.match(compiler::lex::TokenKind::Semicolon)) {
@@ -579,6 +580,10 @@ template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
             }
         }
         p.parseAttributes(ignoredPacked, nullptr, &fn->isWeak, &fn->isNoReturn, &fn->isNoDiscard, &fn->isDeprecated);
+        if (p.pendingNoStackProtector_) {
+            fn->noStackProtector       = true;
+            p.pendingNoStackProtector_ = false;
+        }
         const size_t sep  = fn->name.rfind("::");
         bool allowDefault = false;
         if (sep != std::string::npos) {

@@ -79,4 +79,15 @@ package CenturionTargetDiagRequirements {
         doc /* TargetInfo shall record freestanding SSE prohibition, static-guard suppression, builtin suppression, and global stack-protector flags. */
         subject target : TargetModule;
     }
+
+    requirement def <'REQ-SYSV-3.5.1-03'> StackProtectorGuardModeProfileFlags {
+        @NormativeRef {
+            'standard' = "System V AMD64 ABI";
+            volume = "Base";
+            clause = "3.5.1";
+            normType = "shall";
+        }
+        doc /* TargetInfo shall record thread-local stack-protector guard selection and resolve freestanding default global guard behaviour. */
+        subject target : TargetModule;
+    }
 }

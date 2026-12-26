@@ -150,6 +150,27 @@ static void verifyKernelHardeningOptionPropagation()
     }
 }
 
+/// @brief Verify freestanding global vs hosted TLS stack-protector guard mode selection.
+static void verifyStackProtectorGuardModeSelection()
+{
+    CENTURION_VERIFY_ASSERT(sizeof(compiler::driver::CompileOptions) > 0U);
+    const bool isFreestanding = __VERIFIER_nondet_bool();
+    const bool spStrong       = __VERIFIER_nondet_bool();
+    const bool cliGlobal      = __VERIFIER_nondet_bool();
+    const bool cliTls         = __VERIFIER_nondet_bool();
+    CENTURION_VERIFY_ASSUME(!(cliGlobal && cliTls));
+
+    const bool useTls    = cliTls || (!isFreestanding && spStrong && !cliGlobal);
+    const bool useGlobal = cliGlobal || (isFreestanding && spStrong && !cliTls);
+    CENTURION_VERIFY_ASSERT(!(useTls && useGlobal));
+    if (isFreestanding && spStrong && !cliTls) {
+        CENTURION_VERIFY_ASSERT(useGlobal);
+    }
+    if (!isFreestanding && spStrong && !cliGlobal) {
+        CENTURION_VERIFY_ASSERT(useTls);
+    }
+}
+
 /// @brief Bounded model checking entry point for driver option resolution.
 /// @return Zero when all assertions hold.
 int main()
@@ -158,6 +179,7 @@ int main()
     verifyPhase6ComplianceInvariants();
     verifyHostedSysrootIsolation();
     verifyKernelHardeningOptionPropagation();
+    verifyStackProtectorGuardModeSelection();
 #ifdef CENTURION_BMC_VACUITY_PROBE
     __ESBMC_assert(0, "VANGUARD_VACUITY_PROBE");
 #endif

@@ -124,12 +124,14 @@ static void verifyKernelHardeningTargetFlags()
     CENTURION_VERIFY_ASSERT(!kInfo.noBuiltin);
     CENTURION_VERIFY_ASSERT(!kInfo.stackProtectorStrong);
     CENTURION_VERIFY_ASSERT(!kInfo.stackProtectorGlobalGuard);
+    CENTURION_VERIFY_ASSERT(!kInfo.stackProtectorTlsGuard);
 
     kInfo.disableSse                = __VERIFIER_nondet_bool();
     kInfo.noThreadsafeStatics       = __VERIFIER_nondet_bool();
     kInfo.noBuiltin                 = __VERIFIER_nondet_bool();
     kInfo.stackProtectorStrong      = __VERIFIER_nondet_bool();
     kInfo.stackProtectorGlobalGuard = __VERIFIER_nondet_bool();
+    kInfo.stackProtectorTlsGuard    = __VERIFIER_nondet_bool();
     CENTURION_VERIFY_ASSERT(kInfo.isKernelMode());
     CENTURION_VERIFY_ASSERT(kInfo.layout.redZoneBytes == 0U);
 }

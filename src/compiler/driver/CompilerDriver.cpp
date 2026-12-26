@@ -355,6 +355,18 @@ struct BmiReader {
     }
 };
 
+void applyStackProtectorGuardMode(const CompileOptions& options, compiler::target::TargetInfo& target)
+{
+    // @satisfies REQ-ARCH-DRV-03-L02
+    const bool useTlsGuard = options.stackProtectorTlsGuard
+        || (!target.isFreestanding && options.stackProtectorStrong && !options.stackProtectorGlobalGuard);
+    const bool useGlobalGuard = options.stackProtectorGlobalGuard
+        || (target.isFreestanding && options.stackProtectorStrong && !options.stackProtectorTlsGuard);
+    target.stackProtectorStrong      = options.stackProtectorStrong;
+    target.stackProtectorGlobalGuard = useGlobalGuard;
+    target.stackProtectorTlsGuard    = useTlsGuard;
+}
+
 compiler::target::TargetInfo configureTargetInfo(const CompileOptions& options)
 {
     compiler::target::TargetInfo target = compiler::target::TargetInfo::forVictoriosUserspace();
@@ -379,13 +391,12 @@ compiler::target::TargetInfo configureTargetInfo(const CompileOptions& options)
     }
     const bool effectivePic = options.isPic || (options.outputKind == compiler::x64::ELFOutputKind::SharedLibrary);
 
-    target.isPic                     = effectivePic;
-    target.functionSections          = options.functionSections;
-    target.disableSse                = options.disableSse;
-    target.noThreadsafeStatics       = options.noThreadsafeStatics;
-    target.noBuiltin                 = options.noBuiltin;
-    target.stackProtectorStrong      = options.stackProtectorStrong;
-    target.stackProtectorGlobalGuard = options.stackProtectorGlobalGuard;
+    target.isPic               = effectivePic;
+    target.functionSections    = options.functionSections;
+    target.disableSse          = options.disableSse;
+    target.noThreadsafeStatics = options.noThreadsafeStatics;
+    target.noBuiltin           = options.noBuiltin;
+    applyStackProtectorGuardMode(options, target);
     return target;
 }
 

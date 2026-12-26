@@ -686,9 +686,14 @@ template <> struct ParserAccess<ParserTopLevelLocalTag> {
         }
         if (tu->globals.size() > prevGlobals) {
             applyGlobalPostSpecs(tu->globals.back(), specs, attrs, p.insideAnonNamespace_);
+            p.pendingNoStackProtector_ = false;
         } else if (tu->functions.size() > prevFuncs) {
             FunctionDecl* parsedFn = tu->functions.back();
             applyFuncPostAttrs(parsedFn, attrs, p.insideAnonNamespace_);
+            if (p.pendingNoStackProtector_) {
+                parsedFn->noStackProtector = true;
+                p.pendingNoStackProtector_ = false;
+            }
             TemplateDecl* abbrev = p.tryBuildAbbreviatedTemplate(parsedFn);
             if (abbrev != nullptr) {
                 tu->functions.pop_back();

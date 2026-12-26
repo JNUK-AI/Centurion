@@ -134,6 +134,11 @@ struct CompileOptions {
      */
     bool stackProtectorGlobalGuard { false };
     /**
+     * @brief True when -mstack-protector-guard=tls selects thread-local %fs:0x28 canary storage.
+     * @satisfies REQ-ARCH-DRV-03-L01
+     */
+    bool stackProtectorTlsGuard { false };
+    /**
      * @brief True when -MD or -MMD requests Make header dependency file output.
      * @satisfies REQ-ARCH-DRV-02-L01
      */

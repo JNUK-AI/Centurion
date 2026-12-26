@@ -2323,4 +2323,184 @@ package CenturionTraceability {
             verify requirement req : VictoriosFreestandingKernelClosure;
         }
     }
+
+    verification def TraceSysv35103 {
+        doc /* Traces REQ-SYSV-3.5.1-03 to TargetInfo TLS stack-protector guard selection. */
+        @VerificationTrace {
+            requirementId = "REQ-SYSV-3.5.1-03";
+            subsystem = "Target";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "include/compiler/target, src/compiler/target";
+            smtProof = "verification/smt/target_layout_proof.py";
+            bmcProof = "verification/bmc/target_diag_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, smoke";
+            testTargets = "unit_ctest, smoke_freestanding";
+        }
+        objective {
+            verify requirement req : StackProtectorGuardModeProfileFlags;
+        }
+    }
+
+    verification def TraceArchDrv03 {
+        doc /* Traces REQ-ARCH-DRV-03 to CompilerDriver guard mode and PIE flag resolution. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-DRV-03";
+            subsystem = "Driver";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "include/compiler/driver, src/compiler/driver";
+            smtProof = "";
+            bmcProof = "verification/bmc/driver_options_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, smoke, resilience";
+            testTargets = "unit_ctest, smoke_freestanding, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : StackProtectorGuardModeAndPieDriver;
+        }
+    }
+
+    verification def TraceCpp2391201 {
+        doc /* Traces REQ-CPP23-9.12-01 to GNU and standard no_stack_protector attribute parsing. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-9.12-01";
+            subsystem = "Parse";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "include/compiler/parse, src/compiler/parse";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, resilience";
+            testTargets = "unit_ctest, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : NoStackProtectorFunctionAttributeParsing;
+        }
+    }
+
+    verification def TraceCpp2313803 {
+        doc /* Traces REQ-CPP23-13.8-03 to constrained class NTTP instantiation and canonical record refresh. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.8-03";
+            subsystem = "Sema";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "src/compiler/sema";
+            smtProof = "";
+            bmcProof = "verification/bmc/sema_template_bmc.cpp";
+            tlaModel = "verification/tla/TemplateDepth.tla";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, integration";
+            testTargets = "unit_ctest, integration_differential_oracle";
+        }
+        objective {
+            verify requirement req : ConstrainedClassNttpAndCanonicalRecordRefresh;
+        }
+    }
+
+    verification def TraceItan33202 {
+        doc /* Traces REQ-ITAN-3.3.2-02 to weak-function static locals and HIR no_stack_protector lowering. */
+        @VerificationTrace {
+            requirementId = "REQ-ITAN-3.3.2-02";
+            subsystem = "HIR";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "include/compiler/hir, src/compiler/hir";
+            smtProof = "";
+            bmcProof = "verification/bmc/hir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, integration";
+            testTargets = "unit_ctest, integration_differential_oracle";
+        }
+        objective {
+            verify requirement req : WeakFunctionStaticLocalAndNoStackProtectorHir;
+        }
+    }
+
+    verification def TraceArchSsa02 {
+        doc /* Traces REQ-ARCH-SSA-02 to SSA no_stack_protector propagation and inline rejection. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-SSA-02";
+            subsystem = "SSA";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "include/compiler/ssa, src/compiler/ssa";
+            smtProof = "";
+            bmcProof = "verification/bmc/ssa_optimizer_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, security";
+            testTargets = "unit_ctest, security_static";
+        }
+        objective {
+            verify requirement req : SsaNoStackProtectorAndInlineGuard;
+        }
+    }
+
+    verification def TraceSysv32204 {
+        doc /* Traces REQ-SYSV-3.2.2-04 to Ring-3 no_stack_protector suppression and TLS %fs:0x28 canaries. */
+        @VerificationTrace {
+            requirementId = "REQ-SYSV-3.2.2-04";
+            subsystem = "X64";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "include/compiler/x64, src/compiler/x64";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/mir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, security";
+            testTargets = "unit_ctest, security_static";
+        }
+        objective {
+            verify requirement req : Ring3NoStackProtectorAndTlsCanaryLowering;
+        }
+    }
+
+    verification def TraceSdm2204 {
+        doc /* Traces REQ-SDM-2.2-04 to MovFromFsDisp encoding and MIR canary verification. */
+        @VerificationTrace {
+            requirementId = "REQ-SDM-2.2-04";
+            subsystem = "X64";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "src/compiler/x64";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/x64_encoder_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, security";
+            testTargets = "unit_ctest, security_static";
+        }
+        objective {
+            verify requirement req : FsSegmentDispLoadEncodingAndMirCanaryCheck;
+        }
+    }
+
+    verification def TraceCpp234106 {
+        doc /* Traces REQ-CPP23-4.1-06 to end-to-end freestanding Ring-3 PIE server closure. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-4.1-06";
+            subsystem = "Driver";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "src/compiler/driver, src/compiler/x64";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/mir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "smoke, integration, system, performance";
+            testTargets = "smoke_freestanding, integration_differential_oracle, system_conformance_runner, performance_driver_budget";
+        }
+        objective {
+            verify requirement req : VictoriosFreestandingRing3PieClosure;
+        }
+    }
 }

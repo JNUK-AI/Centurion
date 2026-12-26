@@ -6862,4 +6862,224 @@ package CenturionAtomicLeafRequirements {
         }
         doc /* ELF64Writer.cpp shall emit kernel-model relocatable ELF64 objects compatible with ld.lld higher-half kernel scripts. */
     }
+
+    requirement def <'REQ-SYSV-3.5.1-03-L01'> REQSYSV35103L01 {
+        @NormativeRef {
+            'standard' = "System V AMD64 ABI";
+            volume = "Base";
+            clause = "3.5.1";
+            normType = "shall";
+        }
+        doc /* TargetInfo.hpp shall declare the stackProtectorTlsGuard boolean field on TargetInfo descriptors. */
+    }
+
+    requirement def <'REQ-SYSV-3.5.1-03-L02'> REQSYSV35103L02 {
+        @NormativeRef {
+            'standard' = "System V AMD64 ABI";
+            volume = "Base";
+            clause = "3.5.1";
+            normType = "shall";
+        }
+        doc /* TargetInfo.cpp shall initialise stackProtectorTlsGuard to false across freestanding and hosted target profiles. */
+    }
+
+    requirement def <'REQ-ARCH-DRV-03-L01'> REQARCHDRV03L01 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Driver";
+            clause = "3";
+            normType = "shall";
+        }
+        doc /* CompileOptions in CompilerDriver.hpp shall store explicit thread-local stack-protector guard selection flags. */
+    }
+
+    requirement def <'REQ-ARCH-DRV-03-L02'> REQARCHDRV03L02 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Driver";
+            clause = "3";
+            normType = "shall";
+        }
+        doc /* CompilerDriver.cpp shall enable global stack-protector guards on freestanding targets unless thread-local guard mode is active. */
+    }
+
+    requirement def <'REQ-ARCH-DRV-03-L03'> REQARCHDRV03L03 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Driver";
+            clause = "3";
+            normType = "shall";
+        }
+        doc /* The driver entry in main.cpp shall accept -mstack-protector-guard=tls, -fpie, -fno-pie, and -fno-pic options. */
+    }
+
+    requirement def <'REQ-CPP23-9.12-01-L01'> REQCPP2391201L01 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "9.12";
+            normType = "shall";
+        }
+        doc /* FunctionDecl in ASTDecl.hpp shall declare the noStackProtector boolean attribute flag. */
+    }
+
+    requirement def <'REQ-CPP23-9.12-01-L02'> REQCPP2391201L02 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "9.12";
+            normType = "shall";
+        }
+        doc /* Parser.hpp shall declare pending no_stack_protector attribute state for function declaration parsing. */
+    }
+
+    requirement def <'REQ-CPP23-9.12-01-L03'> REQCPP2391201L03 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "9.12";
+            normType = "shall";
+        }
+        doc /* ParserDeclAttr.cpp shall recognise GNU and standard no_stack_protector attributes during declaration attribute parsing. */
+    }
+
+    requirement def <'REQ-CPP23-13.8-03-L01'> REQCPP2313803L01 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.8";
+            normType = "shall";
+        }
+        doc /* SemaTemplateInstantiateHelpers.cpp shall classify concrete evaluated non-type template arguments as non-dependent during constrained class instantiation. */
+    }
+
+    requirement def <'REQ-CPP23-13.8-03-L02'> REQCPP2313803L02 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.8";
+            normType = "shall";
+        }
+        doc /* SemaCoreType3.cpp shall refresh canonicalType to the instantiated record node when resolving concrete class template specialisations. */
+    }
+
+    requirement def <'REQ-ITAN-3.3.2-02-L01'> REQITAN33202L01 {
+        @NormativeRef {
+            'standard' = "Itanium C++ ABI";
+            volume = "Base";
+            clause = "3.3.2";
+            normType = "shall";
+        }
+        doc /* HIRStmtStatic.cpp shall emit weak COMDAT linkage for static local storage and guards declared inside weak functions. */
+    }
+
+    requirement def <'REQ-ITAN-3.3.2-02-L02'> REQITAN33202L02 {
+        @NormativeRef {
+            'standard' = "Itanium C++ ABI";
+            volume = "Base";
+            clause = "3.3.2";
+            normType = "shall";
+        }
+        doc /* HIRFunction in HIR.hpp shall declare the noStackProtector boolean attribute field. */
+    }
+
+    requirement def <'REQ-ITAN-3.3.2-02-L03'> REQITAN33202L03 {
+        @NormativeRef {
+            'standard' = "Itanium C++ ABI";
+            volume = "Base";
+            clause = "3.3.2";
+            normType = "shall";
+        }
+        doc /* HIRDeclFunc.cpp shall propagate FunctionDecl::noStackProtector onto lowered HIRFunction descriptors. */
+    }
+
+    requirement def <'REQ-ARCH-SSA-02-L01'> REQARCHSSA02L01 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "SSA";
+            clause = "2";
+            normType = "shall";
+        }
+        doc /* SSAFunction in SSA.hpp shall declare the noStackProtector boolean attribute field. */
+    }
+
+    requirement def <'REQ-ARCH-SSA-02-L02'> REQARCHSSA02L02 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "SSA";
+            clause = "2";
+            normType = "shall";
+        }
+        doc /* SSA.cpp shall copy HIRFunction::noStackProtector onto lowered SSAFunction descriptors. */
+    }
+
+    requirement def <'REQ-ARCH-SSA-02-L03'> REQARCHSSA02L03 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "SSA";
+            clause = "2";
+            normType = "shall";
+        }
+        doc /* SSAOptimizerMem2RegInline.cpp shall reject inlining when caller and callee noStackProtector attributes differ. */
+    }
+
+    requirement def <'REQ-SYSV-3.2.2-04-L01'> REQSYSV32204L01 {
+        @NormativeRef {
+            'standard' = "System V AMD64 ABI";
+            volume = "Base";
+            clause = "3.2.2";
+            normType = "shall";
+        }
+        doc /* X64Machine.hpp shall declare MovFromFsDisp and record noStackProtector metadata on X64Function descriptors. */
+    }
+
+    requirement def <'REQ-SYSV-3.2.2-04-L02'> REQSYSV32204L02 {
+        @NormativeRef {
+            'standard' = "System V AMD64 ABI";
+            volume = "Base";
+            clause = "3.2.2";
+            normType = "shall";
+        }
+        doc /* X64Machine.cpp shall suppress canaries when noStackProtector is true and emit thread-local %fs:0x28 canary checks when selected. */
+    }
+
+    requirement def <'REQ-SDM-2.2-04-L01'> REQSDM2204L01 {
+        @NormativeRef {
+            'standard' = "Intel SDM";
+            volume = "Vol. 2A";
+            clause = "2.1.5";
+            normType = "shall";
+        }
+        doc /* X64EncoderInsts.cpp shall encode MovFromFsDisp with FS prefix 0x64, REX.W, SIB addressing, and 32-bit displacement. */
+    }
+
+    requirement def <'REQ-SDM-2.2-04-L02'> REQSDM2204L02 {
+        @NormativeRef {
+            'standard' = "Intel SDM";
+            volume = "Vol. 2A";
+            clause = "2.1.5";
+            normType = "shall";
+        }
+        doc /* MIRVerifier.cpp shall reject stack canaries on noStackProtector functions and invalid MovFromFsDisp instructions. */
+    }
+
+    requirement def <'REQ-CPP23-4.1-06-L01'> REQCPP234106L01 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.1";
+            normType = "shall";
+        }
+        doc /* CompilerDriverPipeline.cpp shall lower freestanding Ring-3 PIE server translation units through HIR, SSA, and MIR without diagnostics. */
+    }
+
+    requirement def <'REQ-CPP23-4.1-06-L02'> REQCPP234106L02 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.1";
+            normType = "shall";
+        }
+        doc /* ELF64Writer.cpp shall emit position-independent ELF64 relocatable objects compatible with ld.lld PIE linking for VictoriOS Ring-3 servers. */
+    }
 }

@@ -14409,4 +14409,466 @@ package CenturionAtomicLeafTraceability {
             verify requirement req : REQCPP234105L02;
         }
     }
+
+    verification def TraceREQSYSV35103L01 {
+        doc /* Traces REQ-SYSV-3.5.1-03-L01 to include/compiler/target/TargetInfo.hpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-SYSV-3.5.1-03-L01";
+            parentRequirementId = "REQ-SYSV-3.5.1-03";
+            subsystem = "Target";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "include/compiler/target/TargetInfo.hpp";
+            smtProof = "verification/smt/target_layout_proof.py";
+            bmcProof = "verification/bmc/target_diag_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQSYSV35103L01;
+        }
+    }
+
+    verification def TraceREQSYSV35103L02 {
+        doc /* Traces REQ-SYSV-3.5.1-03-L02 to src/compiler/target/TargetInfo.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-SYSV-3.5.1-03-L02";
+            parentRequirementId = "REQ-SYSV-3.5.1-03";
+            subsystem = "Target";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/target/TargetInfo.cpp";
+            smtProof = "verification/smt/target_layout_proof.py";
+            bmcProof = "verification/bmc/target_diag_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQSYSV35103L02;
+        }
+    }
+
+    verification def TraceREQARCHDRV03L01 {
+        doc /* Traces REQ-ARCH-DRV-03-L01 to include/compiler/driver/CompilerDriver.hpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-DRV-03-L01";
+            parentRequirementId = "REQ-ARCH-DRV-03";
+            subsystem = "Driver";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "include/compiler/driver/CompilerDriver.hpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/driver_options_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQARCHDRV03L01;
+        }
+    }
+
+    verification def TraceREQARCHDRV03L02 {
+        doc /* Traces REQ-ARCH-DRV-03-L02 to src/compiler/driver/CompilerDriver.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-DRV-03-L02";
+            parentRequirementId = "REQ-ARCH-DRV-03";
+            subsystem = "Driver";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/driver/CompilerDriver.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/driver_options_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, smoke";
+            testTargets = "unit_ctest, smoke_freestanding";
+        }
+        objective {
+            verify requirement req : REQARCHDRV03L02;
+        }
+    }
+
+    verification def TraceREQARCHDRV03L03 {
+        doc /* Traces REQ-ARCH-DRV-03-L03 to src/compiler/driver/main.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-DRV-03-L03";
+            parentRequirementId = "REQ-ARCH-DRV-03";
+            subsystem = "Driver";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/driver/main.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/driver_options_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, resilience";
+            testTargets = "unit_ctest, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : REQARCHDRV03L03;
+        }
+    }
+
+    verification def TraceREQCPP2391201L01 {
+        doc /* Traces REQ-CPP23-9.12-01-L01 to include/compiler/parse/ASTDecl.hpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-9.12-01-L01";
+            parentRequirementId = "REQ-CPP23-9.12-01";
+            subsystem = "Parse";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "include/compiler/parse/ASTDecl.hpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP2391201L01;
+        }
+    }
+
+    verification def TraceREQCPP2391201L02 {
+        doc /* Traces REQ-CPP23-9.12-01-L02 to include/compiler/parse/Parser.hpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-9.12-01-L02";
+            parentRequirementId = "REQ-CPP23-9.12-01";
+            subsystem = "Parse";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "include/compiler/parse/Parser.hpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP2391201L02;
+        }
+    }
+
+    verification def TraceREQCPP2391201L03 {
+        doc /* Traces REQ-CPP23-9.12-01-L03 to src/compiler/parse/ParserDeclAttr.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-9.12-01-L03";
+            parentRequirementId = "REQ-CPP23-9.12-01";
+            subsystem = "Parse";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/parse/ParserDeclAttr.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, resilience";
+            testTargets = "unit_ctest, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : REQCPP2391201L03;
+        }
+    }
+
+    verification def TraceREQCPP2313803L01 {
+        doc /* Traces REQ-CPP23-13.8-03-L01 to src/compiler/sema/SemaTemplateInstantiateHelpers.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.8-03-L01";
+            parentRequirementId = "REQ-CPP23-13.8-03";
+            subsystem = "Sema";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "src/compiler/sema/SemaTemplateInstantiateHelpers.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/sema_template_bmc.cpp";
+            tlaModel = "verification/tla/TemplateDepth.tla";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, integration";
+            testTargets = "unit_ctest, integration_differential_oracle";
+        }
+        objective {
+            verify requirement req : REQCPP2313803L01;
+        }
+    }
+
+    verification def TraceREQCPP2313803L02 {
+        doc /* Traces REQ-CPP23-13.8-03-L02 to src/compiler/sema/SemaCoreType3.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.8-03-L02";
+            parentRequirementId = "REQ-CPP23-13.8-03";
+            subsystem = "Sema";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "src/compiler/sema/SemaCoreType3.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/sema_template_bmc.cpp";
+            tlaModel = "verification/tla/TemplateDepth.tla";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, integration";
+            testTargets = "unit_ctest, integration_differential_oracle";
+        }
+        objective {
+            verify requirement req : REQCPP2313803L02;
+        }
+    }
+
+    verification def TraceREQITAN33202L01 {
+        doc /* Traces REQ-ITAN-3.3.2-02-L01 to src/compiler/hir/HIRStmtStatic.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-ITAN-3.3.2-02-L01";
+            parentRequirementId = "REQ-ITAN-3.3.2-02";
+            subsystem = "HIR";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "src/compiler/hir/HIRStmtStatic.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/hir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, integration";
+            testTargets = "unit_ctest, integration_differential_oracle";
+        }
+        objective {
+            verify requirement req : REQITAN33202L01;
+        }
+    }
+
+    verification def TraceREQITAN33202L02 {
+        doc /* Traces REQ-ITAN-3.3.2-02-L02 to include/compiler/hir/HIR.hpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-ITAN-3.3.2-02-L02";
+            parentRequirementId = "REQ-ITAN-3.3.2-02";
+            subsystem = "HIR";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "include/compiler/hir/HIR.hpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/hir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQITAN33202L02;
+        }
+    }
+
+    verification def TraceREQITAN33202L03 {
+        doc /* Traces REQ-ITAN-3.3.2-02-L03 to src/compiler/hir/HIRDeclFunc.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-ITAN-3.3.2-02-L03";
+            parentRequirementId = "REQ-ITAN-3.3.2-02";
+            subsystem = "HIR";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "src/compiler/hir/HIRDeclFunc.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/hir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQITAN33202L03;
+        }
+    }
+
+    verification def TraceREQARCHSSA02L01 {
+        doc /* Traces REQ-ARCH-SSA-02-L01 to include/compiler/ssa/SSA.hpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-SSA-02-L01";
+            parentRequirementId = "REQ-ARCH-SSA-02";
+            subsystem = "SSA";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "include/compiler/ssa/SSA.hpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/ssa_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQARCHSSA02L01;
+        }
+    }
+
+    verification def TraceREQARCHSSA02L02 {
+        doc /* Traces REQ-ARCH-SSA-02-L02 to src/compiler/ssa/SSA.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-SSA-02-L02";
+            parentRequirementId = "REQ-ARCH-SSA-02";
+            subsystem = "SSA";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "src/compiler/ssa/SSA.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/ssa_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQARCHSSA02L02;
+        }
+    }
+
+    verification def TraceREQARCHSSA02L03 {
+        doc /* Traces REQ-ARCH-SSA-02-L03 to src/compiler/ssa/SSAOptimizerMem2RegInline.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-SSA-02-L03";
+            parentRequirementId = "REQ-ARCH-SSA-02";
+            subsystem = "SSA";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "src/compiler/ssa/SSAOptimizerMem2RegInline.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/ssa_optimizer_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, security";
+            testTargets = "unit_ctest, security_static";
+        }
+        objective {
+            verify requirement req : REQARCHSSA02L03;
+        }
+    }
+
+    verification def TraceREQSYSV32204L01 {
+        doc /* Traces REQ-SYSV-3.2.2-04-L01 to include/compiler/x64/X64Machine.hpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-SYSV-3.2.2-04-L01";
+            parentRequirementId = "REQ-SYSV-3.2.2-04";
+            subsystem = "X64";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "include/compiler/x64/X64Machine.hpp";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/mir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQSYSV32204L01;
+        }
+    }
+
+    verification def TraceREQSYSV32204L02 {
+        doc /* Traces REQ-SYSV-3.2.2-04-L02 to src/compiler/x64/X64Machine.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-SYSV-3.2.2-04-L02";
+            parentRequirementId = "REQ-SYSV-3.2.2-04";
+            subsystem = "X64";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "src/compiler/x64/X64Machine.cpp";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/mir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, security";
+            testTargets = "unit_ctest, security_static";
+        }
+        objective {
+            verify requirement req : REQSYSV32204L02;
+        }
+    }
+
+    verification def TraceREQSDM2204L01 {
+        doc /* Traces REQ-SDM-2.2-04-L01 to src/compiler/x64/X64EncoderInsts.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-SDM-2.2-04-L01";
+            parentRequirementId = "REQ-SDM-2.2-04";
+            subsystem = "X64";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "src/compiler/x64/X64EncoderInsts.cpp";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/x64_encoder_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, security";
+            testTargets = "unit_ctest, security_static";
+        }
+        objective {
+            verify requirement req : REQSDM2204L01;
+        }
+    }
+
+    verification def TraceREQSDM2204L02 {
+        doc /* Traces REQ-SDM-2.2-04-L02 to src/compiler/x64/MIRVerifier.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-SDM-2.2-04-L02";
+            parentRequirementId = "REQ-SDM-2.2-04";
+            subsystem = "X64";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "src/compiler/x64/MIRVerifier.cpp";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/mir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit, security";
+            testTargets = "unit_ctest, security_static";
+        }
+        objective {
+            verify requirement req : REQSDM2204L02;
+        }
+    }
+
+    verification def TraceREQCPP234106L01 {
+        doc /* Traces REQ-CPP23-4.1-06-L01 to src/compiler/driver/CompilerDriverPipeline.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-4.1-06-L01";
+            parentRequirementId = "REQ-CPP23-4.1-06";
+            subsystem = "Driver";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "src/compiler/driver/CompilerDriverPipeline.cpp";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/mir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "smoke, integration, performance";
+            testTargets = "smoke_freestanding, integration_differential_oracle, performance_driver_budget";
+        }
+        objective {
+            verify requirement req : REQCPP234106L01;
+        }
+    }
+
+    verification def TraceREQCPP234106L02 {
+        doc /* Traces REQ-CPP23-4.1-06-L02 to src/compiler/x64/ELF64Writer.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-4.1-06-L02";
+            parentRequirementId = "REQ-CPP23-4.1-06";
+            subsystem = "X64";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "src/compiler/x64/ELF64Writer.cpp";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/elf64_writer_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "smoke, integration, system";
+            testTargets = "smoke_freestanding, integration_differential_oracle, system_conformance_runner";
+        }
+        objective {
+            verify requirement req : REQCPP234106L02;
+        }
+    }
 }

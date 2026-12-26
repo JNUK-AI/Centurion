@@ -103,6 +103,11 @@ struct TargetInfo {
      * @satisfies REQ-SYSV-3.5.1-02-L01
      */
     bool stackProtectorGlobalGuard { false };
+    /**
+     * @brief True when -mstack-protector-guard=tls selects thread-local %fs:0x28 canary storage.
+     * @satisfies REQ-SYSV-3.5.1-03-L01
+     */
+    bool stackProtectorTlsGuard { false };
     DataLayout layout; ///< LP64 type and stack layout constraints.
 
     /**

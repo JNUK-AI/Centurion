@@ -112,4 +112,15 @@ package CenturionCpp23EhCoroModRequirements {
         doc /* CompilerDriver shall parse Victorios kernel flags, emit dependency files, and locate sibling Victorios sysroots. */
         subject driver : DriverModule;
     }
+
+    requirement def <'REQ-ARCH-DRV-03'> StackProtectorGuardModeAndPieDriver {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Driver";
+            clause = "3";
+            normType = "shall";
+        }
+        doc /* CompilerDriver shall parse stack-protector guard mode flags and resolve freestanding global versus thread-local canary modes. */
+        subject driver : DriverModule;
+    }
 }

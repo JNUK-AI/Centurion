@@ -170,4 +170,48 @@ package CenturionAbiIsaElfRequirements {
         doc /* X64Module shall suppress XMM register emission and reject SSE operands when target SSE generation is disabled. */
         subject x64 : X64Module;
     }
+
+    requirement def <'REQ-ITAN-3.3.2-02'> WeakFunctionStaticLocalAndNoStackProtectorHir {
+        @NormativeRef {
+            'standard' = "Itanium C++ ABI";
+            volume = "Base";
+            clause = "3.3.2";
+            normType = "shall";
+        }
+        doc /* HIRModule shall assign weak COMDAT linkage to static locals in weak functions and lower no_stack_protector function attributes. */
+        subject hir : HirModule;
+    }
+
+    requirement def <'REQ-ARCH-SSA-02'> SsaNoStackProtectorAndInlineGuard {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "SSA";
+            clause = "2";
+            normType = "shall";
+        }
+        doc /* SSAModule shall preserve no_stack_protector function attributes on lowered SSA functions and block unsafe cross-attribute inlining. */
+        subject ssa : SsaModule;
+    }
+
+    requirement def <'REQ-SYSV-3.2.2-04'> Ring3NoStackProtectorAndTlsCanaryLowering {
+        @NormativeRef {
+            'standard' = "System V AMD64 ABI";
+            volume = "Base";
+            clause = "3.2.2";
+            normType = "shall";
+        }
+        doc /* X64Module shall suppress stack canaries on no_stack_protector functions and support thread-local %fs:0x28 stack-protector guards. */
+        subject x64 : X64Module;
+    }
+
+    requirement def <'REQ-SDM-2.2-04'> FsSegmentDispLoadEncodingAndMirCanaryCheck {
+        @NormativeRef {
+            'standard' = "Intel SDM";
+            volume = "Vol. 2A";
+            clause = "2.1.5";
+            normType = "shall";
+        }
+        doc /* X64Module shall encode FS-segment displacement loads and verify stack-canary frame invariants in MIR. */
+        subject x64 : X64Module;
+    }
 }

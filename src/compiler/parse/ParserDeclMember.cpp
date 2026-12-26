@@ -230,6 +230,10 @@ template <> struct ParserAccess<ParserDeclMemberLocalTag> {
         dtor->access          = currentAccess;
         dtor->scopeNamespaces = p.namespaceStack_;
         dtor->scopeNamespaces.push_back(sd->qualifiedName);
+        if (p.pendingNoStackProtector_) {
+            dtor->noStackProtector     = true;
+            p.pendingNoStackProtector_ = false;
+        }
         if (!p.expect(compiler::lex::TokenKind::LParen, "(") || !p.expect(compiler::lex::TokenKind::RParen, ")")
             || !detail::parseConvOpQuals(p, dtor)) {
             return false;
@@ -272,6 +276,10 @@ template <> struct ParserAccess<ParserDeclMemberLocalTag> {
         ctor->access          = currentAccess;
         ctor->scopeNamespaces = p.namespaceStack_;
         ctor->scopeNamespaces.push_back(sd->qualifiedName);
+        if (p.pendingNoStackProtector_) {
+            ctor->noStackProtector     = true;
+            p.pendingNoStackProtector_ = false;
+        }
         if (!p.expect(compiler::lex::TokenKind::LParen, "(") || !p.parseParamList(ctor->params, false)) {
             return false;
         }
@@ -430,6 +438,10 @@ template <> struct ParserAccess<ParserDeclMemberLocalTag> {
         }
         bool ignoredPacked = false;
         p.parseAttributes(ignoredPacked, nullptr, &method->isWeak);
+        if (p.pendingNoStackProtector_) {
+            method->noStackProtector   = true;
+            p.pendingNoStackProtector_ = false;
+        }
         if (!p.parseFunctionBodyOrEnding(method, true, !specs.isFriend)) {
             return false;
         }

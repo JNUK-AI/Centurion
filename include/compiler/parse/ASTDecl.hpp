@@ -39,6 +39,11 @@ struct FunctionDecl : ASTNode {
     bool isNoReturn { false }; ///< True if declared with noreturn attribute.
     bool isNoDiscard { false }; ///< True if declared with [[nodiscard]].
     bool isDeprecated { false }; ///< True if declared with [[deprecated]].
+    /**
+     * @brief True when declared with GNU or standard no_stack_protector attribute.
+     * @satisfies REQ-CPP23-9.12-01-L01
+     */
+    bool noStackProtector { false };
     bool isConstexpr { false }; ///< True if declared constexpr.
     bool isConsteval { false }; ///< True if declared consteval.
     bool isStatic { false }; ///< True if static linkage or static member.

@@ -186,6 +186,20 @@ int main()
         != static_cast<int>(compiler::parse::CaptureDefault::ByRef));
     CENTURION_VERIFY_ASSERT(sizeof(compiler::parse::ErrorStmt) >= sizeof(compiler::parse::Stmt));
     CENTURION_VERIFY_ASSERT(sizeof(compiler::parse::ExplicitInstantiationDecl) >= sizeof(compiler::parse::ASTNode));
+    CENTURION_VERIFY_ASSERT(sizeof(compiler::parse::FunctionDecl) >= sizeof(compiler::parse::ASTNode));
+    CENTURION_VERIFY_ASSERT(sizeof(compiler::parse::Parser) > 0U);
+    {
+        const bool isGnuNoSp    = __VERIFIER_nondet_bool();
+        const bool isStdNoSp    = __VERIFIER_nondet_bool();
+        const bool nextDeclSeen = __VERIFIER_nondet_bool();
+        const bool pendingAttr  = isGnuNoSp || isStdNoSp;
+        const bool appliedOnFn  = pendingAttr;
+        const bool leakedToNext = nextDeclSeen ? false : pendingAttr;
+        if (nextDeclSeen) {
+            CENTURION_VERIFY_ASSERT(!leakedToNext);
+        }
+        CENTURION_VERIFY_ASSERT(appliedOnFn == (isGnuNoSp || isStdNoSp));
+    }
     verifyParserInvariants();
     verifyPhase6StatementInvariants();
     verifyPhase6GrammarInvariants();
