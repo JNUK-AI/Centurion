@@ -297,6 +297,7 @@ python_roots = [
     "tools/generate_dashboard.py",
     "tools/run_conformance.py",
     "tools/verify_victorios_kernel.py",
+    "tools/verify_victorios_ring3.py",
 ]
 diagnostics_files = ["src/compiler/diag/Diagnostics.cpp"]
 check_doxygen_xml = true
@@ -311,6 +312,7 @@ python_roots = [
     "tools/generate_dashboard.py",
     "tools/run_conformance.py",
     "tools/verify_victorios_kernel.py",
+    "tools/verify_victorios_ring3.py",
 ]
 cpp_roots = ["include", "src"]
 include_dirs = ["include"]
@@ -682,7 +684,7 @@ max_rss_kb = 524288
 id = "security_static"
 category = "security"
 driver = "static_security"
-scan_roots = ["include", "src", "tools/centurion_verify_hooks.py", "tools/conformance_report.py", "tools/conformance_specs.py", "tools/fetch_conformance_suites.py", "tools/generate_dashboard.py", "tools/run_conformance.py", "tools/verify_victorios_kernel.py"]
+scan_roots = ["include", "src", "tools/centurion_verify_hooks.py", "tools/conformance_report.py", "tools/conformance_specs.py", "tools/fetch_conformance_suites.py", "tools/generate_dashboard.py", "tools/run_conformance.py", "tools/verify_victorios_kernel.py", "tools/verify_victorios_ring3.py"]
 
 [[testing.gates]]
 id = "resilience_iso_clauses"

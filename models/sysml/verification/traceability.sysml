@@ -2489,7 +2489,7 @@ package CenturionTraceability {
         @VerificationTrace {
             requirementId = "REQ-CPP23-4.1-06";
             subsystem = "Driver";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/driver, src/compiler/x64";
             smtProof = "verification/smt/mir_red_zone_proof.py";

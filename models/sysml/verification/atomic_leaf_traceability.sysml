@@ -14836,7 +14836,7 @@ package CenturionAtomicLeafTraceability {
             requirementId = "REQ-CPP23-4.1-06-L01";
             parentRequirementId = "REQ-CPP23-4.1-06";
             subsystem = "Driver";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/driver/CompilerDriverPipeline.cpp";
             smtProof = "verification/smt/mir_red_zone_proof.py";
@@ -14857,7 +14857,7 @@ package CenturionAtomicLeafTraceability {
             requirementId = "REQ-CPP23-4.1-06-L02";
             parentRequirementId = "REQ-CPP23-4.1-06";
             subsystem = "X64";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/x64/ELF64Writer.cpp";
             smtProof = "verification/smt/mir_red_zone_proof.py";

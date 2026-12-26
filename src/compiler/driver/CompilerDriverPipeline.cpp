@@ -311,6 +311,7 @@ std::vector<uint8_t> emitAndLinkElf(compiler::x64::EncodedModule& encoded, const
  * @param encoded Output encoded x86-64 module.
  * @return True when lowering, IR verification, and machine encoding succeed without errors.
  * @satisfies REQ-CPP23-4.1-05-L01
+ * @satisfies REQ-CPP23-4.1-06-L01
  */
 bool lowerMiddleAndBackend(const compiler::parse::TranslationUnit& tu, const compiler::target::TargetInfo& target,
     const CompileOptions& options, compiler::diag::DiagnosticsEngine& diagnostics,

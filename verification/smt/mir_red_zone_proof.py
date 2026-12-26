@@ -129,6 +129,61 @@ def main() -> int:
         z3.And(z3.Not(z3.And(disable_sse, z3.Or(dst_is_xmm, src_is_xmm))), disable_sse, is_sse_mnem),
     )
 
+    # 7. no_stack_protector suppresses stack canaries and forbids canary metadata on opted-out frames.
+    sp_strong = z3.Bool("sp_strong")
+    guard_global = z3.Bool("guard_global")
+    guard_tls = z3.Bool("guard_tls")
+    no_stack_protector = z3.Bool("no_stack_protector")
+    has_buf = z3.Bool("has_buf")
+    canary_off_p4 = z3.BitVec("canary_off_p4", 64)
+    frame_size_p4 = z3.BitVec("frame_size_p4", 32)
+    admitted = z3.And(sp_strong, z3.Or(guard_global, guard_tls), z3.Not(no_stack_protector), has_buf)
+    no_sp_ok = z3.And(
+        z3.Not(z3.And(no_stack_protector, has_canary)),
+        z3.Implies(has_canary, z3.And(canary_off_p4 == z3.BitVecVal(-8, 64), z3.UGE(frame_size_p4, z3.BitVecVal(16, 32)))),
+        z3.Implies(z3.Not(has_canary), canary_off_p4 == zero),
+    )
+    prove_unsat(
+        "mir_no_stack_protector_forbids_canary",
+        z3.And(no_sp_ok, no_stack_protector, has_canary),
+    )
+    prove_unsat(
+        "mir_admitted_canary_never_has_no_stack_protector",
+        z3.And(admitted, no_stack_protector),
+    )
+    prove_sat(
+        "mir_no_stack_protector_zero_canary_witness",
+        z3.And(no_sp_ok, no_stack_protector, z3.Not(has_canary), canary_off_p4 == zero),
+    )
+    prove_sat(
+        "mir_no_stack_protector_relaxed_guard_mutant",
+        z3.And(sp_strong, z3.Or(guard_global, guard_tls), has_buf, no_stack_protector, has_canary),
+    )
+
+    # 8. MovFromFsDisp requires 64-bit width, None relocation, register dst, and immediate src.
+    is_fs_disp = z3.Bool("is_fs_disp")
+    is_bits64 = z3.Bool("is_bits64")
+    is_reloc_none = z3.Bool("is_reloc_none")
+    dst_is_reg = z3.Bool("dst_is_reg")
+    src_is_imm = z3.Bool("src_is_imm")
+    fs_disp_ok = z3.Implies(is_fs_disp, z3.And(is_bits64, is_reloc_none, dst_is_reg, src_is_imm))
+    prove_unsat(
+        "mir_mov_from_fs_disp_requires_valid_form",
+        z3.And(fs_disp_ok, is_fs_disp, z3.Not(z3.And(is_bits64, is_reloc_none, dst_is_reg, src_is_imm))),
+    )
+    prove_sat(
+        "mir_mov_from_fs_disp_valid_witness",
+        z3.And(fs_disp_ok, is_fs_disp, is_bits64, is_reloc_none, dst_is_reg, src_is_imm),
+    )
+    prove_sat(
+        "mir_mov_from_fs_disp_relaxed_width_mutant",
+        z3.And(
+            z3.Implies(is_fs_disp, z3.And(is_reloc_none, dst_is_reg, src_is_imm)),
+            is_fs_disp,
+            z3.Not(is_bits64),
+        ),
+    )
+
     return 0
 
 

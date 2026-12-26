@@ -559,16 +559,72 @@ void emitBaseCtorCall(const FuncLowerCtx& ctx, LoweringState& state, const BaseC
     hirFn.body.push_back(makeDeclExprStmt(std::move(bCall)));
 }
 
+compiler::parse::Type peelOmittedArrayElemType(
+    const compiler::parse::TranslationUnit& tu, const compiler::parse::Type& arrT)
+{
+    compiler::parse::Type elemT = arrT;
+    if (arrT.canonicalType.isValid() && (tu.typeSystem != nullptr)
+        && (tu.typeSystem->kindOf(arrT.canonicalType) == compiler::parse::TypeNodeKind::Array)) {
+        const compiler::parse::QualType elemQt = tu.typeSystem->nodeOf(arrT.canonicalType.id).elementType;
+        if (elemQt.isValid() && (tu.typeSystem->kindOf(elemQt) == compiler::parse::TypeNodeKind::Array)) {
+            elemT.arrayLength      = tu.typeSystem->nodeOf(elemQt.id).arrayLength;
+            elemT.arrayLengthParam = tu.typeSystem->nodeOf(elemQt.id).arrayLengthParam;
+            elemT.canonicalType    = elemQt;
+            return elemT;
+        }
+    }
+    elemT.arrayLength      = 0u;
+    elemT.isUnboundedArray = false;
+    elemT.arrayLengthParam.clear();
+    elemT.arrayLengthExpr = nullptr;
+    elemT.canonicalType   = compiler::parse::QualType {};
+    return elemT;
+}
+
+void emitOmittedArrayFieldNsdmi(
+    const FuncLowerCtx& ctx, LoweringState& state, const compiler::parse::StructField& field, HIRFunction& hirFn)
+{
+    const auto* il = dynamic_cast<const compiler::parse::InitListExpr*>(field.defaultInit);
+    if (il == nullptr) {
+        return;
+    }
+    auto makeFieldAddr = [&](uint64_t off) -> std::unique_ptr<HIRExpr> {
+        return state.adjustPtrStatic(makeDeclLocalRef(0u, makeDeclU64Type()), static_cast<int64_t>(off), false);
+    };
+    if (il->elements.empty()) {
+        state.emitZeroBytes(makeFieldAddr(field.offsetBytes), state.sizeOfType(field.type), hirFn.body);
+        return;
+    }
+    if ((field.type.base == compiler::parse::BaseTypeKind::Struct) && (!field.type.isPointer())) {
+        return;
+    }
+    const compiler::parse::Type elemT = peelOmittedArrayElemType(*ctx.tu, field.type);
+    if (elemT.isArray()) {
+        return;
+    }
+    const uint64_t elemSz = std::max<uint64_t>(1u, elemT.scalarSizeBytes());
+    if (il->elements.size() < field.type.arrayLength) {
+        state.emitZeroBytes(makeFieldAddr(field.offsetBytes), state.sizeOfType(field.type), hirFn.body);
+    }
+    for (size_t ei = 0u; (ei < il->elements.size()) && (ei < field.type.arrayLength); ++ei) {
+        if (il->elements[ei] == nullptr) {
+            continue;
+        }
+        auto store       = std::make_unique<HIRStoreMemExpr>();
+        store->type      = elemT.toTypeKind();
+        store->richType  = elemT;
+        store->address   = makeFieldAddr(field.offsetBytes + (ei * elemSz));
+        store->value     = state.wrapImplicitCast(state.lowerExpr(il->elements[ei]), elemT);
+        store->sizeBytes = static_cast<uint8_t>(std::min<uint64_t>(8u, elemSz));
+        hirFn.body.push_back(makeDeclExprStmt(std::move(store)));
+    }
+}
+
 void emitOneOmittedFieldNsdmi(const FuncLowerCtx& ctx, LoweringState& state, const compiler::parse::StructDecl* ownerSd,
     const compiler::parse::StructField& field, HIRFunction& hirFn)
 {
     if (field.type.isArray() && !field.type.isReference) {
-        const auto* il = dynamic_cast<const compiler::parse::InitListExpr*>(field.defaultInit);
-        if ((il != nullptr) && il->elements.empty()) {
-            std::unique_ptr<HIRExpr> addr = state.adjustPtrStatic(
-                makeDeclLocalRef(0u, makeDeclU64Type()), static_cast<int64_t>(field.offsetBytes), false);
-            state.emitZeroBytes(std::move(addr), state.sizeOfType(field.type), hirFn.body);
-        }
+        emitOmittedArrayFieldNsdmi(ctx, state, field, hirFn);
         return;
     }
     if ((field.type.base == compiler::parse::BaseTypeKind::Struct) && (!field.type.isPointer())

@@ -664,10 +664,102 @@ int testPhase4RuntimeGuardMutationNoStackProtector()
     return 0;
 }
 
+/**
+ * @brief Verify multi-TU weak-function static local COMDAT and PIE linking via ld.lld.
+ * @return Zero on success, non-zero on failure.
+ * @verifies REQ-CPP23-4.1-06-L01
+ * @verifies REQ-CPP23-4.1-06-L02
+ */
+int testPhase5MultiTuWeakComdatPieLink()
+{
+    const std::filesystem::path tmpDir = std::filesystem::temp_directory_path() / "centurion_ring3_p5";
+    std::filesystem::create_directories(tmpDir);
+    const std::string commonHdr = R"cpp(
+        extern "C" __attribute__((weak)) unsigned long __stack_chk_guard = 0x595E9FBD94FDA766UL;
+        extern "C" __attribute__((weak, noreturn)) void __stack_chk_fail(void) {
+            static const char kMsg[] = "smashed";
+            (void)kMsg;
+            for (;;) { }
+        }
+        __attribute__((no_stack_protector)) inline void initGuard() {
+            __stack_chk_guard = 0xCAFEBABE12345600UL;
+        }
+    )cpp";
+    {
+        std::ofstream(tmpDir / "common.hpp") << commonHdr;
+        std::ofstream(tmpDir / "tu1.cpp") << "#include \"common.hpp\"\nint helperWork(int v);\n"
+                                             "extern \"C\" __attribute__((no_stack_protector)) void serverEntry() {\n"
+                                             "initGuard(); volatile int r = helperWork(7); (void)r; for (;;) {} }\n";
+        std::ofstream(tmpDir / "tu2.cpp") << "#include \"common.hpp\"\nint helperWork(int v) {\n"
+                                             "char buf[32]; buf[0] = static_cast<char>(v); return buf[0]; }\n";
+    }
+    const std::string ccc   = COMPILER_CCC_BIN_PATH;
+    const std::string flags = " -c --target=x86_64-unknown-none-elf -std=c++23 -O2 -ffreestanding -fno-exceptions"
+                              " -fno-rtti -fstack-protector-strong -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -fPIE -I "
+        + tmpDir.string();
+    const std::string o1  = (tmpDir / "tu1.o").string();
+    const std::string o2  = (tmpDir / "tu2.o").string();
+    const std::string elf = (tmpDir / "server.elf").string();
+    COMPILER_EXPECT_EQ(runCmd(ccc + flags + " -o " + o1 + " " + (tmpDir / "tu1.cpp").string()), 0);
+    COMPILER_EXPECT_EQ(runCmd(ccc + flags + " -o " + o2 + " " + (tmpDir / "tu2.cpp").string()), 0);
+    const std::string ldCmd = "/usr/bin/ld.lld -nostdlib -pie --no-dynamic-linker -Bsymbolic"
+                              " -z max-page-size=0x1000 -z separate-code -z relro -z now -e serverEntry -o "
+        + elf + " " + o1 + " " + o2;
+    COMPILER_EXPECT_EQ(runCmd(ldCmd), 0);
+    std::ifstream ifs(elf, std::ios::binary);
+    std::vector<uint8_t> hdr(20U, 0U);
+    ifs.read(reinterpret_cast<char*>(hdr.data()), static_cast<std::streamsize>(hdr.size()));
+    COMPILER_EXPECT_EQ(static_cast<size_t>(ifs.gcount()), hdr.size());
+    COMPILER_EXPECT_TRUE((hdr[0] == 0x7FU) && (hdr[1] == 'E') && (hdr[2] == 'L') && (hdr[3] == 'F'));
+    COMPILER_EXPECT_EQ(hdr[16], static_cast<uint8_t>(3U));
+    std::error_code ec;
+    std::filesystem::remove_all(tmpDir, ec);
+    return 0;
+}
+
+/**
+ * @brief Verify non-empty scalar-array NSDMIs initialise correctly in defaulted constructors.
+ * @return Zero on success, non-zero on failure.
+ * @verifies REQ-CPP23-4.1-06-L01
+ */
+int testPhase5OmittedArrayNsdmiInDefaultedCtor()
+{
+    const std::string src = R"cpp(
+        using size_t = unsigned long;
+        struct S {
+            constexpr S() noexcept = default;
+            char dir[64] { '/', '\0' };
+            int vals[4] { 7, 11 };
+            size_t len { 1U };
+        };
+        int main() {
+            S s {};
+            if ((s.dir[0] != '/') || (s.dir[1] != '\0') || (s.dir[63] != '\0')) {
+                return 1;
+            }
+            if ((s.vals[0] != 7) || (s.vals[1] != 11) || (s.vals[2] != 0) || (s.vals[3] != 0)) {
+                return 2;
+            }
+            return (s.len == 1U) ? 0 : 3;
+        }
+    )cpp";
+
+    compiler::driver::CompileOptions opts;
+    opts.mode         = compiler::target::TargetMode::HostedUserspace;
+    opts.targetTriple = "x86_64-unknown-linux-gnu";
+    opts.outputKind   = compiler::x64::ELFOutputKind::StaticExecutable;
+    opts.optLevel     = compiler::target::OptLevel::O2;
+
+    const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(src, opts);
+    COMPILER_EXPECT_TRUE(res.success);
+    COMPILER_EXPECT_EQ(runElfBytes(res.elfBytes, "ring3_p5_array_nsdmi"), 0);
+    return 0;
+}
+
 } // namespace
 
 /**
- * @brief Execute Stage 2 Phase 001 through Phase 004 Ring-3 server unit tests.
+ * @brief Execute Stage 2 Phase 001 through Phase 005 Ring-3 server unit tests.
  * @return Zero when all tests pass, non-zero otherwise.
  */
 int main()
@@ -697,6 +789,12 @@ int main()
         return 1;
     }
     if (testPhase4RuntimeGuardMutationNoStackProtector() != 0) {
+        return 1;
+    }
+    if (testPhase5MultiTuWeakComdatPieLink() != 0) {
+        return 1;
+    }
+    if (testPhase5OmittedArrayNsdmiInDefaultedCtor() != 0) {
         return 1;
     }
     return 0;
