@@ -351,8 +351,9 @@ bool tryCloneLeafOrExprStmt(CloneState& state, const CloneWork& item)
 {
     const auto* block = dynamic_cast<const compiler::parse::CompoundStmt*>(item.srcStmt);
     if (block != nullptr) {
-        auto n      = std::make_unique<compiler::parse::CompoundStmt>();
-        n->location = block->location;
+        auto n                = std::make_unique<compiler::parse::CompoundStmt>();
+        n->location           = block->location;
+        n->isTransparentScope = block->isTransparentScope;
         n->statements.assign(block->statements.size(), nullptr);
         for (size_t i = 0u; i < block->statements.size(); ++i) {
             enqueueStmt(state, item.env, block->statements[i], n->statements[i]);

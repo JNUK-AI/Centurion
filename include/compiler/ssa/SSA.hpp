@@ -158,6 +158,7 @@ struct SSAFunction {
     std::vector<compiler::hir::SysVParamABI> paramABIs; ///< Ordered SysV parameter ABI descriptors.
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
+    bool isExplicitWeak { false }; ///< True when marked explicitly weak and not inlineable.
     bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
     bool hasExceptionHandling { false }; ///< True when function contains landing pads or unwind calls.
     /**

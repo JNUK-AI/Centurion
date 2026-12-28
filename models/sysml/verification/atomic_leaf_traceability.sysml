@@ -15356,12 +15356,12 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP234107L01 {
-        doc /* Traces REQ-CPP23-4.1-07-L01 planned for src/compiler/driver/CompilerDriverPipeline.cpp. */
+        doc /* Traces REQ-CPP23-4.1-07-L01 to src/compiler/driver/CompilerDriverPipeline.cpp evidence. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-4.1-07-L01";
             parentRequirementId = "REQ-CPP23-4.1-07";
             subsystem = "Driver";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/driver/CompilerDriverPipeline.cpp";
             smtProof = "verification/smt/mir_red_zone_proof.py";
@@ -15369,7 +15369,7 @@ package CenturionAtomicLeafTraceability {
             tlaModel = "";
             runtimeTest = "tests/unit/test_victorios_libc_loader.cpp";
             testCategories = "smoke, integration, performance";
-            testTargets = "smoke_freestanding, integration_differential_oracle, performance_driver_budget";
+            testTargets = "smoke_freestanding, smoke_libc_live, integration_differential_oracle, performance_driver_budget";
         }
         objective {
             verify requirement req : REQCPP234107L01;
@@ -15377,12 +15377,12 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP234107L02 {
-        doc /* Traces REQ-CPP23-4.1-07-L02 planned for src/compiler/x64/ELF64Writer.cpp. */
+        doc /* Traces REQ-CPP23-4.1-07-L02 to src/compiler/x64/ELF64Writer.cpp evidence. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-4.1-07-L02";
             parentRequirementId = "REQ-CPP23-4.1-07";
             subsystem = "X64";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/x64/ELF64Writer.cpp";
             smtProof = "verification/smt/mir_red_zone_proof.py";
@@ -15390,7 +15390,7 @@ package CenturionAtomicLeafTraceability {
             tlaModel = "";
             runtimeTest = "tests/unit/test_victorios_libc_loader.cpp";
             testCategories = "smoke, integration, system";
-            testTargets = "smoke_freestanding, integration_differential_oracle, system_conformance_runner";
+            testTargets = "smoke_freestanding, smoke_libc_live, integration_differential_oracle, system_conformance_runner";
         }
         objective {
             verify requirement req : REQCPP234107L02;

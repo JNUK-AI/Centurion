@@ -248,7 +248,9 @@ def stage_combined_boot_dir(
     boot_dir = work_dir / "boot"
     boot_dir.mkdir(parents=True, exist_ok=True)
     esp_copy = boot_dir / "victorios-esp.img"
-    shutil.copyfile(kver.ensure_reference_esp(vroot, work_dir), esp_copy)
+    ref_esp = kver.ensure_reference_esp(vroot, work_dir)
+    shutil.copyfile(ref_esp, esp_copy)
+    kver.inject_fresh_bootloader(vroot, work_dir, esp_copy, ref_esp)
     kver.run_checked(
         ["/usr/bin/mcopy", "-i", str(esp_copy), "::/EFI/VICTORIOS/ramdisk.tar", str(boot_dir / "ramdisk.tar")],
         "extract ramdisk.tar",

@@ -221,6 +221,7 @@ struct StaticAssertDecl : Stmt {
  */
 struct CompoundStmt : Stmt {
     std::vector<Stmt*> statements; ///< Statements inside this lexical block.
+    bool isTransparentScope { false }; ///< True for comma-separated declarations sharing parent scope.
 };
 
 /**

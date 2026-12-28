@@ -2645,11 +2645,11 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp234107 {
-        doc /* Traces REQ-CPP23-4.1-07 planned for Stage 3 Phase 005 end-to-end closure. */
+        doc /* The smoke gates verify CMake libc discovery, link shared objects, boot one and four cores, and run all XCU utilities. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-4.1-07";
             subsystem = "Driver";
-            status = "planned";
+            status = "verified";
             targetPhase = "Phase 18";
             component = "src/compiler/driver, src/compiler/x64";
             smtProof = "verification/smt/mir_red_zone_proof.py";
@@ -2657,7 +2657,7 @@ package CenturionTraceability {
             tlaModel = "";
             runtimeTest = "tests/unit/test_victorios_libc_loader.cpp";
             testCategories = "smoke, integration, system, performance";
-            testTargets = "smoke_freestanding, integration_differential_oracle, system_conformance_runner, performance_driver_budget";
+            testTargets = "smoke_freestanding, smoke_libc_live, integration_differential_oracle, system_conformance_runner, performance_driver_budget";
         }
         objective {
             verify requirement req : VictoriosInTreeLibcAndLoaderClosure;

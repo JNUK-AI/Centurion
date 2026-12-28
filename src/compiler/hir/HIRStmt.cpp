@@ -442,11 +442,15 @@ std::unique_ptr<HIRStmt> LoweringState::lowerStmt(const compiler::parse::Stmt* s
     const auto* block = dynamic_cast<const compiler::parse::CompoundStmt*>(stmt);
     if (block != nullptr) {
         std::unique_ptr<HIRBlockStmt> node = makeEmptyBlock();
-        scopes_.emplace_back();
-        pushDtorScope();
-        lowerStmtListWithCleanup(block->statements, 0u, node->stmts);
-        popAndDestroyScope(node->stmts);
-        scopes_.pop_back();
+        if (block->isTransparentScope) {
+            lowerStmtListWithCleanup(block->statements, 0u, node->stmts);
+        } else {
+            scopes_.emplace_back();
+            pushDtorScope();
+            lowerStmtListWithCleanup(block->statements, 0u, node->stmts);
+            popAndDestroyScope(node->stmts);
+            scopes_.pop_back();
+        }
         return node;
     }
     StmtCtx ctx;

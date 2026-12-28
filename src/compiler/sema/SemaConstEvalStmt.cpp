@@ -21,7 +21,10 @@ bool ConstEvalVM::popAndDestroyScope(EvalFrame& frame)
 
 bool ConstEvalVM::evalCompoundStmt(const compiler::parse::CompoundStmt* blk, EvalFrame& frame, StmtContext& ctx)
 {
-    frame.scopeStack.emplace_back();
+    const bool pushScope = !blk->isTransparentScope;
+    if (pushScope) {
+        frame.scopeStack.emplace_back();
+    }
     size_t idx = 0;
     while (idx < blk->statements.size()) {
         if (!evalStmt(blk->statements[idx], frame, ctx)) {
@@ -31,7 +34,7 @@ bool ConstEvalVM::evalCompoundStmt(const compiler::parse::CompoundStmt* blk, Eva
             // [ISO/IEC 14882:2024 P2242R3] Resolve goto target labels in the active block.
             const size_t targetIdx = findGotoTargetIndex(blk, frame.gotoTarget);
             if (targetIdx == blk->statements.size()) {
-                return popAndDestroyScope(frame);
+                return pushScope ? popAndDestroyScope(frame) : true;
             }
             if (!tick()) {
                 return false;
@@ -42,11 +45,11 @@ bool ConstEvalVM::evalCompoundStmt(const compiler::parse::CompoundStmt* blk, Eva
             continue;
         }
         if (ctx.flow != FlowState::Normal) {
-            return popAndDestroyScope(frame);
+            return pushScope ? popAndDestroyScope(frame) : true;
         }
         ++idx;
     }
-    return popAndDestroyScope(frame);
+    return pushScope ? popAndDestroyScope(frame) : true;
 }
 
 bool ConstEvalVM::evalVarDeclStructFromInit(

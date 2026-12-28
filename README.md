@@ -105,6 +105,22 @@ It checks stack guards, single-core boot, four-core boot and the `XCU` utility s
 The separate `smoke_freestanding` gate retains source discovery and kernel checks.
 For a compile-only diagnostic, run `python3 tools/verify_victorios_ring3.py --require-victorios --mode compile`.
 
+### Live `libc` and dynamic-loader smoke test
+
+Vanguard requires a trusted VictoriOS checkout for the `smoke_libc_live` gate.
+Set `CCC_VICTORIOS_ROOT` if the checkout is outside the sibling paths above.
+Run the gate's CTest case after configuring and building Centurion.
+
+```bash
+ctest --test-dir build -R '^smoke\.victorios_live_libc$' --no-tests=error --output-on-failure
+```
+
+The runner derives all assembly, C, static C++23, and `-fPIC` C++23 units from VictoriOS CMake.
+It compiles the `60` `libc`, `libm`, and dynamic-loader units at `-O2` against sovereign `stdlib/` headers.
+It links `libc.a`, `libm.a`, `libc_pic.a`, `libc.so`, `ld-victorios.so`, and the smoke binaries with `ld.lld`.
+It checks `STV_HIDDEN` exports, `0 B` red zone, single-core boot, four-core boot, and the `XCU` utility suite.
+The separate `smoke_freestanding` gate tests source discovery without a sibling checkout.
+
 ### External conformance
 
 Run external C++23 conformance suites against [tests/conformance/baseline.json](tests/conformance/baseline.json):

@@ -351,8 +351,9 @@ template <> struct ParserAccess<ParserStmtVarLocalTag> {
         const VarLeadingSpecs& specs, const Type& baseVarType)
     {
         // [ISO/IEC 14882:2024 §9.3] Support comma-separated local declarators (e.g. int a = 1, b = 2;).
-        auto* wrap     = p.context_.create<CompoundStmt>();
-        wrap->location = startLoc;
+        auto* wrap               = p.context_.create<CompoundStmt>();
+        wrap->location           = startLoc;
+        wrap->isTransparentScope = true;
         wrap->statements.push_back(firstDecl);
         while (p.match(compiler::lex::TokenKind::Comma)) {
             auto* nextDecl          = p.context_.create<VarDeclStmt>();

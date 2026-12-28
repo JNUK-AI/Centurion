@@ -462,6 +462,7 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
     // [ELF64 Specification §1.2] Emit relocatable ELF64 object compatible with ld.lld kernel linker scripts.
     // @satisfies REQ-CPP23-4.1-05-L02
     // @satisfies REQ-CPP23-4.1-06-L02
+    // @satisfies REQ-CPP23-4.1-07-L02
     ObjectWriteContext ctx { encoded };
     initBaseSections(ctx);
     scanEhInfo(ctx);

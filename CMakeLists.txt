@@ -589,6 +589,11 @@ add_test(
 )
 
 add_test(
+    NAME smoke.victorios_libc_sources
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/test_libc_sources.py
+)
+
+add_test(
     NAME smoke.victorios_live_kernel
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_victorios_kernel.py --ccc $<TARGET_FILE:ccc>
 )
@@ -600,6 +605,14 @@ add_test(
 )
 set_tests_properties(smoke.victorios_live_ring3 PROPERTIES
     LABELS "smoke_ring3_live" RUN_SERIAL TRUE TIMEOUT 900)
+
+add_test(
+    NAME smoke.victorios_live_libc
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_victorios_libc.py
+            --ccc $<TARGET_FILE:ccc> --require-victorios --mode all
+)
+set_tests_properties(smoke.victorios_live_libc PROPERTIES
+    LABELS "smoke_libc_live" RUN_SERIAL TRUE TIMEOUT 900)
 
 add_test(
     NAME conformance.runner_unit
@@ -676,7 +689,7 @@ set_tests_properties(unit.stage4_exceptions PROPERTIES LABELS "unit")
 set_tests_properties(unit.stage4_coroutines_modules PROPERTIES LABELS "unit")
 set_tests_properties(unit.stage4_x64_backend PROPERTIES LABELS "unit")
 set_tests_properties(freestanding.victorios_kernel_smoke PROPERTIES LABELS "smoke")
-set_tests_properties(smoke.victorios_kernel_sources smoke.victorios_ring3_sources smoke.victorios_live_kernel
+set_tests_properties(smoke.victorios_kernel_sources smoke.victorios_ring3_sources smoke.victorios_libc_sources smoke.victorios_live_kernel
     PROPERTIES LABELS "smoke")
 set_tests_properties(differential.clang_gcc_oracle PROPERTIES LABELS "integration")
 set_tests_properties(conformance.runner_unit PROPERTIES LABELS "system")

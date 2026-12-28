@@ -185,17 +185,18 @@ void enqueuePrecollectSwitchOrTryChildren(
 FunctionSSABuilder::FunctionSSABuilder(const compiler::hir::HIRFunction& hirFn)
     : hirFn_(hirFn)
 {
-    ssaFn_.symbolName   = hirFn.symbolName;
-    ssaFn_.returnType   = hirFn.returnType;
-    ssaFn_.paramTypes   = hirFn.paramTypes;
-    ssaFn_.hasBody      = hirFn.hasBody;
-    ssaFn_.isVariadic   = hirFn.isVariadic;
-    ssaFn_.hasSretParam = hirFn.hasSretParam;
-    ssaFn_.returnABI    = hirFn.returnABI;
-    ssaFn_.paramABIs    = hirFn.paramABIs;
-    ssaFn_.comdatGroup  = hirFn.comdatGroup;
-    ssaFn_.isWeak       = hirFn.isWeak;
-    ssaFn_.isLocal      = hirFn.isLocal;
+    ssaFn_.symbolName     = hirFn.symbolName;
+    ssaFn_.returnType     = hirFn.returnType;
+    ssaFn_.paramTypes     = hirFn.paramTypes;
+    ssaFn_.hasBody        = hirFn.hasBody;
+    ssaFn_.isVariadic     = hirFn.isVariadic;
+    ssaFn_.hasSretParam   = hirFn.hasSretParam;
+    ssaFn_.returnABI      = hirFn.returnABI;
+    ssaFn_.paramABIs      = hirFn.paramABIs;
+    ssaFn_.comdatGroup    = hirFn.comdatGroup;
+    ssaFn_.isWeak         = hirFn.isWeak;
+    ssaFn_.isExplicitWeak = hirFn.isExplicitWeak;
+    ssaFn_.isLocal        = hirFn.isLocal;
     // @satisfies REQ-ARCH-SSA-02-L02
     ssaFn_.noStackProtector = hirFn.noStackProtector;
     // @satisfies REQ-ELF-4.3-02-L04

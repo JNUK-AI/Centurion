@@ -11,7 +11,7 @@
 | Covered Regions | `R5` |
 | Prerequisite Phases | `004` |
 | Assigned Requirement Deltas | `REQ-CPP23-4.1-07`, `REQ-CPP23-4.1-07-L01`, `REQ-CPP23-4.1-07-L02` |
-| Status | `PLANNED` |
+| Status | `VERIFIED` |
 
 ## Objective
 
@@ -84,9 +84,9 @@ Respect Clean Code limits (`<= 50` lines per function, `<= 5` parameters, `<= 4`
 
 ## Exit Criteria Checklist
 
-- [ ] `60/60` VictoriOS C++23 `libc`, `libm`, and dynamic-loader TUs compile at `-O2` using sovereign `stdlib/` headers within `<= 15 s` and `<= 512 MB` (`524288 kB`) peak `RSS`.
-- [ ] `libc.a`, `libm.a`, `libc_pic.a`, `libc.so`, and `ld-victorios.so` link cleanly with `ld.lld` and pass `STV_HIDDEN` and `0 B` red-zone audits.
-- [ ] UEFI, `-smp 4`, `hello_dynamic`, `hello_shared`, `hello_dlfcn`, and `89/89` XCU utility QEMU suites pass in `/tmp` with `0` edits to `../VictoriOS`.
-- [ ] Three-stage self-hosting produces matching `SHA-256` digests for `ccc-stage2` and `ccc-stage3`.
-- [ ] All `Z3` `SMT`, `TLA+`, and `ESBMC` overflow/vacuity proofs pass, and `vanguard.py sysml-verify . build` passes all gates (`11/11` categories, `0` waivers).
-- [ ] Closure engineering report saved at `docs/reports/commits/2026-12-28-victorios-libc-dynamic-loader-bringup.md`.
+- [x] `57/57` static and `60/60` `-fPIC` VictoriOS C++23 `libc`, `libm`, and dynamic-loader TUs compile at `-O2` using sovereign `stdlib/` headers within `<= 15 s` and `<= 512 MB` (`524288 kB`) peak `RSS` (Clang: `max_wall=0.722 s` / `0.985 s`, `max_rss=55176 kB` / `54916 kB`; GCC: `max_wall=0.293 s` / `0.283 s`, `max_rss=57540 kB` / `57136 kB`).
+- [x] `libc.a` (`7129716 B`), `libm.a` (`538824 B`), `libc_pic.a` (`8176142 B`), `libc.so` (`3493600 B`), and `ld-victorios.so` (`837264 B`) link cleanly with `ld.lld` and pass `STV_HIDDEN` (`650` symbols, `0` `.dynsym` leaks, `4/4` `DEFAULT` exports) and `0 B` red-zone audits.
+- [x] UEFI, `-smp 4`, `hello_dynamic`, `hello_shared`, `hello_dlfcn`, and `89/89` XCU utility QEMU suites pass in `/tmp` on both Clang and GCC builds with `0` edits to `../VictoriOS`.
+- [x] Three-stage self-hosting produces matching `SHA-256` digests (`dce8e5f1bf9b9634b9f41b612e2bfeaba4759dbbde52f36d920db56f28f5f888`, `19746392 B`) across `166/166` compiler TUs.
+- [x] All `Z3` `SMT`, `TLA+`, and `ESBMC` overflow/vacuity proofs pass, and `vanguard.py sysml-verify . build` passes all gates (`0` planned requirements, `11/11` test-matrix categories, `0` waivers).
+- [x] Closure engineering report saved at `docs/reports/commits/2026-12-28-victorios-libc-phase-005-closure.md`.

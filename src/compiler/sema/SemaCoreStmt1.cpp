@@ -94,9 +94,12 @@ template <> struct SemaAccess<SemaCoreStmt1LocalTag> {
         const compiler::parse::Type& expectedReturn, bool& outAlwaysReturns)
     {
         compiler::parse::CompoundStmt* target = std::exchange(block, nullptr);
-        self.scopes_.emplace_back();
-        self.localConstValues_.emplace_back();
-        self.blockUsings_.emplace_back();
+        const bool pushScope                  = !target->isTransparentScope;
+        if (pushScope) {
+            self.scopes_.emplace_back();
+            self.localConstValues_.emplace_back();
+            self.blockUsings_.emplace_back();
+        }
         bool ok = true;
         for (compiler::parse::Stmt* child : target->statements) {
             bool childReturns = false;
@@ -106,9 +109,11 @@ template <> struct SemaAccess<SemaCoreStmt1LocalTag> {
             }
             outAlwaysReturns = outAlwaysReturns || childReturns;
         }
-        self.blockUsings_.pop_back();
-        self.localConstValues_.pop_back();
-        self.scopes_.pop_back();
+        if (pushScope) {
+            self.blockUsings_.pop_back();
+            self.localConstValues_.pop_back();
+            self.scopes_.pop_back();
+        }
         return ok;
     }
 

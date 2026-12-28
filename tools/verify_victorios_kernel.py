@@ -252,12 +252,49 @@ def ensure_reference_esp(vroot: pathlib.Path, work_dir: pathlib.Path) -> pathlib
     return ref_build / "victorios-esp.img"
 
 
+def inject_fresh_bootloader(
+    vroot: pathlib.Path, work_dir: pathlib.Path, esp_copy: pathlib.Path, ref_esp: pathlib.Path | None = None
+) -> None:
+    """Build BOOTX64.EFI from current sources when the cached ESP is older and inject it."""
+    efi_src = vroot / "boot" / "uefi"
+    boot_hdr = vroot / "include" / "victorios" / "boot" / "BootInfo.hpp"
+    if not (efi_src / "EfiMain.cpp").is_file() or not (efi_src / "EfiPaging.cpp").is_file():
+        return
+    esp_mtime = (ref_esp or esp_copy).stat().st_mtime
+    sources = (efi_src / "EfiMain.cpp", efi_src / "EfiPaging.cpp", boot_hdr)
+    if all(p.is_file() and p.stat().st_mtime <= esp_mtime for p in sources):
+        return
+    flags = [
+        "/usr/bin/clang++", "--target=x86_64-unknown-windows", "-std=c++23", "-O2",
+        "-ffreestanding", "-fno-exceptions", "-fno-rtti", "-fno-stack-protector",
+        "-mno-stack-arg-probe", "-fshort-wchar", "-mno-red-zone",
+        "-I", str(vroot / "include"), "-I", str(efi_src),
+    ]
+    main_obj = work_dir / "uefi_main.obj"
+    page_obj = work_dir / "uefi_paging.obj"
+    efi_out = work_dir / "BOOTX64.EFI"
+    run_checked([*flags, "-c", str(efi_src / "EfiMain.cpp"), "-o", str(main_obj)], "compile EfiMain.cpp")
+    run_checked([*flags, "-c", str(efi_src / "EfiPaging.cpp"), "-o", str(page_obj)], "compile EfiPaging.cpp")
+    run_checked(
+        ["/usr/bin/lld-link", "/subsystem:efi_application", "/entry:efiMain", "/nodefaultlib",
+         f"/out:{efi_out}", str(main_obj), str(page_obj)],
+        "lld-link BOOTX64.EFI",
+    )
+    run_checked(
+        ["/usr/bin/mcopy", "-o", "-i", str(esp_copy), str(efi_out), "::/EFI/BOOT/BOOTX64.EFI"],
+        "mcopy inject BOOTX64.EFI",
+    )
+    print(f"[PASS] Refreshed BOOTX64.EFI ({efi_out.stat().st_size} B)")
+
+
 def stage_boot_directory(vroot: pathlib.Path, work_dir: pathlib.Path, kernel_elf: pathlib.Path) -> pathlib.Path:
     """Stage a temporary boot directory injecting the ccc-built kernel.elf into a FAT32 ESP copy."""
     boot_dir = work_dir / "boot"
     boot_dir.mkdir(parents=True, exist_ok=True)
     esp_copy = boot_dir / "victorios-esp.img"
-    shutil.copyfile(ensure_reference_esp(vroot, work_dir), esp_copy)
+    ref_esp = ensure_reference_esp(vroot, work_dir)
+    shutil.copyfile(ref_esp, esp_copy)
+    inject_fresh_bootloader(vroot, work_dir, esp_copy, ref_esp)
     run_checked(
         ["/usr/bin/mcopy", "-o", "-i", str(esp_copy), str(kernel_elf), "::/EFI/VICTORIOS/kernel.elf"],
         "mcopy inject kernel.elf",

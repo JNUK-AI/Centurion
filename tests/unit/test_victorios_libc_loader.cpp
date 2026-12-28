@@ -15,8 +15,12 @@
 #include "compiler/target/TargetInfo.hpp"
 
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
+#include <sys/wait.h>
+#include <unistd.h>
 
 namespace {
 
@@ -570,10 +574,121 @@ void testCall(int slot, unsigned long id) {
     return 0;
 }
 
+bool runCaptureCommand(const std::string& cmd, std::string& outStdout)
+{
+    outStdout.clear();
+    FILE* pipe = ::popen(cmd.c_str(), "r");
+    if (pipe == nullptr) {
+        return false;
+    }
+    char buf[512];
+    while (std::fgets(buf, sizeof(buf), pipe) != nullptr) {
+        outStdout.append(buf);
+    }
+    const int status = ::pclose(pipe);
+    return (status != -1) && WIFEXITED(status) && (WEXITSTATUS(status) == 0);
+}
+
+/**
+ * @brief Compile two -fPIC -O2 units, link via ld.lld -shared, and verify .dynsym visibility.
+ * @return Zero on success, non-zero on failure.
+ */
+int testSharedObjectPicLinkAndVisibility()
+{
+    constexpr const char* kSrcA = R"(
+extern "C" {
+#pragma GCC visibility push(hidden)
+int stage3InternalHelper(int x) { return x + 1; }
+#pragma GCC visibility pop
+__attribute__((visibility("default"))) int stage3ExportedApi(int x) {
+    return stage3InternalHelper(x) * 2;
+}
+}
+)";
+    constexpr const char* kSrcB = R"(
+extern "C" {
+extern int g_stage3ExternalGlobal;
+extern int stage3ExportedApi(int x);
+__attribute__((visibility("default"))) int stage3ClientApi(int x) {
+    return stage3ExportedApi(x) + g_stage3ExternalGlobal;
+}
+}
+)";
+    compiler::driver::CompileOptions opts;
+    opts.mode                                  = compiler::target::TargetMode::FreestandingKernel;
+    opts.outputKind                            = compiler::x64::ELFOutputKind::RelocatableObject;
+    opts.optLevel                              = compiler::target::OptLevel::O2;
+    opts.isPic                                 = true;
+    opts.inputPath                             = "stage3_a.cpp";
+    const compiler::driver::CompileResult resA = compiler::driver::CompilerDriver::compileSource(kSrcA, opts);
+    opts.inputPath                             = "stage3_b.cpp";
+    const compiler::driver::CompileResult resB = compiler::driver::CompilerDriver::compileSource(kSrcB, opts);
+    COMPILER_EXPECT_TRUE(resA.success && resB.success);
+
+    const std::filesystem::path tmpDir
+        = std::filesystem::temp_directory_path() / ("ccc_stage3_so_test_" + std::to_string(::getpid()));
+    std::error_code ec;
+    std::filesystem::remove_all(tmpDir, ec);
+    std::filesystem::create_directories(tmpDir, ec);
+    const std::filesystem::path objA  = tmpDir / "a.o";
+    const std::filesystem::path objB  = tmpDir / "b.o";
+    const std::filesystem::path outSo = tmpDir / "libstage3_test.so";
+    COMPILER_EXPECT_TRUE(compiler::x64::ELF64Writer::writeToFile(objA.string(), resA.elfBytes, false));
+    COMPILER_EXPECT_TRUE(compiler::x64::ELF64Writer::writeToFile(objB.string(), resB.elfBytes, false));
+
+    std::string cmdOut;
+    const std::string linkCmd = "/usr/bin/ld.lld -shared -z max-page-size=0x1000 --hash-style=sysv "
+                                "-soname libstage3_test.so -o "
+        + outSo.string() + " " + objA.string() + " " + objB.string();
+    const bool linked = runCaptureCommand(linkCmd, cmdOut);
+    std::string dynSyms;
+    const bool readOk = linked && runCaptureCommand("/usr/bin/readelf -W --dyn-syms " + outSo.string(), dynSyms);
+    std::filesystem::remove_all(tmpDir, ec);
+
+    COMPILER_EXPECT_TRUE(linked);
+    COMPILER_EXPECT_TRUE(readOk);
+    COMPILER_EXPECT_TRUE(dynSyms.find("stage3ExportedApi") != std::string::npos);
+    COMPILER_EXPECT_TRUE(dynSyms.find("stage3ClientApi") != std::string::npos);
+    COMPILER_EXPECT_TRUE(dynSyms.find("stage3InternalHelper") == std::string::npos);
+    COMPILER_EXPECT_TRUE(dynSyms.find("HIDDEN") == std::string::npos);
+    return 0;
+}
+
+/**
+ * @brief Verify explicitly weak functions are never inlined at -O2 and retain PLT32 relocations.
+ * @return Zero on success, non-zero on failure.
+ */
+int testWeakHookNotInlinedAtO2()
+{
+    constexpr const char* kSrc = R"(
+extern "C" __attribute__((weak)) int stage3WeakHook(int x) {
+    (void)x;
+    return 0;
+}
+extern "C" int stage3CallWeakHook(int x) {
+    return stage3WeakHook(x);
+}
+)";
+    compiler::driver::CompileOptions opts;
+    opts.mode                                 = compiler::target::TargetMode::FreestandingKernel;
+    opts.outputKind                           = compiler::x64::ELFOutputKind::RelocatableObject;
+    opts.optLevel                             = compiler::target::OptLevel::O2;
+    opts.isPic                                = true;
+    opts.functionSections                     = true;
+    opts.inputPath                            = "weak_hook.cpp";
+    const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(kSrc, opts);
+    COMPILER_EXPECT_TRUE(res.success);
+
+    uint32_t relocType = 0u;
+    COMPILER_EXPECT_TRUE(findTextRelocType(res.elfBytes, "stage3WeakHook", relocType));
+    COMPILER_EXPECT_EQ(relocType, 4u); // R_X86_64_PLT32
+    return 0;
+}
+
 } // namespace
 
 /**
- * @brief Execute VictoriOS Stage 3 Phase 001 through 004 unit tests.
+ * @brief Execute VictoriOS Stage 3 Phase 001 through 005 unit tests.
  * @return Zero when all checks pass.
  */
 int main()
@@ -582,5 +697,6 @@ int main()
         | testVisibilityDiagnostics() | testNamespaceNttpInUsingAlias() | testExternCUsingNamespaceFuncPtr()
         | testTemplateUsingNamespaceLookup() | testConstexprAggregateFuncPtrs() | testConstexprLongDoubleArithmetic()
         | testGlobalLambdaUsingNamespace() | testElfHiddenVisibilityAndPicRelocs() | testOverflowBuiltins()
-        | testGetDelimBraceInitMemberTemplate() | testTypedefStructArraySubscriptRef();
+        | testGetDelimBraceInitMemberTemplate() | testTypedefStructArraySubscriptRef()
+        | testSharedObjectPicLinkAndVisibility() | testWeakHookNotInlinedAtO2();
 }

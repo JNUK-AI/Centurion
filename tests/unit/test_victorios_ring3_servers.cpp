@@ -839,6 +839,57 @@ int testImportedNestedType()
     return 0;
 }
 
+/**
+ * @brief Verify comma-separated local declarations stay visible in enclosing block, for-init, constexpr, and templates.
+ * @return Zero on success, non-zero on failure.
+ */
+int testCommaSeparatedLocalDecls()
+{
+    const std::string src = R"cpp(
+        struct IpcMessage {
+            unsigned long label;
+            unsigned long regs[2];
+        };
+        constexpr int sumConstexpr() {
+            IpcMessage a {}, b {};
+            a.label = 10UL;
+            b.label = 20UL;
+            int total = 0;
+            for (int i = 0, j = 3; i < j; ++i) {
+                total += i;
+            }
+            return static_cast<int>(a.label + b.label) + total;
+        }
+        static_assert(sumConstexpr() == 33);
+        template <typename T>
+        T addPair(T base) {
+            T x = base, y = base + static_cast<T>(1);
+            return x + y;
+        }
+        int main() {
+            IpcMessage req {}, rep {};
+            req.label = 7UL;
+            rep.regs[0] = 5UL;
+            int forSum = 0;
+            for (int i = 0, j = 4; i < j; ++i) {
+                forSum += i;
+            }
+            int tmplVal = addPair<int>(3);
+            int total = static_cast<int>(req.label + rep.regs[0]) + forSum + tmplVal + sumConstexpr();
+            return (total == (12 + 6 + 7 + 33)) ? 0 : 1;
+        }
+    )cpp";
+    compiler::driver::CompileOptions opts;
+    opts.mode                                 = compiler::target::TargetMode::HostedUserspace;
+    opts.targetTriple                         = "x86_64-unknown-linux-gnu";
+    opts.outputKind                           = compiler::x64::ELFOutputKind::StaticExecutable;
+    opts.optLevel                             = compiler::target::OptLevel::O2;
+    const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(src, opts);
+    COMPILER_EXPECT_TRUE(res.success);
+    COMPILER_EXPECT_EQ(runElfBytes(res.elfBytes, "ring3_comma_decls"), 0);
+    return 0;
+}
+
 } // namespace
 
 /**
@@ -847,6 +898,9 @@ int testImportedNestedType()
  */
 int main()
 {
+    if (testCommaSeparatedLocalDecls() != 0) {
+        return 1;
+    }
     if (testImportedNestedType() != 0) {
         return 1;
     }

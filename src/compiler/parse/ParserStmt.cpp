@@ -39,6 +39,16 @@ void rewriteAsmNamedOperands(std::string& asmTemplate, const std::vector<std::pa
     }
 }
 
+void appendParsedStatement(std::vector<Stmt*>& out, Stmt* stmt)
+{
+    const auto* declGroup = dynamic_cast<const CompoundStmt*>(stmt);
+    if ((declGroup != nullptr) && declGroup->isTransparentScope) {
+        out.insert(out.end(), declGroup->statements.begin(), declGroup->statements.end());
+        return;
+    }
+    out.push_back(stmt);
+}
+
 } // namespace
 
 /// @cond INTERNAL
@@ -552,7 +562,7 @@ CompoundStmt* Parser::parseCompoundStmt()
         const size_t beforePos = cursor_;
         Stmt* stmt             = parseStatement();
         if (stmt != nullptr) {
-            block->statements.push_back(stmt);
+            appendParsedStatement(block->statements, stmt);
             continue;
         }
         auto* errStmt     = context_.create<ErrorStmt>();

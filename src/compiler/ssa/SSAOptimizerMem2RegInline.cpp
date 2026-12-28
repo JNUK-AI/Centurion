@@ -20,8 +20,8 @@ namespace {
  */
 bool isInlineableFunctionHeader(const SSAFunction& fn)
 {
-    if (!fn.hasBody || fn.hasExceptionHandling || (fn.symbolName == "main") || (fn.blocks.size() != 1u)
-        || fn.hasSretParam || fn.isVariadic || fn.returnABI.isAggregate) {
+    if (!fn.hasBody || fn.hasExceptionHandling || fn.isExplicitWeak || (fn.symbolName == "main")
+        || (fn.blocks.size() != 1u) || fn.hasSretParam || fn.isVariadic || fn.returnABI.isAggregate) {
         return false;
     }
     for (const compiler::hir::SysVParamABI& pAbi : fn.paramABIs) {

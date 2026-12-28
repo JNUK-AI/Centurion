@@ -299,6 +299,7 @@ python_roots = [
     "tools/generate_dashboard.py",
     "tools/run_conformance.py",
     "tools/verify_victorios_kernel.py",
+    "tools/verify_victorios_libc.py",
     "tools/verify_victorios_ring3.py",
 ]
 diagnostics_files = ["src/compiler/diag/Diagnostics.cpp"]
@@ -314,6 +315,7 @@ python_roots = [
     "tools/generate_dashboard.py",
     "tools/run_conformance.py",
     "tools/verify_victorios_kernel.py",
+    "tools/verify_victorios_libc.py",
     "tools/verify_victorios_ring3.py",
 ]
 cpp_roots = ["include", "src"]
@@ -656,13 +658,21 @@ id = "smoke_freestanding"
 category = "smoke"
 driver = "ctest"
 label = "^smoke$"
-min_tests = 4
+min_tests = 5
 
 [[testing.gates]]
 id = "smoke_ring3_live"
 category = "smoke"
 driver = "ctest"
 label = "^smoke_ring3_live$"
+min_tests = 1
+timeout_s = 960.0
+
+[[testing.gates]]
+id = "smoke_libc_live"
+category = "smoke"
+driver = "ctest"
+label = "^smoke_libc_live$"
 min_tests = 1
 timeout_s = 960.0
 
@@ -705,7 +715,7 @@ max_rss_kb = 524288
 id = "security_static"
 category = "security"
 driver = "static_security"
-scan_roots = ["include", "src", "tools/centurion_verify_hooks.py", "tools/conformance_report.py", "tools/conformance_specs.py", "tools/fetch_conformance_suites.py", "tools/generate_dashboard.py", "tools/run_conformance.py", "tools/verify_victorios_kernel.py", "tools/verify_victorios_ring3.py"]
+scan_roots = ["include", "src", "tools/centurion_verify_hooks.py", "tools/conformance_report.py", "tools/conformance_specs.py", "tools/fetch_conformance_suites.py", "tools/generate_dashboard.py", "tools/run_conformance.py", "tools/verify_victorios_kernel.py", "tools/verify_victorios_libc.py", "tools/verify_victorios_ring3.py"]
 
 [[testing.gates]]
 id = "resilience_iso_clauses"
