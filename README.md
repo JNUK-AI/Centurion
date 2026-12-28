@@ -59,6 +59,18 @@ Run all Vanguard quality gates, dual builds, coverage, and formal verification:
 bash tools/check_gates.sh
 ```
 
+The default profile uses [Debian tool pins](verification/toolchain.lock).
+On Fedora 44, select the [Fedora tool pins](verification/toolchain.fedora.lock) explicitly.
+Use Clang and `LLD` 22.1.8, Python 3.14 for `Z3` and `clang-format` 21.1.8 on `PATH`.
+
+Place Doxygen 1.9.8 on `PATH`. Version 1.16.1 reports duplicate bindings for imported functions.
+The script derives `build/vanguard-fedora.toml` from the project manifest.
+It selects the Fedora lock and resolves Doxygen on `PATH`.
+
+```bash
+CENTURION_TOOLCHAIN=fedora bash tools/check_gates.sh
+```
+
 Run external C++23 conformance suites against [tests/conformance/baseline.json](tests/conformance/baseline.json):
 
 ```bash

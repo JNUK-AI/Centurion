@@ -67,7 +67,7 @@ Record every assumption outside automated proofs in [verification/tcb_assumption
 | **Post-Phase 18** | Zero-ICE hardening and Core C++23 compliance Waves 1–2 | `0` ICEs; `0` Layer 1 runtime crashes; `4,798 / 16,456` strict passes. |
 | **Vanguard v1.3.0** | Fail-closed manifest schema, proof hygiene, `CC-009`, `[[dag.library_isolation]]`, STE100, MISRA C++:2023, test matrix | Full Vanguard v1.3.0 gate parity. |
 
-## CE-01 — Preprocessing reference trace
+## `CE-01` — Preprocessing reference trace
 
 Use the [version 1 fixture](docs/workbench/preprocessor-v1.json) at Centurion revision
 `66aebea154c4097ce1beb3a036dd04bde339dc53`. This reference precedes the Vanguard export.
@@ -75,7 +75,7 @@ The model contains 772 requirement definitions. The expected neighbourhood uses 
 
 | From | Relation | To |
 | --- | --- | --- |
-| [Preprocessing directives and macros](models/sysml/requirements/cpp23_lex_pp_reqs.sysml#L17) | Parent of | [REQ-CPP23-15-01-L01](models/sysml/requirements/atomic_leaf_reqs.sysml#L1465) |
+| [Preprocessing directives and macros](models/sysml/requirements/cpp23_lex_pp_reqs.sysml#L17) | Parent of | [`REQ-CPP23-15-01-L01`](models/sysml/requirements/atomic_leaf_reqs.sysml#L1465) |
 | Leaf | Component | [Preprocessor.hpp](include/compiler/lex/Preprocessor.hpp#L32) |
 | Leaf | Runtime test | [Preprocessor test](tests/unit/test_preprocessor.cpp#L16) |
 | Leaf | Bounded model checking harness | [Preprocessor invariants](verification/bmc/preprocessor_bmc.cpp#L166) |
@@ -83,6 +83,7 @@ The model contains 772 requirement definitions. The expected neighbourhood uses 
 
 Read the [verification trace](models/sysml/verification/atomic_leaf_traceability.sysml#L3075) in both directions.
 The header has seven annotations for this leaf. They identify one component edge.
+
 The unit test names its parent. The trace supplies the specific leaf binding.
 Reject an extra solver edge because the trace leaves `smtProof` empty.
 Keep other leaves that share the header available for navigation.
@@ -99,19 +100,20 @@ ctest --test-dir build --no-tests=error -R '^unit\.preprocessor$' --output-on-fa
 The local unit test passed. This check did not execute either proof.
 Keep declared verification status separate from run evidence.
 
-## CE-02 — Browser acceptance
+## `CE-02` — Browser acceptance
 
 Run `python3 -m tests.accept_explorer` from Vanguard with Firefox installed.
-The test checks the CE-01 source revision before launching a disposable browser profile.
+The test checks the `CE-01` source revision before launching a disposable browser profile.
 It compares all five declared neighbours, opens both source files and follows reverse links to the parent.
 The Firefox run found zero missing and zero extra bindings.
 The proof declarations remained unconfirmed because this run supplied no solver observations.
 
-## CE-03 — Conformance totals
+## `CE-03` — Conformance totals
 
-Use [the report reducer](tools/conformance-totals.ws) with the CE-01 checkout.
+Use [the report reducer](tools/conformance-totals.ws) with the `CE-01` checkout.
 Vanguard stores the suite counts from [the dashboard](docs/dashboard/conformance.json) in data/migration/v1.
 The reference checks each suite against the archive before reading its totals.
+
 The isolated replay matched 4798 passes and 11658 failures in 16456 evaluations.
 The 47 crashes form part of the failures. The archive recorded no regressions.
 Run these commands from Vanguard after building the Phase 6 batch.
@@ -124,12 +126,14 @@ sh scripts/migration/clean.sh
 Pass the suites object to `node scripts/migration/run.mjs totals` on standard input.
 Collection, test classification and dashboard generation remain with the original tools.
 
-## CE-04 — Defer the browser target
+## `CE-04` — Defer the browser target
 
 The compiler mission remains x86-64. No target extension has approval.
 The proposed first subset would cover the freestanding integer scene, graph and geometry code.
+
 Use wasm32 linear memory, 32-bit offsets, a reserved stack and no shared memory.
 Use C linkage, scalar i32 arguments and results, and explicit entry points.
 The browser build would require no imports. Exclude exceptions, RTTI, threads and hosted I/O.
-See the OR-04 parity test for the candidate interface.
-Defer CE-05 and OR-06. Retain Clang and LLD for the browser module.
+
+See the `OR-04` parity test for the candidate interface.
+Defer `CE-05` and `OR-06`. Retain Clang and `LLD` for the browser module.
