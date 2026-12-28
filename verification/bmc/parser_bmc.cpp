@@ -200,24 +200,6 @@ int main()
         }
         CENTURION_VERIFY_ASSERT(appliedOnFn == (isGnuNoSp || isStdNoSp));
     }
-    {
-        const bool pragmaHidden   = __VERIFIER_nondet_bool();
-        const bool attrDefault    = __VERIFIER_nondet_bool();
-        const bool attrHidden     = __VERIFIER_nondet_bool();
-        const bool hasAttr        = attrDefault || attrHidden;
-        const bool effectiveHidden = attrHidden || (!hasAttr && pragmaHidden);
-        compiler::parse::FunctionDecl fnDecl;
-        compiler::parse::GlobalVarDecl gvDecl;
-        fnDecl.isHiddenVisibility = effectiveHidden;
-        gvDecl.isHiddenVisibility = effectiveHidden;
-        CENTURION_VERIFY_ASSERT(fnDecl.isHiddenVisibility == gvDecl.isHiddenVisibility);
-        if (attrHidden) {
-            CENTURION_VERIFY_ASSERT(fnDecl.isHiddenVisibility);
-        }
-        if (!attrHidden && attrDefault) {
-            CENTURION_VERIFY_ASSERT(!fnDecl.isHiddenVisibility);
-        }
-    }
     verifyParserInvariants();
     verifyPhase6StatementInvariants();
     verifyPhase6GrammarInvariants();

@@ -2553,7 +2553,7 @@ package CenturionTraceability {
             targetPhase = "Phase 18";
             component = "src/compiler/lex, include/compiler/parse, src/compiler/parse";
             smtProof = "";
-            bmcProof = "verification/bmc/parser_bmc.cpp";
+            bmcProof = "verification/bmc/parser_visibility_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_victorios_libc_loader.cpp";
             testCategories = "unit, resilience";

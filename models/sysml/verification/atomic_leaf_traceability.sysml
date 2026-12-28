@@ -15050,7 +15050,7 @@ package CenturionAtomicLeafTraceability {
             targetPhase = "Phase 18";
             component = "include/compiler/parse/ASTDecl.hpp";
             smtProof = "";
-            bmcProof = "verification/bmc/parser_bmc.cpp";
+            bmcProof = "verification/bmc/parser_visibility_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_victorios_libc_loader.cpp";
             testCategories = "unit";
@@ -15071,7 +15071,7 @@ package CenturionAtomicLeafTraceability {
             targetPhase = "Phase 18";
             component = "include/compiler/parse/Parser.hpp";
             smtProof = "";
-            bmcProof = "verification/bmc/parser_bmc.cpp";
+            bmcProof = "verification/bmc/parser_visibility_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_victorios_libc_loader.cpp";
             testCategories = "unit, resilience";
@@ -15092,7 +15092,7 @@ package CenturionAtomicLeafTraceability {
             targetPhase = "Phase 18";
             component = "src/compiler/parse/ParserDeclAttr.cpp";
             smtProof = "";
-            bmcProof = "verification/bmc/parser_bmc.cpp";
+            bmcProof = "verification/bmc/parser_visibility_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_victorios_libc_loader.cpp";
             testCategories = "unit, resilience";
