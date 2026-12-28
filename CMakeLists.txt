@@ -594,6 +594,14 @@ add_test(
 )
 
 add_test(
+    NAME smoke.victorios_live_ring3
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_victorios_ring3.py
+            --ccc $<TARGET_FILE:ccc> --require-victorios --mode all
+)
+set_tests_properties(smoke.victorios_live_ring3 PROPERTIES
+    LABELS "smoke_ring3_live" RUN_SERIAL TRUE TIMEOUT 900)
+
+add_test(
     NAME conformance.runner_unit
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/conformance/test_conformance_runner.py $<TARGET_FILE:ccc>
 )

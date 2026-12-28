@@ -655,8 +655,16 @@ min_tests = 55
 id = "smoke_freestanding"
 category = "smoke"
 driver = "ctest"
-label = "smoke"
+label = "^smoke$"
+min_tests = 4
+
+[[testing.gates]]
+id = "smoke_ring3_live"
+category = "smoke"
+driver = "ctest"
+label = "^smoke_ring3_live$"
 min_tests = 1
+timeout_s = 960.0
 
 [[testing.gates]]
 id = "integration_differential_oracle"

@@ -2485,7 +2485,7 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp234106 {
-        doc /* The smoke tests check CMake source and link discovery for REQ-CPP23-4.1-06 and the freestanding Ring-3 PIE servers. */
+        doc /* The smoke gates check source discovery, boot the compiled Ring-3 servers on one and four cores, and run the XCU suite. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-4.1-06";
             subsystem = "Driver";
@@ -2497,7 +2497,7 @@ package CenturionTraceability {
             tlaModel = "";
             runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
             testCategories = "smoke, integration, system, performance";
-            testTargets = "smoke_freestanding, integration_differential_oracle, system_conformance_runner, performance_driver_budget";
+            testTargets = "smoke_freestanding, smoke_ring3_live, integration_differential_oracle, system_conformance_runner, performance_driver_budget";
         }
         objective {
             verify requirement req : VictoriosFreestandingRing3PieClosure;

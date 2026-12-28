@@ -14907,7 +14907,7 @@ package CenturionAtomicLeafTraceability {
             tlaModel = "";
             runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
             testCategories = "smoke, integration, performance";
-            testTargets = "smoke_freestanding, integration_differential_oracle, performance_driver_budget";
+            testTargets = "smoke_freestanding, smoke_ring3_live, integration_differential_oracle, performance_driver_budget";
         }
         objective {
             verify requirement req : REQCPP234106L01;
@@ -14928,7 +14928,7 @@ package CenturionAtomicLeafTraceability {
             tlaModel = "";
             runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
             testCategories = "smoke, integration, system";
-            testTargets = "smoke_freestanding, integration_differential_oracle, system_conformance_runner";
+            testTargets = "smoke_freestanding, smoke_ring3_live, integration_differential_oracle, system_conformance_runner";
         }
         objective {
             verify requirement req : REQCPP234106L02;

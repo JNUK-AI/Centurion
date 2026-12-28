@@ -87,19 +87,23 @@ Keep the list explicit. Duplicate names, missing files and computed entries stop
 
 ### Live Ring-3 smoke test
 
-Use a trusted VictoriOS checkout. This command configures the project with CMake and Ninja in a temporary directory.
+Vanguard requires a trusted VictoriOS checkout for the `smoke_ring3_live` gate.
+Set `CCC_VICTORIOS_ROOT` if the checkout is outside the sibling paths above.
+If the checkout is absent or changes during the run, the gate fails.
+Run the gate's CTest case after configuring and building Centurion.
 
 ```bash
-python3 tools/verify_victorios_ring3.py --require-victorios
+ctest --test-dir build -R '^smoke\.victorios_live_ring3$' --no-tests=error --output-on-failure
 ```
 
 The runner follows the boot image file mappings to the link commands and their object producers.
 It keeps the configured object order and entry symbols. Centurion supplies the compiler and linker flags.
 The runner checks the sibling checkout for changes, including edits to files with pending changes.
 
-Use `--mode compile` to check compilation, linking and stack guards without booting.
-The default mode also checks single-core boot, four-core boot and the utility suite.
-The standard smoke matrix tests source discovery with a small project. Run the live command separately before publication.
+CTest runs the combined kernel and server build serially with a 900 s timeout.
+It checks stack guards, single-core boot, four-core boot and the `XCU` utility suite.
+The separate `smoke_freestanding` gate retains source discovery and kernel checks.
+For a compile-only diagnostic, run `python3 tools/verify_victorios_ring3.py --require-victorios --mode compile`.
 
 ### External conformance
 
