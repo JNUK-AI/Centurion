@@ -7332,4 +7332,24 @@ package CenturionAtomicLeafRequirements {
         }
         doc /* ELF64Writer.cpp shall emit static and PIC ELF64 objects linking cleanly into libc.a, libm.a, libc.so, and ld-victorios.so. */
     }
+
+    requirement def <'REQ-CPP23-4.1-08-L01'> REQCPP234108L01 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.1";
+            normType = "shall";
+        }
+        doc /* CompilerDriverPipeline.cpp shall select VictoriOS static executable emission for x86_64-unknown-victorios targets without external link inputs. */
+    }
+
+    requirement def <'REQ-CPP23-4.1-08-L02'> REQCPP234108L02 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.1";
+            normType = "shall";
+        }
+        doc /* ELF64Writer.cpp shall emit separate read-execute and read-write PT_LOAD segments with VictoriOS exit syscalls for static executables. */
+    }
 }

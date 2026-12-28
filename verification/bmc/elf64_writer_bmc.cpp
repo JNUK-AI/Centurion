@@ -92,6 +92,29 @@ static void verifyElf64Invariants()
     const uint8_t stOther = (hiddenFlag != 0U) ? stvHidden : stvDefault;
     CENTURION_VERIFY_ASSERT((stOther == 0U) || (stOther == 2U));
     CENTURION_VERIFY_ASSERT((hiddenFlag != 0U) ? (stOther == 2U) : (stOther == 0U));
+
+    const uint64_t textSize = __VERIFIER_nondet_ulong();
+    const uint64_t rodataSize = __VERIFIER_nondet_ulong();
+    const uint64_t dataSize = __VERIFIER_nondet_ulong();
+    const uint64_t bssSize = __VERIFIER_nondet_ulong();
+    const uint16_t isVictorios = __VERIFIER_nondet_ushort() & 1U;
+    CENTURION_VERIFY_ASSUME(textSize <= 0x10000000ULL && rodataSize <= 0x10000000ULL
+        && dataSize <= 0x10000000ULL && bssSize <= 0x10000000ULL);
+
+    const compiler::x64::StaticExecLayout layout = compiler::x64::ELF64Writer::computeStaticExecLayout(
+        textSize, rodataSize, dataSize, bssSize, isVictorios != 0U);
+    CENTURION_VERIFY_ASSERT((layout.rxFlags & 2U) == 0U);
+    CENTURION_VERIFY_ASSERT((layout.rwFlags & 1U) == 0U);
+    CENTURION_VERIFY_ASSERT(layout.roEnd <= layout.fileSize);
+    CENTURION_VERIFY_ASSERT((isVictorios != 0U) ? (layout.exitSysno == 4) : (layout.exitSysno == 60));
+    if (layout.hasRwSegment) {
+        CENTURION_VERIFY_ASSERT(layout.rwOffset <= layout.fileSize);
+        CENTURION_VERIFY_ASSERT(layout.rwFilesz <= (layout.fileSize - layout.rwOffset));
+        CENTURION_VERIFY_ASSERT(layout.rwFilesz <= layout.rwMemsz);
+        CENTURION_VERIFY_ASSERT((layout.rwOffset & 0xFFFULL) == (layout.rwVaddr & 0xFFFULL));
+        const uint64_t minRwVaddr = (0x400000ULL + layout.roEnd + 0xFFFULL) & ~0xFFFULL;
+        CENTURION_VERIFY_ASSERT(layout.rwVaddr >= minRwVaddr);
+    }
 }
 
 /// @brief Bounded model checking entry point for ELF64Writer invariants.

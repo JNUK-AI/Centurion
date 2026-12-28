@@ -372,6 +372,9 @@ compiler::target::TargetInfo configureTargetInfo(const CompileOptions& options)
     compiler::target::TargetInfo target = compiler::target::TargetInfo::forVictoriosUserspace();
     if (options.mode == compiler::target::TargetMode::FreestandingKernel) {
         target = compiler::target::TargetInfo::forVictoriosKernel();
+        if (options.targetTriple.find("linux") != std::string::npos) {
+            target.triple = options.targetTriple;
+        }
     } else if (options.targetTriple.find("linux") != std::string::npos) {
         target = compiler::target::TargetInfo::forLinuxHost();
     }

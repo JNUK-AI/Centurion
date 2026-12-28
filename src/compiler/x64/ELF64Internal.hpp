@@ -57,8 +57,8 @@ constexpr uint32_t kRX86_64_32S      = 11;
 constexpr uint32_t kRX86_64_TPOFF32  = 23;
 
 constexpr uint64_t kExecBaseVaddr  = 0x400000u;
-constexpr uint64_t kExecStartOff   = 0x80u;
-constexpr uint64_t kExecTextOffset = 0x90u;
+constexpr uint64_t kExecStartOff   = 0xC0u;
+constexpr uint64_t kExecTextOffset = 0xD0u;
 
 /**
  * @brief Parameters describing an Elf64_Ehdr structure.
@@ -190,11 +190,9 @@ struct ExecWriteContext {
     std::unordered_map<std::string, uint64_t> symOffsets;
     std::unordered_map<std::string, uint64_t> localOffsets;
     std::vector<X64Relocation> allRelocs;
-    uint64_t rodataOff { 0 };
     uint64_t dataOff { 0 };
-    uint64_t filesz { 0 };
-    uint64_t bssOff { 0 };
-    uint64_t memsz { 0 };
+    StaticExecLayout layout {};
+    bool victoriosTarget { false };
 };
 
 /**

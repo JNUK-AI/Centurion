@@ -531,6 +531,11 @@ target_compile_definitions(test_victorios_libc_loader PRIVATE
 add_dependencies(test_victorios_libc_loader ccc ccc_runtime)
 add_test(NAME unit.victorios_libc_loader COMMAND test_victorios_libc_loader)
 
+add_executable(test_victorios_native_ccc tests/unit/test_victorios_native_ccc.cpp)
+target_link_libraries(test_victorios_native_ccc PRIVATE compiler_driver)
+add_dependencies(test_victorios_native_ccc ccc_runtime)
+add_test(NAME unit.victorios_native_ccc COMMAND test_victorios_native_ccc)
+
 add_executable(test_resilience_fault_injection tests/unit/test_resilience_fault_injection.cpp)
 target_link_libraries(test_resilience_fault_injection PRIVATE compiler_driver)
 target_compile_definitions(test_resilience_fault_injection PRIVATE
@@ -594,6 +599,11 @@ add_test(
 )
 
 add_test(
+    NAME smoke.victorios_native_ccc_plan
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/test_native_ccc_plan.py
+)
+
+add_test(
     NAME smoke.victorios_live_kernel
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_victorios_kernel.py --ccc $<TARGET_FILE:ccc>
 )
@@ -613,6 +623,14 @@ add_test(
 )
 set_tests_properties(smoke.victorios_live_libc PROPERTIES
     LABELS "smoke_libc_live" RUN_SERIAL TRUE TIMEOUT 900)
+
+add_test(
+    NAME smoke.victorios_live_native_ccc
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_victorios_native_ccc.py
+            --ccc $<TARGET_FILE:ccc> --require-victorios --mode all
+)
+set_tests_properties(smoke.victorios_live_native_ccc PROPERTIES
+    LABELS "smoke_native_ccc_live" RUN_SERIAL TRUE TIMEOUT 1200)
 
 add_test(
     NAME conformance.runner_unit
@@ -684,12 +702,13 @@ set_tests_properties(unit.victorios_regressions PROPERTIES LABELS "unit")
 set_tests_properties(unit.victorios_kernel_bringup PROPERTIES LABELS "unit")
 set_tests_properties(unit.victorios_ring3_servers PROPERTIES LABELS "unit")
 set_tests_properties(unit.victorios_libc_loader PROPERTIES LABELS "unit")
+set_tests_properties(unit.victorios_native_ccc PROPERTIES LABELS "unit")
 set_tests_properties(unit.stage4_abi PROPERTIES LABELS "unit")
 set_tests_properties(unit.stage4_exceptions PROPERTIES LABELS "unit")
 set_tests_properties(unit.stage4_coroutines_modules PROPERTIES LABELS "unit")
 set_tests_properties(unit.stage4_x64_backend PROPERTIES LABELS "unit")
 set_tests_properties(freestanding.victorios_kernel_smoke PROPERTIES LABELS "smoke")
-set_tests_properties(smoke.victorios_kernel_sources smoke.victorios_ring3_sources smoke.victorios_libc_sources smoke.victorios_live_kernel
+set_tests_properties(smoke.victorios_kernel_sources smoke.victorios_ring3_sources smoke.victorios_libc_sources smoke.victorios_native_ccc_plan smoke.victorios_live_kernel
     PROPERTIES LABELS "smoke")
 set_tests_properties(differential.clang_gcc_oracle PROPERTIES LABELS "integration")
 set_tests_properties(conformance.runner_unit PROPERTIES LABELS "system")

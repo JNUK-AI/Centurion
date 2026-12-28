@@ -175,9 +175,10 @@ int main() {
 }
 )";
         compiler::driver::CompileOptions opts;
-        opts.mode       = compiler::target::TargetMode::HostedUserspace;
-        opts.inputPath  = "p9_memmodel.cpp";
-        opts.outputKind = compiler::x64::ELFOutputKind::RelocatableObject;
+        opts.mode         = compiler::target::TargetMode::HostedUserspace;
+        opts.targetTriple = "x86_64-unknown-linux-gnu";
+        opts.inputPath    = "p9_memmodel.cpp";
+        opts.outputKind   = compiler::x64::ELFOutputKind::RelocatableObject;
         compiler::driver::CompilerDriver driver;
         const compiler::driver::CompileResult objRes = driver.compileSource(src, opts);
         COMPILER_EXPECT_TRUE(objRes.success);

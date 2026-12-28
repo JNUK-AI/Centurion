@@ -262,8 +262,10 @@ std::vector<uint8_t> linkExecutable(const compiler::x64::EncodedModule& encoded,
     const compiler::target::TargetInfo& target, const CompileOptions& options,
     const std::filesystem::path& victoriosRoot)
 {
+    // @satisfies REQ-CPP23-4.1-08-L01
     if (!needsExternalLink(encoded, target, options) && options.victoriosRoot.empty()) {
-        return compiler::x64::ELF64Writer::writeExecutable(encoded, "main");
+        const bool isVictorios = (target.triple == "x86_64-unknown-victorios");
+        return compiler::x64::ELF64Writer::writeExecutable(encoded, "main", isVictorios);
     }
     const std::vector<uint8_t> objBytes = compiler::x64::ELF64Writer::writeObject(encoded);
     if (objBytes.empty()) {

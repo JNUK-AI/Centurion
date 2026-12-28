@@ -15396,4 +15396,46 @@ package CenturionAtomicLeafTraceability {
             verify requirement req : REQCPP234107L02;
         }
     }
+
+    verification def TraceREQCPP234108L01 {
+        doc /* Traces REQ-CPP23-4.1-08-L01 to src/compiler/driver/CompilerDriverPipeline.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-4.1-08-L01";
+            parentRequirementId = "REQ-CPP23-4.1-08";
+            subsystem = "Driver";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/driver/CompilerDriverPipeline.cpp";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/mir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_native_ccc.cpp";
+            testCategories = "smoke, integration, performance";
+            testTargets = "smoke_freestanding, smoke_native_ccc_live, integration_differential_oracle, performance_driver_budget";
+        }
+        objective {
+            verify requirement req : REQCPP234108L01;
+        }
+    }
+
+    verification def TraceREQCPP234108L02 {
+        doc /* Traces REQ-CPP23-4.1-08-L02 to src/compiler/x64/ELF64Writer.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-4.1-08-L02";
+            parentRequirementId = "REQ-CPP23-4.1-08";
+            subsystem = "X64";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/x64/ELF64Writer.cpp";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/elf64_writer_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_native_ccc.cpp";
+            testCategories = "smoke, integration, system";
+            testTargets = "smoke_freestanding, smoke_native_ccc_live, integration_differential_oracle, system_conformance_runner";
+        }
+        objective {
+            verify requirement req : REQCPP234108L02;
+        }
+    }
 }

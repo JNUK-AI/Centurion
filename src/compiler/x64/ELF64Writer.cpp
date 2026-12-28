@@ -42,6 +42,10 @@ void mergeComdatText(ExecWriteContext& ctx)
  */
 void appendExecAllocStubs(ExecWriteContext& ctx)
 {
+    if (ctx.victoriosTarget) {
+        // VictoriOS uses VmMap/VmUnmap rather than Linux SYS_mmap (9) / SYS_munmap (11).
+        return;
+    }
     bool needNew    = false;
     bool needDelete = false;
     for (const X64Relocation& rel : ctx.allRelocs) {
@@ -73,35 +77,23 @@ void appendExecAllocStubs(ExecWriteContext& ctx)
 }
 
 /**
- * @brief Compute section file offsets and resolve intra-module symbol offsets.
+ * @brief Compute section offsets and segment sizes for a static executable layout.
  * @param ctx Static executable emission context.
- * @return True if every relocation target resolved within the module.
  */
-bool resolveExecLayout(ExecWriteContext& ctx)
+void computeExecSegmentOffsets(ExecWriteContext& ctx)
 {
-    const uint64_t afterText   = kExecTextOffset + ctx.textBytes.size();
-    ctx.rodataOff              = (afterText + 7u) & ~7u;
-    const uint64_t afterRodata = ctx.rodataOff + ctx.encoded.rodataBytes.size();
-    ctx.dataOff                = (afterRodata + 7u) & ~7u;
-    ctx.filesz                 = ctx.dataOff + ctx.encoded.dataBytes.size();
-    ctx.bssOff                 = (ctx.filesz + 7u) & ~7u;
-    ctx.memsz                  = ctx.bssOff + ctx.encoded.bssSizeBytes;
+    ctx.layout  = ELF64Writer::computeStaticExecLayout(ctx.textBytes.size(), ctx.encoded.rodataBytes.size(),
+         ctx.encoded.dataBytes.size(), ctx.encoded.bssSizeBytes, ctx.victoriosTarget);
+    ctx.dataOff = ctx.layout.hasRwSegment ? (ctx.layout.rwVaddr - kExecBaseVaddr) : ctx.layout.roEnd;
+}
 
-    ctx.localOffsets = ctx.symOffsets;
-    for (std::pair<const std::string, uint64_t>& kv : ctx.localOffsets) {
-        kv.second += kExecTextOffset;
-    }
-    for (const EncodedGlobal& g : ctx.encoded.globals) {
-        if (g.section == X64Section::Rodata) {
-            ctx.localOffsets[g.symbolName] = ctx.rodataOff + g.sectionOffset;
-        } else if (g.section == X64Section::Data) {
-            ctx.localOffsets[g.symbolName] = ctx.dataOff + g.sectionOffset;
-        } else if (g.section == X64Section::Bss) {
-            ctx.localOffsets[g.symbolName] = ctx.bssOff + g.sectionOffset;
-        }
-        // No action required for remaining cases.
-    }
-
+/**
+ * @brief Check whether every text, .rodata, and .data relocation resolves locally.
+ * @param ctx Static executable emission context.
+ * @return True when all relocation symbols are present in ctx.localOffsets.
+ */
+bool allExecRelocsResolved(const ExecWriteContext& ctx)
+{
     for (const X64Relocation& rel : ctx.allRelocs) {
         if (!ctx.localOffsets.contains(rel.symbolName)) {
             return false;
@@ -121,6 +113,31 @@ bool resolveExecLayout(ExecWriteContext& ctx)
 }
 
 /**
+ * @brief Compute section file offsets and resolve intra-module symbol offsets.
+ * @param ctx Static executable emission context.
+ * @return True if every relocation target resolved within the module.
+ */
+bool resolveExecLayout(ExecWriteContext& ctx)
+{
+    computeExecSegmentOffsets(ctx);
+    ctx.localOffsets = ctx.symOffsets;
+    for (std::pair<const std::string, uint64_t>& kv : ctx.localOffsets) {
+        kv.second += kExecTextOffset;
+    }
+    for (const EncodedGlobal& g : ctx.encoded.globals) {
+        if (g.section == X64Section::Rodata) {
+            ctx.localOffsets[g.symbolName] = ctx.layout.rodataOff + g.sectionOffset;
+        } else if (g.section == X64Section::Data) {
+            ctx.localOffsets[g.symbolName] = ctx.dataOff + g.sectionOffset;
+        } else if (g.section == X64Section::Bss) {
+            ctx.localOffsets[g.symbolName] = ctx.layout.bssOff + g.sectionOffset;
+        }
+        // No action required for remaining cases.
+    }
+    return allExecRelocsResolved(ctx);
+}
+
+/**
  * @brief Patch resolved text, .rodata, and .data relocations in a static executable image.
  * @param elf Output ELF byte buffer.
  * @param ctx Static executable emission context.
@@ -136,13 +153,41 @@ void patchExecRelocations(std::vector<uint8_t>& elf, ExecWriteContext& ctx)
     for (const X64DataRelocEntry& rel : ctx.encoded.rodataRelocations) {
         const uint64_t targetVaddr
             = kExecBaseVaddr + ctx.localOffsets[rel.symbolName] + static_cast<uint64_t>(rel.addend);
-        patchLE64(elf, static_cast<size_t>(ctx.rodataOff + rel.offsetInRodata), targetVaddr);
+        patchLE64(elf, static_cast<size_t>(ctx.layout.rodataOff + rel.offsetInRodata), targetVaddr);
     }
     for (const X64DataRelocEntry& rel : ctx.encoded.dataRelocations) {
         const uint64_t targetVaddr
             = kExecBaseVaddr + ctx.localOffsets[rel.symbolName] + static_cast<uint64_t>(rel.addend);
-        patchLE64(elf, static_cast<size_t>(ctx.dataOff + rel.offsetInRodata), targetVaddr);
+        patchLE64(elf, static_cast<size_t>(ctx.layout.rwOffset + rel.offsetInRodata), targetVaddr);
     }
+}
+
+/**
+ * @brief Parameters describing one PT_LOAD segment in a static executable.
+ */
+struct ExecPhdrSpec {
+    uint32_t flags { 0u };
+    uint64_t offset { 0u };
+    uint64_t vaddr { 0u };
+    uint64_t filesz { 0u };
+    uint64_t memsz { 0u };
+};
+
+/**
+ * @brief Append one PT_LOAD program header entry for a static executable.
+ * @param elf Output ELF byte buffer.
+ * @param spec Segment flags, offset, virtual address, and sizes.
+ */
+void appendExecPhdr(std::vector<uint8_t>& elf, const ExecPhdrSpec& spec)
+{
+    appendLE<uint32_t>(elf, kPtLoad);
+    appendLE<uint32_t>(elf, spec.flags);
+    appendLE<uint64_t>(elf, spec.offset);
+    appendLE<uint64_t>(elf, spec.vaddr);
+    appendLE<uint64_t>(elf, spec.vaddr);
+    appendLE<uint64_t>(elf, spec.filesz);
+    appendLE<uint64_t>(elf, spec.memsz);
+    appendLE<uint64_t>(elf, 0x1000u);
 }
 
 /**
@@ -153,23 +198,21 @@ void patchExecRelocations(std::vector<uint8_t>& elf, ExecWriteContext& ctx)
 std::vector<uint8_t> assembleExecBytes(ExecWriteContext& ctx)
 {
     std::vector<uint8_t> elf;
-    elf.reserve(ctx.filesz);
+    elf.reserve(ctx.layout.fileSize);
 
-    // 64-byte ELF64 header + 56-byte PT_LOAD program header = 120 bytes.
-    writeElfHeader(elf, ElfHeaderParams { kElfTypeExec, kExecBaseVaddr + kExecStartOff, 64u, 0u, 1u, 0u, 0u });
-    appendLE<uint32_t>(elf, kPtLoad);
-    appendLE<uint32_t>(elf, kPfR | kPfW | kPfX);
-    appendLE<uint64_t>(elf, 0u);
-    appendLE<uint64_t>(elf, kExecBaseVaddr);
-    appendLE<uint64_t>(elf, kExecBaseVaddr);
-    appendLE<uint64_t>(elf, ctx.filesz);
-    appendLE<uint64_t>(elf, ctx.memsz);
-    appendLE<uint64_t>(elf, 0x1000u);
+    const uint16_t phnum = ctx.layout.hasRwSegment ? static_cast<uint16_t>(2u) : static_cast<uint16_t>(1u);
+    writeElfHeader(elf, ElfHeaderParams { kElfTypeExec, kExecBaseVaddr + kExecStartOff, 64u, 0u, phnum, 0u, 0u });
+    appendExecPhdr(elf, ExecPhdrSpec { ctx.layout.rxFlags, 0u, kExecBaseVaddr, ctx.layout.roEnd, ctx.layout.roEnd });
+    if (ctx.layout.hasRwSegment) {
+        appendExecPhdr(elf,
+            ExecPhdrSpec {
+                ctx.layout.rwFlags, ctx.layout.rwOffset, ctx.layout.rwVaddr, ctx.layout.rwFilesz, ctx.layout.rwMemsz });
+    }
 
     while (elf.size() < kExecStartOff) {
         elf.push_back(0x90u);
     }
-    // _start stub at 0x400080: call main; mov edi, eax; mov eax, 60; syscall.
+    // _start stub at 0x4000C0: call main; mov edi, eax; mov eax, <exit_sysno>; syscall.
     const int64_t callTarget = static_cast<int64_t>(kExecTextOffset + ctx.entryOffset);
     const int64_t callNextIp = static_cast<int64_t>(kExecStartOff + 5u);
     elf.push_back(0xE8u);
@@ -177,7 +220,7 @@ std::vector<uint8_t> assembleExecBytes(ExecWriteContext& ctx)
     elf.push_back(0x89u);
     elf.push_back(0xC7u);
     elf.push_back(0xB8u);
-    appendLE<int32_t>(elf, 60);
+    appendLE<int32_t>(elf, ctx.layout.exitSysno);
     elf.push_back(0x0Fu);
     elf.push_back(0x05u);
 
@@ -185,14 +228,16 @@ std::vector<uint8_t> assembleExecBytes(ExecWriteContext& ctx)
         elf.push_back(0x90u);
     }
     elf.insert(elf.end(), ctx.textBytes.begin(), ctx.textBytes.end());
-    while (elf.size() < ctx.rodataOff) {
+    while (elf.size() < ctx.layout.rodataOff) {
         elf.push_back(0u);
     }
     elf.insert(elf.end(), ctx.encoded.rodataBytes.begin(), ctx.encoded.rodataBytes.end());
-    while (elf.size() < ctx.dataOff) {
-        elf.push_back(0u);
+    if (ctx.layout.rwFilesz > 0u) {
+        while (elf.size() < ctx.layout.rwOffset) {
+            elf.push_back(0u);
+        }
+        elf.insert(elf.end(), ctx.encoded.dataBytes.begin(), ctx.encoded.dataBytes.end());
     }
-    elf.insert(elf.end(), ctx.encoded.dataBytes.begin(), ctx.encoded.dataBytes.end());
     patchExecRelocations(elf, ctx);
     return elf;
 }
@@ -481,18 +526,21 @@ std::vector<uint8_t> ELF64Writer::writeObject(const EncodedModule& encoded)
     return assembleObjectBytes(ctx);
 }
 
-std::vector<uint8_t> ELF64Writer::writeExecutable(const EncodedModule& encoded, std::string_view entrySymbol)
+std::vector<uint8_t> ELF64Writer::writeExecutable(
+    const EncodedModule& encoded, std::string_view entrySymbol, bool victoriosTarget)
 {
+    // @satisfies REQ-CPP23-4.1-08-L02
     const decltype((encoded.symbolOffsets).end()) entryIt = encoded.symbolOffsets.find(std::string(entrySymbol));
     if (entryIt == encoded.symbolOffsets.end()) {
         return {};
     }
 
     ExecWriteContext ctx { encoded };
-    ctx.entryOffset = entryIt->second;
-    ctx.textBytes   = encoded.textBytes;
-    ctx.symOffsets  = encoded.symbolOffsets;
-    ctx.allRelocs   = encoded.relocations;
+    ctx.entryOffset     = entryIt->second;
+    ctx.textBytes       = encoded.textBytes;
+    ctx.symOffsets      = encoded.symbolOffsets;
+    ctx.allRelocs       = encoded.relocations;
+    ctx.victoriosTarget = victoriosTarget;
     mergeComdatText(ctx);
     appendExecAllocStubs(ctx);
     if (!resolveExecLayout(ctx)) {

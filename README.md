@@ -121,6 +121,20 @@ It links `libc.a`, `libm.a`, `libc_pic.a`, `libc.so`, `ld-victorios.so`, and the
 It checks `STV_HIDDEN` exports, `0 B` red zone, single-core boot, four-core boot, and the `XCU` utility suite.
 The separate `smoke_freestanding` gate tests source discovery without a sibling checkout.
 
+### Live native `ccc` smoke test
+
+Vanguard requires a trusted VictoriOS checkout for the `smoke_native_ccc_live` gate.
+Set `CCC_VICTORIOS_ROOT` if the checkout is outside the sibling paths above.
+Run the gate's CTest case after configuring and building Centurion.
+
+```bash
+ctest --test-dir build -R '^smoke\.victorios_live_native_ccc$' --no-tests=error --output-on-failure
+```
+
+The runner cross-compiles all `166` Centurion C++23 translation units targeting `x86_64-unknown-victorios` at `-O2`.
+It links a stripped static `ccc.elf` against fresh `ccc`-built VictoriOS `libc.a` and `libm.a`.
+It boots VictoriOS in QEMU, runs `/bin/ccc` natively on freestanding and hosted C++23 sources, and verifies output parity.
+
 ### External conformance
 
 Run external C++23 conformance suites against [tests/conformance/baseline.json](tests/conformance/baseline.json):

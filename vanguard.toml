@@ -300,6 +300,7 @@ python_roots = [
     "tools/run_conformance.py",
     "tools/verify_victorios_kernel.py",
     "tools/verify_victorios_libc.py",
+    "tools/verify_victorios_native_ccc.py",
     "tools/verify_victorios_ring3.py",
 ]
 diagnostics_files = ["src/compiler/diag/Diagnostics.cpp"]
@@ -316,6 +317,7 @@ python_roots = [
     "tools/run_conformance.py",
     "tools/verify_victorios_kernel.py",
     "tools/verify_victorios_libc.py",
+    "tools/verify_victorios_native_ccc.py",
     "tools/verify_victorios_ring3.py",
 ]
 cpp_roots = ["include", "src"]
@@ -677,6 +679,14 @@ min_tests = 1
 timeout_s = 960.0
 
 [[testing.gates]]
+id = "smoke_native_ccc_live"
+category = "smoke"
+driver = "ctest"
+label = "^smoke_native_ccc_live$"
+min_tests = 1
+timeout_s = 1200.0
+
+[[testing.gates]]
 id = "integration_differential_oracle"
 category = "integration"
 driver = "ctest"
@@ -715,7 +725,7 @@ max_rss_kb = 524288
 id = "security_static"
 category = "security"
 driver = "static_security"
-scan_roots = ["include", "src", "tools/centurion_verify_hooks.py", "tools/conformance_report.py", "tools/conformance_specs.py", "tools/fetch_conformance_suites.py", "tools/generate_dashboard.py", "tools/run_conformance.py", "tools/verify_victorios_kernel.py", "tools/verify_victorios_libc.py", "tools/verify_victorios_ring3.py"]
+scan_roots = ["include", "src", "tools/centurion_verify_hooks.py", "tools/conformance_report.py", "tools/conformance_specs.py", "tools/fetch_conformance_suites.py", "tools/generate_dashboard.py", "tools/run_conformance.py", "tools/verify_victorios_kernel.py", "tools/verify_victorios_libc.py", "tools/verify_victorios_native_ccc.py", "tools/verify_victorios_ring3.py"]
 
 [[testing.gates]]
 id = "resilience_iso_clauses"
@@ -833,6 +843,28 @@ build_cmd = [
     "{build_dir}/mut_target",
 ]
 check_cmd = ["{build_dir}/mut_target"]
+
+[[testing.gates.mutants]]
+id = "mut_elf64_wx_flags"
+file = "src/compiler/x64/ELF64Writer.cpp"
+target = "    appendExecPhdr(elf, ExecPhdrSpec { ctx.layout.rxFlags, 0u, kExecBaseVaddr, ctx.layout.roEnd, ctx.layout.roEnd });"
+replacement = "    appendExecPhdr(elf, ExecPhdrSpec { kPfR | kPfW | kPfX, 0u, kExecBaseVaddr, ctx.layout.roEnd, ctx.layout.roEnd });"
+build_cmd = [
+    "/usr/bin/clang++",
+    "-std=c++23",
+    "-O1",
+    "-I{source_root}/include",
+    "{source_root}/tests/unit/test_elf64_wx_mutant.cpp",
+    "{source_root}/src/compiler/x64/ELF64Writer.cpp",
+    "{source_root}/src/compiler/x64/ELF64EhAndSections.cpp",
+    "{source_root}/src/compiler/x64/ELF64Symbols.cpp",
+    "{source_root}/src/compiler/diag/Diagnostics.cpp",
+    "{source_root}/src/compiler/diag/SourceManager.cpp",
+    "{source_root}/src/compiler/target/TargetInfo.cpp",
+    "-o",
+    "{build_dir}/mut_elf64_wx",
+]
+check_cmd = ["{build_dir}/mut_elf64_wx"]
 
 [[testing.gates]]
 id = "accessibility_svg_figures"

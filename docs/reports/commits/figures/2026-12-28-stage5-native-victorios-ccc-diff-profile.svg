@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 442" width="900" height="442" role="img" aria-labelledby="dp-title dp-desc">
+  <title id="dp-title">Diff Profile: stage5-native-victorios-ccc</title>
+  <desc id="dp-desc">Accessible diff profile chart showing +1492 added and -62 deleted lines across 18 files.</desc>
+  <rect x="0" y="0" width="900" height="442" rx="14" fill="#080d14"/>
+  <rect x="8" y="8" width="884" height="426" rx="10" fill="none" stroke="#4f6d8c" stroke-width="1.5"/>
+  <path d="M 8 34 L 8 18 Q 8 8 18 8 L 40 8" fill="none" stroke="#67e8f9" stroke-width="3" stroke-linecap="round"/>
+  <path d="M 860 8 L 882 8 Q 892 8 892 18 L 892 34" fill="none" stroke="#67e8f9" stroke-width="3" stroke-linecap="round"/>
+  <text x="26" y="34" font-family="sans-serif" font-size="17" font-weight="700" fill="#ffffff">Diff Profile: stage5-native-victorios-ccc</text>
+  <text x="26" y="54" font-family="monospace" font-size="11" fill="#cbd5e1">Total +1492 / -62 LOC · mean = 222.0 · sigma = 225.0</text>
+  <rect x="670" y="25" width="12" height="10" rx="2" fill="#67e8f9"/>
+  <text x="688" y="34" font-family="sans-serif" font-size="11" fill="#e2e8f0">Added</text>
+  <rect x="760" y="25" width="12" height="10" rx="2" fill="#fcd34d"/>
+  <text x="778" y="34" font-family="sans-serif" font-size="11" fill="#e2e8f0">Deleted</text>
+  <rect x="20" y="68" width="860" height="354" rx="8" fill="#0f1621" stroke="#506c8a" stroke-width="1.2"/>
+  <line x1="190" y1="96" x2="190" y2="376" stroke="#3b526b" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="190" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#cbd5e1">0</text>
+  <line x1="312" y1="96" x2="312" y2="376" stroke="#3b526b" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="312" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#cbd5e1">124</text>
+  <line x1="434" y1="96" x2="434" y2="376" stroke="#3b526b" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="434" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#cbd5e1">248</text>
+  <line x1="556" y1="96" x2="556" y2="376" stroke="#3b526b" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="556" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#cbd5e1">371</text>
+  <line x1="678" y1="96" x2="678" y2="376" stroke="#3b526b" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="678" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#cbd5e1">495</text>
+  <line x1="800" y1="96" x2="800" y2="376" stroke="#3b526b" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="800" y="394" text-anchor="middle" font-family="monospace" font-size="11" fill="#cbd5e1">619</text>
+  <line x1="190" y1="96" x2="190" y2="376" stroke="#6685a6" stroke-width="1.4"/>
+  <text x="495" y="416" text-anchor="middle" font-family="sans-serif" font-size="11.5" fill="#e2e8f0">Lines Changed (LOC)</text>
+  <text x="178" y="119" text-anchor="end" font-family="monospace" font-size="11.5" font-weight="700" fill="#ffffff">tools (1f)</text>
+  <rect x="190" y="102" width="610" height="12" fill="#67e8f9" rx="2"/>
+  <text x="808" y="112" font-family="monospace" font-size="11" font-weight="700" fill="#67e8f9">+619</text>
+  <rect x="190" y="118" width="0" height="12" fill="#fcd34d" rx="2"/>
+  <text x="198" y="128" font-family="monospace" font-size="11" font-weight="700" fill="#fcd34d">-0</text>
+  <text x="178" y="159" text-anchor="end" font-family="monospace" font-size="11.5" font-weight="700" fill="#ffffff">tests (4f)</text>
+  <rect x="190" y="142" width="510" height="12" fill="#67e8f9" rx="2"/>
+  <text x="708" y="152" font-family="monospace" font-size="11" font-weight="700" fill="#67e8f9">+518</text>
+  <rect x="190" y="158" width="3" height="12" fill="#fcd34d" rx="2"/>
+  <text x="201" y="168" font-family="monospace" font-size="11" font-weight="700" fill="#fcd34d">-3</text>
+  <text x="178" y="199" text-anchor="end" font-family="monospace" font-size="11.5" font-weight="700" fill="#ffffff">src (4f)</text>
+  <rect x="190" y="182" width="105" height="12" fill="#67e8f9" rx="2"/>
+  <text x="303" y="192" font-family="monospace" font-size="11" font-weight="700" fill="#67e8f9">+107</text>
+  <rect x="190" y="198" width="55" height="12" fill="#fcd34d" rx="2"/>
+  <text x="253" y="208" font-family="monospace" font-size="11" font-weight="700" fill="#fcd34d">-56</text>
+  <text x="178" y="239" text-anchor="end" font-family="monospace" font-size="11.5" font-weight="700" fill="#ffffff">models (4f)</text>
+  <rect x="190" y="222" width="92" height="12" fill="#67e8f9" rx="2"/>
+  <text x="290" y="232" font-family="monospace" font-size="11" font-weight="700" fill="#67e8f9">+93</text>
+  <rect x="190" y="238" width="0" height="12" fill="#fcd34d" rx="2"/>
+  <text x="198" y="248" font-family="monospace" font-size="11" font-weight="700" fill="#fcd34d">-0</text>
+  <text x="178" y="279" text-anchor="end" font-family="monospace" font-size="11.5" font-weight="700" fill="#ffffff">(root) (3f)</text>
+  <rect x="190" y="262" width="66" height="12" fill="#67e8f9" rx="2"/>
+  <text x="264" y="272" font-family="monospace" font-size="11" font-weight="700" fill="#67e8f9">+67</text>
+  <rect x="190" y="278" width="3" height="12" fill="#fcd34d" rx="2"/>
+  <text x="201" y="288" font-family="monospace" font-size="11" font-weight="700" fill="#fcd34d">-2</text>
+  <text x="178" y="319" text-anchor="end" font-family="monospace" font-size="11.5" font-weight="700" fill="#ffffff">include (1f)</text>
+  <rect x="190" y="302" width="64" height="12" fill="#67e8f9" rx="2"/>
+  <text x="262" y="312" font-family="monospace" font-size="11" font-weight="700" fill="#67e8f9">+65</text>
+  <rect x="190" y="318" width="3" height="12" fill="#fcd34d" rx="2"/>
+  <text x="201" y="328" font-family="monospace" font-size="11" font-weight="700" fill="#fcd34d">-1</text>
+  <text x="178" y="359" text-anchor="end" font-family="monospace" font-size="11.5" font-weight="700" fill="#ffffff">verification (1f)</text>
+  <rect x="190" y="342" width="23" height="12" fill="#67e8f9" rx="2"/>
+  <text x="221" y="352" font-family="monospace" font-size="11" font-weight="700" fill="#67e8f9">+23</text>
+  <rect x="190" y="358" width="0" height="12" fill="#fcd34d" rx="2"/>
+  <text x="198" y="368" font-family="monospace" font-size="11" font-weight="700" fill="#fcd34d">-0</text>
+</svg>

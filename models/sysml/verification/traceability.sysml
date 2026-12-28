@@ -2663,4 +2663,24 @@ package CenturionTraceability {
             verify requirement req : VictoriosInTreeLibcAndLoaderClosure;
         }
     }
+
+    verification def TraceCpp234108 {
+        doc /* The Stage 5 gates cross-compile Centurion for VictoriOS and compile C++23 sources natively inside VictoriOS QEMU. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-4.1-08";
+            subsystem = "Driver";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/driver, src/compiler/x64";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/elf64_writer_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_native_ccc.cpp";
+            testCategories = "smoke, integration, system, performance";
+            testTargets = "smoke_freestanding, smoke_native_ccc_live, integration_differential_oracle, system_conformance_runner, performance_driver_budget";
+        }
+        objective {
+            verify requirement req : VictoriosNativeHostedCompilerClosure;
+        }
+    }
 }

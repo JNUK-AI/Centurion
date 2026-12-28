@@ -101,4 +101,15 @@ package CenturionCpp23ComplianceRequirements {
         doc /* CompilerSystem shall compile all VictoriOS C++23 libc, libm, and dynamic-loader units at -O2 into verified ELF64 libraries. */
         subject compiler : CompilerSystem;
     }
+
+    requirement def <'REQ-CPP23-4.1-08'> VictoriosNativeHostedCompilerClosure {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.1";
+            normType = "shall";
+        }
+        doc /* CompilerSystem shall cross-compile itself targeting VictoriOS at -O2 and compile C++23 sources natively inside VictoriOS into verified ELF64 outputs. */
+        subject compiler : CompilerSystem;
+    }
 }
