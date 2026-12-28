@@ -5422,7 +5422,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP232401L02 {
-        doc /* Traces REQ-CPP23-24-01-L02 to stdlib/vector evidence. */
+        doc /* Check vector operations, including removal and reuse of the last bit across a storage word boundary. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-24-01-L02";
             parentRequirementId = "REQ-CPP23-24-01";

@@ -97,7 +97,16 @@ constexpr bool vbool_test()
     std::vector<bool> other { true, false };
     vb.swap(other);
     ok = ok && vb.size() == 2 && vb[0] && other.size() == 4;
-    return ok;
+    // [vector.bool] Remove the final bit in a word and overwrite it on reuse.
+    vb.pop_back();
+    ok = ok && vb.size() == 1 && vb.back();
+    vb.pop_back();
+    ok = ok && vb.empty();
+    vb.resize(65, true);
+    vb.pop_back();
+    ok = ok && vb.size() == 64 && vb.back();
+    vb.push_back(false);
+    return ok && vb.size() == 65 && !vb.back() && vb[63];
 }
 static_assert(vbool_test());
 

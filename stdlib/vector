@@ -1127,6 +1127,19 @@ public:
     }
 
     /**
+     * @brief Remove the last bit and retain the allocated words.
+     * @pre The vector contains at least one bit.
+     * @satisfies REQ-CPP23-24-01-L02
+     */
+    constexpr void pop_back() noexcept
+    {
+        // [ISO/IEC 14882:2024, vector.bool] The next push overwrites the unused bit.
+        if (this->size_ != 0UL) {
+            this->size_ -= 1UL;
+        }
+    }
+
+    /**
      * @brief Remove all bits without releasing storage.
      */
     constexpr void clear() noexcept { this->size_ = 0UL; }
