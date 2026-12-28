@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "project": "Centurion",
+  "revision": "66aebea154c4097ce1beb3a036dd04bde339dc53",
+  "trace": {"path": "models/sysml/verification/atomic_leaf_traceability.sysml", "line": 3075},
+  "leaf": {"id": "REQ-CPP23-15-01-L01", "path": "models/sysml/requirements/atomic_leaf_reqs.sysml", "line": 1465},
+  "parent": {"id": "REQ-CPP23-15-01", "path": "models/sysml/requirements/cpp23_lex_pp_reqs.sysml", "line": 17},
+  "bindings": {
+    "component": "include/compiler/lex/Preprocessor.hpp",
+    "runtimeTest": "tests/unit/test_preprocessor.cpp",
+    "bmcProof": "verification/bmc/preprocessor_bmc.cpp",
+    "tlaModel": "verification/tla/MacroHidingSet.tla"
+  },
+  "headerAnnotations": [32, 43, 53, 60, 68, 84, 108]
+}
