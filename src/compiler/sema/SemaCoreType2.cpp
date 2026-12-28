@@ -353,6 +353,8 @@ template <> struct SemaAccess<SemaCoreType2LocalTag> {
     static compiler::parse::Type applyQualifiers(
         Sema& self, compiler::parse::Type base, const compiler::parse::Type& wrapper)
     {
+        // Snapshot base before wrapper flags/bounds overwrite it so internLegacyType does not double-wrap arrays.
+        const compiler::parse::Type origBase = base;
         mergeQualifierFlags(base, wrapper);
         if (wrapper.arrayLength > 0) {
             base.arrayLength = wrapper.arrayLength;
@@ -366,8 +368,9 @@ template <> struct SemaAccess<SemaCoreType2LocalTag> {
         const bool hasTs = (self.tu_ != nullptr) && (self.tu_->typeSystem != nullptr);
         if (hasTs && wrapper.canonicalType.isValid()
             && (self.tu_->typeSystem->kindOf(wrapper.canonicalType) == compiler::parse::TypeNodeKind::Array)) {
-            const compiler::parse::QualType baseLeaf
-                = base.canonicalType.isValid() ? base.canonicalType : self.tu_->typeSystem->internLegacyType(base);
+            const compiler::parse::QualType baseLeaf = origBase.canonicalType.isValid()
+                ? origBase.canonicalType
+                : self.tu_->typeSystem->internLegacyType(origBase);
             base.canonicalType = rewrapWrapperArrays(*self.tu_->typeSystem, wrapper.canonicalType, baseLeaf);
         }
         if (hasTs && base.canonicalType.isValid()) {

@@ -432,6 +432,8 @@ private:
         const compiler::parse::DeclRefExpr* ref, EvalFrame& frame, APValue& outValue, bool& handled);
     bool evalDeclRefExpr(const compiler::parse::DeclRefExpr* ref, EvalFrame& frame, APValue& outValue);
     bool evalDeclRefFromGlobals(const compiler::parse::DeclRefExpr* ref, APValue& outValue);
+    bool findConstValueKey(const std::string& name, std::string& outKey) const;
+    compiler::parse::FunctionDecl* resolveFuncDeclForConstEval(const compiler::parse::DeclRefExpr* ref) const;
     bool lookupNamedSymbol(const std::string& sym, const compiler::parse::Type& richType, APValue& outValue);
     bool evalQualifiedRefExpr(compiler::parse::QualifiedRefExpr* qref, APValue& outValue);
     bool evalSizeofExpr(const compiler::parse::SizeofExpr* sz, APValue& outValue) const;

@@ -568,9 +568,18 @@ std::unique_ptr<HIRExpr> tryLowerCallAtomicBuiltins(
     return isDirectAtomicBuiltin(targetName) ? lowerCallAtomicDirect(ctx, call, targetName) : nullptr;
 }
 
+bool isOverflowBuiltin(const std::string& targetName)
+{
+    return (targetName == "__builtin_add_overflow") || (targetName == "__builtin_sub_overflow")
+        || (targetName == "__builtin_mul_overflow");
+}
+
 std::unique_ptr<HIRExpr> tryLowerCallBitOrAtomicBuiltins(
     ExprCtx& ctx, const compiler::parse::CallExpr* call, const std::string& targetName)
 {
+    if (isOverflowBuiltin(targetName) && (call->args.size() == 3u)) {
+        return lowerCallOverflowBuiltin(ctx, call, targetName);
+    }
     const bool isBswap = (targetName == "__builtin_bswap16") || (targetName == "__builtin_bswap32")
         || (targetName == "__builtin_bswap64");
     if (isBswap && (call->args.size() == 1u)) {

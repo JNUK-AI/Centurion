@@ -245,7 +245,8 @@ template <> struct ParserAccess<ParserTopLevelLocalTag> {
         const compiler::lex::TokenKind k1 = p.peekToken(1).kind;
         const compiler::lex::TokenKind k2 = p.peekToken(2).kind;
         const bool isEnumDefOrOpaque      = (k1 == compiler::lex::TokenKind::LBrace)
-            || (k1 == compiler::lex::TokenKind::KwClass) || (k1 == compiler::lex::TokenKind::KwStruct)
+            || (k1 == compiler::lex::TokenKind::Colon) || (k1 == compiler::lex::TokenKind::KwClass)
+            || (k1 == compiler::lex::TokenKind::KwStruct)
             || ((k1 == compiler::lex::TokenKind::Identifier)
                 && ((k2 == compiler::lex::TokenKind::LBrace) || (k2 == compiler::lex::TokenKind::Colon)
                     || (k2 == compiler::lex::TokenKind::Semicolon)));
@@ -253,6 +254,7 @@ template <> struct ParserAccess<ParserTopLevelLocalTag> {
             return true;
         }
         handled      = true;
+        // [ISO/IEC 14882:2024 §9.7.1] Unnamed fixed-underlying-type enums register into active namespace.
         EnumDecl* ed = p.parseEnumDecl();
         if (ed == nullptr) {
             return false;
@@ -685,11 +687,18 @@ template <> struct ParserAccess<ParserTopLevelLocalTag> {
             return false;
         }
         if (tu->globals.size() > prevGlobals) {
-            applyGlobalPostSpecs(tu->globals.back(), specs, attrs, p.insideAnonNamespace_);
+            GlobalVarDecl* parsedGv = tu->globals.back();
+            applyGlobalPostSpecs(parsedGv, specs, attrs, p.insideAnonNamespace_);
+            parsedGv->isHiddenVisibility
+                = (p.pendingVisibility_ == 2) || ((p.pendingVisibility_ == 0) && p.currentHiddenVisibility());
+            p.pendingVisibility_       = 0;
             p.pendingNoStackProtector_ = false;
         } else if (tu->functions.size() > prevFuncs) {
             FunctionDecl* parsedFn = tu->functions.back();
             applyFuncPostAttrs(parsedFn, attrs, p.insideAnonNamespace_);
+            parsedFn->isHiddenVisibility
+                = (p.pendingVisibility_ == 2) || ((p.pendingVisibility_ == 0) && p.currentHiddenVisibility());
+            p.pendingVisibility_ = 0;
             if (p.pendingNoStackProtector_) {
                 parsedFn->noStackProtector = true;
                 p.pendingNoStackProtector_ = false;

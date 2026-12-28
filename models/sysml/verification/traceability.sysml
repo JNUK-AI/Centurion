@@ -2503,4 +2503,164 @@ package CenturionTraceability {
             verify requirement req : VictoriosFreestandingRing3PieClosure;
         }
     }
+
+    verification def TraceCpp237501 {
+        doc /* Traces REQ-CPP23-7.5-01 to primary-expression __builtin_bit_cast postfix parsing. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7.5-01";
+            subsystem = "Parse";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/parse";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_libc_loader.cpp";
+            testCategories = "unit, resilience";
+            testTargets = "unit_ctest, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : BuiltinBitCastPrimaryPostfixParsing;
+        }
+    }
+
+    verification def TraceCpp239701 {
+        doc /* Traces REQ-CPP23-9.7-01 to unnamed fixed-underlying-type enumeration parsing. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-9.7-01";
+            subsystem = "Parse";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/parse";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_libc_loader.cpp";
+            testCategories = "unit, resilience";
+            testTargets = "unit_ctest, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : UnnamedFixedTypeEnumParsing;
+        }
+    }
+
+    verification def TraceArchVis01 {
+        doc /* Traces REQ-ARCH-VIS-01 to GNU visibility pragma and attribute tracking. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-VIS-01";
+            subsystem = "Parse";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/lex, include/compiler/parse, src/compiler/parse";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_libc_loader.cpp";
+            testCategories = "unit, resilience";
+            testTargets = "unit_ctest, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : GnuVisibilityPragmaAndAttributeTracking;
+        }
+    }
+
+    verification def TraceCpp236503 {
+        doc /* Traces REQ-CPP23-6.5-03 to Stage 3 Phase 002 semantic name lookup. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-6.5-03";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/sema";
+            smtProof = "";
+            bmcProof = "verification/bmc/sema_core_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_libc_loader.cpp";
+            testCategories = "unit, integration, resilience";
+            testTargets = "unit_ctest, integration_differential_oracle, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : LinkageBlockUsingAndNamespaceNttpAliasLookup;
+        }
+    }
+
+    verification def TraceCpp237704 {
+        doc /* Traces REQ-CPP23-7.7-04 to Stage 3 Phase 003 ConstEval extensions. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7.7-04";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/sema";
+            smtProof = "";
+            bmcProof = "verification/bmc/consteval_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_libc_loader.cpp";
+            testCategories = "unit, integration, resilience";
+            testTargets = "unit_ctest, integration_differential_oracle, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : ConstEvalFuncPtrAggregatesAndLongDouble;
+        }
+    }
+
+    verification def TraceElf4302 {
+        doc /* Traces REQ-ELF-4.3-02 verified for Stage 3 Phase 004 hidden visibility propagation. */
+        @VerificationTrace {
+            requirementId = "REQ-ELF-4.3-02";
+            subsystem = "Hir";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "include/compiler/hir, src/compiler/hir, include/compiler/ssa, src/compiler/ssa";
+            smtProof = "";
+            bmcProof = "verification/bmc/hir_verifier_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_libc_loader.cpp";
+            testCategories = "unit, integration";
+            testTargets = "unit_ctest, integration_differential_oracle";
+        }
+        objective {
+            verify requirement req : HiddenVisibilityPropagationAcrossIr;
+        }
+    }
+
+    verification def TraceElf4401 {
+        doc /* Traces REQ-ELF-4.4-01 verified for Stage 3 Phase 004 STV_HIDDEN and PIC GOT relocations. */
+        @VerificationTrace {
+            requirementId = "REQ-ELF-4.4-01";
+            subsystem = "X64";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "include/compiler/x64, src/compiler/x64";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/elf64_writer_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_libc_loader.cpp";
+            testCategories = "unit, integration";
+            testTargets = "unit_ctest, integration_differential_oracle";
+        }
+        objective {
+            verify requirement req : Elf64HiddenVisibilityAndPicGotPcRel;
+        }
+    }
+
+    verification def TraceCpp234107 {
+        doc /* Traces REQ-CPP23-4.1-07 planned for Stage 3 Phase 005 end-to-end closure. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-4.1-07";
+            subsystem = "Driver";
+            status = "planned";
+            targetPhase = "Phase 18";
+            component = "src/compiler/driver, src/compiler/x64";
+            smtProof = "verification/smt/mir_red_zone_proof.py";
+            bmcProof = "verification/bmc/elf64_writer_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_libc_loader.cpp";
+            testCategories = "smoke, integration, system, performance";
+            testTargets = "smoke_freestanding, integration_differential_oracle, system_conformance_runner, performance_driver_budget";
+        }
+        objective {
+            verify requirement req : VictoriosInTreeLibcAndLoaderClosure;
+        }
+    }
 }

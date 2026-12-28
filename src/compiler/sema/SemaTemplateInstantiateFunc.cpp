@@ -469,7 +469,14 @@ template <> struct SemaAccess<detail::InstFuncLocalTag> {
                 return true;
             }
         }
-        return false;
+        std::string sgVal;
+        if (self.scopeGraph_.resolveValueOrConstantName(name, tmpl->scopeNamespaces, self.blockUsings_, sgVal)
+            && hasDirectSymbol(self, sgVal)) {
+            return true;
+        }
+        std::vector<compiler::parse::FunctionDecl*> sgFns;
+        self.scopeGraph_.collectUnqualifiedFunctions(name, tmpl->scopeNamespaces, self.blockUsings_, sgFns);
+        return !sgFns.empty();
     }
 
     /** @brief Seed Phase-1 context with template parameters, function params, and enclosing class params. */

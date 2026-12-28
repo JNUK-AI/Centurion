@@ -248,7 +248,19 @@ template <> struct SemaAccess<SemaCoreType1LocalTag> {
         return true;
     }
 
-    static compiler::parse::Type resolveNonTypeExprType(Sema& self, compiler::parse::Type type)
+    static compiler::parse::Type resolveNonTypeExprType(
+        Sema& self, compiler::parse::Type type, const std::vector<std::string>& scopeNamespaces)
+    {
+        const std::vector<std::string> savedNs = self.activeNamespaces_;
+        if (!scopeNamespaces.empty()) {
+            self.activeNamespaces_ = scopeNamespaces;
+        }
+        const compiler::parse::Type result = resolveNonTypeExprTypeBody(self, std::move(type));
+        self.activeNamespaces_             = savedNs;
+        return result;
+    }
+
+    static compiler::parse::Type resolveNonTypeExprTypeBody(Sema& self, compiler::parse::Type type)
     {
         if (!self.analyzeExpr(type.nonTypeExpr)) {
             return type;
@@ -476,9 +488,10 @@ compiler::parse::Type resolveDecltypeSpec(
     return SemaAccess<SemaCoreType1LocalTag>::resolveDecltypeSpec(self, type, scopeNamespaces);
 }
 
-compiler::parse::Type resolveNonTypeExprType(Sema& self, compiler::parse::Type type)
+compiler::parse::Type resolveNonTypeExprType(
+    Sema& self, compiler::parse::Type type, const std::vector<std::string>& scopeNamespaces)
 {
-    return SemaAccess<SemaCoreType1LocalTag>::resolveNonTypeExprType(self, type);
+    return SemaAccess<SemaCoreType1LocalTag>::resolveNonTypeExprType(self, type, scopeNamespaces);
 }
 
 compiler::parse::Type resolveUnderlyingTypeIntrinsic(

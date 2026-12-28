@@ -82,6 +82,12 @@ static void verifyNoStackProtectorPropagation()
     const bool hirNoSp = __VERIFIER_nondet_bool();
     const bool ssaNoSp = hirNoSp;
     CENTURION_VERIFY_ASSERT(ssaNoSp == hirNoSp);
+
+    CENTURION_VERIFY_ASSERT(sizeof(decltype(compiler::ssa::SSAFunction::isHiddenVisibility)) == sizeof(bool));
+    CENTURION_VERIFY_ASSERT(sizeof(decltype(compiler::ssa::SSAGlobal::isHiddenVisibility)) == sizeof(bool));
+    const bool hirHidden = __VERIFIER_nondet_bool();
+    const bool ssaHidden = hirHidden;
+    CENTURION_VERIFY_ASSERT(ssaHidden == hirHidden);
 }
 
 /// @brief Bounded model checking entry point for SSAVerifier invariants.

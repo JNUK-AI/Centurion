@@ -266,6 +266,48 @@ bool ConstEvalVM::isFloat32Result(const APValue& lhs, const APValue& rhs, const 
     return lhs.isFloat32 && ((rhs.kind != APValueKind::Float) || rhs.isFloat32);
 }
 
+namespace {
+bool isFloatArithOp(compiler::parse::BinaryOp op)
+{
+    return (op == compiler::parse::BinaryOp::Add) || (op == compiler::parse::BinaryOp::Sub)
+        || (op == compiler::parse::BinaryOp::Mul) || (op == compiler::parse::BinaryOp::Div);
+}
+
+bool isLongDoubleOp(const APValue& lhs, const APValue& rhs, const compiler::parse::Type& resType)
+{
+    return (resType.base == compiler::parse::BaseTypeKind::LongDouble)
+        || (lhs.valueType.base == compiler::parse::BaseTypeKind::LongDouble)
+        || (rhs.valueType.base == compiler::parse::BaseTypeKind::LongDouble);
+}
+
+bool evalFloatArith(compiler::parse::BinaryOp op, long double lf, long double rf, long double& out)
+{
+    switch (op) {
+    case compiler::parse::BinaryOp::Add:
+        out = lf + rf;
+        return true;
+    case compiler::parse::BinaryOp::Sub:
+        out = lf - rf;
+        return true;
+    case compiler::parse::BinaryOp::Mul:
+        out = lf * rf;
+        return true;
+    case compiler::parse::BinaryOp::Div:
+        if (!std::isnan(rf) && !(rf < 0.0L) && !(rf > 0.0L)) {
+            return false;
+        }
+        out = lf / rf;
+        return true;
+    default:
+        return false;
+    }
+}
+} // namespace
+
+/**
+ * @brief Evaluate floating-point binary arithmetic including deterministic long double operations.
+ * @satisfies REQ-CPP23-7.7-04-L02
+ */
 bool ConstEvalVM::evalFloatBinary(compiler::parse::BinaryOp op, const APValue& lhs, const APValue& rhs,
     const compiler::parse::Type& resType, APValue& outValue)
 {
@@ -274,30 +316,24 @@ bool ConstEvalVM::evalFloatBinary(compiler::parse::BinaryOp op, const APValue& l
     if (!apValueToDouble(lhs, lf) || !apValueToDouble(rhs, rf)) {
         return false;
     }
-    const bool isF32                    = isFloat32Result(lhs, rhs, resType);
-    const compiler::parse::Type floatTy = resType.isFloatingPoint()
+    if (!isFloatArithOp(op)) {
+        return evalFloatCmp(op, lf, rf, outValue);
+    }
+    const bool isLd               = isLongDoubleOp(lhs, rhs, resType);
+    const bool isF32              = !isLd && isFloat32Result(lhs, rhs, resType);
+    compiler::parse::Type floatTy = resType.isFloatingPoint()
         ? resType
         : compiler::parse::Type::fromTypeKind(
               isF32 ? compiler::parse::TypeKind::Float32 : compiler::parse::TypeKind::Float64);
-    switch (op) {
-    case compiler::parse::BinaryOp::Add:
-        outValue = APValue::makeFloat(lf + rf, isF32, floatTy);
-        return std::isfinite(outValue.floatVal);
-    case compiler::parse::BinaryOp::Sub:
-        outValue = APValue::makeFloat(lf - rf, isF32, floatTy);
-        return std::isfinite(outValue.floatVal);
-    case compiler::parse::BinaryOp::Mul:
-        outValue = APValue::makeFloat(lf * rf, isF32, floatTy);
-        return std::isfinite(outValue.floatVal);
-    case compiler::parse::BinaryOp::Div:
-        if (!std::isnan(rf) && !(rf < 0.0) && !(rf > 0.0)) {
-            return false;
-        }
-        outValue = APValue::makeFloat(lf / rf, isF32, floatTy);
-        return std::isfinite(outValue.floatVal);
-    default:
-        return evalFloatCmp(op, lf, rf, outValue);
+    if (!resType.isFloatingPoint() && isLd) {
+        floatTy.base = compiler::parse::BaseTypeKind::LongDouble;
     }
+    long double result = 0.0L;
+    if (!evalFloatArith(op, static_cast<long double>(lf), static_cast<long double>(rf), result)) {
+        return false;
+    }
+    outValue = APValue::makeFloat(static_cast<double>(result), isF32, floatTy);
+    return std::isfinite(outValue.floatVal);
 }
 
 compiler::parse::BaseTypeKind ConstEvalVM::resolveIntOpBase(bool wide, bool isUns)

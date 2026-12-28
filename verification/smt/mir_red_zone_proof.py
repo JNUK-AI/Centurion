@@ -184,6 +184,45 @@ def main() -> int:
         ),
     )
 
+    # 9. STV_HIDDEN visibility and -fPIC GotPcRel vs PC32 relocation selection.
+    is_pic = z3.Bool("is_pic")
+    is_local = z3.Bool("is_local")
+    is_hidden = z3.Bool("is_hidden")
+    is_weak_undef = z3.Bool("is_weak_undef")
+    is_label = z3.Bool("is_label")
+    st_other = z3.BitVec("st_other", 8)
+    hidden_or_local = z3.Or(is_local, is_hidden)
+    use_got = z3.And(
+        z3.Not(is_label),
+        z3.Or(is_weak_undef, z3.And(is_pic, z3.Not(hidden_or_local))),
+    )
+    vis_ok = st_other == z3.If(is_hidden, z3.BitVecVal(2, 8), z3.BitVecVal(0, 8))
+    prove_unsat(
+        "elf_stv_hidden_and_pic_got_soundness",
+        z3.And(
+            vis_ok,
+            z3.Or(
+                z3.And(is_hidden, st_other != z3.BitVecVal(2, 8)),
+                z3.And(z3.Not(is_hidden), st_other != z3.BitVecVal(0, 8)),
+                z3.And(is_pic, z3.Not(is_label), z3.Not(is_weak_undef), hidden_or_local, use_got),
+                z3.And(is_pic, z3.Not(is_label), z3.Not(hidden_or_local), z3.Not(use_got)),
+            ),
+        ),
+    )
+    prove_sat(
+        "elf_pic_default_uses_got_witness",
+        z3.And(vis_ok, is_pic, z3.Not(is_label), z3.Not(is_local), z3.Not(is_hidden), use_got, st_other == z3.BitVecVal(0, 8)),
+    )
+    prove_sat(
+        "elf_pic_hidden_relaxed_guard_mutant",
+        z3.And(
+            is_pic,
+            z3.Not(is_label),
+            is_hidden,
+            z3.And(z3.Not(is_label), z3.Or(is_weak_undef, is_pic)),
+        ),
+    )
+
     return 0
 
 

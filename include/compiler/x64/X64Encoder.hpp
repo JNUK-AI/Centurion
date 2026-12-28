@@ -56,6 +56,7 @@ struct EncodedFunction {
     bool hasBody { false }; ///< True if function is defined in .text.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
     bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
+    bool isHiddenVisibility { false }; ///< True when emitted with STV_HIDDEN visibility.
     EncodedLSDA lsda; ///< Optional LSDA call-site and type tables.
 };
 
@@ -71,6 +72,7 @@ struct EncodedGlobal {
     uint64_t alignBytes { 1 }; ///< Section alignment in bytes.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
     bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
+    bool isHiddenVisibility { false }; ///< True when emitted with STV_HIDDEN visibility.
 };
 
 /**
@@ -95,6 +97,7 @@ struct EncodedComdatSection {
     bool isWeak { true }; ///< True to emit signature symbol with STB_WEAK.
     bool isComdat { true }; ///< True when wrapped in an ELF SHT_GROUP COMDAT group.
     bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
+    bool isHiddenVisibility { false }; ///< True when emitted with STV_HIDDEN visibility.
     uint64_t byteSize { 0 }; ///< Section payload size in bytes.
     uint64_t alignBytes { 16 }; ///< Section alignment in bytes.
     std::vector<uint8_t> bytes; ///< Raw machine code or read-only data bytes.

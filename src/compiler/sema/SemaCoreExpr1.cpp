@@ -473,6 +473,13 @@ template <> struct SemaAccess<SemaCoreExpr1LocalTag> {
                 return true;
             }
         }
+        std::vector<compiler::parse::FunctionDecl*> sgFns;
+        self.scopeGraph_.collectUnqualifiedFunctions(ref->name, self.activeNamespaces_, self.blockUsings_, sgFns);
+        for (const compiler::parse::FunctionDecl* fn : sgFns) {
+            if ((fn != nullptr) && setDeclRefFuncPtr(self, ref, fn->qualifiedName)) {
+                return true;
+            }
+        }
         return tryResolveDeclRefFuncInUsings(self, ref);
     }
 };

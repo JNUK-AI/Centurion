@@ -101,6 +101,24 @@ void lowerStore(LowerCtx& ctx, const compiler::ssa::SSAInstruction& inst)
  * @param ctx Lowering context.
  * @param inst SSA instruction.
  */
+/**
+ * @brief Return true when a symbol reference requires GOT-relative addressing.
+ * @param ctx Lowering context.
+ * @param sym Referenced ELF symbol name.
+ * @return True for weak-undefined symbols or preemptible non-hidden symbols under -fPIC.
+ * @satisfies REQ-ELF-4.4-01-L02
+ */
+bool shouldUseGotPcRel(const LowerCtx& ctx, const std::string& sym)
+{
+    if (sym.rfind(".L", 0) == 0u) {
+        return false;
+    }
+    if (ctx.weakUndefSet.contains(sym)) {
+        return true;
+    }
+    return ctx.target.isPic && !ctx.hiddenOrLocalSet.contains(sym);
+}
+
 void lowerGlobalAddr(LowerCtx& ctx, const compiler::ssa::SSAInstruction& inst)
 {
     if (inst.isThreadLocal) {
@@ -109,8 +127,7 @@ void lowerGlobalAddr(LowerCtx& ctx, const compiler::ssa::SSAInstruction& inst)
             X64Instruction { X64Mnemonic::AddTpoff32, X64Width::Bits64, {}, X64Operand::makeReg(X64Register::RAX),
                 X64Operand::makeRipSymbol(inst.callee), RelocationKind::Tpoff32 });
     } else {
-        const bool useGot
-            = (ctx.target.isPic || ctx.weakUndefSet.contains(inst.callee)) && (inst.callee.rfind(".L", 0) != 0u);
+        const bool useGot = shouldUseGotPcRel(ctx, inst.callee);
         emitInst(ctx,
             X64Instruction { X64Mnemonic::LeaRip, X64Width::Bits64, {}, X64Operand::makeReg(X64Register::RAX),
                 X64Operand::makeRipSymbol(inst.callee), useGot ? RelocationKind::GotPcRel : RelocationKind::PC32 });
@@ -440,6 +457,20 @@ void lowerCall(LowerCtx& ctx, uint32_t bbId, const compiler::ssa::SSAInstruction
                 X64Operand::makeImm(stackSpace), RelocationKind::None });
     }
     captureCallResult(ctx, inst);
+}
+
+void emitExtendTo64(LowerCtx& ctx, X64Register reg, uint64_t sizeBytes, bool isUnsigned)
+{
+    const X64Operand op = X64Operand::makeReg(reg);
+    if (sizeBytes == 1u) {
+        emitOp(ctx, isUnsigned ? X64Mnemonic::Movzx8To64 : X64Mnemonic::Movsx8To64, X64Width::Bits64, op, op);
+    } else if (sizeBytes == 2u) {
+        emitOp(ctx, isUnsigned ? X64Mnemonic::Movzx16To64 : X64Mnemonic::Movsx16To64, X64Width::Bits64, op, op);
+    } else if (sizeBytes == 4u) {
+        emitOp(ctx, isUnsigned ? X64Mnemonic::Mov : X64Mnemonic::Movsxd,
+            isUnsigned ? X64Width::Bits32 : X64Width::Bits64, op, op);
+    }
+    // No action required for remaining cases.
 }
 
 } // namespace compiler::x64

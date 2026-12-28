@@ -28,7 +28,8 @@ compiler::parse::Type resolveEnumType(
     Sema& self, compiler::parse::Type type, const std::vector<std::string>& scopeNamespaces);
 bool resolveNonInstMemberAlias(Sema& self, const std::string& ownerName, const std::string& memberLeaf,
     const compiler::parse::Type& type, compiler::parse::Type& outType);
-compiler::parse::Type resolveNonTypeExprType(Sema& self, compiler::parse::Type type);
+compiler::parse::Type resolveNonTypeExprType(
+    Sema& self, compiler::parse::Type type, const std::vector<std::string>& scopeNamespaces);
 compiler::parse::Type resolveTypeImpl(
     Sema& self, compiler::parse::Type type, const std::vector<std::string>& scopeNamespaces);
 compiler::parse::Type resolveUnderlyingTypeIntrinsic(

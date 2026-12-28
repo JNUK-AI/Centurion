@@ -53,6 +53,11 @@ struct HIRGlobal {
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
     bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
+    /**
+     * @brief True when hidden symbol visibility (STV_HIDDEN) applies.
+     * @satisfies REQ-ELF-4.3-02-L01
+     */
+    bool isHiddenVisibility { false };
 };
 
 /**
@@ -526,6 +531,11 @@ struct HIRFunction {
      * @satisfies REQ-ITAN-3.3.2-02-L02
      */
     bool noStackProtector { false };
+    /**
+     * @brief True when hidden symbol visibility (STV_HIDDEN) applies.
+     * @satisfies REQ-ELF-4.3-02-L01
+     */
+    bool isHiddenVisibility { false };
     std::vector<std::unique_ptr<HIRStmt>> body; ///< Top-level body statements.
 };
 

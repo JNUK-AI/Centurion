@@ -7112,4 +7112,224 @@ package CenturionAtomicLeafRequirements {
         }
         doc /* ELF64Writer.cpp shall emit position-independent ELF64 relocatable objects compatible with ld.lld PIE linking for VictoriOS Ring-3 servers. */
     }
+
+    requirement def <'REQ-CPP23-7.5-01-L01'> REQCPP237501L01 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7.5";
+            normType = "shall";
+        }
+        doc /* ParserExprPrimary.cpp shall parse __builtin_bit_cast(T, expr) as a primary expression node enabling direct postfix operations. */
+    }
+
+    requirement def <'REQ-CPP23-7.5-01-L02'> REQCPP237501L02 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7.5";
+            normType = "shall";
+        }
+        doc /* ParserExprUnary.cpp shall delegate __builtin_bit_cast expressions to primary-expression parsing without duplicating unary bit-cast handling. */
+    }
+
+    requirement def <'REQ-CPP23-9.7-01-L01'> REQCPP239701L01 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "9.7.1";
+            normType = "shall";
+        }
+        doc /* ParserDeclEnumUsing.cpp shall parse enum : UnderlyingType declarations without requiring an enumeration identifier before the colon. */
+    }
+
+    requirement def <'REQ-CPP23-9.7-01-L02'> REQCPP239701L02 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "9.7.1";
+            normType = "shall";
+        }
+        doc /* ParserTopLevel.cpp shall register unnamed fixed-underlying-type enumerations into the active namespace and translation unit. */
+    }
+
+    requirement def <'REQ-ARCH-VIS-01-L01'> REQARCHVIS01L01 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Lex";
+            clause = "Visibility";
+            normType = "shall";
+        }
+        doc /* PreprocessorDirectives.cpp shall preserve #pragma GCC visibility push and pop directives as deterministic marker tokens. */
+    }
+
+    requirement def <'REQ-ARCH-VIS-01-L02'> REQARCHVIS01L02 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Parse";
+            clause = "Visibility";
+            normType = "shall";
+        }
+        doc /* ASTDecl.hpp shall record hidden symbol visibility metadata on FunctionDecl and VarDecl descriptors. */
+    }
+
+    requirement def <'REQ-ARCH-VIS-01-L03'> REQARCHVIS01L03 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Parse";
+            clause = "Visibility";
+            normType = "shall";
+        }
+        doc /* Parser.hpp shall maintain a visibility scope stack updated by visibility pragma push and pop markers. */
+    }
+
+    requirement def <'REQ-ARCH-VIS-01-L04'> REQARCHVIS01L04 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Parse";
+            clause = "Visibility";
+            normType = "shall";
+        }
+        doc /* ParserDeclAttr.cpp shall parse GNU visibility attributes for default and hidden symbol visibility on declarations. */
+    }
+
+    requirement def <'REQ-CPP23-6.5-03-L01'> REQCPP236503L01 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "6.5 / 9.11";
+            normType = "shall";
+        }
+        doc /* SemaCoreAnalyse1.cpp shall register using-namespace directives declared inside extern linkage blocks into the active lexical scope. */
+    }
+
+    requirement def <'REQ-CPP23-6.5-03-L02'> REQCPP236503L02 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "6.5 / 9.11";
+            normType = "shall";
+        }
+        doc /* SemaLookupNames.cpp shall search nominated namespaces from linkage-block using-directives during unqualified identifier and function lookup. */
+    }
+
+    requirement def <'REQ-CPP23-6.5-03-L03'> REQCPP236503L03 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "6.5 / 13.8";
+            normType = "shall";
+        }
+        doc /* SemaTemplateInstantiateLookup.cpp shall resolve enclosing namespace constexpr variables used as non-type template arguments inside type aliases. */
+    }
+
+    requirement def <'REQ-CPP23-7.7-04-L01'> REQCPP237704L01 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7.7";
+            normType = "shall";
+        }
+        doc /* SemaConstEvalObject.cpp shall evaluate constexpr aggregate struct and array initialisers whose members store static function addresses. */
+    }
+
+    requirement def <'REQ-CPP23-7.7-04-L02'> REQCPP237704L02 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7.7";
+            normType = "shall";
+        }
+        doc /* SemaConstEvalBinary.cpp shall evaluate constexpr long double binary arithmetic expressions using deterministic floating-point precision. */
+    }
+
+    requirement def <'REQ-ELF-4.3-02-L01'> REQELF4302L01 {
+        @NormativeRef {
+            'standard' = "ELF64";
+            volume = "Base";
+            clause = "4.3";
+            normType = "shall";
+        }
+        doc /* HIR.hpp shall declare isHiddenVisibility boolean metadata on HIRFunction and HIRGlobal descriptors. */
+    }
+
+    requirement def <'REQ-ELF-4.3-02-L02'> REQELF4302L02 {
+        @NormativeRef {
+            'standard' = "ELF64";
+            volume = "Base";
+            clause = "4.3";
+            normType = "shall";
+        }
+        doc /* HIRDeclFunc.cpp shall copy AST hidden visibility flags onto lowered HIR function and global descriptors. */
+    }
+
+    requirement def <'REQ-ELF-4.3-02-L03'> REQELF4302L03 {
+        @NormativeRef {
+            'standard' = "ELF64";
+            volume = "Base";
+            clause = "4.3";
+            normType = "shall";
+        }
+        doc /* SSA.hpp shall declare isHiddenVisibility boolean metadata on SSAFunction and SSAGlobal descriptors. */
+    }
+
+    requirement def <'REQ-ELF-4.3-02-L04'> REQELF4302L04 {
+        @NormativeRef {
+            'standard' = "ELF64";
+            volume = "Base";
+            clause = "4.3";
+            normType = "shall";
+        }
+        doc /* SSA.cpp shall preserve HIR hidden visibility flags onto lowered SSA function and global descriptors. */
+    }
+
+    requirement def <'REQ-ELF-4.4-01-L01'> REQELF4401L01 {
+        @NormativeRef {
+            'standard' = "ELF64";
+            volume = "Base";
+            clause = "4.4";
+            normType = "shall";
+        }
+        doc /* X64Machine.hpp shall record isHiddenVisibility metadata on X64Function and X64Global machine descriptors. */
+    }
+
+    requirement def <'REQ-ELF-4.4-01-L02'> REQELF4401L02 {
+        @NormativeRef {
+            'standard' = "ELF64";
+            volume = "Base";
+            clause = "4.4";
+            normType = "shall";
+        }
+        doc /* X64Machine.cpp shall emit GotPcRel loads for preemptible non-hidden globals under -fPIC while preserving PC32 for hidden symbols. */
+    }
+
+    requirement def <'REQ-ELF-4.4-01-L03'> REQELF4401L03 {
+        @NormativeRef {
+            'standard' = "ELF64";
+            volume = "Base";
+            clause = "4.4";
+            normType = "shall";
+        }
+        doc /* ELF64Writer.cpp shall encode STV_HIDDEN in Elf64_Sym st_other for hidden symbols and emit valid PIC relocations. */
+    }
+
+    requirement def <'REQ-CPP23-4.1-07-L01'> REQCPP234107L01 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.1";
+            normType = "shall";
+        }
+        doc /* CompilerDriverPipeline.cpp shall lower all VictoriOS C++23 libc and loader units cleanly in static and -fPIC modes. */
+    }
+
+    requirement def <'REQ-CPP23-4.1-07-L02'> REQCPP234107L02 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.1";
+            normType = "shall";
+        }
+        doc /* ELF64Writer.cpp shall emit static and PIC ELF64 objects linking cleanly into libc.a, libm.a, libc.so, and ld-victorios.so. */
+    }
 }

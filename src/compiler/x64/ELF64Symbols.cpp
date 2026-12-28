@@ -124,7 +124,8 @@ void emitLocalGlobalSymbols(ObjectWriteContext& ctx)
         }
         pushSymbol(ctx, g.symbolName,
             SymEntry { addStr(ctx.strtab, g.symbolName), symInfo(kStbLocal, globalSymType(g.section)),
-                secIdxForGlobal(ctx, g.section), g.sectionOffset, g.byteSize });
+                secIdxForGlobal(ctx, g.section), g.sectionOffset, g.byteSize,
+                encodeSymbolVisibility(g.isHiddenVisibility) });
     }
 }
 
@@ -304,8 +305,8 @@ void emitLocalNamedSymbols(ObjectWriteContext& ctx)
             continue;
         }
         pushSymbol(ctx, fn.symbolName,
-            SymEntry {
-                addStr(ctx.strtab, fn.symbolName), symInfo(kStbLocal, kSttFunc), 1u, fn.textOffset, fn.byteSize });
+            SymEntry { addStr(ctx.strtab, fn.symbolName), symInfo(kStbLocal, kSttFunc), 1u, fn.textOffset, fn.byteSize,
+                encodeSymbolVisibility(fn.isHiddenVisibility) });
     }
     for (size_t ci = 0u; ci < ctx.encoded.comdatSections.size(); ++ci) {
         const EncodedComdatSection& cs = ctx.encoded.comdatSections[ci];
@@ -315,7 +316,8 @@ void emitLocalNamedSymbols(ObjectWriteContext& ctx)
         const uint8_t stype = (cs.section == X64Section::Text) ? kSttFunc : kSttObject;
         pushSymbol(ctx, cs.groupSymbol,
             SymEntry { addStr(ctx.strtab, cs.groupSymbol), symInfo(kStbLocal, stype),
-                static_cast<uint16_t>(ctx.comdatPlans[ci].memberSecIdx), 0u, cs.byteSize });
+                static_cast<uint16_t>(ctx.comdatPlans[ci].memberSecIdx), 0u, cs.byteSize,
+                encodeSymbolVisibility(cs.isHiddenVisibility) });
     }
 }
 
@@ -329,15 +331,16 @@ void emitDefinedGlobalSymbols(ObjectWriteContext& ctx)
         const uint8_t gBind = g.isWeak ? kStbWeak : kStbGlobal;
         pushSymbol(ctx, g.symbolName,
             SymEntry { addStr(ctx.strtab, g.symbolName), symInfo(gBind, globalSymType(g.section)),
-                secIdxForGlobal(ctx, g.section), g.sectionOffset, g.byteSize });
+                secIdxForGlobal(ctx, g.section), g.sectionOffset, g.byteSize,
+                encodeSymbolVisibility(g.isHiddenVisibility) });
     }
     for (const EncodedFunction& fn : ctx.encoded.functions) {
         if (!fn.hasBody || ctx.symIndices.contains(fn.symbolName)) {
             continue;
         }
         pushSymbol(ctx, fn.symbolName,
-            SymEntry {
-                addStr(ctx.strtab, fn.symbolName), symInfo(kStbGlobal, kSttFunc), 1u, fn.textOffset, fn.byteSize });
+            SymEntry { addStr(ctx.strtab, fn.symbolName), symInfo(kStbGlobal, kSttFunc), 1u, fn.textOffset, fn.byteSize,
+                encodeSymbolVisibility(fn.isHiddenVisibility) });
     }
     for (size_t ci = 0u; ci < ctx.encoded.comdatSections.size(); ++ci) {
         const EncodedComdatSection& cs = ctx.encoded.comdatSections[ci];
@@ -348,7 +351,8 @@ void emitDefinedGlobalSymbols(ObjectWriteContext& ctx)
         const uint8_t stype = (cs.section == X64Section::Text) ? kSttFunc : kSttObject;
         pushSymbol(ctx, cs.groupSymbol,
             SymEntry { addStr(ctx.strtab, cs.groupSymbol), symInfo(bind, stype),
-                static_cast<uint16_t>(ctx.comdatPlans[ci].memberSecIdx), 0u, cs.byteSize });
+                static_cast<uint16_t>(ctx.comdatPlans[ci].memberSecIdx), 0u, cs.byteSize,
+                encodeSymbolVisibility(cs.isHiddenVisibility) });
     }
 }
 
@@ -359,8 +363,9 @@ void emitUndefSymbols(ObjectWriteContext& ctx)
             continue;
         }
         const uint8_t bind = (fn.isWeak || ctx.weakUndefSet.contains(fn.symbolName)) ? kStbWeak : kStbGlobal;
-        pushSymbol(
-            ctx, fn.symbolName, SymEntry { addStr(ctx.strtab, fn.symbolName), symInfo(bind, kSttFunc), 0u, 0u, 0u });
+        pushSymbol(ctx, fn.symbolName,
+            SymEntry { addStr(ctx.strtab, fn.symbolName), symInfo(bind, kSttFunc), 0u, 0u, 0u,
+                encodeSymbolVisibility(fn.isHiddenVisibility) });
     }
     if (ctx.hasAnyCie1) {
         const std::string dwRefSym = "DW.ref.__gxx_personality_v0";
@@ -384,7 +389,7 @@ std::vector<uint8_t> serializeSymtab(const std::vector<SymEntry>& symbols)
     for (const SymEntry& sym : symbols) {
         appendLE<uint32_t>(symtab, sym.nameOffset);
         symtab.push_back(sym.info);
-        symtab.push_back(0u);
+        symtab.push_back(sym.other);
         appendLE<uint16_t>(symtab, sym.shndx);
         appendLE<uint64_t>(symtab, sym.value);
         appendLE<uint64_t>(symtab, sym.size);

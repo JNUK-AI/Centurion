@@ -112,4 +112,37 @@ package CenturionCpp23ParseTypeRequirements {
         doc /* ParseModule shall record GNU and standard no_stack_protector function attributes on parsed AST declarations. */
         subject parse : ParseModule;
     }
+
+    requirement def <'REQ-CPP23-7.5-01'> BuiltinBitCastPrimaryPostfixParsing {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7.5";
+            normType = "shall";
+        }
+        doc /* ParseModule shall parse __builtin_bit_cast as a primary expression so postfix calls and member accesses bind directly. */
+        subject parse : ParseModule;
+    }
+
+    requirement def <'REQ-CPP23-9.7-01'> UnnamedFixedTypeEnumParsing {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "9.7.1";
+            normType = "shall";
+        }
+        doc /* ParseModule shall parse unnamed unscoped enumerations carrying an explicit fixed underlying type specifier. */
+        subject parse : ParseModule;
+    }
+
+    requirement def <'REQ-ARCH-VIS-01'> GnuVisibilityPragmaAndAttributeTracking {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Parse";
+            clause = "Visibility";
+            normType = "shall";
+        }
+        doc /* ParseModule shall track GNU visibility pragma push and pop directives onto parsed declaration descriptors. */
+        subject parse : ParseModule;
+    }
 }

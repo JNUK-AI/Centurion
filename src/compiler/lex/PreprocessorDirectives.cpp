@@ -74,7 +74,7 @@ static constexpr std::array<PredefinedMacroEntry, 53> kPredefinedMacros = { {
     { "__cpp_variadic_templates", "200704L" },
 } };
 
-static constexpr std::array<std::string_view, 55> kSupportedBuiltins = { {
+static constexpr std::array<std::string_view, 58> kSupportedBuiltins = { {
     "__is_trivial",
     "__is_trivially_copyable",
     "__is_pod",
@@ -130,6 +130,9 @@ static constexpr std::array<std::string_view, 55> kSupportedBuiltins = { {
     "__builtin_coro_done",
     "__builtin_coro_resume",
     "__builtin_coro_destroy",
+    "__builtin_add_overflow",
+    "__builtin_sub_overflow",
+    "__builtin_mul_overflow",
 } };
 
 /**
@@ -494,6 +497,27 @@ bool Preprocessor::resolveInclude(std::string_view currentFile, std::string_view
         return false;
     }
     return readFileText(foundPath, outContent);
+}
+
+std::string_view formatVisibilityPragmaMarker(std::string_view arg)
+{
+    std::string compact;
+    compact.reserve(arg.size());
+    for (char ch : arg) {
+        if ((ch != ' ') && (ch != '\t') && (ch != '\r')) {
+            compact.push_back(ch);
+        }
+    }
+    if (compact == "GCCvisibilitypush(hidden)") {
+        return "__ccc_pragma_visibility_push_hidden;";
+    }
+    if (compact == "GCCvisibilitypush(default)") {
+        return "__ccc_pragma_visibility_push_default;";
+    }
+    if (compact == "GCCvisibilitypop") {
+        return "__ccc_pragma_visibility_pop;";
+    }
+    return {};
 }
 
 } // namespace compiler::lex

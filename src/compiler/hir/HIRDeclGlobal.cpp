@@ -536,9 +536,10 @@ void lowerOneGlobalVar(ModuleLowerCtx& ctx, const compiler::parse::GlobalVarDecl
         = (!hasStaticRefRel) && isGlobalDynamicInit(ctx, gv, info.gvSd, allowsStaticAddrReloc(gv, info));
 
     HIRGlobal hg;
-    hg.symbolName = gv->qualifiedName;
-    hg.sizeBytes  = info.totalSz;
-    hg.alignBytes = info.align;
+    hg.symbolName         = gv->qualifiedName;
+    hg.sizeBytes          = info.totalSz;
+    hg.alignBytes         = info.align;
+    hg.isHiddenVisibility = gv->isHiddenVisibility;
     assignGlobalLinkage(gv, hg);
     if (isZeroInitGlobal(gv, isDynamic)) {
         hg.section = gv->isThreadLocal ? SectionKind::TBss : SectionKind::Bss;

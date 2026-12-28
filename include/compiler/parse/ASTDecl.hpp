@@ -44,6 +44,11 @@ struct FunctionDecl : ASTNode {
      * @satisfies REQ-CPP23-9.12-01-L01
      */
     bool noStackProtector { false };
+    /**
+     * @brief True when hidden symbol visibility applies via pragma or attribute.
+     * @satisfies REQ-ARCH-VIS-01-L02
+     */
+    bool isHiddenVisibility { false };
     bool isConstexpr { false }; ///< True if declared constexpr.
     bool isConsteval { false }; ///< True if declared consteval.
     bool isStatic { false }; ///< True if static linkage or static member.
@@ -232,6 +237,11 @@ struct GlobalVarDecl : ASTNode {
     bool isExtern { false }; ///< True if extern declaration without storage.
     bool hasExplicitExtern { false }; ///< True if declared with explicit extern linkage specifier.
     bool isExported { false }; ///< True when declaration is exported from a C++23 module.
+    /**
+     * @brief True when hidden symbol visibility applies via pragma or attribute.
+     * @satisfies REQ-ARCH-VIS-01-L02
+     */
+    bool isHiddenVisibility { false };
     FunctionDecl* resolvedCtorDecl { nullptr }; ///< Resolved constructor declaration for global object initialisation.
     std::vector<uint8_t> constInitBytes; ///< Pre-evaluated static constant initialisation bytes (ISO §6.9.3.2).
     bool hasConstInitBytes { false }; ///< True when constInitBytes holds the complete static object image.

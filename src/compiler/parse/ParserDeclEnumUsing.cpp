@@ -409,6 +409,7 @@ template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
         const compiler::lex::TokenKind k2 = p.peekToken(2).kind;
         const bool isTagDef               = (k1 == compiler::lex::TokenKind::LBrace)
             || ((k1 == compiler::lex::TokenKind::Identifier) && (k2 == compiler::lex::TokenKind::LBrace));
+        const bool isEnumTagDef           = isTagDef || (k1 == compiler::lex::TokenKind::Colon);
         if (isTagKeyword(p.current().kind) && isTagDef) {
             StructDecl* sd = p.parseStructDecl(
                 p.check(compiler::lex::TokenKind::KwClass), p.check(compiler::lex::TokenKind::KwUnion), false);
@@ -421,11 +422,12 @@ template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
             } else {
                 p.pendingStructs_.push_back(sd);
             }
-            alias->targetType.base       = BaseTypeKind::Struct;
-            alias->targetType.structName = sd->qualifiedName;
+            alias->targetType.base          = BaseTypeKind::Struct;
+            alias->targetType.structName    = sd->qualifiedName;
+            alias->targetType.canonicalType = p.context_.types().getRecordType(sd->qualifiedName);
             return true;
         }
-        if (p.check(compiler::lex::TokenKind::KwEnum) && isTagDef) {
+        if (p.check(compiler::lex::TokenKind::KwEnum) && isEnumTagDef) {
             EnumDecl* ed = p.parseEnumDecl(false);
             if (ed == nullptr) {
                 return false;

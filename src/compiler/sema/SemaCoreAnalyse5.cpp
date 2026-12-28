@@ -395,6 +395,15 @@ template <> struct SemaAccess<SemaCoreAnalyse5LocalTag> {
     static bool analyzeGlobalsAndTemplates(Sema& self, AnalyzeState& st)
     {
         detail::preAnalyzeDefaultMemberInits(self, st, true);
+        const size_t seedSnap = self.diagnostics_.snapshot();
+        for (compiler::parse::GlobalVarDecl* gv : self.tu_->globals) {
+            if ((gv != nullptr) && !gv->name.empty() && (gv->type.base != compiler::parse::BaseTypeKind::Auto)) {
+                const std::vector<std::string> gvNs = detail::extractEnclosingNs(gv->qualifiedName);
+                self.globals_.try_emplace(gv->qualifiedName, self.resolveType(gv->type, gvNs));
+            }
+        }
+        self.diagnostics_.restore(seedSnap);
+        self.buildScopeGraph();
         for (size_t gi = 0; gi < self.tu_->globals.size(); ++gi) {
             if (!detail::checkAndRegisterGlobal(self, self.tu_->globals[gi], st)) {
                 return false;

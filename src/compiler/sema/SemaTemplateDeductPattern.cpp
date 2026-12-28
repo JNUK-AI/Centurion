@@ -374,6 +374,21 @@ bool isNonDeducedParamItem(const DeductionItem& item, const DeductionCtx& ctx)
     return !isStructOrTemplateParam(item.pt) || !allowedName;
 }
 
+bool acceptsNonDeducedArg(const DeductionItem& item, const DeductionCtx& ctx)
+{
+    const bool checkCtor = !item.inTemplateArgList && (item.pt.base == compiler::parse::BaseTypeKind::Struct)
+        && !item.pt.isPointer() && (item.argType.base != compiler::parse::BaseTypeKind::Struct);
+    return !checkCtor || hasStructConvertingCtor(item.pt.structName, ctx.structs);
+}
+
+void stripTopLevelCvForValueParam(const DeductionItem& item, compiler::parse::Type& argType)
+{
+    if (!item.inTemplateArgList && !item.pt.isReference && (item.pt.pointerDepth == 0u)) {
+        argType.isConst    = false;
+        argType.isVolatile = false;
+    }
+}
+
 } // namespace
 
 bool stepDeduceLeafParam(DeductionItem& item, const DeductionCtx& ctx)
@@ -382,11 +397,7 @@ bool stepDeduceLeafParam(DeductionItem& item, const DeductionCtx& ctx)
         return false;
     }
     if (isNonDeducedParamItem(item, ctx)) {
-        if (!item.inTemplateArgList && (item.pt.base == compiler::parse::BaseTypeKind::Struct) && !item.pt.isPointer()
-            && (item.argType.base != compiler::parse::BaseTypeKind::Struct)) {
-            return hasStructConvertingCtor(item.pt.structName, ctx.structs);
-        }
-        return true;
+        return acceptsNonDeducedArg(item, ctx);
     }
     if (isForwardingReferencePattern(item.pt, ctx.typeParamNames)) {
         compiler::parse::Type deduced = item.argType;
@@ -397,14 +408,42 @@ bool stepDeduceLeafParam(DeductionItem& item, const DeductionCtx& ctx)
     compiler::parse::Type argType = item.argType;
     argType.isReference           = false;
     argType.isRvalueRef           = false;
-    if (!item.inTemplateArgList && !item.pt.isReference && (item.pt.pointerDepth == 0u)) {
-        argType.isConst    = false;
-        argType.isVolatile = false;
-    }
+    stripTopLevelCvForValueParam(item, argType);
     return deducePointerAdjustedArg(item, argType, ctx);
 }
 
 namespace {
+
+bool shouldSkipNonDependentInitList(
+    const FnDeductionArgs& req, size_t argIdx, const compiler::parse::Type& pType, const NameSet& tpNames)
+{
+    if ((req.argIsInitList == nullptr) || (argIdx >= req.argIsInitList->size())) {
+        return false;
+    }
+    if (!(*req.argIsInitList)[argIdx]) {
+        return false;
+    }
+    return !pType.hasTemplateArgs && pType.templateArgs.empty() && !tpNames.contains(pType.structName)
+        && (pType.base == compiler::parse::BaseTypeKind::Struct);
+}
+
+bool collectTemplateArgsInOrder(
+    const compiler::parse::TemplateDecl* td, const TypeMap& deducedMap, std::vector<compiler::parse::Type>& outArgs)
+{
+    outArgs.clear();
+    outArgs.reserve(td->params.size());
+    for (const compiler::parse::TemplateParam& tp : td->params) {
+        const TypeMap::const_iterator dit = deducedMap.find(tp.name);
+        if (dit == deducedMap.end()) {
+            if (tp.hasDefault) {
+                continue;
+            }
+            return false;
+        }
+        outArgs.push_back(dit->second);
+    }
+    return true;
+}
 
 bool hasDefaultedTrailingFnParams(const compiler::parse::FunctionDecl* fn, size_t argCount)
 {
@@ -435,25 +474,18 @@ bool deduceNonVariadicFnTemplate(const FnDeductionArgs& req, const NameSet& type
         deducedMap.emplace(td->params[i].name, req.explicitArgs[i]);
     }
     for (size_t k = 0u; k < req.argTypes.size(); ++k) {
+        // [ISO/IEC 14882:2024 §13.10.3.2/5] Braced-init-list against non-dependent parameter is non-deduced.
+        const compiler::parse::Type& pType = fn->params[k].richType;
+        if (shouldSkipNonDependentInitList(req, k, pType, tpNames)) {
+            continue;
+        }
         const bool isLVal = (k < req.argLValues.size()) && (req.argLValues[k]);
-        if (!detail::deducePatternAgainstArgType(fn->params[k].richType, req.argTypes[k], isLVal, td->params,
+        if (!detail::deducePatternAgainstArgType(pType, req.argTypes[k], isLVal, td->params,
                 typeParamNames, tpNames, deducedMap, req.structs, req.allTemplates)) {
             return false;
         }
     }
-    req.outTemplateArgs.clear();
-    req.outTemplateArgs.reserve(td->params.size());
-    for (const compiler::parse::TemplateParam& tp : td->params) {
-        const TypeMap::const_iterator dit = deducedMap.find(tp.name);
-        if (dit == deducedMap.end()) {
-            if (tp.hasDefault) {
-                continue;
-            }
-            return false;
-        }
-        req.outTemplateArgs.push_back(dit->second);
-    }
-    return true;
+    return collectTemplateArgsInOrder(td, deducedMap, req.outTemplateArgs);
 }
 
 namespace {

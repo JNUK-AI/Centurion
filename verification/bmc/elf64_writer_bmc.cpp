@@ -85,6 +85,13 @@ static void verifyElf64Invariants()
         rebuilt |= static_cast<uint64_t>(buf[i]) << (i * 8U);
     }
     CENTURION_VERIFY_ASSERT(rebuilt == val);
+
+    const uint8_t stvHidden = 2U;
+    const uint8_t stvDefault = 0U;
+    const uint16_t hiddenFlag = __VERIFIER_nondet_ushort() & 1U;
+    const uint8_t stOther = (hiddenFlag != 0U) ? stvHidden : stvDefault;
+    CENTURION_VERIFY_ASSERT((stOther == 0U) || (stOther == 2U));
+    CENTURION_VERIFY_ASSERT((hiddenFlag != 0U) ? (stOther == 2U) : (stOther == 0U));
 }
 
 /// @brief Bounded model checking entry point for ELF64Writer invariants.

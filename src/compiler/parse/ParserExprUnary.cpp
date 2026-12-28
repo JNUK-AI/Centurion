@@ -430,26 +430,6 @@ template <> struct ParserAccess<ParserExprUnaryLocalTag> {
         return p.expect(compiler::lex::TokenKind::RParen, ")") ? tt : nullptr;
     }
 
-    static Expr* parseBitCastExpr(Parser& p)
-    {
-        // [ISO/IEC 14882:2024 §22.15.3] Parse __builtin_bit_cast(ToType, fromExpr).
-        const compiler::diag::SourceLocation loc = p.advance().location;
-        if (!p.expect(compiler::lex::TokenKind::LParen, "(")) {
-            return nullptr;
-        }
-        auto* cast     = p.context_.create<CastExpr>();
-        cast->location = loc;
-        cast->kind     = CastKind::BitCast;
-        if (!p.parseTypeId(cast->targetType) || !p.expect(compiler::lex::TokenKind::Comma, ",")) {
-            return nullptr;
-        }
-        cast->expr = p.parseExpression();
-        if ((cast->expr == nullptr) || !p.expect(compiler::lex::TokenKind::RParen, ")")) {
-            return nullptr;
-        }
-        return cast;
-    }
-
     static Expr* parseOffsetofExpr(Parser& p)
     {
         const compiler::diag::SourceLocation loc = p.advance().location;
@@ -518,10 +498,7 @@ template <> struct ParserAccess<ParserExprUnaryLocalTag> {
             handled = true;
             return parseTypeTraitExpr(p, trait);
         }
-        if (lex == "__builtin_bit_cast") {
-            handled = true;
-            return parseBitCastExpr(p);
-        }
+        // __builtin_bit_cast is delegated to primary-expression parsing (REQ-CPP23-7.5-01-L02).
         if (lex == "__builtin_offsetof") {
             handled = true;
             return parseOffsetofExpr(p);

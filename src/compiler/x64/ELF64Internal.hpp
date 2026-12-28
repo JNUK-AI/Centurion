@@ -129,6 +129,7 @@ struct SymEntry {
     uint16_t shndx { 0 };
     uint64_t value { 0 };
     uint64_t size { 0 };
+    uint8_t other { 0 }; ///< ELF st_other visibility (0 = STV_DEFAULT, 2 = STV_HIDDEN).
 };
 
 /**
@@ -414,6 +415,14 @@ std::vector<uint8_t> serializeSymtab(const std::vector<SymEntry>& symbols);
  * @param ctx Object emission context.
  */
 void initBaseSections(ObjectWriteContext& ctx);
+
+/**
+ * @brief Encode ELF64 st_other symbol visibility byte.
+ * @param isHidden True when STV_HIDDEN applies.
+ * @return 2 (STV_HIDDEN) when hidden, else 0 (STV_DEFAULT).
+ * @satisfies REQ-ELF-4.4-01-L03
+ */
+uint8_t encodeSymbolVisibility(bool isHidden);
 
 /**
  * @brief Build .gcc_except_table bytes and relocations for regular functions.

@@ -138,6 +138,9 @@ std::unique_ptr<HIRExpr> lowerCoroResumeOrDestroyBuiltin(
 
 std::unique_ptr<HIRExpr> lowerFunctionalCastBuiltin(ExprCtx& ctx, const compiler::parse::CallExpr* call);
 
+std::unique_ptr<HIRExpr> lowerCallOverflowBuiltin(
+    ExprCtx& ctx, const compiler::parse::CallExpr* call, const std::string& targetName);
+
 std::unique_ptr<HIRExpr> tryLowerCallAllBuiltins(
     ExprCtx& ctx, const compiler::parse::CallExpr* call, const std::string& targetName);
 

@@ -448,8 +448,26 @@ bool deduceFunctionTemplateArgs(const compiler::parse::TemplateDecl* td,
     std::vector<compiler::parse::Type> argTypes;
     std::vector<bool> argLVals;
     collectArgTypesAndValueCategories(callArgs, argTypes, argLVals);
-    return deduceFunctionTemplateFromTypes(
-        td, explicitArgs, argTypes, argLVals, outTemplateArgs, structs, allTemplates);
+    std::vector<bool> argInitLists;
+    argInitLists.reserve(callArgs.size());
+    for (const compiler::parse::Expr* e : callArgs) {
+        argInitLists.push_back(dynamic_cast<const compiler::parse::InitListExpr*>(e) != nullptr);
+    }
+    const CallArgPack callPack(explicitArgs, argTypes, argLVals, &argInitLists);
+    const TemplateLookupTables tables(structs, allTemplates);
+    const FnDeductionArgs req(td, callPack, outTemplateArgs, tables);
+    if (!td->params.empty() && td->params.back().isParameterPack) {
+        return deduceVariadicFnTemplate(req);
+    }
+    NameSet tpNames;
+    NameSet typeParamNames;
+    for (const compiler::parse::TemplateParam& tp : td->params) {
+        tpNames.insert(tp.name);
+        if (tp.isTypeParam) {
+            typeParamNames.insert(tp.name);
+        }
+    }
+    return deduceNonVariadicFnTemplate(req, typeParamNames, tpNames);
 }
 
 /** @satisfies REQ-CPP23-13-03-L09 */

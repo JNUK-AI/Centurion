@@ -542,14 +542,22 @@ template <typename MacroMapT, typename MacroDefT, typename ExpandFn> struct Simp
     std::unordered_set<std::string>& pragmaOnceFiles;
     const DirectiveDiagCtx& diagCtx;
     const ExpandFn& expandFn;
+    std::string& outText;
 };
 
 template <typename MacroMapT, typename MacroDefT, typename ExpandFn>
 void dispatchSimpleDirective(
     const ActiveDirectiveCall& call, const SimpleDirectiveTarget<MacroMapT, MacroDefT, ExpandFn>& t)
 {
-    if ((call.cmd == "pragma") && (call.arg == "once") && !call.filePath.empty()) {
-        t.pragmaOnceFiles.insert(canonicalPathOrRaw(call.filePath));
+    if (call.cmd == "pragma") {
+        if ((call.arg == "once") && !call.filePath.empty()) {
+            t.pragmaOnceFiles.insert(canonicalPathOrRaw(call.filePath));
+            return;
+        }
+        const std::string_view marker = formatVisibilityPragmaMarker(call.arg);
+        if (!marker.empty()) {
+            t.outText.append(marker);
+        }
     } else if ((call.cmd == "warning") || (call.cmd == "error")) {
         emitDirectiveDiagnostic(t.diagCtx, call.cmd == "error", call.logicalLine, call.arg);
     } else if (call.cmd == "line") {
@@ -594,9 +602,9 @@ void Preprocessor::processBuffer(std::string_view filePath, std::string_view tex
               return handleIncludeWithDiag(arg, IncludeDiagTarget { diagCtx, lLine }, expCb, res, ent);
           };
     using MacroMapT     = std::unordered_map<std::string, MacroDef>;
-    const auto simpleCb = [this, &diagCtx, &expCb](const ActiveDirectiveCall& call) {
+    const auto simpleCb = [this, &diagCtx, &expCb, &outText](const ActiveDirectiveCall& call) {
         const SimpleDirectiveTarget<MacroMapT, MacroDef, decltype(expCb)> target { macros_, lineDelta_, logicalFile_,
-            pragmaOnceFiles_, diagCtx, expCb };
+            pragmaOnceFiles_, diagCtx, expCb, outText };
         dispatchSimpleDirective<MacroMapT, MacroDef, decltype(expCb)>(call, target);
     };
     const auto onOrigin = [this, &logical](size_t idx, const LineLexState& st, const std::vector<CondFrame>& cs) {

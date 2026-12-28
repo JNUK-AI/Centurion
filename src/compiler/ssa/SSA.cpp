@@ -198,6 +198,8 @@ FunctionSSABuilder::FunctionSSABuilder(const compiler::hir::HIRFunction& hirFn)
     ssaFn_.isLocal      = hirFn.isLocal;
     // @satisfies REQ-ARCH-SSA-02-L02
     ssaFn_.noStackProtector = hirFn.noStackProtector;
+    // @satisfies REQ-ELF-4.3-02-L04
+    ssaFn_.isHiddenVisibility = hirFn.isHiddenVisibility;
 }
 
 SSAFunction FunctionSSABuilder::build()
@@ -414,7 +416,7 @@ SSAModule SSABuilder::build(const compiler::hir::HIRModule& hir)
     module.globals.reserve(hir.globals.size());
     for (const compiler::hir::HIRGlobal& g : hir.globals) {
         module.globals.push_back(SSAGlobal { g.symbolName, g.section, g.sizeBytes, g.alignBytes, g.bytes, g.relocations,
-            g.comdatGroup, g.isWeak, g.isLocal });
+            g.comdatGroup, g.isWeak, g.isLocal, g.isHiddenVisibility });
     }
     module.functions.reserve(hir.functions.size());
     for (const compiler::hir::HIRFunction& hirFn : hir.functions) {

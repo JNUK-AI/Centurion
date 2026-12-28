@@ -247,6 +247,23 @@ template <> struct SemaAccess<SemaCoreCall1LocalTag> {
         return true;
     }
 
+    static bool tryOverflowBuiltin(compiler::parse::CallExpr* call, bool& handled)
+    {
+        const std::string& name = call->callee;
+        const bool isOvf = (name == "__builtin_add_overflow") || (name == "__builtin_sub_overflow")
+            || (name == "__builtin_mul_overflow");
+        if (!isOvf || (call->args.size() != 3u)) {
+            return false;
+        }
+        const compiler::parse::Type& outT = call->args[2]->richType;
+        if (!call->args[0]->richType.isIntegral() || !call->args[1]->richType.isIntegral() || !outT.isPointer()) {
+            return false;
+        }
+        setScalarResult(call, name, compiler::parse::TypeKind::Bool);
+        handled = true;
+        return true;
+    }
+
     static bool tryBitAndMemBuiltin(compiler::parse::CallExpr* call, bool& handled)
     {
         const std::string& name = call->callee;
@@ -256,7 +273,7 @@ template <> struct SemaAccess<SemaCoreCall1LocalTag> {
             handled = true;
             return true;
         }
-        if (tryBswapBuiltin(call, handled)) {
+        if (tryBswapBuiltin(call, handled) || tryOverflowBuiltin(call, handled)) {
             return true;
         }
         if (((name == "__builtin_memcpy") && (argc == 3)) || ((name == "__builtin_alloca") && (argc == 1))) {

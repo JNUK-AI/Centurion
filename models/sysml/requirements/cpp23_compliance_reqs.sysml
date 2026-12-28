@@ -90,4 +90,15 @@ package CenturionCpp23ComplianceRequirements {
         doc /* CompilerSystem shall compile all CMake-configured freestanding VictoriOS Ring-3 PIE servers at -O2 into bootable ELF64 executables. */
         subject compiler : CompilerSystem;
     }
+
+    requirement def <'REQ-CPP23-4.1-07'> VictoriosInTreeLibcAndLoaderClosure {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "4.1";
+            normType = "shall";
+        }
+        doc /* CompilerSystem shall compile all VictoriOS C++23 libc, libm, and dynamic-loader units at -O2 into verified ELF64 libraries. */
+        subject compiler : CompilerSystem;
+    }
 }

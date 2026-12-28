@@ -343,12 +343,13 @@ bool ConstEvalVM::evalConstOrGlobalDeclRefLValue(const compiler::parse::DeclRefE
             return true;
         }
     }
-    const decltype((sema_.constValues_).end()) cit = sema_.constValues_.find(ref->name);
-    if (cit != sema_.constValues_.end()) {
+    std::string cvKey;
+    if (findConstValueKey(ref->name, cvKey)) {
+        const decltype((sema_.constValues_).end()) cit = sema_.constValues_.find(cvKey);
         if (rebindRefAPValue(cit->second, outLVal)) {
             return true;
         }
-        outLVal = ConstEvalLValue { materializeGlobalValue(ref->name, cit->second, ref->richType), {}, true };
+        outLVal = ConstEvalLValue { materializeGlobalValue(cvKey, cit->second, ref->richType), {}, true };
         return true;
     }
     // [ISO/IEC 14882:2024 §7.7] Allow binding references and taking addresses of static-duration globals.

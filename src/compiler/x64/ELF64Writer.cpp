@@ -526,6 +526,12 @@ bool ELF64Writer::writeToFile(std::string_view path, const std::vector<uint8_t>&
     return true;
 }
 
+uint8_t encodeSymbolVisibility(bool isHidden)
+{
+    // @satisfies REQ-ELF-4.4-01-L03
+    return isHidden ? static_cast<uint8_t>(2u) : static_cast<uint8_t>(0u);
+}
+
 bool ELFValidator::validate(
     const std::vector<uint8_t>& elfBytes, ELFOutputKind expectedKind, compiler::diag::DiagnosticsEngine& diag)
 {

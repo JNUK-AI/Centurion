@@ -202,6 +202,37 @@ bool isNoStackProtectorAttr(const std::string& lexeme)
     return (lexeme == "no_stack_protector") || (lexeme == "__no_stack_protector__");
 }
 
+/**
+ * @brief Return true when lexeme names GNU visibility attribute.
+ * @param lexeme Attribute identifier lexeme.
+ * @return True for visibility or __visibility__.
+ * @satisfies REQ-ARCH-VIS-01-L04
+ */
+bool isVisibilityAttrName(const std::string& lexeme)
+{
+    return (lexeme == "visibility") || (lexeme == "__visibility__");
+}
+
+/**
+ * @brief Decode a visibility attribute string literal into pendingVisibility_ state.
+ * @param raw Quoted or unquoted string literal lexeme.
+ * @return 2 for hidden, 1 for default, or -1 for unsupported values.
+ * @satisfies REQ-ARCH-VIS-01-L04
+ */
+int8_t decodeVisibilityLiteral(std::string_view raw)
+{
+    if ((raw.size() >= 2u) && (raw.front() == '"') && (raw.back() == '"')) {
+        raw = raw.substr(1u, raw.size() - 2u);
+    }
+    if (raw == "hidden") {
+        return static_cast<int8_t>(2);
+    }
+    if (raw == "default") {
+        return static_cast<int8_t>(1);
+    }
+    return static_cast<int8_t>(-1);
+}
+
 void applyGnuAttrToken(const std::string& lexeme, bool& outPacked, bool* outWeak, bool* outNoReturn)
 {
     if (lexeme == "packed") {
@@ -246,6 +277,36 @@ void applyStdAttrIdentifier(const std::string& lexeme, bool& sawAssume, const St
 /// @cond INTERNAL
 template <> struct ParserAccess<ParserDeclAttrLocalTag> {
 
+    /**
+     * @brief Parse visibility("hidden"|"default") argument and update pendingVisibility_.
+     * @param p Active parser state positioned right after the visibility identifier.
+     * @param parenDepth Active GNU attribute parenthesis depth, or nullptr for standard attributes.
+     * @satisfies REQ-ARCH-VIS-01-L04
+     */
+    static void parseVisibilityAttrArg(Parser& p, int* parenDepth)
+    {
+        if (p.peekToken(1).kind != compiler::lex::TokenKind::LParen) {
+            return;
+        }
+        p.advance();
+        p.advance();
+        if (parenDepth != nullptr) {
+            ++(*parenDepth);
+        }
+        if (p.check(compiler::lex::TokenKind::StringLiteral)) {
+            const int8_t vis = decodeVisibilityLiteral(p.current().lexeme);
+            if (vis > 0) {
+                p.pendingVisibility_ = vis;
+            } else {
+                p.reportError(
+                    compiler::diag::DiagnosticId::ExpectedToken, p.current().location, "hidden or default visibility");
+            }
+        } else {
+            p.reportError(
+                compiler::diag::DiagnosticId::ExpectedToken, p.current().location, "visibility string literal");
+        }
+    }
+
     static void consumeGnuAttributes(Parser& p, bool& outPacked, bool* outWeak, bool* outNoReturn)
     {
         if (!p.match(compiler::lex::TokenKind::LParen) || !p.match(compiler::lex::TokenKind::LParen)) {
@@ -260,6 +321,10 @@ template <> struct ParserAccess<ParserDeclAttrLocalTag> {
             } else if (p.check(compiler::lex::TokenKind::Identifier)) {
                 if (isNoStackProtectorAttr(p.current().lexeme)) {
                     p.pendingNoStackProtector_ = true;
+                } else if (isVisibilityAttrName(p.current().lexeme)) {
+                    parseVisibilityAttrArg(p, &parenDepth);
+                } else {
+                    // Handled below by applyGnuAttrToken.
                 }
                 applyGnuAttrToken(p.current().lexeme, outPacked, outWeak, outNoReturn);
             } else {
@@ -309,6 +374,10 @@ template <> struct ParserAccess<ParserDeclAttrLocalTag> {
         if (p.check(compiler::lex::TokenKind::Identifier)) {
             if (isNoStackProtectorAttr(p.current().lexeme)) {
                 p.pendingNoStackProtector_ = true;
+            } else if (isVisibilityAttrName(p.current().lexeme)) {
+                parseVisibilityAttrArg(p, nullptr);
+            } else {
+                // Handled below by applyStdAttrIdentifier.
             }
             applyStdAttrIdentifier(p.current().lexeme, sawAssume, targets);
         } else if (p.check(compiler::lex::TokenKind::Comma)) {

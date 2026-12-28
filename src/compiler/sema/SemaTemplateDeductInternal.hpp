@@ -266,12 +266,14 @@ struct CallArgPack {
     const std::vector<compiler::parse::Type>& explicitArgs;
     const std::vector<compiler::parse::Type>& argTypes;
     const std::vector<bool>& argLValues;
+    const std::vector<bool>* argIsInitList { nullptr };
 
     CallArgPack(const std::vector<compiler::parse::Type>& expArgs, const std::vector<compiler::parse::Type>& aTypes,
-        const std::vector<bool>& aLVals)
+        const std::vector<bool>& aLVals, const std::vector<bool>* aInitList = nullptr)
         : explicitArgs(expArgs)
         , argTypes(aTypes)
         , argLValues(aLVals)
+        , argIsInitList(aInitList)
     {
     }
 };
@@ -280,6 +282,7 @@ struct FnDeductionArgs {
     const std::vector<compiler::parse::Type>& explicitArgs;
     const std::vector<compiler::parse::Type>& argTypes;
     const std::vector<bool>& argLValues;
+    const std::vector<bool>* argIsInitList { nullptr };
     std::vector<compiler::parse::Type>& outTemplateArgs;
     const std::unordered_map<std::string, compiler::parse::StructDecl*>* structs { nullptr };
     const std::vector<compiler::parse::TemplateDecl*>* allTemplates { nullptr };
@@ -290,6 +293,7 @@ struct FnDeductionArgs {
         , explicitArgs(callPack.explicitArgs)
         , argTypes(callPack.argTypes)
         , argLValues(callPack.argLValues)
+        , argIsInitList(callPack.argIsInitList)
         , outTemplateArgs(outArgs)
         , structs(tables.structs)
         , allTemplates(tables.allTemplates)

@@ -132,16 +132,87 @@ bool ConstEvalVM::evalDeclRefExpr(const compiler::parse::DeclRefExpr* ref, EvalF
     return evalDeclRefFromGlobals(ref, outValue);
 }
 
+bool ConstEvalVM::findConstValueKey(const std::string& name, std::string& outKey) const
+{
+    if (sema_.constValues_.contains(name)) {
+        outKey = name;
+        return true;
+    }
+    for (size_t n = sema_.activeNamespaces_.size(); n > 0u; --n) {
+        std::string prefix;
+        for (size_t i = 0u; i < n; ++i) {
+            prefix.append(sema_.activeNamespaces_[i]);
+            prefix.append("::");
+        }
+        const std::string cand = prefix + name;
+        if (sema_.constValues_.contains(cand)) {
+            outKey = cand;
+            return true;
+        }
+    }
+    std::string sgKey;
+    if (sema_.scopeGraph_.resolveValueOrConstantName(name, sema_.activeNamespaces_, sema_.blockUsings_, sgKey)
+        && sema_.constValues_.contains(sgKey)) {
+        outKey = sgKey;
+        return true;
+    }
+    return false;
+}
+
+namespace {
+template <typename FuncMap>
+compiler::parse::FunctionDecl* findFnDeclByKey(const FuncMap& funcs, const std::string& key)
+{
+    const typename FuncMap::const_iterator it = funcs.find(key);
+    return (it != funcs.end()) ? it->second.decl : nullptr;
+}
+} // namespace
+
+compiler::parse::FunctionDecl* ConstEvalVM::resolveFuncDeclForConstEval(const compiler::parse::DeclRefExpr* ref) const
+{
+    if (ref == nullptr) {
+        return nullptr;
+    }
+    if (ref->resolvedFuncDecl != nullptr) {
+        return ref->resolvedFuncDecl;
+    }
+    if (!ref->resolvedGlobalName.empty()) {
+        compiler::parse::FunctionDecl* fn = findFnDeclByKey(sema_.functions_, ref->resolvedGlobalName);
+        if (fn != nullptr) {
+            return fn;
+        }
+    }
+    compiler::parse::FunctionDecl* directFn = findFnDeclByKey(sema_.functions_, ref->name);
+    if (directFn != nullptr) {
+        return directFn;
+    }
+    for (size_t n = sema_.activeNamespaces_.size(); n > 0u; --n) {
+        std::string prefix;
+        for (size_t i = 0u; i < n; ++i) {
+            prefix.append(sema_.activeNamespaces_[i]);
+            prefix.append("::");
+        }
+        compiler::parse::FunctionDecl* nsFn = findFnDeclByKey(sema_.functions_, prefix + ref->name);
+        if (nsFn != nullptr) {
+            return nsFn;
+        }
+    }
+    std::vector<compiler::parse::FunctionDecl*> sgFns;
+    sema_.scopeGraph_.collectUnqualifiedFunctions(ref->name, sema_.activeNamespaces_, sema_.blockUsings_, sgFns);
+    return sgFns.empty() ? nullptr : sgFns.front();
+}
+
 bool ConstEvalVM::evalDeclRefFromGlobals(const compiler::parse::DeclRefExpr* ref, APValue& outValue)
 {
-    const decltype((sema_.constValues_).end()) cit = sema_.constValues_.find(ref->name);
-    if (cit != sema_.constValues_.end()) {
+    std::string cvKey;
+    if (findConstValueKey(ref->name, cvKey)) {
+        const decltype((sema_.constValues_).end()) cit = sema_.constValues_.find(cvKey);
         if ((cit->second.kind == APValueKind::Pointer) && !cit->second.isFunctionPtr
             && (cit->second.valueType.isReference || cit->second.valueType.isRvalueRef)) {
             return readRefAPValue(cit->second, outValue);
         }
         if (cit->second.kind == APValueKind::Array) {
-            const uint64_t oid         = materializeGlobalValue(ref->name, cit->second, ref->richType);
+            const uint64_t oid         = materializeGlobalValue(cvKey, cit->second, ref->richType);
             compiler::parse::Type ptrT = peelArrayElementType(ref->richType);
             ptrT.pointerDepth          = static_cast<uint8_t>(ptrT.pointerDepth + 1u);
 
@@ -157,9 +228,9 @@ bool ConstEvalVM::evalDeclRefFromGlobals(const compiler::parse::DeclRefExpr* ref
         outValue = makeLookupIntAPValue(iv, ref->richType);
         return true;
     }
-    const decltype((sema_.functions_).end()) fit = sema_.functions_.find(ref->name);
-    if ((fit != sema_.functions_.end()) && (fit->second.decl != nullptr)) {
-        outValue = APValue::makeFuncPtr(fit->second.decl, ref->richType);
+    compiler::parse::FunctionDecl* fn = resolveFuncDeclForConstEval(ref);
+    if (fn != nullptr) {
+        outValue = APValue::makeFuncPtr(fn, ref->richType);
         return true;
     }
     return false;
@@ -432,11 +503,10 @@ bool ConstEvalVM::evalAddressOfExpr(const compiler::parse::UnaryExpr* un, EvalFr
         }
     }
     const auto* dref = dynamic_cast<const compiler::parse::DeclRefExpr*>(un->operand);
-    if (dref != nullptr) {
-        const decltype((sema_.functions_).end()) fit = sema_.functions_.find(dref->name);
-        if ((fit != sema_.functions_.end()) && (fit->second.decl != nullptr)
-            && !frame.localObjects.contains(dref->name)) {
-            outValue = APValue::makeFuncPtr(fit->second.decl, un->richType);
+    if ((dref != nullptr) && !frame.localObjects.contains(dref->name)) {
+        compiler::parse::FunctionDecl* fn = resolveFuncDeclForConstEval(dref);
+        if (fn != nullptr) {
+            outValue = APValue::makeFuncPtr(fn, un->richType);
             return true;
         }
     }

@@ -56,6 +56,7 @@ struct SysVLocResult {
 struct LowerCtx {
     const compiler::target::TargetInfo& target;
     const std::unordered_set<std::string>& weakUndefSet;
+    const std::unordered_set<std::string>& hiddenOrLocalSet;
     const compiler::ssa::SSAFunction& ssaFn;
     X64Function& x64Fn;
     const std::unordered_map<uint32_t, X64Register>& regMap;

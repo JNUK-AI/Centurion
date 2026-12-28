@@ -291,4 +291,26 @@ package CenturionCpp23SemaRequirements {
         doc /* SemaModule shall instantiate concept-constrained class templates carrying concrete non-type arguments and refresh canonical record types. */
         subject sema : SemaModule;
     }
+
+    requirement def <'REQ-CPP23-6.5-03'> LinkageBlockUsingAndNamespaceNttpAliasLookup {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "6.5 / 9.11";
+            normType = "shall";
+        }
+        doc /* SemaModule shall resolve namespace constant NTTP arguments in type aliases and honour using-namespace directives inside linkage specifications. */
+        subject sema : SemaModule;
+    }
+
+    requirement def <'REQ-CPP23-7.7-04'> ConstEvalFuncPtrAggregatesAndLongDouble {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7.7";
+            normType = "shall";
+        }
+        doc /* SemaModule shall evaluate constexpr aggregate arrays containing function pointers and constexpr long double arithmetic expressions. */
+        subject sema : SemaModule;
+    }
 }

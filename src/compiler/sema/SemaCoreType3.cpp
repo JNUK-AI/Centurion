@@ -346,7 +346,7 @@ template <> struct SemaAccess<SemaCoreType3LocalTag> {
             return detail::resolveDecltypeSpec(self, type, scopeNamespaces);
         }
         if (type.nonTypeExpr != nullptr) {
-            return detail::resolveNonTypeExprType(self, type);
+            return detail::resolveNonTypeExprType(self, type, scopeNamespaces);
         }
         if (type.isUnderlyingType && !type.templateArgs.empty()) {
             return detail::resolveUnderlyingTypeIntrinsic(self, type, scopeNamespaces);

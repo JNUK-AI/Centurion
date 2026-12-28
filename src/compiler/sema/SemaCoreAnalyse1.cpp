@@ -386,6 +386,7 @@ template <> struct SemaAccess<SemaCoreAnalyse1LocalTag> {
         for (size_t fi = 0; fi < constexprPreRegCount; ++fi) {
             preRegisterConstexprFunc(self, self.tu_->functions[fi]);
         }
+        preRegisterConstexprGlobals(self);
         if (!resolveDeferredAliases(self, st)) {
             return false;
         }
@@ -466,6 +467,11 @@ template <> struct SemaAccess<SemaCoreAnalyse1LocalTag> {
         return false;
     }
 
+    /**
+     * @brief Pre-evaluate namespace constexpr integral globals before deferred alias resolution.
+     * @param self Active semantic analyser state.
+     * @satisfies REQ-CPP23-6.5-03-L01
+     */
     static void preRegisterConstexprGlobals(Sema& self)
     {
         for (const compiler::parse::GlobalVarDecl* gv : self.tu_->globals) {
@@ -480,6 +486,7 @@ template <> struct SemaAccess<SemaCoreAnalyse1LocalTag> {
         for (const compiler::parse::GlobalVarDecl* gv : self.tu_->globals) {
             detail::speculativeEvalConstexprGlobal(self, gv);
         }
+        self.buildScopeGraph();
     }
 };
 

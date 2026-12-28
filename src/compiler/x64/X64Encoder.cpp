@@ -62,13 +62,14 @@ uint64_t appendGlobalToSection(
 void packComdatRodataGlobal(EncodedModule& encoded, const X64Global& g, uint64_t size, uint64_t align)
 {
     EncodedComdatSection cs;
-    cs.groupSymbol = g.symbolName;
-    cs.sectionName = ".rodata." + g.symbolName;
-    cs.section     = X64Section::Rodata;
-    cs.isWeak      = g.isWeak;
-    cs.byteSize    = size;
-    cs.alignBytes  = align;
-    cs.bytes       = g.bytes;
+    cs.groupSymbol        = g.symbolName;
+    cs.sectionName        = ".rodata." + g.symbolName;
+    cs.section            = X64Section::Rodata;
+    cs.isWeak             = g.isWeak;
+    cs.isHiddenVisibility = g.isHiddenVisibility;
+    cs.byteSize           = size;
+    cs.alignBytes         = align;
+    cs.bytes              = g.bytes;
     while (cs.bytes.size() < size) {
         cs.bytes.push_back(0u);
     }
@@ -96,7 +97,7 @@ void packOneGlobal(EncodedModule& encoded, const X64Global& g)
         return;
     }
 
-    EncodedGlobal meta { g.symbolName, g.section, 0u, size, align, g.isWeak, g.isLocal };
+    EncodedGlobal meta { g.symbolName, g.section, 0u, size, align, g.isWeak, g.isLocal, g.isHiddenVisibility };
     if (g.section == X64Section::Rodata) {
         meta.sectionOffset = appendGlobalToSection(encoded.rodataBytes, encoded.rodataRelocations, g, align);
     } else if (g.section == X64Section::Data) {
@@ -262,13 +263,14 @@ void resolveModuleFixups(const std::vector<PendingFixup>& fixups,
 void encodeComdatFunction(const X64Function& fn, EncodedModule& encoded, compiler::diag::DiagnosticsEngine& diag)
 {
     EncodedComdatSection cs;
-    cs.groupSymbol = fn.symbolName;
-    cs.sectionName = ".text." + fn.symbolName;
-    cs.section     = X64Section::Text;
-    cs.isWeak      = fn.isWeak;
-    cs.isComdat    = !fn.comdatGroup.empty();
-    cs.isLocal     = fn.isLocal;
-    cs.alignBytes  = 16u;
+    cs.groupSymbol        = fn.symbolName;
+    cs.sectionName        = ".text." + fn.symbolName;
+    cs.section            = X64Section::Text;
+    cs.isWeak             = fn.isWeak;
+    cs.isComdat           = !fn.comdatGroup.empty();
+    cs.isLocal            = fn.isLocal;
+    cs.isHiddenVisibility = fn.isHiddenVisibility;
+    cs.alignBytes         = 16u;
     std::unordered_map<std::string, uint64_t> localLbls;
     std::vector<PendingFixup> localFixups;
     EncodeCtx ctx { cs.bytes, localLbls, localFixups, diag };
@@ -340,9 +342,10 @@ EncodedModule X64Encoder::encode(const X64Module& mir, compiler::diag::Diagnosti
     for (const X64Function& fn : mir.functions) {
         if (!fn.hasBody) {
             EncodedFunction fnMeta;
-            fnMeta.symbolName = fn.symbolName;
-            fnMeta.hasBody    = false;
-            fnMeta.isWeak     = fn.isWeak;
+            fnMeta.symbolName         = fn.symbolName;
+            fnMeta.hasBody            = false;
+            fnMeta.isWeak             = fn.isWeak;
+            fnMeta.isHiddenVisibility = fn.isHiddenVisibility;
             encoded.functions.push_back(std::move(fnMeta));
             continue;
         }
@@ -352,9 +355,10 @@ EncodedModule X64Encoder::encode(const X64Module& mir, compiler::diag::Diagnosti
         }
 
         EncodedFunction fnMeta;
-        fnMeta.symbolName = fn.symbolName;
-        fnMeta.hasBody    = true;
-        fnMeta.isLocal    = fn.isLocal;
+        fnMeta.symbolName         = fn.symbolName;
+        fnMeta.hasBody            = true;
+        fnMeta.isLocal            = fn.isLocal;
+        fnMeta.isHiddenVisibility = fn.isHiddenVisibility;
         while ((encoded.textBytes.size() % 16u) != 0u) {
             encoded.textBytes.push_back(0x90u);
         }

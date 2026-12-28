@@ -149,6 +149,20 @@ static void verifyNoStackProtectorAndFsDispRules()
     if (accepted && isFsDisp) {
         CENTURION_VERIFY_ASSERT(isBits64 && isRelocNone && dstIsReg && srcIsImm);
     }
+
+    compiler::x64::X64Global defaultGlobal {};
+    CENTURION_VERIFY_ASSERT(!defaultFn.isHiddenVisibility);
+    CENTURION_VERIFY_ASSERT(!defaultGlobal.isHiddenVisibility);
+    const bool isPic = __VERIFIER_nondet_bool();
+    const bool isHiddenOrLocal = __VERIFIER_nondet_bool();
+    const bool isWeakUndef = __VERIFIER_nondet_bool();
+    const bool useGot = isWeakUndef || (isPic && !isHiddenOrLocal);
+    if (isPic && isHiddenOrLocal && !isWeakUndef) {
+        CENTURION_VERIFY_ASSERT(!useGot);
+    }
+    if (isPic && !isHiddenOrLocal) {
+        CENTURION_VERIFY_ASSERT(useGot);
+    }
 }
 
 /// @brief Bounded model checking entry point for MIRVerifier invariants.

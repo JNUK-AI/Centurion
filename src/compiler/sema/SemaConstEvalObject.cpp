@@ -148,6 +148,10 @@ bool ConstEvalVM::writeLValue(const ConstEvalLValue& lval, const APValue& value)
     return true;
 }
 
+/**
+ * @brief Convert non-scalar constant values including function-pointer aggregate fields.
+ * @satisfies REQ-CPP23-7.7-04-L01
+ */
 bool ConstEvalVM::convertNonScalarAPValue(const APValue& src, const compiler::parse::Type& target, APValue& out) const
 {
     if (target.isFloatingPoint()) {
@@ -155,6 +159,10 @@ bool ConstEvalVM::convertNonScalarAPValue(const APValue& src, const compiler::pa
     }
     if (target.isIntegral() || (target.base == compiler::parse::BaseTypeKind::Enum)) {
         return convertToInt(src, target, out);
+    }
+    if ((src.kind == APValueKind::Pointer) && src.isFunctionPtr && target.isPointer()) {
+        out = src;
+        return true;
     }
     const bool isStructMatch
         = (target.base == compiler::parse::BaseTypeKind::Struct) && (src.kind == APValueKind::Struct);

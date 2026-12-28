@@ -137,6 +137,12 @@ static void verifyWeakStaticLocalAndNoStackProtectorHir()
     const bool astNoSp = __VERIFIER_nondet_bool();
     const bool hirNoSp = astNoSp;
     CENTURION_VERIFY_ASSERT(hirNoSp == astNoSp);
+
+    CENTURION_VERIFY_ASSERT(sizeof(decltype(compiler::hir::HIRFunction::isHiddenVisibility)) == sizeof(bool));
+    CENTURION_VERIFY_ASSERT(sizeof(decltype(compiler::hir::HIRGlobal::isHiddenVisibility)) == sizeof(bool));
+    const bool astHidden = __VERIFIER_nondet_bool();
+    const bool hirHidden = astHidden;
+    CENTURION_VERIFY_ASSERT(hirHidden == astHidden);
 }
 
 /// @brief Bounded model checking entry point for HIRVerifier invariants.

@@ -212,6 +212,14 @@ template <typename Pred> int scanLineMacroParenDepth(std::string_view text, bool
     return call.inCall ? call.depth : 0;
 }
 
+/**
+ * @brief Convert `#pragma GCC visibility push|pop` into a deterministic marker line.
+ * @param arg Directive argument text following `#pragma`.
+ * @return Marker token statement or empty view when not a visibility pragma.
+ * @satisfies REQ-ARCH-VIS-01-L01
+ */
+std::string_view formatVisibilityPragmaMarker(std::string_view arg);
+
 /// @endcond
 
 } // namespace compiler::lex

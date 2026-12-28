@@ -537,15 +537,17 @@ void layoutFunctionFrame(LowerCtx& ctx)
  * @return Lowered X64Function.
  */
 X64Function lowerOneFunction(const compiler::target::TargetInfo& target,
-    const std::unordered_set<std::string>& weakUndefSet, const compiler::ssa::SSAFunction& ssaFn)
+    const std::unordered_set<std::string>& weakUndefSet, const std::unordered_set<std::string>& hiddenOrLocalSet,
+    const compiler::ssa::SSAFunction& ssaFn)
 {
     X64Function x64Fn;
-    x64Fn.symbolName       = ssaFn.symbolName;
-    x64Fn.hasBody          = ssaFn.hasBody;
-    x64Fn.comdatGroup      = ssaFn.comdatGroup;
-    x64Fn.isWeak           = ssaFn.isWeak;
-    x64Fn.isLocal          = ssaFn.isLocal;
-    x64Fn.noStackProtector = ssaFn.noStackProtector;
+    x64Fn.symbolName         = ssaFn.symbolName;
+    x64Fn.hasBody            = ssaFn.hasBody;
+    x64Fn.comdatGroup        = ssaFn.comdatGroup;
+    x64Fn.isWeak             = ssaFn.isWeak;
+    x64Fn.isLocal            = ssaFn.isLocal;
+    x64Fn.noStackProtector   = ssaFn.noStackProtector;
+    x64Fn.isHiddenVisibility = ssaFn.isHiddenVisibility;
     if (!ssaFn.hasBody) {
         return x64Fn;
     }
@@ -553,7 +555,8 @@ X64Function lowerOneFunction(const compiler::target::TargetInfo& target,
     LinearScanAllocator regAlloc;
     const std::unordered_map<uint32_t, X64Register> regMap = regAlloc.allocate(ssaFn);
     const std::vector<X64Register>& savedRegs              = regAlloc.usedCalleeSaved();
-    LowerCtx ctx { target, weakUndefSet, ssaFn, x64Fn, regMap, savedRegs, {}, {}, 0, 0, 0u, 0u, 0u, 0u, {}, false };
+    LowerCtx ctx { target, weakUndefSet, hiddenOrLocalSet, ssaFn, x64Fn, regMap, savedRegs, {}, {}, 0, 0, 0u, 0u, 0u,
+        0u, {}, false };
     layoutFunctionFrame(ctx);
     emitPrologue(ctx);
 
@@ -707,20 +710,6 @@ void storeValue(LowerCtx& ctx, uint32_t id, X64Register srcReg)
     emitOp(ctx, X64Mnemonic::Mov, X64Width::Bits64, dst, X64Operand::makeReg(srcReg));
 }
 
-void emitExtendTo64(LowerCtx& ctx, X64Register reg, uint64_t sizeBytes, bool isUnsigned)
-{
-    const X64Operand op = X64Operand::makeReg(reg);
-    if (sizeBytes == 1u) {
-        emitOp(ctx, isUnsigned ? X64Mnemonic::Movzx8To64 : X64Mnemonic::Movsx8To64, X64Width::Bits64, op, op);
-    } else if (sizeBytes == 2u) {
-        emitOp(ctx, isUnsigned ? X64Mnemonic::Movzx16To64 : X64Mnemonic::Movsx16To64, X64Width::Bits64, op, op);
-    } else if (sizeBytes == 4u) {
-        emitOp(ctx, isUnsigned ? X64Mnemonic::Mov : X64Mnemonic::Movsxd,
-            isUnsigned ? X64Width::Bits32 : X64Width::Bits64, op, op);
-    }
-    // No action required for remaining cases.
-}
-
 X64Operand X64Operand::makeReg(X64Register r)
 {
     return X64Operand { X64OperandKind::Register, r, X64XmmReg::XMM0, 0, {} };
@@ -768,14 +757,23 @@ X64Module X64Machine::lower(const compiler::ssa::SSAModule& ssa) const
     mir.functionSections = target_.functionSections;
     mir.weakUndefSymbols = ssa.weakUndefSymbols;
     const std::unordered_set<std::string> weakUndefSet(ssa.weakUndefSymbols.begin(), ssa.weakUndefSymbols.end());
+    std::unordered_set<std::string> hiddenOrLocalSet;
     mir.globals.reserve(ssa.globals.size());
     for (const compiler::ssa::SSAGlobal& g : ssa.globals) {
+        if (g.isLocal || g.isHiddenVisibility) {
+            hiddenOrLocalSet.insert(g.symbolName);
+        }
         mir.globals.push_back(X64Global { g.symbolName, toX64Section(g.section), g.sizeBytes, g.alignBytes, g.bytes,
-            g.relocations, g.comdatGroup, g.isWeak, g.isLocal });
+            g.relocations, g.comdatGroup, g.isWeak, g.isLocal, g.isHiddenVisibility });
+    }
+    for (const compiler::ssa::SSAFunction& ssaFn : ssa.functions) {
+        if (ssaFn.isLocal || ssaFn.isHiddenVisibility) {
+            hiddenOrLocalSet.insert(ssaFn.symbolName);
+        }
     }
     mir.functions.reserve(ssa.functions.size());
     for (const compiler::ssa::SSAFunction& ssaFn : ssa.functions) {
-        mir.functions.push_back(lowerOneFunction(target_, weakUndefSet, ssaFn));
+        mir.functions.push_back(lowerOneFunction(target_, weakUndefSet, hiddenOrLocalSet, ssaFn));
     }
     return mir;
 }

@@ -299,6 +299,33 @@ template <> struct SemaAccess<detail::InstLookupLocalTag> {
         self.activeNamespaces_ = savedNs;
     }
 
+    /**
+     * @brief Resolve an unqualified or qualified constant NTTP name against enclosing namespaces.
+     * @param self Active semantic analyser state.
+     * @param name Candidate constant identifier.
+     * @param scopeNamespaces Enclosing namespace components from declaration site.
+     * @param outVal Populated constant value when found.
+     * @return True when resolved to a known integer constant.
+     * @satisfies REQ-CPP23-6.5-03-L03
+     */
+    static bool lookupScopedNttpConstant(const Sema& self, const std::string& name,
+        const std::vector<std::string>& scopeNamespaces, int64_t& outVal)
+    {
+        if (self.lookupConstant(name, outVal)) {
+            return true;
+        }
+        std::vector<std::string> prefixed;
+        appendNamespacePrefixes(name, scopeNamespaces, prefixed);
+        for (const std::string& cand : prefixed) {
+            if (self.lookupConstant(cand, outVal)) {
+                return true;
+            }
+        }
+        std::string sgKey;
+        return self.scopeGraph_.resolveValueOrConstantName(name, scopeNamespaces, self.blockUsings_, sgKey)
+            && self.lookupConstant(sgKey, outVal);
+    }
+
     /** @brief Resolve raw class template arguments and reject unbound/dependent-failure inputs. */
     static bool resolveClassTemplateArgs(Sema& self, const std::vector<compiler::parse::Type>& rawArgs,
         const std::vector<std::string>& scopeNamespaces, std::vector<compiler::parse::Type>& outArgs)
@@ -309,7 +336,7 @@ template <> struct SemaAccess<detail::InstLookupLocalTag> {
                 a = self.resolveType(a, scopeNamespaces);
             } else if (!a.structName.empty()) {
                 int64_t cval = 0;
-                if (self.lookupConstant(a.structName, cval)) {
+                if (lookupScopedNttpConstant(self, a.structName, scopeNamespaces, cval)) {
                     a.structName = std::to_string(cval);
                 }
             } else {

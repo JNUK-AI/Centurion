@@ -75,6 +75,11 @@ struct SSAGlobal {
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
     bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
+    /**
+     * @brief True when hidden symbol visibility (STV_HIDDEN) applies.
+     * @satisfies REQ-ELF-4.3-02-L03
+     */
+    bool isHiddenVisibility { false };
 };
 
 /**
@@ -160,6 +165,11 @@ struct SSAFunction {
      * @satisfies REQ-ARCH-SSA-02-L01
      */
     bool noStackProtector { false };
+    /**
+     * @brief True when hidden symbol visibility (STV_HIDDEN) applies.
+     * @satisfies REQ-ELF-4.3-02-L03
+     */
+    bool isHiddenVisibility { false };
     std::vector<SSABasicBlock> blocks; ///< Control-flow graph basic blocks.
     uint32_t nextValueId { 1 }; ///< Monotonic SSA value identifier counter.
 };

@@ -180,7 +180,26 @@ bool Parser::parseTopLevelItem(TranslationUnit* tu, LinkageKind defaultLinkage)
     if (match(compiler::lex::TokenKind::Semicolon)) {
         return true;
     }
+    if (check(compiler::lex::TokenKind::Identifier)) {
+        const std::string& lex = current().lexeme;
+        if ((lex == "__ccc_pragma_visibility_push_hidden") || (lex == "__ccc_pragma_visibility_push_default")
+            || (lex == "__ccc_pragma_visibility_pop")) {
+            const compiler::diag::SourceLocation loc = advance().location;
+            match(compiler::lex::TokenKind::Semicolon);
+            if (lex == "__ccc_pragma_visibility_pop") {
+                if (visibilityStack_.empty()) {
+                    reportError(compiler::diag::DiagnosticId::ExpectedToken, loc, "matching visibility push pragma");
+                } else {
+                    visibilityStack_.pop_back();
+                }
+            } else {
+                visibilityStack_.push_back(lex == "__ccc_pragma_visibility_push_hidden");
+            }
+            return true;
+        }
+    }
     pendingNoStackProtector_ = false;
+    pendingVisibility_       = 0;
     bool ignoredPacked       = false;
     TopLevelAttrs attrs;
     parseAttributes(ignoredPacked, nullptr, &attrs.isWeak, &attrs.isNoReturn, &attrs.isNoDiscard, &attrs.isDeprecated);

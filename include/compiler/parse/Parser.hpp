@@ -764,6 +764,16 @@ private:
      * @satisfies REQ-CPP23-9.12-01-L02
      */
     bool pendingNoStackProtector_ { false };
+    /**
+     * @brief Return true when the active visibility pragma scope requests hidden visibility.
+     * @return True if top of visibility stack is hidden.
+     * @satisfies REQ-ARCH-VIS-01-L03
+     */
+    bool currentHiddenVisibility() const { return !visibilityStack_.empty() && visibilityStack_.back(); }
+    /// @brief Active visibility pragma stack where true means hidden. @satisfies REQ-ARCH-VIS-01-L03
+    std::vector<bool> visibilityStack_;
+    /// @brief Pending attribute visibility: 0 none, 1 default, 2 hidden. @satisfies REQ-ARCH-VIS-01-L03
+    int8_t pendingVisibility_ { 0 };
     /// Active function language linkage for ISO §9.11/4 block-scope externs.
     LinkageKind currentFunctionLinkage_ { LinkageKind::CPlusPlus };
     uint32_t anonRecordCounter_ { 0 }; ///< Monotonic counter for unnamed struct and union names.

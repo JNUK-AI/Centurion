@@ -319,6 +319,10 @@ template <> struct ParserAccess<ParserExprPrimaryLocalTag> {
             handled = true;
             return detail::parseOperatorRefPrimary(p);
         }
+        if (p.check(compiler::lex::TokenKind::Identifier) && (p.current().lexeme == "__builtin_bit_cast")) {
+            handled = true;
+            return parseBuiltinBitCast(p);
+        }
         const bool isId = p.check(compiler::lex::TokenKind::Identifier)
             || (p.check(compiler::lex::TokenKind::ColonColon)
                 && (p.peekToken(1).kind == compiler::lex::TokenKind::Identifier));
@@ -327,6 +331,32 @@ template <> struct ParserAccess<ParserExprPrimaryLocalTag> {
             return detail::parseIdentifierPrimary(p);
         }
         return nullptr;
+    }
+
+    /**
+     * @brief Parse __builtin_bit_cast(T, expr) as a primary expression for direct postfix binding.
+     * @param p Active parser state.
+     * @return Parsed CastExpr with CastKind::BitCast, or nullptr on syntax error.
+     * @satisfies REQ-CPP23-7.5-01-L01
+     */
+    static Expr* parseBuiltinBitCast(Parser& p)
+    {
+        // [ISO/IEC 14882:2024 §7.5 / §22.15.3] Parse __builtin_bit_cast(ToType, fromExpr) as primary.
+        const compiler::diag::SourceLocation loc = p.advance().location;
+        if (!p.expect(compiler::lex::TokenKind::LParen, "(")) {
+            return nullptr;
+        }
+        auto* cast     = p.context_.create<CastExpr>();
+        cast->location = loc;
+        cast->kind     = CastKind::BitCast;
+        if (!p.parseTypeId(cast->targetType) || !p.expect(compiler::lex::TokenKind::Comma, ",")) {
+            return nullptr;
+        }
+        cast->expr = p.parseExpression();
+        if ((cast->expr == nullptr) || !p.expect(compiler::lex::TokenKind::RParen, ")")) {
+            return nullptr;
+        }
+        return cast;
     }
 
     static bool parseCompoundRequirement(Parser& p, RequiresRequirement& item)

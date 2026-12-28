@@ -93,6 +93,11 @@ struct X64Global {
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
     bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.
+    /**
+     * @brief True when hidden symbol visibility (STV_HIDDEN) applies.
+     * @satisfies REQ-ELF-4.4-01-L01
+     */
+    bool isHiddenVisibility { false };
 };
 
 /**
@@ -440,6 +445,11 @@ struct X64Function {
      * @satisfies REQ-SYSV-3.2.2-04-L01
      */
     bool noStackProtector { false };
+    /**
+     * @brief True when hidden symbol visibility (STV_HIDDEN) applies.
+     * @satisfies REQ-ELF-4.4-01-L01
+     */
+    bool isHiddenVisibility { false };
     std::string comdatGroup; ///< Non-empty ELF SHT_GROUP COMDAT signature symbol.
     bool isWeak { false }; ///< True when emitted with STB_WEAK linkage.
     bool isLocal { false }; ///< True when emitted with STB_LOCAL internal linkage.

@@ -214,4 +214,26 @@ package CenturionAbiIsaElfRequirements {
         doc /* X64Module shall encode FS-segment displacement loads and verify stack-canary frame invariants in MIR. */
         subject x64 : X64Module;
     }
+
+    requirement def <'REQ-ELF-4.3-02'> HiddenVisibilityPropagationAcrossIr {
+        @NormativeRef {
+            'standard' = "ELF64";
+            volume = "Base";
+            clause = "4.3";
+            normType = "shall";
+        }
+        doc /* HirModule, SsaModule, and X64Module shall propagate hidden visibility metadata to ELF64 symbol st_other fields. */
+        subject hir : HirModule;
+    }
+
+    requirement def <'REQ-ELF-4.4-01'> Elf64HiddenVisibilityAndPicGotPcRel {
+        @NormativeRef {
+            'standard' = "ELF64";
+            volume = "Base";
+            clause = "4.4";
+            normType = "shall";
+        }
+        doc /* X64Module shall emit STV_HIDDEN symbol visibility and GOT-relative PIC relocations for preemptible globals in shared objects. */
+        subject x64 : X64Module;
+    }
 }

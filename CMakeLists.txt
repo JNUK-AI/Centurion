@@ -523,6 +523,14 @@ target_compile_definitions(test_victorios_ring3_servers PRIVATE
 add_dependencies(test_victorios_ring3_servers ccc ccc_runtime)
 add_test(NAME unit.victorios_ring3_servers COMMAND test_victorios_ring3_servers)
 
+add_executable(test_victorios_libc_loader tests/unit/test_victorios_libc_loader.cpp)
+target_link_libraries(test_victorios_libc_loader PRIVATE compiler_driver)
+target_compile_definitions(test_victorios_libc_loader PRIVATE
+    COMPILER_CCC_BIN_PATH="$<TARGET_FILE:ccc>"
+)
+add_dependencies(test_victorios_libc_loader ccc ccc_runtime)
+add_test(NAME unit.victorios_libc_loader COMMAND test_victorios_libc_loader)
+
 add_executable(test_resilience_fault_injection tests/unit/test_resilience_fault_injection.cpp)
 target_link_libraries(test_resilience_fault_injection PRIVATE compiler_driver)
 target_compile_definitions(test_resilience_fault_injection PRIVATE
@@ -654,6 +662,7 @@ set_tests_properties(unit.victorios_libc_link PROPERTIES LABELS "unit")
 set_tests_properties(unit.victorios_regressions PROPERTIES LABELS "unit")
 set_tests_properties(unit.victorios_kernel_bringup PROPERTIES LABELS "unit")
 set_tests_properties(unit.victorios_ring3_servers PROPERTIES LABELS "unit")
+set_tests_properties(unit.victorios_libc_loader PROPERTIES LABELS "unit")
 set_tests_properties(unit.stage4_abi PROPERTIES LABELS "unit")
 set_tests_properties(unit.stage4_exceptions PROPERTIES LABELS "unit")
 set_tests_properties(unit.stage4_coroutines_modules PROPERTIES LABELS "unit")
