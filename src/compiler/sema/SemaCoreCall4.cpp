@@ -142,6 +142,15 @@ template <> struct SemaAccess<SemaCoreCall4LocalTag> {
         return false;
     }
 
+    // [ISO/IEC 14882:2024 §7.5.5.2, §11.8.5] Limit protected access to the captured receiver.
+    // @satisfies REQ-CPP23-7.2-01-L12
+    static bool hasCapturedProtectedAccess(const CallCtx& ctx, const MemberSearchState& ms, const std::string& owner)
+    {
+        const auto* receiver = dynamic_cast<const compiler::parse::DeclRefExpr*>(ms.mem->base);
+        return ctx.self.activeStruct_.starts_with("__lambda_") && (receiver != nullptr)
+            && (receiver->name == "__enclosing_this") && ctx.self.isDerivedFrom(ms.objT.structName, owner);
+    }
+
     static bool checkMemberCallAccess(const CallCtx& ctx, const MemberSearchState& ms)
     {
         std::string accessOwner                          = ms.matchedDecl->ownerStruct;
@@ -166,6 +175,10 @@ template <> struct SemaAccess<SemaCoreCall4LocalTag> {
                     }
                 }
             }
+        }
+        if ((effectiveAccess == compiler::parse::AccessSpecifier::Protected)
+            && hasCapturedProtectedAccess(ctx, ms, accessOwner)) {
+            return true;
         }
         return ctx.self.checkMemberAccess(accessOwner, effectiveAccess, ctx.call->location, ms.resolvedMethodSym);
     }
@@ -345,8 +358,26 @@ template <> struct SemaAccess<SemaCoreCall4LocalTag> {
         return false;
     }
 
+    // [ISO/IEC 14882:2024 §7.5.5.2] Explicit this names the captured object inside a lambda.
+    // @satisfies REQ-CPP23-7.2-01-L12
+    static void bindCapturedReceiver(Sema& self, compiler::parse::MemberExpr* mem)
+    {
+        compiler::parse::Type captured {};
+        if (!mem->isArrow || !self.activeStruct_.starts_with("__lambda_")
+            || (dynamic_cast<const compiler::parse::ThisExpr*>(mem->base) == nullptr)
+            || !self.lookupVar("__enclosing_this", captured) || !captured.isPointer()) {
+            return;
+        }
+        auto ref      = std::make_unique<compiler::parse::DeclRefExpr>();
+        ref->name     = "__enclosing_this";
+        ref->location = mem->base->location;
+        mem->base     = ref.get();
+        self.tu_->synthesizedNodes.push_back(std::move(ref));
+    }
+
     static bool handleMemberCall(const CallCtx& ctx, compiler::parse::MemberExpr* mem)
     {
+        bindCapturedReceiver(ctx.self, mem);
         if (!ctx.self.analyzeExpr(mem->base)) {
             return false;
         }

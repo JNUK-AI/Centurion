@@ -10,16 +10,19 @@
   "reproduction": "Copy verification/escapes/ring3-lambda.cpp.txt to build/lookup.cpp. Run build/ccc --target=x86_64-unknown-none-elf -std=c++23 -ffreestanding -fPIE -O2 -c build/lookup.cpp -o build/lookup.o. Observe the unresolved name accept. Run python3 tools/verify_victorios_ring3.py --require-victorios to reproduce the live failure.",
   "severity": "high",
   "violated_obligation": "REQ-CPP23-4.1-06",
-  "primary_cause": "ESC-UNKNOWN",
-  "secondary_causes": [
-    "ESC-TEST"
-  ],
+  "primary_cause": "ESC-TEST",
+  "secondary_causes": [],
   "exposure_class": "pre_release",
-  "state": "reproduced",
-  "disposition": "open",
-  "verification_link": "tools/verify_victorios_ring3.py",
+  "state": "closed",
+  "disposition": "fixed",
+  "verification_link": "tests/unit/test_victorios_ring3_servers.cpp",
   "evidence_refs": [
     "verification/escapes/ring3-lambda.cpp.txt",
-    "tests/freestanding/test_ring3_sources.py"
-  ]
+    "tests/freestanding/test_ring3_sources.py",
+    "src/compiler/sema/SemaCoreCall4.cpp",
+    "tools/verify_victorios_ring3.py"
+  ],
+  "previous_state": "reproduced",
+  "correction_ref": "src/compiler/sema/SemaCoreCall3.cpp",
+  "disposition_rationale": "The tests missed inherited protected methods inside lambdas. The new test executes the captured call and rejects private access. The live build clears importTarEntry and stops at a separate Ext2Fs error."
 }

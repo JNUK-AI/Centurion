@@ -10377,6 +10377,48 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQCPP237201L11 {
+        doc /* Exercise captured object lookup through a derived server with an inherited method. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7.2-01-L11";
+            parentRequirementId = "REQ-CPP23-7.2-01";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 7";
+            component = "src/compiler/sema/SemaCoreCall3.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP237201L11;
+        }
+    }
+
+    verification def TraceREQCPP237201L12 {
+        doc /* Check protected access and reject private base methods. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7.2-01-L12";
+            parentRequirementId = "REQ-CPP23-7.2-01";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 7";
+            component = "src/compiler/sema/SemaCoreCall4.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP237201L12;
+        }
+    }
+
     verification def TraceREQCPP237201L10 {
         doc /* Traces REQ-CPP23-7.2-01-L10 to runtime/cxxabi_runtime.cpp evidence. */
         @VerificationTrace {

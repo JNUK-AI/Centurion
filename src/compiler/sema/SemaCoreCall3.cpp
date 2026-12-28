@@ -91,12 +91,12 @@ template <> struct SemaAccess<SemaCoreCall3LocalTag> {
         return false;
     }
 
-    static bool hasNonStaticMethodInHierarchy(const Sema& self, const std::string& callee)
+    static bool hasNonStaticMethodInHierarchy(const Sema& self, const std::string& callee, const std::string& owner)
     {
         std::queue<std::string> baseQueue;
         std::unordered_set<std::string> visitedBases;
-        baseQueue.push(self.activeStruct_);
-        visitedBases.insert(self.activeStruct_);
+        baseQueue.push(owner);
+        visitedBases.insert(owner);
         while (!baseQueue.empty()) {
             const std::string cur = std::move(baseQueue.front());
             baseQueue.pop();
@@ -138,10 +138,13 @@ template <> struct SemaAccess<SemaCoreCall3LocalTag> {
         if (!self.activeStruct_.starts_with("__lambda_")) {
             return false;
         }
+        // [ISO/IEC 14882:2024 §7.5.5.2, §6.5.2] Search the captured object and its bases.
+        // @satisfies REQ-CPP23-7.2-01-L11
         compiler::parse::Type encThisT {};
         if (!self.lookupVar("__enclosing_this", encThisT) || !encThisT.isPointer()
             || (encThisT.base != compiler::parse::BaseTypeKind::Struct)
-            || !self.overloads_.contains(encThisT.structName + "::" + call->callee)) {
+            || (!self.overloads_.contains(encThisT.structName + "::" + call->callee)
+                && !hasNonStaticMethodInHierarchy(self, call->callee, encThisT.structName))) {
             return false;
         }
         attachImplicitMemberCallee(self, call, true);
@@ -168,7 +171,7 @@ template <> struct SemaAccess<SemaCoreCall3LocalTag> {
             || self.lookupVar(call->callee, localShadowT) || isShadowedByBlockUsing(self, call->callee)) {
             return;
         }
-        if (hasNonStaticMethodInHierarchy(self, call->callee)) {
+        if (hasNonStaticMethodInHierarchy(self, call->callee, self.activeStruct_)) {
             attachImplicitMemberCallee(self, call, false);
             return;
         }

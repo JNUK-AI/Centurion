@@ -4952,6 +4952,26 @@ package CenturionAtomicLeafRequirements {
         doc /* cxxabi_runtime.cpp shall satisfy REQ-CPP23-7.2-01 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-7.2-01-L11'> REQCPP237201L11 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7.5.5.2 / 6.5.2";
+            normType = "shall";
+        }
+        doc /* Lambda lookup shall search base classes of the captured object for unqualified member function calls. */
+    }
+
+    requirement def <'REQ-CPP23-7.2-01-L12'> REQCPP237201L12 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7.5.5.2 / 11.8.5";
+            normType = "shall";
+        }
+        doc /* Explicit and implicit lambda calls through captured this shall respect the enclosing class access rights for inherited methods. */
+    }
+
     requirement def <'REQ-CPP23-7.7-01-L01'> REQCPP237701L01 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";

@@ -756,6 +756,57 @@ int testPhase5OmittedArrayNsdmiInDefaultedCtor()
     return 0;
 }
 
+/**
+ * @brief Check inherited member calls from a lambda with implicit capture of this.
+ * @return Zero on success, non-zero on failure.
+ * @verifies REQ-CPP23-7.2-01-L11
+ * @verifies REQ-CPP23-7.2-01-L12
+ */
+int testInheritedLambdaCall()
+{
+    std::string src = R"cpp(
+        struct Base {
+            int count = 0;
+        protected:
+            bool accept(int n) { count += n; return count == 7; }
+        };
+        struct Server : Base {
+            int visit() {
+                int hits = 0;
+                auto callback = [&](int value) {
+                    if (accept(value))
+                        ++hits;
+                };
+                callback(3);
+                callback(4);
+                return hits;
+            }
+        };
+        int main() {
+            Server server {};
+            return (server.visit() == 1 && server.count == 7) ? 0 : 1;
+        }
+    )cpp";
+    compiler::driver::CompileOptions opts;
+    opts.mode                                 = compiler::target::TargetMode::HostedUserspace;
+    opts.targetTriple                         = "x86_64-unknown-linux-gnu";
+    opts.outputKind                           = compiler::x64::ELFOutputKind::StaticExecutable;
+    opts.optLevel                             = compiler::target::OptLevel::O2;
+    const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(src, opts);
+    COMPILER_EXPECT_TRUE(res.success);
+    COMPILER_EXPECT_EQ(runElfBytes(res.elfBytes, "ring3_inherited_lambda"), 0);
+    src.insert(src.find("accept(value)"), "this->");
+    const auto direct = compiler::driver::CompilerDriver::compileSource(src, opts);
+    COMPILER_EXPECT_TRUE(direct.success);
+    COMPILER_EXPECT_EQ(runElfBytes(direct.elfBytes, "ring3_explicit_lambda"), 0);
+    src.replace(src.find("protected:"), 10, "private:");
+    const auto denied = compiler::driver::CompilerDriver::compileSource(src, opts);
+    COMPILER_EXPECT_TRUE(!denied.success);
+    COMPILER_EXPECT_TRUE(!denied.diagnostics.empty());
+    COMPILER_EXPECT_TRUE(denied.diagnostics.front().id == compiler::diag::DiagnosticId::AccessViolation);
+    return 0;
+}
+
 } // namespace
 
 /**
@@ -764,6 +815,9 @@ int testPhase5OmittedArrayNsdmiInDefaultedCtor()
  */
 int main()
 {
+    if (testInheritedLambdaCall() != 0) {
+        return 1;
+    }
     if (testTargetGuardModeDefaults() != 0) {
         return 1;
     }
