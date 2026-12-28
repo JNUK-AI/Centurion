@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import os
 import pathlib
 import re
@@ -18,58 +19,108 @@ import verify_victorios_kernel as kver
 
 RED_ZONE_RE = re.compile(r"\[rsp\s*-\s*0x")
 
-RING3_TUS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("user_memops.o", "userspace/lib/MemoryOps.cpp", ("-fno-builtin",)),
-    ("user_init.o", "userspace/init/InitMain.cpp", ()),
-    ("user_client.o", "tests/userland/ClientMain.cpp", ()),
-    ("user_drv.o", "userspace/drv/DriverMain.cpp", ()),
-    ("user_blk.o", "userspace/blk/BlkMain.cpp", ()),
-    ("user_vfs.o", "userspace/vfs/VfsMain.cpp", ()),
-    ("user_net.o", "userspace/net/NetMain.cpp", ()),
-    ("user_posix_main.o", "userspace/posix/PosixMain.cpp", ()),
-    ("user_posix_helpers.o", "userspace/posix/PosixHelpers.cpp", ()),
-    ("user_posix_fd.o", "userspace/posix/PosixFdOps.cpp", ()),
-    ("user_posix_fs.o", "userspace/posix/PosixFsOps.cpp", ()),
-    ("user_posix_proc.o", "userspace/posix/PosixProcOps.cpp", ()),
-    ("user_posix_pipe.o", "userspace/posix/PosixPipePtyOps.cpp", ()),
-    ("user_posix_net.o", "userspace/posix/PosixNetOps.cpp", ()),
-    ("user_posix_ipc.o", "userspace/posix/PosixIpcOps.cpp", ()),
-    ("user_posix_procfs.o", "userspace/posix/PosixProcFsOps.cpp", ()),
-    ("user_m5client.o", "tests/userland/M5ClientMain.cpp", ()),
-)
+Unit = tuple[str, str, tuple[str, ...]]
+Link = tuple[str, str, tuple[str, ...]]
 
-POSIX_OBJS: tuple[str, ...] = (
-    "user_posix_main.o",
-    "user_posix_helpers.o",
-    "user_posix_fd.o",
-    "user_posix_fs.o",
-    "user_posix_proc.o",
-    "user_posix_pipe.o",
-    "user_posix_net.o",
-    "user_posix_ipc.o",
-    "user_posix_procfs.o",
-    "user_memops.o",
-)
 
-RING3_ELFS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("init.elf", "initServerEntry", ("user_init.o",)),
-    ("client.elf", "ipcClientEntry", ("user_client.o",)),
-    ("drv.elf", "driverServerEntry", ("user_drv.o", "user_memops.o")),
-    ("blk.elf", "blkServerEntry", ("user_blk.o", "user_memops.o")),
-    ("vfs.elf", "vfsServerEntry", ("user_vfs.o", "user_memops.o")),
-    ("net.elf", "netServerEntry", ("user_net.o", "user_memops.o")),
-    ("posix.elf", "posixServerEntry", POSIX_OBJS),
-    ("m5client.elf", "m5ClientEntry", ("user_m5client.o", "user_memops.o")),
-)
+def custom_commands(vroot: pathlib.Path, build: pathlib.Path) -> dict[str, list[str]]:
+    """Ask CMake to expand helper calls and lists without building any target."""
+    trace = build / "commands.jsonl"
+    kver.run_checked(
+        ["/usr/bin/cmake", "-S", str(vroot), "-B", str(build), "-G", "Ninja",
+         "--trace-expand", "--trace-format=json-v1", f"--trace-source={vroot / 'CMakeLists.txt'}",
+         f"--trace-redirect={trace}"], "VictoriOS CMake configuration", 120.0)
+    commands = {}
+    with trace.open(encoding="utf-8") as records:
+        for line in records:
+            record = json.loads(line)
+            if record.get("cmd", "").lower() != "add_custom_command":
+                continue
+            args = record["args"]
+            if args[:1] != ["OUTPUT"] or len(args) < 3:
+                continue
+            output = args[1]
+            if output in commands:
+                raise RuntimeError(f"Duplicate CMake output: {output}")
+            stop = args.index("DEPENDS") if "DEPENDS" in args else len(args)
+            commands[output] = [part for arg in args[2:stop] for part in arg.split(";") if part]
+    return commands
+
+
+def boot_servers(commands: dict[str, list[str]], build: pathlib.Path) -> list[str]:
+    """Select the user executables staged on the boot partition in CMake order."""
+    args = commands.get(str(build / "victorios-esp.img"), [])
+    servers = []
+    for i, arg in enumerate(args):
+        if not arg.startswith("::/EFI/VICTORIOS/") or not arg.endswith(".elf"):
+            continue
+        name = pathlib.Path(arg).name
+        if not re.fullmatch(r"[A-Za-z0-9_]+\.elf", name) or args[i - 1] != str(build / name):
+            raise RuntimeError(f"Invalid boot executable mapping: {arg}")
+        if name != "kernel.elf":
+            servers.append(name)
+    if not {"init.elf", "posix.elf"} <= set(servers) or len(set(servers)) != len(servers):
+        raise RuntimeError("Missing or duplicate Ring-3 boot executables")
+    return servers
+
+
+def output_command(commands: dict[str, list[str]], output: pathlib.Path) -> list[str]:
+    """Require one producer and a matching output for each reachable artefact."""
+    args = commands.get(str(output), [])
+    if args.count("COMMAND") != 1 or args.count("-o") != 1:
+        raise RuntimeError(f"Missing or ambiguous CMake command for {output.name}")
+    if args[-1] == "-o" or args[args.index("-o") + 1] != str(output):
+        raise RuntimeError(f"Incorrect output path for {output.name}")
+    return args
+
+
+def server_link(commands: dict[str, list[str]], build: pathlib.Path, name: str) -> Link:
+    """Read an entry symbol and ordered object inputs from a PIE link."""
+    args = output_command(commands, build / name)
+    if args.count("-e") != 1 or args[-1] == "-e" or "-pie" not in args:
+        raise RuntimeError(f"Missing PIE entry for {name}")
+    entry = args[args.index("-e") + 1]
+    objects = [arg for arg in args if arg.endswith(".o")]
+    if not re.fullmatch(r"[A-Za-z_]\w*", entry) or not objects or len(objects) != len(set(objects)):
+        raise RuntimeError(f"Invalid entry or duplicate objects for {name}")
+    names = tuple(pathlib.Path(obj).name for obj in objects)
+    for obj, filename in zip(objects, names):
+        if not re.fullmatch(r"user_\w+\.o", filename) or obj != str(build / filename):
+            raise RuntimeError(f"Unexpected object for {name}: {obj}")
+    return name, entry, names
+
+
+def server_unit(commands: dict[str, list[str]], obj: pathlib.Path, vroot: pathlib.Path) -> Unit:
+    """Accept only existing C++ sources under the sibling userspace and test roots."""
+    args = output_command(commands, obj)
+    if args.count("-c") != 1 or args[-1] == "-c":
+        raise RuntimeError(f"Expected one compilation for {obj.name}")
+    source = pathlib.Path(args[args.index("-c") + 1]).resolve()
+    allowed = (vroot / "userspace", vroot / "tests/userland")
+    if source.suffix != ".cpp" or not source.is_file() or not any(source.is_relative_to(d) for d in allowed):
+        raise RuntimeError(f"Invalid Ring-3 source: {source}")
+    flags = ("-fno-builtin",) if "-fno-builtin" in args else ()
+    return obj.name, source.relative_to(vroot).as_posix(), flags
+
+
+def ring3_plan(vroot: pathlib.Path) -> tuple[list[Unit], list[Link]]:
+    """Resolve the complete boot graph before invoking Centurion."""
+    vroot = vroot.resolve()
+    with tempfile.TemporaryDirectory(prefix="ccc_ring3_config_") as tmp:
+        build = pathlib.Path(tmp).resolve()
+        commands = custom_commands(vroot, build)
+        links = [server_link(commands, build, name) for name in boot_servers(commands, build)]
+        objects = dict.fromkeys(obj for _, _, names in links for obj in names)
+        units = [server_unit(commands, build / obj, vroot) for obj in objects]
+        return units, links
 
 
 def parse_args() -> argparse.Namespace:
     """Parse command-line options for the combined Ring-0 and Ring-3 verifier."""
     repo_root = pathlib.Path(__file__).resolve().parents[1]
-    default_vroot = os.environ.get("CCC_VICTORIOS_ROOT", str(repo_root.parent / "VictoriOS"))
     parser = argparse.ArgumentParser(description="Verify VictoriOS Ring-0 and Ring-3 PIE servers.")
     parser.add_argument("--ccc", type=pathlib.Path, default=repo_root / "build" / "ccc")
-    parser.add_argument("--victorios", type=pathlib.Path, default=pathlib.Path(default_vroot))
+    parser.add_argument("--victorios", type=pathlib.Path, default=kver.default_vroot(repo_root.parent))
     parser.add_argument("--mode", choices=("all", "compile", "boot", "smp4", "xcu"), default="all")
     parser.add_argument("--require-victorios", action="store_true")
     return parser.parse_args()
@@ -109,11 +160,13 @@ def audit_ring3_object(obj_path: pathlib.Path, label: str) -> None:
         raise RuntimeError(f"{label} emitted forbidden red-zone access: {rz_hits[:3]}")
 
 
-def compile_ring3_units(ccc_bin: pathlib.Path, vroot: pathlib.Path, work_dir: pathlib.Path) -> tuple[float, int]:
-    """Compile all 17 Ring-3 server translation units and return maximum wall time in s and RSS in kB."""
+def compile_ring3_units(
+    ccc_bin: pathlib.Path, vroot: pathlib.Path, work_dir: pathlib.Path, units: list[Unit]
+) -> tuple[float, int]:
+    """Compile the configured Ring-3 server translation units and return maximum wall time in s and RSS in kB."""
     max_s = 0.0
     max_rss = 0
-    for obj_name, src_rel, extra in RING3_TUS:
+    for obj_name, src_rel, extra in units:
         obj = work_dir / obj_name
         cmd = [str(ccc_bin), *build_ring3_flags(vroot, extra), "-c", str(vroot / src_rel), "-o", str(obj)]
         rc, elapsed_s, rss_kb, stderr_txt = kver.run_measured(cmd, kver.MAX_WALL_S + 5.0)
@@ -128,8 +181,8 @@ def compile_ring3_units(ccc_bin: pathlib.Path, vroot: pathlib.Path, work_dir: pa
     return max_s, max_rss
 
 
-def link_ring3_elfs(work_dir: pathlib.Path) -> list[pathlib.Path]:
-    """Link all 8 freestanding Ring-3 PIE servers with ld.lld."""
+def link_ring3_elfs(work_dir: pathlib.Path, links: list[Link]) -> list[pathlib.Path]:
+    """Link the configured freestanding Ring-3 PIE servers with ld.lld."""
     base_flags = [
         "/usr/bin/ld.lld",
         "-nostdlib",
@@ -146,7 +199,7 @@ def link_ring3_elfs(work_dir: pathlib.Path) -> list[pathlib.Path]:
         "now",
     ]
     outputs: list[pathlib.Path] = []
-    for elf_name, entry_sym, objs in RING3_ELFS:
+    for elf_name, entry_sym, objs in links:
         elf_path = work_dir / elf_name
         cmd = [*base_flags, "-e", entry_sym, "-o", str(elf_path), *[str(work_dir / o) for o in objs]]
         kver.run_checked(cmd, f"ld.lld {elf_name}")
@@ -191,7 +244,7 @@ def inject_and_verify(esp_copy: pathlib.Path, artefact: pathlib.Path, work_dir: 
 def stage_combined_boot_dir(
     vroot: pathlib.Path, work_dir: pathlib.Path, kernel_elf: pathlib.Path, elfs: list[pathlib.Path]
 ) -> pathlib.Path:
-    """Stage a temporary boot directory with ccc-built kernel.elf, 8 PIE ELFs, ramdisk, and ext2 disk."""
+    """Stage a temporary boot directory with ccc-built kernel.elf, PIE ELFs, ramdisk, and ext2 disk."""
     boot_dir = work_dir / "boot"
     boot_dir.mkdir(parents=True, exist_ok=True)
     esp_copy = boot_dir / "victorios-esp.img"
@@ -223,12 +276,40 @@ def run_qemu_suites(vroot: pathlib.Path, boot_dir: pathlib.Path, mode: str) -> N
         print(f"[PASS] {out.strip()}")
 
 
-def verify_victorios_clean(vroot: pathlib.Path) -> None:
-    """Fail if any file inside the sibling VictoriOS tree changed."""
-    status = kver.run_checked(["/usr/bin/git", "-C", str(vroot), "status", "--short"], "git status VictoriOS")
-    if status.strip():
-        raise RuntimeError(f"Sibling VictoriOS tree was modified:\n{status}")
-    print("[PASS] Sibling VictoriOS working tree remains clean.")
+def sibling_state(vroot: pathlib.Path) -> str:
+    """Fingerprint the checkout, including pending edits and untracked file contents."""
+    git = ["/usr/bin/git", "--no-optional-locks", "-C", str(vroot)]
+    digest = hashlib.sha256(subprocess.check_output([*git, "rev-parse", "HEAD"]))
+    digest.update(subprocess.check_output([*git, "ls-files", "--stage", "-z"]))
+    status = subprocess.check_output([*git, "status", "--porcelain", "-z", "--no-renames", "-uall"])
+    digest.update(status)
+    for item in status.split(b"\0"):
+        if not item:
+            continue
+        path = vroot / os.fsdecode(item[3:])
+        if path.is_symlink():
+            digest.update(os.readlink(os.fsencode(path)))
+        elif path.is_file():
+            digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def verify_servers(ccc_bin: pathlib.Path, vroot: pathlib.Path, mode: str) -> None:
+    """Build and check one snapshot of the kernel and Ring-3 graph."""
+    units, links = ring3_plan(vroot)
+    print(f"[INFO] Ring-3 plan: {len(units)} units, {len(links)} executables")
+    with tempfile.TemporaryDirectory(prefix="ccc_victorios_ring3_") as tmp:
+        work_dir = pathlib.Path(tmp)
+        k_objs = kver.compile_all_kernel_units(ccc_bin, vroot, work_dir)
+        kernel_elf = kver.link_kernel_elf(vroot, work_dir, k_objs)
+        max_s, max_rss = compile_ring3_units(ccc_bin, vroot, work_dir, units)
+        print(f"[PASS] Ring-3 budgets: max_wall={max_s:.3f} s, max_rss={max_rss} kB")
+        elfs = link_ring3_elfs(work_dir, links)
+        audit_linked_guard(work_dir / "init.elf")
+        audit_linked_guard(work_dir / "posix.elf")
+        if mode != "compile":
+            boot_dir = stage_combined_boot_dir(vroot, work_dir, kernel_elf, elfs)
+            run_qemu_suites(vroot, boot_dir, mode)
 
 
 def main() -> int:
@@ -239,25 +320,19 @@ def main() -> int:
     if not ccc_bin.is_file():
         print(f"[FAIL] Missing ccc binary: {ccc_bin}", file=sys.stderr)
         return 1
-    if not (vroot / "userspace" / "init" / "InitMain.cpp").is_file():
+    if not vroot.exists():
         if args.require_victorios:
             print(f"[FAIL] Missing VictoriOS tree at {vroot}", file=sys.stderr)
             return 1
         print(f"[SKIP] Sibling VictoriOS tree unavailable at {vroot}; skipping live Ring-3 gate.")
         return 0
-    with tempfile.TemporaryDirectory(prefix="ccc_victorios_ring3_") as tmp:
-        work_dir = pathlib.Path(tmp)
-        k_objs = kver.compile_all_kernel_units(ccc_bin, vroot, work_dir)
-        kernel_elf = kver.link_kernel_elf(vroot, work_dir, k_objs)
-        max_s, max_rss = compile_ring3_units(ccc_bin, vroot, work_dir)
-        print(f"[PASS] Ring-3 budgets: max_wall={max_s:.3f} s, max_rss={max_rss} kB")
-        elfs = link_ring3_elfs(work_dir)
-        audit_linked_guard(work_dir / "init.elf")
-        audit_linked_guard(work_dir / "posix.elf")
-        if args.mode != "compile":
-            boot_dir = stage_combined_boot_dir(vroot, work_dir, kernel_elf, elfs)
-            run_qemu_suites(vroot, boot_dir, args.mode)
-    verify_victorios_clean(vroot)
+    before = sibling_state(vroot)
+    try:
+        verify_servers(ccc_bin, vroot, args.mode)
+    finally:
+        if sibling_state(vroot) != before:
+            raise RuntimeError("Sibling VictoriOS tree changed during verification")
+    print("[PASS] Sibling VictoriOS working tree remains unchanged.")
     return 0
 
 

@@ -87,7 +87,7 @@ package CenturionCpp23ComplianceRequirements {
             clause = "4.1";
             normType = "shall";
         }
-        doc /* CompilerSystem shall compile all freestanding VictoriOS Ring-3 PIE servers at -O2 into bootable ELF64 executables. */
+        doc /* CompilerSystem shall compile all CMake-configured freestanding VictoriOS Ring-3 PIE servers at -O2 into bootable ELF64 executables. */
         subject compiler : CompilerSystem;
     }
 }

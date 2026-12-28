@@ -2485,7 +2485,7 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp234106 {
-        doc /* Traces REQ-CPP23-4.1-06 to end-to-end freestanding Ring-3 PIE server closure. */
+        doc /* The smoke tests check CMake source and link discovery for REQ-CPP23-4.1-06 and the freestanding Ring-3 PIE servers. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-4.1-06";
             subsystem = "Driver";

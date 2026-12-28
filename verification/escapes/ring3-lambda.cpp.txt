@@ -1,0 +1,10 @@
+struct Base {
+    bool accept(int n) { return n > 0; }
+};
+struct Derived : Base {
+    int visit(int n) {
+        auto callback = [&](int value) { return accept(value); };
+        return callback(n);
+    }
+};
+int use(Derived& d) { return d.visit(1); }

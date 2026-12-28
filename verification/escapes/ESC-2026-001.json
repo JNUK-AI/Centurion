@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "escape_id": "ESC-2026-001",
+  "project": "centurion",
+  "observed_revision": "a126269496feb78b160dae992e045cf27bc3370d",
+  "vanguard_revision": "c5b245dcfed2835d2a05f7f7e288559cf1de5c73",
+  "environment": "Fedora 44 x86_64, VictoriOS c73f5d2844fc0c8bafc637354f14f359c8e1df9c",
+  "expected_behaviour": "Resolve an unqualified call to an inherited member from the lambda in VfsCore::mountTarArchive.",
+  "actual_behaviour": "Centurion rejects importTarEntry at VfsCore.hpp line 81. The same diagnostic blocks 18 of 28 Ring-3 translation units. The standard smoke suite checks source discovery but does not run the combined boot.",
+  "reproduction": "Copy verification/escapes/ring3-lambda.cpp.txt to build/lookup.cpp. Run build/ccc --target=x86_64-unknown-none-elf -std=c++23 -ffreestanding -fPIE -O2 -c build/lookup.cpp -o build/lookup.o. Observe the unresolved name accept. Run python3 tools/verify_victorios_ring3.py --require-victorios to reproduce the live failure.",
+  "severity": "high",
+  "violated_obligation": "REQ-CPP23-4.1-06",
+  "primary_cause": "ESC-UNKNOWN",
+  "secondary_causes": [
+    "ESC-TEST"
+  ],
+  "exposure_class": "pre_release",
+  "state": "reproduced",
+  "disposition": "open",
+  "verification_link": "tools/verify_victorios_ring3.py",
+  "evidence_refs": [
+    "verification/escapes/ring3-lambda.cpp.txt",
+    "tests/freestanding/test_ring3_sources.py"
+  ]
+}

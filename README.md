@@ -85,6 +85,22 @@ The runner reads one literal `set(KERNEL_CPP_UNITS ...)` from the top-level Vict
 It compiles `MemoryOps.cpp` separately before the listed units.
 Keep the list explicit. Duplicate names, missing files and computed entries stop verification.
 
+### Live Ring-3 smoke test
+
+Use a trusted VictoriOS checkout. This command configures the project with CMake and Ninja in a temporary directory.
+
+```bash
+python3 tools/verify_victorios_ring3.py --require-victorios
+```
+
+The runner follows the boot image file mappings to the link commands and their object producers.
+It keeps the configured object order and entry symbols. Centurion supplies the compiler and linker flags.
+The runner checks the sibling checkout for changes, including edits to files with pending changes.
+
+Use `--mode compile` to check compilation, linking and stack guards without booting.
+The default mode also checks single-core boot, four-core boot and the utility suite.
+The standard smoke matrix tests source discovery with a small project. Run the live command separately before publication.
+
 ### External conformance
 
 Run external C++23 conformance suites against [tests/conformance/baseline.json](tests/conformance/baseline.json):
