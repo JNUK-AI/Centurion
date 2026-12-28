@@ -250,7 +250,7 @@ template <> struct SemaAccess<SemaCoreCall1LocalTag> {
     static bool tryOverflowBuiltin(compiler::parse::CallExpr* call, bool& handled)
     {
         const std::string& name = call->callee;
-        const bool isOvf = (name == "__builtin_add_overflow") || (name == "__builtin_sub_overflow")
+        const bool isOvf        = (name == "__builtin_add_overflow") || (name == "__builtin_sub_overflow")
             || (name == "__builtin_mul_overflow");
         if (!isOvf || (call->args.size() != 3u)) {
             return false;

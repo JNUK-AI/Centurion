@@ -308,8 +308,8 @@ template <> struct SemaAccess<detail::InstLookupLocalTag> {
      * @return True when resolved to a known integer constant.
      * @satisfies REQ-CPP23-6.5-03-L03
      */
-    static bool lookupScopedNttpConstant(const Sema& self, const std::string& name,
-        const std::vector<std::string>& scopeNamespaces, int64_t& outVal)
+    static bool lookupScopedNttpConstant(
+        const Sema& self, const std::string& name, const std::vector<std::string>& scopeNamespaces, int64_t& outVal)
     {
         if (self.lookupConstant(name, outVal)) {
             return true;

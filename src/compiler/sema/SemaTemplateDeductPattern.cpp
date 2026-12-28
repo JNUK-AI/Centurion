@@ -480,8 +480,8 @@ bool deduceNonVariadicFnTemplate(const FnDeductionArgs& req, const NameSet& type
             continue;
         }
         const bool isLVal = (k < req.argLValues.size()) && (req.argLValues[k]);
-        if (!detail::deducePatternAgainstArgType(pType, req.argTypes[k], isLVal, td->params,
-                typeParamNames, tpNames, deducedMap, req.structs, req.allTemplates)) {
+        if (!detail::deducePatternAgainstArgType(pType, req.argTypes[k], isLVal, td->params, typeParamNames, tpNames,
+                deducedMap, req.structs, req.allTemplates)) {
             return false;
         }
     }

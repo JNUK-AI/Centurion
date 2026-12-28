@@ -218,8 +218,7 @@ inline constexpr unsigned kInvalid = 1U;
 double kSin(double x) { return x; }
 double call1(double (*fn)(double), double x) { return fn(x); }
 }
-extern "C" {
-using namespace a::b::c;
+extern "C" { using namespace a::b::c;
 double mySin(double x) {
     unsigned fl = kInvalid;
     return call1(kSin, x) + static_cast<double>(fl);
@@ -241,8 +240,7 @@ namespace a::b::c {
 inline constexpr unsigned kInvalid = 1U;
 void raiseFlags(unsigned) {}
 }
-namespace {
-using namespace a::b::c;
+namespace { using namespace a::b::c;
 template <class T> T helper(T x) {
     unsigned fl = kInvalid;
     raiseFlags(fl);
@@ -335,8 +333,7 @@ struct Sem { int namedId; };
 constexpr unsigned long kMax = 16U;
 Sem g_namedSems[kMax] {};
 }
-namespace {
-using namespace victorios::libc::mq_internal;
+namespace { using namespace victorios::libc::mq_internal;
 bool g_init = []() {
     for (unsigned long i = 0U; i < kMax; ++i) {
         g_namedSems[i].namedId = -1;
@@ -474,9 +471,9 @@ __attribute__((visibility("default"))) int defaultEntry() { return hiddenHelper(
 }
 )";
     compiler::driver::CompileOptions opts;
-    opts.outputKind = compiler::x64::ELFOutputKind::RelocatableObject;
-    opts.isPic      = true;
-    opts.inputPath  = "vis_pic.cpp";
+    opts.outputKind                           = compiler::x64::ELFOutputKind::RelocatableObject;
+    opts.isPic                                = true;
+    opts.inputPath                            = "vis_pic.cpp";
     const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(kSrc, opts);
     COMPILER_EXPECT_TRUE(res.success);
 

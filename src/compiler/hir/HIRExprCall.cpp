@@ -575,8 +575,8 @@ std::unique_ptr<HIRExpr> buildSignedMulOverflow(ExprCtx& ctx, HIRSeqExpr& seq, c
     if (sl.info.bits < 64u) {
         const int64_t sb             = static_cast<int64_t>(sl.info.signBit);
         std::unique_ptr<HIRExpr> sa  = exprBinary(compiler::parse::BinaryOp::Sub,
-            exprBinary(compiler::parse::BinaryOp::BitXor, exprLocalRef(sl.aSlot, u64T), exprIntConst(sb, u64T), u64T),
-            exprIntConst(sb, u64T), i64T);
+             exprBinary(compiler::parse::BinaryOp::BitXor, exprLocalRef(sl.aSlot, u64T), exprIntConst(sb, u64T), u64T),
+             exprIntConst(sb, u64T), i64T);
         std::unique_ptr<HIRExpr> sbE = exprBinary(compiler::parse::BinaryOp::Sub,
             exprBinary(compiler::parse::BinaryOp::BitXor, exprLocalRef(sl.bSlot, u64T), exprIntConst(sb, u64T), u64T),
             exprIntConst(sb, u64T), i64T);
@@ -603,7 +603,8 @@ std::unique_ptr<HIRExpr> buildSignedMulOverflow(ExprCtx& ctx, HIRSeqExpr& seq, c
         boolT)));
     ifNeg1->elseStmts.push_back(exprStmt(exprAssignLocal(ovfSlot,
         exprBinary(compiler::parse::BinaryOp::Ne,
-            exprBinary(compiler::parse::BinaryOp::Div, exprLocalRef(sl.rSlot, i64T), exprLocalRef(sl.aSlot, i64T), i64T),
+            exprBinary(
+                compiler::parse::BinaryOp::Div, exprLocalRef(sl.rSlot, i64T), exprLocalRef(sl.aSlot, i64T), i64T),
             exprLocalRef(sl.bSlot, i64T), boolT),
         boolT)));
     ifNz->thenStmts.push_back(std::move(ifNeg1));
@@ -645,7 +646,8 @@ std::unique_ptr<HIRExpr> buildOverflowFlag(
         = exprBinary(compiler::parse::BinaryOp::Ne, exprLocalRef(sl.bSlot, u64T), exprIntConst(0, u64T), boolT);
     ifNz->thenStmts.push_back(exprStmt(exprAssignLocal(ovfSlot,
         exprBinary(compiler::parse::BinaryOp::Ne,
-            exprBinary(compiler::parse::BinaryOp::Div, exprLocalRef(sl.rSlot, u64T), exprLocalRef(sl.bSlot, u64T), u64T),
+            exprBinary(
+                compiler::parse::BinaryOp::Div, exprLocalRef(sl.rSlot, u64T), exprLocalRef(sl.bSlot, u64T), u64T),
             exprLocalRef(sl.aSlot, u64T), boolT),
         boolT)));
     seq.stmts.push_back(std::move(ifNz));
@@ -682,9 +684,9 @@ std::unique_ptr<HIRExpr> lowerCallOverflowBuiltin(
     std::unique_ptr<HIRExpr> rawRes = exprBinary(op, exprLocalRef(sl.aSlot, u64T), exprLocalRef(sl.bSlot, u64T), u64T);
     seq->stmts.push_back(exprVarDecl(sl.rSlot, u64T,
         exprBinary(compiler::parse::BinaryOp::BitAnd, std::move(rawRes), exprIntConst(maskI, u64T), u64T)));
-    seq->stmts.push_back(exprStmt(exprStoreMem(exprLocalRef(pSlot, ptrT),
-        ctx.self->wrapImplicitCast(exprLocalRef(sl.rSlot, u64T), sl.info.elemT), sl.info.elemT,
-        static_cast<uint8_t>(sl.info.byteSz))));
+    seq->stmts.push_back(exprStmt(
+        exprStoreMem(exprLocalRef(pSlot, ptrT), ctx.self->wrapImplicitCast(exprLocalRef(sl.rSlot, u64T), sl.info.elemT),
+            sl.info.elemT, static_cast<uint8_t>(sl.info.byteSz))));
     seq->result = buildOverflowFlag(ctx, *seq, targetName, sl);
     return seq;
 }

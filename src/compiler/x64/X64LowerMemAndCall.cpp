@@ -97,11 +97,6 @@ void lowerStore(LowerCtx& ctx, const compiler::ssa::SSAInstruction& inst)
 }
 
 /**
- * @brief Lower an SSA GlobalAddr instruction.
- * @param ctx Lowering context.
- * @param inst SSA instruction.
- */
-/**
  * @brief Return true when a symbol reference requires GOT-relative addressing.
  * @param ctx Lowering context.
  * @param sym Referenced ELF symbol name.
@@ -119,6 +114,11 @@ bool shouldUseGotPcRel(const LowerCtx& ctx, const std::string& sym)
     return ctx.target.isPic && !ctx.hiddenOrLocalSet.contains(sym);
 }
 
+/**
+ * @brief Lower an SSA GlobalAddr instruction.
+ * @param ctx Lowering context.
+ * @param inst SSA instruction.
+ */
 void lowerGlobalAddr(LowerCtx& ctx, const compiler::ssa::SSAInstruction& inst)
 {
     if (inst.isThreadLocal) {

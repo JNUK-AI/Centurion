@@ -160,8 +160,7 @@ bool ConstEvalVM::findConstValueKey(const std::string& name, std::string& outKey
 }
 
 namespace {
-template <typename FuncMap>
-compiler::parse::FunctionDecl* findFnDeclByKey(const FuncMap& funcs, const std::string& key)
+template <typename FuncMap> compiler::parse::FunctionDecl* findFnDeclByKey(const FuncMap& funcs, const std::string& key)
 {
     const typename FuncMap::const_iterator it = funcs.find(key);
     return (it != funcs.end()) ? it->second.decl : nullptr;

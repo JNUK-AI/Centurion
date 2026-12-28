@@ -409,7 +409,7 @@ template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
         const compiler::lex::TokenKind k2 = p.peekToken(2).kind;
         const bool isTagDef               = (k1 == compiler::lex::TokenKind::LBrace)
             || ((k1 == compiler::lex::TokenKind::Identifier) && (k2 == compiler::lex::TokenKind::LBrace));
-        const bool isEnumTagDef           = isTagDef || (k1 == compiler::lex::TokenKind::Colon);
+        const bool isEnumTagDef = isTagDef || (k1 == compiler::lex::TokenKind::Colon);
         if (isTagKeyword(p.current().kind) && isTagDef) {
             StructDecl* sd = p.parseStructDecl(
                 p.check(compiler::lex::TokenKind::KwClass), p.check(compiler::lex::TokenKind::KwUnion), false);

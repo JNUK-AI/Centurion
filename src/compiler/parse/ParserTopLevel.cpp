@@ -253,7 +253,7 @@ template <> struct ParserAccess<ParserTopLevelLocalTag> {
         if (!isEnumDefOrOpaque) {
             return true;
         }
-        handled      = true;
+        handled = true;
         // [ISO/IEC 14882:2024 §9.7.1] Unnamed fixed-underlying-type enums register into active namespace.
         EnumDecl* ed = p.parseEnumDecl();
         if (ed == nullptr) {

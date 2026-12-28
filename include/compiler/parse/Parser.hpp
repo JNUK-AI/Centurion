@@ -769,7 +769,10 @@ private:
      * @return True if top of visibility stack is hidden.
      * @satisfies REQ-ARCH-VIS-01-L03
      */
-    bool currentHiddenVisibility() const { return !visibilityStack_.empty() && visibilityStack_.back(); }
+    bool currentHiddenVisibility() const
+    {
+        return !visibilityStack_.empty() && visibilityStack_.back();
+    }
     /// @brief Active visibility pragma stack where true means hidden. @satisfies REQ-ARCH-VIS-01-L03
     std::vector<bool> visibilityStack_;
     /// @brief Pending attribute visibility: 0 none, 1 default, 2 hidden. @satisfies REQ-ARCH-VIS-01-L03
