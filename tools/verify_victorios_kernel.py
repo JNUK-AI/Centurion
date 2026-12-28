@@ -17,20 +17,6 @@ import time
 MAX_WALL_S = 15.0
 MAX_RSS_KB = 524288
 
-KERNEL_UNITS = (
-    "MemoryOps",
-    "KernelMain",
-    "KernelMm",
-    "KernelSmp",
-    "KernelSched",
-    "KernelIpc",
-    "KernelSignal",
-    "KernelExec",
-    "KernelM6",
-    "KernelSyscall",
-    "KernelIrq",
-)
-
 KERNEL_ASM_UNITS = (
     ("start", "Start.S"),
     ("interrupts", "Interrupts.S"),
@@ -46,13 +32,58 @@ XMM_RE = re.compile(
 )
 
 
+def default_vroot(parent: pathlib.Path) -> pathlib.Path:
+    """Prefer the configured checkout and retain the original sibling spelling."""
+    if "CCC_VICTORIOS_ROOT" in os.environ:
+        return pathlib.Path(os.environ["CCC_VICTORIOS_ROOT"])
+    original = parent / "VictoriOS"
+    lower = parent / "victorios"
+    return lower if not original.exists() and lower.exists() else original
+
+
+def kernel_declaration(manifest: pathlib.Path) -> str:
+    """Read a single literal KERNEL_CPP_UNITS declaration without executing sibling build code."""
+    try:
+        text = manifest.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise RuntimeError(f"Cannot read KERNEL_CPP_UNITS from {manifest}: {exc}") from exc
+    # Reject multiple assignments and list edits before compiling any source.
+    text = re.sub(r"#\[(=*)\[.*?\]\1\]", "", text, flags=re.DOTALL)
+    text = re.sub(r"#[^\n]*", "", text)
+    declarations = re.findall(r"(?m)^\s*(?i:set)\s*\(\s*KERNEL_CPP_UNITS\b([^()]*)\)", text)
+    writes = re.findall(r"(?m)^\s*(?i:set|unset|list)\s*\(\s*(?:\w+\s+)?KERNEL_CPP_UNITS\b", text)
+    if len(declarations) != 1 or len(writes) != 1:
+        raise RuntimeError(f"Expected one literal set(KERNEL_CPP_UNITS ...) in {manifest}")
+    return declarations[0]
+
+
+def kernel_units(vroot: pathlib.Path) -> list[str]:
+    """Validate the ordered kernel sources before the first compiler invocation."""
+    manifest = vroot / "CMakeLists.txt"
+    declaration = kernel_declaration(manifest)
+    units = ["MemoryOps"]  # VictoriOS builds this separately with -fno-builtin.
+    for token in declaration.split():
+        if token.startswith('"') and token.endswith('"'):
+            token = token[1:-1]
+        for unit in token.split(";"):
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", unit) or unit in units:
+                raise RuntimeError(f"Invalid or duplicate KERNEL_CPP_UNITS entry {unit!r} in {manifest}")
+            units.append(unit)
+    if "KernelMain" not in units:
+        raise RuntimeError(f"KERNEL_CPP_UNITS lacks KernelMain in {manifest}")
+    for unit in units:
+        source = vroot / "kernel" / f"{unit}.cpp"
+        if not source.is_file():
+            raise RuntimeError(f"Missing source for KERNEL_CPP_UNITS: {source}")
+    return units
+
+
 def parse_args() -> argparse.Namespace:
     """Parse command-line options for the cross-repository kernel verification runner."""
     repo_root = pathlib.Path(__file__).resolve().parents[1]
-    default_vroot = os.environ.get("CCC_VICTORIOS_ROOT", str(repo_root.parent / "VictoriOS"))
     parser = argparse.ArgumentParser(description="Verify VictoriOS kernel compilation and QEMU boot.")
     parser.add_argument("--ccc", type=pathlib.Path, default=repo_root / "build" / "ccc")
-    parser.add_argument("--victorios", type=pathlib.Path, default=pathlib.Path(default_vroot))
+    parser.add_argument("--victorios", type=pathlib.Path, default=default_vroot(repo_root.parent))
     parser.add_argument("--mode", choices=("all", "compile", "boot", "smp4"), default="all")
     parser.add_argument("--require-victorios", action="store_true")
     return parser.parse_args()
@@ -165,11 +196,11 @@ def compile_one_kernel_unit(
 
 
 def compile_all_kernel_units(ccc_bin: pathlib.Path, vroot: pathlib.Path, work_dir: pathlib.Path) -> list[str]:
-    """Compile all 11 VictoriOS kernel C++23 units with ccc and audit budgets and machine code."""
+    """Compile the configured VictoriOS kernel C++23 units with ccc and audit budgets and machine code."""
     obj_paths: list[str] = []
     saw_guard = False
     saw_fail = False
-    for unit in KERNEL_UNITS:
+    for unit in kernel_units(vroot):
         obj_str, has_guard, has_fail = compile_one_kernel_unit(ccc_bin, vroot, work_dir, unit)
         saw_guard = saw_guard or has_guard
         saw_fail = saw_fail or has_fail
@@ -266,7 +297,7 @@ def main() -> int:
     if not ccc_bin.is_file():
         print(f"[FAIL] Missing ccc binary: {ccc_bin}", file=sys.stderr)
         return 1
-    if not (vroot / "kernel" / "KernelMain.cpp").is_file():
+    if not vroot.exists():
         if args.require_victorios:
             print(f"[FAIL] Missing VictoriOS tree at {vroot}", file=sys.stderr)
             return 1

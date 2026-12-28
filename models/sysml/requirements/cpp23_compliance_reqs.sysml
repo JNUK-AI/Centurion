@@ -76,7 +76,7 @@ package CenturionCpp23ComplianceRequirements {
             clause = "4.1";
             normType = "shall";
         }
-        doc /* CompilerSystem shall compile all freestanding Victorios microkernel units at O2 into bootable ELF64 objects. */
+        doc /* CompilerSystem shall compile all freestanding VictoriOS microkernel units from the CMake configuration at O2 into bootable ELF64 objects. */
         subject compiler : CompilerSystem;
     }
 

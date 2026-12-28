@@ -71,6 +71,22 @@ It selects the Fedora lock and resolves Doxygen on `PATH`.
 CENTURION_TOOLCHAIN=fedora bash tools/check_gates.sh
 ```
 
+### Live kernel smoke test
+
+The runner checks `../VictoriOS` and then `../victorios`.
+Set `CCC_VICTORIOS_ROOT` to select another checkout. The `--victorios` option takes priority.
+Run the following command to require a checkout and test both boot modes.
+
+```bash
+python3 tools/verify_victorios_kernel.py --require-victorios
+```
+
+The runner reads one literal `set(KERNEL_CPP_UNITS ...)` from the top-level VictoriOS `CMakeLists.txt`.
+It compiles `MemoryOps.cpp` separately before the listed units.
+Keep the list explicit. Duplicate names, missing files and computed entries stop verification.
+
+### External conformance
+
 Run external C++23 conformance suites against [tests/conformance/baseline.json](tests/conformance/baseline.json):
 
 ```bash

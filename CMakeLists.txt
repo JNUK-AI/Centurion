@@ -571,6 +571,11 @@ add_test(
 )
 
 add_test(
+    NAME smoke.victorios_kernel_sources
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/test_kernel_sources.py
+)
+
+add_test(
     NAME smoke.victorios_live_kernel
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_victorios_kernel.py --ccc $<TARGET_FILE:ccc>
 )
@@ -649,7 +654,7 @@ set_tests_properties(unit.stage4_exceptions PROPERTIES LABELS "unit")
 set_tests_properties(unit.stage4_coroutines_modules PROPERTIES LABELS "unit")
 set_tests_properties(unit.stage4_x64_backend PROPERTIES LABELS "unit")
 set_tests_properties(freestanding.victorios_kernel_smoke PROPERTIES LABELS "smoke")
-set_tests_properties(smoke.victorios_live_kernel PROPERTIES LABELS "smoke")
+set_tests_properties(smoke.victorios_kernel_sources smoke.victorios_live_kernel PROPERTIES LABELS "smoke")
 set_tests_properties(differential.clang_gcc_oracle PROPERTIES LABELS "integration")
 set_tests_properties(conformance.runner_unit PROPERTIES LABELS "system")
 set_tests_properties(clauses.iso14882_2024 PROPERTIES LABELS "resilience")

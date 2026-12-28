@@ -2305,7 +2305,7 @@ package CenturionTraceability {
     }
 
     verification def TraceCpp234105 {
-        doc /* Traces REQ-CPP23-4.1-05 to end-to-end freestanding Victorios microkernel compilation. */
+        doc /* The smoke tests check CMake unit discovery and boot the complete freestanding VictoriOS microkernel. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-4.1-05";
             subsystem = "Driver";
