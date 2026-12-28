@@ -807,6 +807,38 @@ int testInheritedLambdaCall()
     return 0;
 }
 
+/**
+ * @brief Test a nested type from an indirect base with an alias field.
+ * @return Zero on success.
+ * @verifies REQ-CPP23-13.8-01-L05
+ */
+int testImportedNestedType()
+{
+    const std::string src = R"cpp(
+        using Count = unsigned long;
+        template<class T> struct State {
+        protected:
+            struct SplitPath { unsigned int parentIno {0U}; char base[128] {}; Count baseLen {0U}; };
+        };
+        template<class T> struct Dir : State<T> {};
+        template<class T> class Fs : public Dir<T> {
+            using typename State<T>::SplitPath;
+        public:
+            int openPath() { SplitPath sp {}; sp.baseLen = 7U; return sp.baseLen == 7U && sp.parentIno == 0U; }
+        };
+        int main() { Fs<int> fs {}; return fs.openPath() == 1 ? 0 : 1; }
+    )cpp";
+    compiler::driver::CompileOptions opts;
+    opts.mode                                 = compiler::target::TargetMode::HostedUserspace;
+    opts.targetTriple                         = "x86_64-unknown-linux-gnu";
+    opts.outputKind                           = compiler::x64::ELFOutputKind::StaticExecutable;
+    opts.optLevel                             = compiler::target::OptLevel::O2;
+    const compiler::driver::CompileResult res = compiler::driver::CompilerDriver::compileSource(src, opts);
+    COMPILER_EXPECT_TRUE(res.success);
+    COMPILER_EXPECT_EQ(runElfBytes(res.elfBytes, "ring3_nested_type"), 0);
+    return 0;
+}
+
 } // namespace
 
 /**
@@ -815,6 +847,9 @@ int testInheritedLambdaCall()
  */
 int main()
 {
+    if (testImportedNestedType() != 0) {
+        return 1;
+    }
     if (testInheritedLambdaCall() != 0) {
         return 1;
     }

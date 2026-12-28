@@ -1331,7 +1331,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/sema/SemaLookup.cpp";
+            component = "src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/sema/SemaLookup.cpp, src/compiler/sema/SemaCoreType3.cpp";
             smtProof = "verification/smt/concept_subsumption_proof.py";
             bmcProof = "verification/bmc/sema_template_bmc.cpp";
             tlaModel = "verification/tla/TemplateDepth.tla";

@@ -10398,6 +10398,27 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQCPP2313801L05 {
+        doc /* Check the layout and field type of an imported nested class. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.8-01-L05";
+            parentRequirementId = "REQ-CPP23-13.8-01";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 7";
+            component = "src/compiler/sema/SemaCoreType3.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_ring3_servers.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP2313801L05;
+        }
+    }
+
     verification def TraceREQCPP237201L12 {
         doc /* Check protected access and reject private base methods. */
         @VerificationTrace {

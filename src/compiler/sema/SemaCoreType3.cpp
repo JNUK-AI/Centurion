@@ -368,6 +368,53 @@ template <> struct SemaAccess<SemaCoreType3LocalTag> {
         return resolveStructOrAliasType(self, type, scopeNamespaces);
     }
 
+    // [ISO/IEC 14882:2024 §13.8, §9.9] Bind imported nested types to the actual base specialisation.
+    // @satisfies REQ-CPP23-13.8-01-L05
+    static bool resolveImportedType(Sema& self, const std::string& owner, compiler::parse::Type& type)
+    {
+        const decltype((self.structs_).end()) it = self.structs_.find(owner);
+        if ((it == self.structs_.end()) || (it->second == nullptr) || !it->second->isTemplateInstantiation) {
+            return false;
+        }
+        for (const compiler::parse::UsingDecl* decl : it->second->memberUsings) {
+            if ((decl != nullptr) && (decl->name == type.structName) && !decl->scopes.empty()) {
+                return resolveImportedBase(self, it->second, decl->scopes.back(), type);
+            }
+        }
+        return false;
+    }
+
+    static bool resolveImportedBase(
+        Sema& self, const compiler::parse::StructDecl* owner, const std::string& qualifier, compiler::parse::Type& type)
+    {
+        std::vector<std::string> bases;
+        collectBaseClassNames(owner, self.structs_, bases);
+        std::string match;
+        for (const std::string& base : bases) {
+            const std::string name = base.substr(0, base.find('<'));
+            if ((name == qualifier) || name.ends_with("::" + qualifier)) {
+                if (!match.empty()) {
+                    return false;
+                }
+                match = base;
+            }
+        }
+        compiler::parse::Type resolved;
+        if (match.empty() || !tryMemberInOwner(self, match, type.structName, type, resolved)) {
+            return false;
+        }
+        type = resolved;
+        return true;
+    }
+
+    static bool tryImportedType(
+        Sema& self, compiler::parse::Type& type, const std::vector<std::string>& scopeNamespaces)
+    {
+        return !type.hasTemplateArgs && type.templateArgs.empty() && (type.structName.find("::") == std::string::npos)
+            && (resolveImportedType(self, self.activeStruct_, type)
+                || (!scopeNamespaces.empty() && resolveImportedType(self, scopeNamespaces.back(), type)));
+    }
+
     static compiler::parse::Type resolveStructOrAliasType(
         Sema& self, compiler::parse::Type type, const std::vector<std::string>& scopeNamespaces)
     {
@@ -386,6 +433,9 @@ template <> struct SemaAccess<SemaCoreType3LocalTag> {
             if (tryResolveVarTemplateArg(self, type, scopeNamespaces, valT)) {
                 return valT;
             }
+        }
+        if (tryImportedType(self, type, scopeNamespaces)) {
+            return type;
         }
         const std::vector<std::string> candidates
             = detail::buildScopeCandidates(self, type.structName, scopeNamespaces);

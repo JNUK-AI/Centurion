@@ -4962,6 +4962,16 @@ package CenturionAtomicLeafRequirements {
         doc /* Lambda lookup shall search base classes of the captured object for unqualified member function calls. */
     }
 
+    requirement def <'REQ-CPP23-13.8-01-L05'> REQCPP2313801L05 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.8 / 9.9";
+            normType = "shall";
+        }
+        doc /* Type lookup shall resolve nested types from using-declarations against the instantiated base class. */
+    }
+
     requirement def <'REQ-CPP23-7.2-01-L12'> REQCPP237201L12 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
