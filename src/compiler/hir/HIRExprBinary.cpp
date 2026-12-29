@@ -552,7 +552,7 @@ std::unique_ptr<HIRExpr> lowerExprLiteralsAndQueries(ExprCtx& ctx, const compile
     }
     const auto* sl = dynamic_cast<const compiler::parse::StringLiteralExpr*>(expr);
     if (sl != nullptr) {
-        std::unique_ptr<HIRGlobalAddrExpr> node = exprGlobalAddr(ctx.self->internString(sl->value));
+        std::unique_ptr<HIRGlobalAddrExpr> node = exprGlobalAddr(ctx.self->internString(*sl));
         node->richType                          = sl->richType;
         return node;
     }

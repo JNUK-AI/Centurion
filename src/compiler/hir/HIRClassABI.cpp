@@ -187,6 +187,45 @@ bool canAdjustStructPtr(const compiler::parse::Type& srcType, const compiler::pa
     return validKind && (srcType.structName != dstType.structName);
 }
 
+/**
+ * @brief Read one scalar from the UTF-8 text that the lexer supplies.
+ * @param text Literal bytes.
+ * @param offset Byte index to advance.
+ * @return Scalar value or the original byte for an incomplete sequence.
+ * @satisfies REQ-ABI-ITANIUM-03-L05
+ */
+uint32_t readLiteralScalar(const std::string& text, size_t& offset)
+{
+    const auto first = static_cast<uint8_t>(text[offset++]);
+    if ((first < 0xC2u) || (first > 0xF4u)) {
+        return first;
+    }
+    const size_t count = (first < 0xE0u) ? 1u : ((first < 0xF0u) ? 2u : 3u);
+    uint32_t scalar    = first & (0x3Fu >> count);
+    for (size_t i = 0; i < count; ++i) {
+        if ((offset + i >= text.size()) || ((static_cast<uint8_t>(text[offset + i]) & 0xC0u) != 0x80u)) {
+            return first;
+        }
+        scalar = (scalar << 6u) | (static_cast<uint8_t>(text[offset + i]) & 0x3Fu);
+    }
+    offset += count;
+    return scalar;
+}
+
+/**
+ * @brief Store one little-endian code unit for the x86-64 target.
+ * @param bytes Output buffer.
+ * @param unit Code unit value.
+ * @param width Number of bytes per unit.
+ * @satisfies REQ-ABI-ITANIUM-03-L05
+ */
+void appendLiteralUnit(std::vector<uint8_t>& bytes, uint32_t unit, uint32_t width)
+{
+    for (uint32_t i = 0; i < width; ++i) {
+        bytes.push_back(static_cast<uint8_t>(unit >> (8u * i)));
+    }
+}
+
 } // namespace
 
 compiler::parse::Type makeClassU64Type()
@@ -551,13 +590,29 @@ void LoweringState::emitZeroBytes(
     }
 }
 
-std::string LoweringState::internString(const std::string& str)
+std::string LoweringState::internString(const compiler::parse::StringLiteralExpr& literal)
 {
+    // ISO/IEC 14882:2024 [lex.string]. Include a null code unit in the target encoding.
     const std::string sym = ".Lstr_" + std::to_string(module_.globals.size());
-    std::vector<uint8_t> bytes(str.begin(), str.end());
-    bytes.push_back(0u);
+    const uint32_t width  = literal.encodingKind < 2u ? 1u : (literal.encodingKind == 2u ? 2u : 4u);
+    std::vector<uint8_t> bytes;
+    if (width == 1u) {
+        bytes.assign(literal.value.begin(), literal.value.end());
+    } else {
+        size_t offset = 0;
+        while (offset < literal.value.size()) {
+            uint32_t scalar = readLiteralScalar(literal.value, offset);
+            if ((width == 2u) && (scalar > 0xFFFFu)) {
+                scalar -= 0x10000u;
+                appendLiteralUnit(bytes, 0xD800u + (scalar >> 10u), width);
+                scalar = 0xDC00u + (scalar & 0x3FFu);
+            }
+            appendLiteralUnit(bytes, scalar, width);
+        }
+    }
+    appendLiteralUnit(bytes, 0u, width);
     module_.globals.push_back(
-        HIRGlobal { sym, SectionKind::Rodata, bytes.size(), 1, std::move(bytes), {}, "", false, false });
+        HIRGlobal { sym, SectionKind::Rodata, bytes.size(), width, std::move(bytes), {}, "", false, false });
     return sym;
 }
 

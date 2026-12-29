@@ -362,11 +362,11 @@ public:
 
     /**
      * @brief Intern a string literal into .rodata and return its unique ELF symbol.
-     * @param str Decoded string bytes.
+     * @param literal Decoded text and its encoding prefix.
      * @return Assigned ELF symbol name.
      * @satisfies REQ-ABI-ITANIUM-03-L05
      */
-    std::string internString(const std::string& str);
+    std::string internString(const compiler::parse::StringLiteralExpr& literal);
 
     /**
      * @brief Lower an lvalue AST expression into an address HIRExpr.

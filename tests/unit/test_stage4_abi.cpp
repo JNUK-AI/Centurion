@@ -3,6 +3,7 @@
  * @brief TDD unit, ELF64, and runtime tests for Stage 4 Milestone 4.1 SysV and Itanium ABI.
  * @verifies REQ-SYSV-3.2.3-01
  * @verifies REQ-ABI-ITANIUM-03
+ * @verifies REQ-ABI-ITANIUM-03-L05
  */
 
 #include "TestHarness.hpp"
@@ -631,6 +632,23 @@ int main()
         const auto coroArrRes        = compileHosted(coroArrSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(coroArrRes.success);
         COMPILER_EXPECT_EQ(runElf(coroArrRes.elfBytes, "coro_arr_exec"), 42);
+    }
+
+    // ISO/IEC 14882:2024 [lex.string]. Read each literal through its target element type.
+    {
+        const auto result = compileHosted(R"(
+int main() {
+    const wchar_t* wide = L"Az";
+    const char16_t* pair = u"😀";
+    const char32_t* scalar = U"Ω";
+    return wide[0] == 65 && wide[1] == 122 && wide[2] == 0 &&
+        pair[0] == 0xd83d && pair[1] == 0xde00 && pair[2] == 0 &&
+        scalar[0] == 0x3a9 && scalar[1] == 0 ? 0 : 1;
+}
+)",
+            compiler::x64::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(result.success);
+        COMPILER_EXPECT_EQ(runElf(result.elfBytes, "literal_width"), 0);
     }
 
     return 0;

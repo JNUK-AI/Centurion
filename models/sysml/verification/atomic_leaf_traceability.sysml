@@ -88,7 +88,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQABIITANIUM03L05 {
-        doc /* Traces REQ-ABI-ITANIUM-03-L05 to src/compiler/hir/HIRInternal.hpp evidence. */
+        doc /* The executable test checks the width and terminator of string literals in read-only storage. */
         @VerificationTrace {
             requirementId = "REQ-ABI-ITANIUM-03-L05";
             parentRequirementId = "REQ-ABI-ITANIUM-03";
