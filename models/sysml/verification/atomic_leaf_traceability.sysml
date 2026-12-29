@@ -6946,8 +6946,8 @@ package CenturionAtomicLeafTraceability {
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase9_concurrency.cpp";
-            testCategories = "unit, fuzz";
-            testTargets = "unit_ctest, fuzz_and_sanitisers";
+            testCategories = "unit, fuzz, system";
+            testTargets = "unit_ctest, fuzz_and_sanitisers, system_conformance_runner";
         }
         objective {
             verify requirement req : REQCPP233301L06;

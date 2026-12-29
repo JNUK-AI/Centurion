@@ -94,7 +94,12 @@ namespace __detail {
         condition_variable cv;
         bool ready = false;
         bool retrieved = false;
-        R value {};
+        bool abandoned = false; ///< The producer released its state before publishing a result.
+        /** @brief Store a non-owning address for [futures.state] reference results.
+         * @satisfies REQ-CPP23-33-01-L06
+         */
+        using Stored = conditional_t<is_lvalue_reference_v<R>, remove_reference_t<R>*, R>;
+        Stored value {}; ///< Result or address, accessible only after successful completion.
         exception_ptr exc {};
 
         void set_value(const R& v)
@@ -104,13 +109,18 @@ namespace __detail {
                 if (ready) {
                     throw future_error(future_errc::promise_already_satisfied);
                 }
-                value = v;
+                if constexpr (is_lvalue_reference_v<R>) {
+                    value = std::addressof(v);
+                } else {
+                    value = v;
+                }
                 ready = true;
             }
             cv.notify_all();
         }
 
         void set_value(R&& v)
+            requires(!is_lvalue_reference_v<R>)
         {
             {
                 lock_guard<mutex> lk(m);
@@ -145,10 +155,17 @@ namespace __detail {
         R get()
         {
             wait();
+            if (abandoned) {
+                throw future_error(future_errc::broken_promise);
+            }
             if (exc) {
                 rethrow_exception(exc);
             }
-            return move(value);
+            if constexpr (is_lvalue_reference_v<R>) {
+                return *value;
+            } else {
+                return move(value);
+            }
         }
     };
 
@@ -158,6 +175,7 @@ namespace __detail {
         condition_variable cv;
         bool ready = false;
         bool retrieved = false;
+        bool abandoned = false; ///< The producer released its state before publishing a result.
         exception_ptr exc {};
 
         void set_value()
@@ -194,11 +212,31 @@ namespace __detail {
         void get()
         {
             wait();
+            if (abandoned) {
+                throw future_error(future_errc::broken_promise);
+            }
             if (exc) {
                 rethrow_exception(exc);
             }
         }
     };
+
+    /** @brief Publish abandonment without capturing an exception in the destructor [futures.state].
+     * @satisfies REQ-CPP23-33-01-L06
+     */
+    template <typename State>
+    void __abandon(State* state)
+    {
+        {
+            lock_guard<mutex> lk(state->m);
+            if (state->ready) {
+                return;
+            }
+            state->abandoned = true;
+            state->ready = true;
+        }
+        state->cv.notify_all();
+    }
 
 } // namespace __detail
 
@@ -247,7 +285,13 @@ public:
         return st->get();
     }
 
-    shared_future<R> share() noexcept;
+    /** @brief Transfer the state to a shared future [futures.unique.future].
+     * @satisfies REQ-CPP23-33-01-L06
+     */
+    shared_future<R> share() noexcept
+    {
+        return shared_future<R>(move(*this));
+    }
 
 private:
     explicit future(shared_ptr<__detail::__shared_state<R>> s) noexcept
@@ -291,21 +335,22 @@ public:
             throw future_error(future_errc::no_state);
         }
         __state->wait();
+        if (__state->abandoned) {
+            throw future_error(future_errc::broken_promise);
+        }
         if (__state->exc) {
             rethrow_exception(__state->exc);
         }
-        return __state->value;
+        if constexpr (is_lvalue_reference_v<R>) {
+            return *__state->value;
+        } else {
+            return __state->value;
+        }
     }
 
 private:
     shared_ptr<__detail::__shared_state<R>> __state;
 };
-
-template <typename R>
-shared_future<R> future<R>::share() noexcept
-{
-    return shared_future<R>(move(*this));
-}
 
 template <typename R>
 class promise {
@@ -321,13 +366,8 @@ public:
 
     ~promise()
     {
-        if (__state && !__state->ready) {
-            lock_guard<mutex> lk(__state->m);
-            if (!__state->ready) {
-                __state->exc = make_exception_ptr(future_error(future_errc::broken_promise));
-                __state->ready = true;
-                __state->cv.notify_all();
-            }
+        if (__state) {
+            __detail::__abandon(__state.get());
         }
     }
 
@@ -344,7 +384,11 @@ public:
     }
 
     void set_value(const R& value) { __state->set_value(value); }
-    void set_value(R&& value) { __state->set_value(move(value)); }
+    void set_value(R&& value)
+        requires(!is_lvalue_reference_v<R>)
+    {
+        __state->set_value(move(value));
+    }
     void set_exception(exception_ptr p) { __state->set_exception(move(p)); }
 
 private:
@@ -365,13 +409,8 @@ public:
 
     ~promise()
     {
-        if (__state && !__state->ready) {
-            lock_guard<mutex> lk(__state->m);
-            if (!__state->ready) {
-                __state->exc = make_exception_ptr(future_error(future_errc::broken_promise));
-                __state->ready = true;
-                __state->cv.notify_all();
-            }
+        if (__state) {
+            __detail::__abandon(__state.get());
         }
     }
 
@@ -394,6 +433,23 @@ private:
     shared_ptr<__detail::__shared_state<void>> __state;
 };
 
+namespace __detail {
+    /** @brief Keep the exact free function signature during callable type erasure.
+     * @satisfies REQ-CPP23-33-01-L06
+     */
+    template <typename R, typename... Args>
+    struct __task_function {
+        R (*target)(Args...); ///< Function supplied to the task.
+        /** @brief Forward each argument to the typed function pointer.
+         * @satisfies REQ-CPP23-33-01-L06
+         */
+        R operator()(Args... args) const
+        {
+            return target(static_cast<Args&&>(args)...);
+        }
+    };
+}
+
 template <typename>
 class packaged_task;
 
@@ -401,10 +457,19 @@ template <typename R, typename... Args>
 class packaged_task<R(Args...)> {
 public:
     packaged_task() noexcept = default;
+    /** @brief Adapt an exact function pointer before Centurion erases its signature.
+     * @satisfies REQ-CPP23-33-01-L06
+     */
+    explicit packaged_task(R (*fn)(Args...))
+        : __fn(move_only_function<R(Args...)>(__detail::__task_function<R, Args...> { fn }))
+    {
+    }
+    // [futures.task] Construct the move-only wrapper before member initialisation.
+    // Direct member initialisation can select a wrapper constructor for an unrelated functor.
     template <typename F>
         requires(!is_same_v<remove_cvref_t<F>, packaged_task>)
     explicit packaged_task(F&& f)
-        : __fn(forward<F>(f))
+        : __fn(move_only_function<R(Args...)>(forward<F>(f)))
     {
     }
     packaged_task(const packaged_task&) = delete;
@@ -413,7 +478,17 @@ public:
     packaged_task& operator=(packaged_task&&) noexcept = default;
 
     bool valid() const noexcept { return static_cast<bool>(__fn); }
-    future<R> get_future() { return __promise.get_future(); }
+
+    /** @brief Reject empty or moved-from tasks before accessing the promise [futures.task.members].
+     * @satisfies REQ-CPP23-33-01-L06
+     */
+    future<R> get_future()
+    {
+        if (!valid()) {
+            throw future_error(future_errc::no_state);
+        }
+        return __promise.get_future();
+    }
 
     void operator()(Args... args)
     {
@@ -433,7 +508,7 @@ public:
     }
 
 private:
-    function<R(Args...)> __fn;
+    move_only_function<R(Args...)> __fn; ///< Task-owned callable [futures.task].
     promise<R> __promise;
 };
 

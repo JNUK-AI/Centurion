@@ -18,6 +18,31 @@
 #include <thread>
 #include <version>
 
+/** @brief Check [futures.state] abandonment and the lifetime of a borrowed result.
+ * @verifies REQ-CPP23-33-01-L06
+ */
+static bool checkReferenceState()
+{
+    int target = 13;
+    std::promise<int&> producer;
+    auto shared = producer.get_future().share();
+    producer.set_value(target);
+    if (&shared.get() != &target) {
+        return false;
+    }
+    std::future<int&> orphan;
+    {
+        std::promise<int&> temporary;
+        orphan = temporary.get_future();
+    }
+    try {
+        orphan.get();
+    } catch (const std::future_error& e) {
+        return e.code() == std::make_error_code(std::future_errc::broken_promise);
+    }
+    return false;
+}
+
 int main()
 {
     // 1. <atomic> + coexistence with std::atomic<std::shared_ptr<T>> from <memory>.
@@ -133,6 +158,9 @@ int main()
     }
 
     // 6. <future>: promise, future, shared_future, packaged_task, async.
+    if (!checkReferenceState()) {
+        return 13;
+    }
     std::promise<int> pr;
     std::future<int> fut = pr.get_future();
     std::thread pThread([&]() { pr.set_value(1234); });

@@ -283,6 +283,21 @@ class DirectiveParserTests(unittest.TestCase):
         )
 
 
+class FutureRuntimeTests(unittest.TestCase):
+    """Run the sovereign futures header under Centurion. @verifies REQ-CPP23-33-01-L06"""
+
+    def test_future_runtime(self) -> None:
+        rc = import_runner()
+        for name in ("reference_promise", "packaged_task"):
+            with self.subTest(name=name):
+                path = pathlib.Path(__file__).resolve().with_name(name + ".cpp")
+                spec = rc.TestSpec(test_id=name, suite="centurion", bucket="futures", path=path,
+                                   kind="positive_run", mode="ccc")
+                result = rc.execute_single_test(spec, CCC_BIN, pathlib.Path("/usr/bin/clang++"),
+                                               ROOT_DIR / "stdlib", ROOT_DIR, 15.0)
+                self.assertEqual(result.status, "PASS", result.detail)
+
+
 class CrashClassificationTests(unittest.TestCase):
     """Verify negative tests never pass when the compiler crashes or times out."""
 

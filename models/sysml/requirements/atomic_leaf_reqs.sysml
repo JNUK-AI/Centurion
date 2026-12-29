@@ -3309,7 +3309,7 @@ package CenturionAtomicLeafRequirements {
             clause = "33";
             normType = "shall";
         }
-        doc /* stdlib future shall satisfy REQ-CPP23-33-01 contract requirements. */
+        doc /* The futures library shall preserve reference identity and transfer packaged task ownership with its shared state. */
     }
 
     requirement def <'REQ-CPP23-33-01-L07'> REQCPP233301L07 {
