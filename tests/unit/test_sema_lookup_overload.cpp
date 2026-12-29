@@ -2,6 +2,7 @@
  * @file test_sema_lookup_overload.cpp
  * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.1 lookup, ADL, conversions, and overloads.
  * @verifies REQ-CPP23-6.5-01
+ * @verifies REQ-CPP23-6.5-01-L01
  * @verifies REQ-CPP23-6.5-02
  * @verifies REQ-CPP23-12.2-01
  * @verifies REQ-CPP23-12.2-01-L01
@@ -77,6 +78,20 @@ bool hasDiagnostic(const compiler::driver::CompileResult& res, compiler::diag::D
 
 int main()
 {
+    // ISO/IEC 14882:2024 [dcl.enum], [basic.lookup.qual].
+    {
+        const auto result = compileHosted(R"(
+struct Control { enum { tag = 4, next }; };
+template<class A, class B> struct Match { enum { tag = 0 }; };
+template<class A> struct Match<A, A> { enum { tag = 1 }; };
+static_assert(Control::next == 5);
+static_assert(Match<int, int>::tag == 1);
+static_assert(Match<int, char>::tag == 0);
+int main() { return Control::tag + Match<int, int>::tag; }
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+        COMPILER_EXPECT_EQ(runElf(result.elfBytes, "enum_scope"), 5);
+    }
     // 1. Scope Graph: inline namespaces, chained namespace aliases, using-decls, using-directives, using enum.
     {
         const std::string src = R"(
@@ -1014,5 +1029,126 @@ int main() {
         COMPILER_EXPECT_EQ(runElf(result.elfBytes, "copy_conversion"), 0);
     }
 
+    // ISO/IEC 14882:2024 [temp.friend], [basic.lookup.argdep].
+    {
+        const auto result = compileHosted(R"(
+template<class T> struct Group {
+    struct Row {
+        T n;
+        friend bool operator==(const Row& a, const Row& b) { return a.n == b.n; }
+    };
+};
+int main() {
+    Group<int>::Row a{7}, b{8};
+    Group<long>::Row c{9}, d{9};
+    return (a == b) || !(c == d);
+}
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+        COMPILER_EXPECT_EQ(runElf(result.elfBytes, "nested_operator"), 0);
+    }
+
+    // ISO/IEC 14882:2024 [temp.constr.order], [temp.spec.partial].
+    {
+        const auto result = compileHosted(R"(
+#include <iterator>
+template<std::input_or_output_iterator> struct Slot {};
+template<std::input_iterator T> struct Slot<T> {};
+int main() { return 0; }
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+    }
+
+    // ISO/IEC 14882:2024 [over.match.oper], [expr.ass].
+    {
+        const auto result = compileHosted(R"(
+struct Proxy { int* p; void operator+=(int n) const { *p += n; } };
+Proxy cell(int* p) { return Proxy{p}; }
+int main() { int n = 3; cell(&n) += 4; return n; }
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+        COMPILER_EXPECT_EQ(runElf(result.elfBytes, "temporary_proxy"), 7);
+        COMPILER_EXPECT_TRUE(!compileHosted("int f(); int main() { f() += 1; }").success);
+    }
+
+    // ISO/IEC 14882:2024 [conv.ptr], [over.ics.rank].
+    {
+        const auto result = compileHosted(R"(
+struct Port { int value; explicit Port(int* p) : value(p == nullptr ? 4 : 9) {} };
+int choose(int*) { return 1; }
+int choose(int) { return 2; }
+int read(int* p) { return p == nullptr ? 8 : 0; }
+int main() { Port p(0); return p.value + choose(0) + read(0U); }
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+        COMPILER_EXPECT_EQ(runElf(result.elfBytes, "null_literal"), 14);
+        COMPILER_EXPECT_TRUE(!compileHosted("void f(int*); int main() { int n = 0; f(n); }").success);
+    }
+
+    // [class.base.init] An empty member initialiser constructs the member in place.
+    {
+        const auto result = compileHosted(R"(
+struct Local { int data; int* address; Local() : data(42), address(&data) {} };
+struct Wrapper { Local member{}; Wrapper() {} };
+int main() { Wrapper box; return box.member.address == &box.member.data ? 0 : 1; }
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+        COMPILER_EXPECT_EQ(runElf(result.elfBytes, "member_address"), 0);
+    }
+    // [basic.start.main] A program cannot name its entry point in an expression.
+    COMPILER_EXPECT_TRUE(!compileHosted("int main() { auto p = &main; return 0; }").success);
+
+    // [temp.mem.func] Attach operator bodies to the class pattern before substitution.
+    {
+        const auto result = compileHosted(R"(
+template<class T> struct Ref {
+    T* ptr;
+    void operator+=(const T& value) const;
+};
+template<class T> void Ref<T>::operator+=(const T& value) const { *ptr += value; }
+int main() { int n = 4; Ref<int>{&n} += 3; return n; }
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+        COMPILER_EXPECT_EQ(runElf(result.elfBytes, "proxy_definition"), 7);
+    }
+
+    // [class.base.init] A base alias must select the requested constructor.
+    {
+        const std::string base = R"(
+struct Base { int n; Base(): n(1) {} Base(int x): n(x) {} };
+using Alias = Base;
+)";
+        const auto result      = compileHosted(base + R"(
+struct Child : Alias { Child() : Alias(7) {} };
+int main() { Child c; return c.n; }
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+        COMPILER_EXPECT_EQ(runElf(result.elfBytes, "base_alias"), 7);
+        COMPILER_EXPECT_TRUE(!compileHosted(base + R"(
+struct Child : Alias { Child() : Alias(7, 8) {} };
+int main() { Child c; return c.n; }
+)")
+                .success);
+    }
+    // [over.match.ctor] A nonzero literal must still reach the converting constructor template.
+    COMPILER_EXPECT_TRUE(compileHosted(R"(
+#include <chrono>
+int main() { constexpr std::chrono::duration<double> d(5); static_assert(d.count() == 5); }
+)")
+            .success);
+
+    // [class.mfct.non.static] A qualified call through a typedef uses the enclosing object.
+    {
+        const auto result = compileHosted(R"(
+template<class T> struct Storage { T value; void store(T n) { value = n; } };
+template<class T> struct Item : Storage<T> {
+    typedef Storage<T> base;
+    void update(T n) { base::store(n); }
+};
+int main() { Item<int> item{}; item.update(23); return item.value; }
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+        COMPILER_EXPECT_EQ(runElf(result.elfBytes, "alias_receiver"), 23);
+    }
     return 0;
 }

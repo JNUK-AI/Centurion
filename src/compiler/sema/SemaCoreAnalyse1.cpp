@@ -103,6 +103,10 @@ template <> struct SemaAccess<SemaCoreAnalyse1LocalTag> {
     static bool sameFuncTemplateParams(
         const compiler::parse::TemplateDecl* prev, const compiler::parse::TemplateDecl* tmpl)
     {
+        // [temp.over.link] A constrained declaration cannot replace an unconstrained fallback.
+        if ((prev->requiresClause == nullptr) != (tmpl->requiresClause == nullptr)) {
+            return false;
+        }
         for (size_t ti = 0; ti < tmpl->params.size(); ++ti) {
             const compiler::parse::TemplateParam& tpA = prev->params[ti];
             const compiler::parse::TemplateParam& tpB = tmpl->params[ti];

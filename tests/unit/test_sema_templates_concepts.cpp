@@ -65,6 +65,22 @@ int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
  */
 int main()
 {
+    // ISO/IEC 14882:2024 [dcl.typedef], [allocator.requirements].
+    {
+        const std::string source = R"(
+#include <list>
+template<class T> struct Arena {
+    typedef T value_type;
+    T* allocate(unsigned long);
+    void deallocate(T*, unsigned long) {}
+};
+)";
+        const auto valid
+            = compileHosted(source + "int main() { std::list<int, Arena<int>> v; return v.empty() ? 0 : 1; }");
+        COMPILER_EXPECT_TRUE(valid.success);
+        const auto invalid = compileHosted(source + "int main() { std::list<int, Arena<long>> v; return 0; }");
+        COMPILER_EXPECT_TRUE(!invalid.success);
+    }
     // Group 1: Forwarding references, reference collapsing, SFINAE, and template vs non-template overloads.
     {
         const std::string sfinaeSrc = R"(
@@ -1480,5 +1496,37 @@ void test_shared_ptr_array() {
         COMPILER_EXPECT_TRUE(spRes.success);
     }
 
+    // [temp.constr.atomic] An incomplete class cannot supply a later member alias.
+    {
+        const auto result = compileHosted(R"(
+template<class T> concept Labelled = requires { typename T::label; };
+template<Labelled T> long rank();
+template<class T> char rank();
+struct Item;
+static_assert(sizeof(rank<Item>()) == 1);
+struct Item { typedef int label; };
+int main() { return 0; }
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+    }
+
+    // [temp.dep.type] Resolve a nested type after its enclosing typedef.
+    COMPILER_EXPECT_TRUE(compileHosted(R"(
+#include <vector>
+template<class T> struct Box {
+ typedef typename std::vector<T> nested;
+ typedef typename nested::value_type value_type;
+};
+static_assert(std::is_same_v<Box<int>::value_type, int>);
+int main(){return 0;}
+)")
+            .success);
+    // [basic.types.general] An object definition requires a complete type.
+    {
+        const std::string pending = "template<class T> struct Pending; ";
+        COMPILER_EXPECT_TRUE(!compileHosted(pending + "int main() { Pending<int> item; return 0; }").success);
+        COMPILER_EXPECT_TRUE(
+            compileHosted(pending + "int main() { Pending<int>* p = nullptr; return p != nullptr; }").success);
+    }
     return 0;
 }

@@ -174,10 +174,53 @@ template <> struct SemaAccess<SemaCoreCall1LocalTag> {
             || (name == "__atomic_or_fetch") || (name == "__atomic_xor_fetch");
     }
 
+    /**
+     * @brief Check generic atomic buffers against the target object width.
+     * @satisfies REQ-CPP23-33.5-01-L01
+     */
+    static bool checkAtomicBuffers(Sema& self, const compiler::parse::CallExpr* call)
+    {
+        const bool compare  = call->callee == "__atomic_compare_exchange";
+        const bool exchange = call->callee == "__atomic_exchange";
+        const size_t count  = compare ? 6u : (exchange ? 4u : 3u);
+        if (call->args.size() != count) {
+            return false;
+        }
+        const compiler::parse::Type object = pointeeOf(call->args[0]->richType);
+        const uint64_t width               = self.typeSizeAndAlign(object).first;
+        if ((width != 1u) && (width != 2u) && (width != 4u) && (width != 8u)) {
+            return false;
+        }
+        for (size_t i = 0; i < ((compare || exchange) ? 3u : 2u); ++i) {
+            const compiler::parse::Type& type = call->args[i]->richType;
+            const bool write                  = ((i == 0u) && (call->callee != "__atomic_load"))
+                || ((i == 1u) && (compare || (call->callee == "__atomic_load"))) || ((i == 2u) && exchange);
+            if (!type.isPointer() || (write && type.isPointeeConst)
+                || (self.typeSizeAndAlign(pointeeOf(type)).first != width)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     static bool tryAtomicBuiltin(Sema& self, compiler::parse::CallExpr* call, bool& handled)
     {
         const std::string& name = call->callee;
         const size_t argc       = call->args.size();
+        if ((name == "__atomic_load") || (name == "__atomic_store") || (name == "__atomic_exchange")
+            || (name == "__atomic_compare_exchange")) {
+            handled = true;
+            if (!checkAtomicBuffers(self, call)) {
+                self.diagnostics_.emitError(compiler::diag::DiagnosticId::TypeMismatch, call->location, name);
+                return false;
+            }
+            if (name == "__atomic_compare_exchange") {
+                setScalarResult(call, name, compiler::parse::TypeKind::Bool);
+            } else {
+                setVoidResult(call, name);
+            }
+            return true;
+        }
         if (isAtomicRmwBuiltin(name, argc)) {
             handled = true;
             if (!call->args[0]->richType.isPointer()) {

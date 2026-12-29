@@ -193,11 +193,31 @@ template <> struct SemaAccess<SemaCoreCore3LocalTag> {
         return true;
     }
 
-    static void resolveBaseAliasMemberInit(
+    /**
+     * @brief Check the arity before lowering an aliased base initialiser.
+     * @satisfies REQ-CPP23-12-01-L06
+     */
+    static bool acceptsBaseArgs(const compiler::parse::StructDecl& base, size_t count)
+    {
+        bool declared = false;
+        for (const compiler::parse::FunctionDecl* method : base.methods) {
+            if ((method == nullptr) || !method->isConstructor) {
+                continue;
+            }
+            declared = true;
+            if (method->isVariadic || (method->params.size() >= count)
+                || (!method->params.empty() && method->params.back().isPackExpansion)) {
+                return true;
+            }
+        }
+        return !declared;
+    }
+
+    static bool resolveBaseAliasMemberInit(
         Sema& self, const compiler::parse::FunctionDecl* func, compiler::parse::MemberInit& mi)
     {
         if (!func->isConstructor || func->ownerStruct.empty()) {
-            return;
+            return true;
         }
         const decltype((self.structs_).end()) osit = self.structs_.find(func->ownerStruct);
         if ((osit != self.structs_.end()) && (osit->second != nullptr)) {
@@ -206,7 +226,16 @@ template <> struct SemaAccess<SemaCoreCore3LocalTag> {
             const size_t fEnd                      = std::min(osd->ownFieldEndIndex, osd->fields.size());
             for (size_t fi = fStart; fi < fEnd; ++fi) {
                 if (osd->fields[fi].name == mi.memberName) {
-                    return;
+                    return true;
+                }
+            }
+            for (const compiler::parse::BaseClassSpec& base : osd->bases) {
+                if ((base.baseType.structName == mi.memberName) && (base.baseName != mi.memberName)
+                    && self.aliases_.contains(mi.memberName)) {
+                    mi.memberName                             = base.baseName;
+                    const decltype(self.structs_.end()) found = self.structs_.find(base.baseName);
+                    return (found == self.structs_.end()) || (found->second == nullptr)
+                        || acceptsBaseArgs(*found->second, mi.args.size());
                 }
             }
         }
@@ -215,6 +244,7 @@ template <> struct SemaAccess<SemaCoreCore3LocalTag> {
             && !ait->second.isPointer() && !ait->second.isReference && self.structs_.contains(ait->second.structName)) {
             mi.memberName = ait->second.structName;
         }
+        return true;
     }
 
     static bool checkDelegatingCtorInit(Sema& self, compiler::parse::FunctionDecl* func)
@@ -271,7 +301,11 @@ template <> struct SemaAccess<SemaCoreCore3LocalTag> {
     {
         for (compiler::parse::MemberInit& mi : func->memberInits) {
             // [ISO/IEC 14882:2024 §11.9.3] Resolve base-class alias in constructor mem-initialiser.
-            resolveBaseAliasMemberInit(self, func, mi);
+            if (!resolveBaseAliasMemberInit(self, func, mi)) {
+                self.diagnostics_.emitError(
+                    compiler::diag::DiagnosticId::ArgumentCountMismatch, func->location, mi.memberName);
+                return false;
+            }
             for (compiler::parse::Expr* arg : mi.args) {
                 if (!self.analyzeExpr(arg)) {
                     return false;

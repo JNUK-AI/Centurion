@@ -1705,7 +1705,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP231201L02 {
-        doc /* Traces REQ-CPP23-12-01-L02 to include/compiler/sema/Sema.hpp evidence. */
+        doc /* The overload test checks friend bodies and argument-dependent lookup for nested types in distinct class specialisations. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-12-01-L02";
             parentRequirementId = "REQ-CPP23-12-01";
@@ -1726,7 +1726,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP231201L03 {
-        doc /* Traces REQ-CPP23-12-01-L03 to include/compiler/sema/Overload.hpp evidence. */
+        doc /* The overload test checks partial specialisation ordering under nested iterator constraints. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-12-01-L03";
             parentRequirementId = "REQ-CPP23-12-01";
@@ -1747,7 +1747,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP231201L04 {
-        doc /* Traces REQ-CPP23-12-01-L04 to src/compiler/sema/Sema.cpp evidence. */
+        doc /* The test checks inline and out-of-line compound operators on temporary proxies and rejects scalar temporaries. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-12-01-L04";
             parentRequirementId = "REQ-CPP23-12-01";
@@ -1768,7 +1768,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP231201L05 {
-        doc /* Traces REQ-CPP23-12-01-L05 to src/compiler/sema/SemaOverload.cpp evidence. */
+        doc /* Tests check null conversions, integer priority, constant duration construction and restrictions on references to main. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-12-01-L05";
             parentRequirementId = "REQ-CPP23-12-01";
@@ -1789,7 +1789,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP231201L06 {
-        doc /* Traces REQ-CPP23-12-01-L06 to src/compiler/hir/HIRDecl.cpp evidence. */
+        doc /* Tests check direct member construction, constructor arguments for aliased bases and qualified calls on the current object. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-12-01-L06";
             parentRequirementId = "REQ-CPP23-12-01";
@@ -1999,7 +1999,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP231303L01 {
-        doc /* Traces REQ-CPP23-13-03-L01 to src/compiler/sema/SemaTemplateInternal.hpp evidence. */
+        doc /* Tests check allocator typedefs, chained aliases, element types and incomplete types in local definitions. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-13-03-L01";
             parentRequirementId = "REQ-CPP23-13-03";
@@ -8215,7 +8215,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP236501L01 {
-        doc /* Traces REQ-CPP23-6.5-01-L01 to include/compiler/sema/ScopeGraph.hpp evidence. */
+        doc /* The lookup test checks anonymous enumerators in separate class and specialisation scopes. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-6.5-01-L01";
             parentRequirementId = "REQ-CPP23-6.5-01";
@@ -14306,7 +14306,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP2333501L01 {
-        doc /* Traces REQ-CPP23-33.5-01-L01 to src/compiler/sema/SemaCoreCall1.cpp evidence. */
+        doc /* The compiler checks pointer arguments and supported widths for generic atomic operations. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-33.5-01-L01";
             parentRequirementId = "REQ-CPP23-33.5-01";
@@ -14327,7 +14327,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP2333501L02 {
-        doc /* Traces REQ-CPP23-33.5-01-L02 to src/compiler/hir/HIRExprBuiltins.cpp evidence. */
+        doc /* The memory model test checks generic atomic operations and expected values after a failed comparison. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-33.5-01-L02";
             parentRequirementId = "REQ-CPP23-33.5-01";

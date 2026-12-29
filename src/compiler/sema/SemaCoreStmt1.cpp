@@ -245,6 +245,12 @@ template <> struct SemaAccess<SemaCoreStmt1LocalTag> {
             }
             return true;
         }
+        // [basic.types.general] Pointers and references can name incomplete classes. Objects need a definition.
+        if (sit->second->isForwardDecl) {
+            self.diagnostics_.emitError(
+                compiler::diag::DiagnosticId::IncompleteType, varDecl->location, varDecl->richType.structName);
+            return false;
+        }
         if (sit->second->isAbstract) {
             self.diagnostics_.emitError(compiler::diag::DiagnosticId::AbstractClassInstantiation, varDecl->location,
                 varDecl->richType.structName);

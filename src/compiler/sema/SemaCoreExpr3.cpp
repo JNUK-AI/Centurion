@@ -107,6 +107,11 @@ template <> struct SemaAccess<SemaCoreExpr3LocalTag> {
                 refName  = !qr->resolvedQualifiedName.empty() ? qr->resolvedQualifiedName : qr->name;
             }
         }
+        // [basic.start.main] Taking the address of the global entry point is ill-formed.
+        if ((refName == "main") && self.overloads_.contains("main")) {
+            self.diagnostics_.emitError(compiler::diag::DiagnosticId::TypeMismatch, unary->location, "address of main");
+            return false;
+        }
         if ((targetFn == nullptr) && !refName.empty()) {
             targetFn = findUniqueConstevalAddrTarget(self, refName);
         }

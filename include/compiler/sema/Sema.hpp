@@ -544,6 +544,28 @@ private:
     int rankConversion(const compiler::parse::Type& arg, const compiler::parse::Type& param);
 
     /**
+     * @brief Preserve argument expressions for literal-sensitive overload ranking.
+     * @satisfies REQ-CPP23-12.2-01-L03
+     */
+    struct OverloadArgs {
+        const std::vector<compiler::parse::Type>& types; ///< Types after deduction.
+        const std::vector<compiler::parse::Expr*>* expressions; ///< Optional call operands.
+    };
+
+    /**
+     * @brief Rank candidates with access to the original arguments.
+     * @param key Overload name.
+     * @param args Argument types and optional expressions.
+     * @param isConstObject True for a constant receiver.
+     * @param loc Diagnostic location.
+     * @param outAmbiguous Set on a tie.
+     * @return Selected signature or null.
+     * @satisfies REQ-CPP23-12.2-01-L03
+     */
+    const FunctionSignature* resolveWithOperands(const std::string& key, const OverloadArgs& args, bool isConstObject,
+        compiler::diag::SourceLocation loc, bool& outAmbiguous);
+
+    /**
      * @brief Select the best overload candidate for an argument type list.
      * @param key Qualified overload set key.
      * @param argTypes Evaluated argument types at the call site.
@@ -612,6 +634,7 @@ private:
         blockUsings_; ///< Block-local using declarations per lexical block.
     ScopeGraph scopeGraph_; ///< Hierarchical namespace, inline, alias, using, and friend graph.
     std::vector<std::string> activeNamespaces_; ///< Enclosing namespaces of current function.
+    compiler::diag::SourceLocation assertionSite_ {}; ///< Point of lookup in a namespace assertion.
     std::string activeStruct_; ///< Enclosing struct qualified name inside a member method.
     std::string activeFunction_; ///< Enclosing function qualified name during analysis.
     /// Enclosing function declaration during body analysis.

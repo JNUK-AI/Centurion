@@ -221,8 +221,12 @@ void emitOmittedStructFieldNsdmi(const FuncLowerCtx& ctx, LoweringState& state,
         }
         return;
     }
-    const auto* il = dynamic_cast<const compiler::parse::InitListExpr*>(field.defaultInit);
-    if ((il != nullptr) && il->elements.empty()) {
+    const auto* il   = dynamic_cast<const compiler::parse::InitListExpr*>(field.defaultInit);
+    const auto* call = dynamic_cast<const compiler::parse::CallExpr*>(field.defaultInit);
+    // [class.base.init] Sema can replace empty braces with a constructor expression.
+    const bool defaultCtor = (call != nullptr) && call->args.empty() && (call->resolvedDecl != nullptr)
+        && call->resolvedDecl->isConstructor;
+    if (((il != nullptr) && il->elements.empty()) || defaultCtor) {
         const OmittedStructSpec spec { ownerSd, mSd, &field };
         emitOmittedStructEmptyInit(ctx, state, spec, hirFn);
     } else {

@@ -221,8 +221,9 @@ template <typename Tag> struct SemaAccess;
 
 template <> struct SemaAccess<SemaOverloadRankTag> {
     static bool buildOverloadCandidate(Sema& sema, const std::string& key, const Sema::FunctionSignature& sig,
-        const std::vector<compiler::parse::Type>& argTypes, OverloadCandidate& outCand)
+        const Sema::OverloadArgs& args, OverloadCandidate& outCand)
     {
+        const std::vector<compiler::parse::Type>& argTypes = args.types;
         const bool isExplicitObj
             = (sig.decl != nullptr) && !sig.decl->params.empty() && sig.decl->params[0].isExplicitObject;
         const size_t offset      = isExplicitObj ? 1u : 0u;
@@ -239,8 +240,11 @@ template <> struct SemaAccess<SemaOverloadRankTag> {
         outCand.resolvedKey             = key;
         const size_t checkArgs          = std::min(argTypes.size(), totalParams);
         for (size_t i = 0; i < checkArgs; ++i) {
+            // Only pointer conversions require the literal. Keep template constructor deduction in its own pass.
+            const bool pointer          = sig.paramTypes[i + offset].isPointer();
+            compiler::parse::Expr* expr = (pointer && (args.expressions != nullptr)) ? (*args.expressions)[i] : nullptr;
             outCand.icsList.push_back(sema.buildICS(
-                nullptr, argTypes[i], sig.paramTypes[i + offset], true, false, outCand.isTemplateInstantiation));
+                expr, argTypes[i], sig.paramTypes[i + offset], true, false, outCand.isTemplateInstantiation));
         }
         if (isVariadic && (argTypes.size() > totalParams)) {
             for (size_t i = totalParams; i < argTypes.size(); ++i) {
@@ -399,6 +403,12 @@ const Sema::FunctionSignature* Sema::resolveOverload(const std::string& key,
     const std::vector<compiler::parse::Type>& argTypes, bool isConstObject, compiler::diag::SourceLocation loc,
     bool& outAmbiguous)
 {
+    return resolveWithOperands(key, { argTypes, nullptr }, isConstObject, loc, outAmbiguous);
+}
+
+const Sema::FunctionSignature* Sema::resolveWithOperands(const std::string& key, const OverloadArgs& args,
+    bool isConstObject, compiler::diag::SourceLocation loc, bool& outAmbiguous)
+{
     outAmbiguous                            = false;
     const decltype((overloads_).end()) ovIt = overloads_.find(key);
     if (ovIt == overloads_.end()) {
@@ -408,7 +418,7 @@ const Sema::FunctionSignature* Sema::resolveOverload(const std::string& key,
     std::vector<const FunctionSignature*> sigPtrs;
     for (const FunctionSignature& sig : ovIt->second) {
         OverloadCandidate cand;
-        if (SemaAccess<SemaOverloadRankTag>::buildOverloadCandidate(*this, key, sig, argTypes, cand)) {
+        if (SemaAccess<SemaOverloadRankTag>::buildOverloadCandidate(*this, key, sig, args, cand)) {
             candidates.push_back(std::move(cand));
             sigPtrs.push_back(&sig);
         }

@@ -386,8 +386,9 @@ template <> struct SemaAccess<SemaCoreBinaryExpr1LocalTag> {
         }
         const bool lhsProxy = !binary->lhs->isLValue
             && (binary->lhs->richType.base == compiler::parse::BaseTypeKind::Struct)
-            && !binary->lhs->richType.isPointer() && (binary->op == compiler::parse::BinaryOp::Assign)
-            && (self.overloads_.contains(binary->lhs->richType.structName + "::operator=")
+            && !binary->lhs->richType.isPointer()
+            && ((binary->op >= compiler::parse::BinaryOp::CompoundAdd)
+                || self.overloads_.contains(binary->lhs->richType.structName + "::operator=")
                 || hasMemberOpTemplateInHierarchy(self, binary->lhs->richType.structName, "operator="));
         if (!binary->lhs->isLValue && !lhsProxy) {
             self.diagnostics_.emitError(compiler::diag::DiagnosticId::TypeMismatch, binary->location, "assignment");

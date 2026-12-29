@@ -111,6 +111,32 @@ void mergeOutOfLineMethod(FunctionDecl* matched, FunctionDecl* fn)
 
 /// @cond INTERNAL
 template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
+    /**
+     * @brief Keep unnamed enumerators with the class that owns their values.
+     * @param p Parser that owns the syntax nodes.
+     * @param sd Class or template pattern.
+     * @param ed Unscoped enumeration.
+     * @satisfies REQ-CPP23-6.5-01-L01
+     */
+    static void bindAnonymousEnumerators(Parser& p, StructDecl* sd, const EnumDecl* ed)
+    {
+        // [dcl.enum] Each specialisation needs its own enclosing scope.
+        for (const auto& [name, value] : ed->enumerators) {
+            auto* literal       = p.context_.create<IntLiteralExpr>();
+            literal->location   = ed->location;
+            literal->value      = value;
+            auto* member        = p.context_.create<VarDeclStmt>();
+            member->location    = ed->location;
+            member->name        = name;
+            member->richType    = ed->underlyingType;
+            member->type        = member->richType.toTypeKind();
+            member->initializer = literal;
+            member->isStatic    = true;
+            member->isConstexpr = true;
+            sd->staticConstants.push_back(member);
+        }
+    }
+
     static bool parseNestedOrTemplateMember(
         Parser& p, StructDecl* sd, const std::string& baseName, AccessSpecifier currentAccess, bool& handled)
     {
@@ -126,12 +152,21 @@ template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
             if (nestedEd == nullptr) {
                 return false;
             }
-            p.pendingEnums_.push_back(nestedEd);
+            if (nestedEd->name.empty() && !nestedEd->isScoped) {
+                bindAnonymousEnumerators(p, sd, nestedEd);
+            } else {
+                p.pendingEnums_.push_back(nestedEd);
+            }
             return true;
         }
         if (p.check(compiler::lex::TokenKind::KwTypedef)) {
-            handled = true;
-            return p.parseTypedefDecl() != nullptr;
+            handled                    = true;
+            const TypeAliasDecl* alias = p.parseTypedefDecl();
+            if (alias == nullptr) {
+                return false;
+            }
+            bindMemberAlias(p, sd, alias);
+            return true;
         }
         if (p.check(compiler::lex::TokenKind::KwTemplate)) {
             handled = true;
@@ -144,6 +179,21 @@ template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
         return true;
     }
 
+    /**
+     * @brief Retain both typedef and using aliases for substitution in the owning class.
+     * @satisfies REQ-CPP23-13-03-L01
+     */
+    static void bindMemberAlias(Parser& p, StructDecl* sd, const TypeAliasDecl* memberAlias)
+    {
+        auto* aliasHolder     = p.context_.create<VarDeclStmt>();
+        aliasHolder->location = memberAlias->location;
+        aliasHolder->name     = "__type_alias__:" + memberAlias->name;
+        aliasHolder->richType = memberAlias->targetType;
+        aliasHolder->type     = memberAlias->targetType.toTypeKind();
+        aliasHolder->isStatic = true;
+        sd->staticConstants.push_back(aliasHolder);
+    }
+
     static bool parseMemberUsingDecl(Parser& p, StructDecl* sd, AccessSpecifier currentAccess)
     {
         TypeAliasDecl* memberAlias = nullptr;
@@ -152,13 +202,7 @@ template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
             return false;
         }
         if (memberAlias != nullptr) {
-            auto* aliasHolder     = p.context_.create<VarDeclStmt>();
-            aliasHolder->location = memberAlias->location;
-            aliasHolder->name     = "__type_alias__:" + memberAlias->name;
-            aliasHolder->richType = memberAlias->targetType;
-            aliasHolder->type     = memberAlias->targetType.toTypeKind();
-            aliasHolder->isStatic = true;
-            sd->staticConstants.push_back(aliasHolder);
+            bindMemberAlias(p, sd, memberAlias);
         }
         if (memberUsing != nullptr) {
             memberUsing->access = currentAccess;
@@ -603,6 +647,50 @@ template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
 };
 
 namespace detail {
+
+/// @brief Require matching primary template parameters before reusing a definition.
+/// @satisfies REQ-CPP23-12-01-L04
+static bool matchesOperatorOwner(const TemplateDecl* candidate, const TemplateDecl* tmpl, const std::string& pattern)
+{
+    if ((candidate->templatedStruct == nullptr) || candidate->isPartialSpecialization
+        || candidate->isExplicitSpecialization || (candidate->params.size() != tmpl->params.size())) {
+        return false;
+    }
+    std::string owner = candidate->qualifiedName + "<";
+    for (size_t index = 0; index < tmpl->params.size(); ++index) {
+        const std::string& name = tmpl->params[index].name;
+        if (candidate->params[index].name != name) {
+            return false;
+        }
+        owner += name + ",";
+    }
+    owner.pop_back();
+    return owner == pattern;
+}
+
+bool attachTemplateOperator(const TranslationUnit* tu, const TemplateDecl* tmpl, FunctionDecl* fn)
+{
+    // [temp.mem.func] Substitute the definition with its enclosing class.
+    const size_t sep = fn->qualifiedName.find(">::operator");
+    if ((fn->body == nullptr) || (sep == std::string::npos) || tmpl->params.empty()) {
+        return false;
+    }
+    const std::string pattern = fn->qualifiedName.substr(0, sep);
+    const std::string member  = fn->qualifiedName.substr(sep + 3u);
+    for (const TemplateDecl* candidate : tu->templates) {
+        if (!matchesOperatorOwner(candidate, tmpl, pattern)) {
+            continue;
+        }
+        for (FunctionDecl* method : candidate->templatedStruct->methods) {
+            if (methodSignatureMatches(method, fn, member) && method->isDeclarationOnly
+                && paramsAllCompatible(method, fn)) {
+                mergeOutOfLineMethod(method, fn);
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 bool parseEnumDeclName(Parser& p, EnumDecl* ed, const compiler::diag::SourceLocation& startLoc)
 {

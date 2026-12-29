@@ -276,6 +276,9 @@ template <> struct ParserAccess<ParserDeclTplBodyLocalTag> {
             fn->isExported       = p.parsingExport_;
             applyTemplateFlagsToFunc(fn, specs);
             tmpl->templatedFunction = fn;
+            if (detail::attachTemplateOperator(tu, tmpl, fn)) {
+                return true;
+            }
             tu->templates.push_back(tmpl);
             p.addKnownFuncTemplateName(fn->name);
             return true;

@@ -171,6 +171,19 @@ int main() {
     if (fence_acquire() != 2) return 9;
     if (fence_release() != 3) return 10;
     if (fence_seq_cst() != 5) return 11;
+    // [atomics.types.operations] Exercise pointer operands and failure write-back.
+    unsigned int word = 2, input = 5, output = 0;
+    __atomic_load(&word, &output, 2);
+    if (output != 2) return 12;
+    __atomic_store(&word, &input, 3);
+    input = 8;
+    __atomic_exchange(&word, &input, &output, 5);
+    if (word != 8 || output != 5) return 13;
+    if (__atomic_compare_exchange(&word, &output, &input, false, 5, 2)) return 14;
+    if (output != 8) return 15;
+    input = 9;
+    if (!__atomic_compare_exchange(&word, &output, &input, false, 5, 2)) return 16;
+    if (word != 9) return 17;
     return 0;
 }
 )";

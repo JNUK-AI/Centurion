@@ -559,9 +559,51 @@ bool isDirectAtomicBuiltin(const std::string& targetName)
     return isLoadStore || isArithCas;
 }
 
+/**
+ * @brief Lower generic buffer operations with the existing x86-64 atomic instructions.
+ * @satisfies REQ-CPP23-33.5-01-L02
+ */
+std::unique_ptr<HIRExpr> lowerGenericAtomic(
+    ExprCtx& ctx, const compiler::parse::CallExpr* call, const std::string& name)
+{
+    const bool compare  = name == "__atomic_compare_exchange";
+    const bool exchange = name == "__atomic_exchange";
+    const bool load     = name == "__atomic_load";
+    auto object         = call->args[0]->richType;
+    --object.pointerDepth;
+    object.isReference               = false;
+    object.canonicalType             = compiler::parse::QualType {};
+    const auto width                 = static_cast<uint8_t>(ctx.self->sizeOfType(object));
+    const compiler::parse::Type bits = exprU64Type();
+    auto at                          = std::make_unique<HIRAtomicExpr>();
+    at->richType                     = (load || exchange) ? bits : call->richType;
+    at->type                         = at->richType.toTypeKind();
+    at->ptr                          = ctx.self->lowerExpr(call->args[0]);
+    at->sizeBytes                    = width;
+    at->memoryOrder                  = extractAtomicMemOrder(call->args[compare ? 4u : (exchange ? 3u : 2u)]);
+    if (!load) {
+        at->value = exprLoadMem(ctx.self->lowerExpr(call->args[compare ? 2u : 1u]), bits, width, false);
+    }
+    if (compare) {
+        at->op          = HIRAtomicOp::CompareExchange;
+        at->expectedPtr = ctx.self->lowerExpr(call->args[1]);
+        return at;
+    }
+    if (!load && !exchange) {
+        at->op = HIRAtomicOp::Store;
+        return at;
+    }
+    at->op = load ? HIRAtomicOp::Load : HIRAtomicOp::Exchange;
+    return exprStoreMem(ctx.self->lowerExpr(call->args[load ? 1u : 2u]), std::move(at), bits, width);
+}
+
 std::unique_ptr<HIRExpr> tryLowerCallAtomicBuiltins(
     ExprCtx& ctx, const compiler::parse::CallExpr* call, const std::string& targetName)
 {
+    if ((targetName == "__atomic_load") || (targetName == "__atomic_store") || (targetName == "__atomic_exchange")
+        || (targetName == "__atomic_compare_exchange")) {
+        return lowerGenericAtomic(ctx, call, targetName);
+    }
     if (isAtomicCasBuiltin(targetName) && (call->args.size() == 3u)) {
         return lowerCallAtomicCasLoop(ctx, call, targetName);
     }

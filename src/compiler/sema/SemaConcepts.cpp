@@ -163,9 +163,6 @@ void processNormalizeTask(const NormalizeTask& task,
     const std::unordered_map<std::string, compiler::parse::ConceptDecl*>& concepts,
     std::vector<NormalizeTask>& worklist)
 {
-    if ((task.expr == nullptr) || (task.depth > 16)) {
-        return;
-    }
     const auto* bin = dynamic_cast<const compiler::parse::BinaryExpr*>(task.expr);
     if ((bin != nullptr)
         && ((bin->op == compiler::parse::BinaryOp::LogicalAnd) || (bin->op == compiler::parse::BinaryOp::LogicalOr))) {
@@ -223,8 +220,14 @@ std::shared_ptr<NormalizedConstraintNode> normalizeConstraintNode(
     initial.expr       = expr;
     initial.targetSlot = &root;
     worklist.push_back(std::move(initial));
+    // Bound recursive concepts and repeated expansion without accepting a partial normal form.
+    size_t remaining = 65536u;
     while (!worklist.empty()) {
         NormalizeTask current = std::move(worklist.back());
+        if ((current.expr == nullptr) || (current.depth > 256) || (remaining == 0u)) {
+            return {};
+        }
+        --remaining;
         worklist.pop_back();
         processNormalizeTask(current, concepts, worklist);
     }
@@ -772,6 +775,9 @@ bool Sema::subsumesConstraint(const compiler::parse::Expr* lhs, const compiler::
 {
     const std::shared_ptr<NormalizedConstraintNode> normLhs = normalizeConstraintNode(lhs, concepts_);
     const std::shared_ptr<NormalizedConstraintNode> normRhs = normalizeConstraintNode(rhs, concepts_);
+    if (((lhs != nullptr) && !normLhs) || ((rhs != nullptr) && !normRhs)) {
+        return false;
+    }
     return subsumesNormalized(normLhs, normRhs);
 }
 

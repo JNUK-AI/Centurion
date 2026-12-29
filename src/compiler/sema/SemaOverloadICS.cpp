@@ -427,7 +427,14 @@ template <> struct SemaAccess<SemaOverloadIcsTag> {
 
     static ImplicitConversionSequence buildPointerICS(Sema& sema, BuildIcsCtx& ctx)
     {
-        if ((ctx.argType.base == compiler::parse::BaseTypeKind::NullPtr) && (ctx.paramType.pointerDepth > 0)) {
+        // [conv.ptr] Preserve integer ranking for other candidates. Only a literal zero qualifies.
+        const auto* literal = dynamic_cast<const compiler::parse::IntLiteralExpr*>(ctx.argExpr);
+        using Base          = compiler::parse::BaseTypeKind;
+        const Base base     = ctx.argType.base;
+        const bool integer
+            = (base == Base::Int32) || (base == Base::UInt32) || (base == Base::Int64) || (base == Base::UInt64);
+        const bool zero = integer && (literal != nullptr) && (literal->value == 0) && !ctx.argType.isPointer();
+        if (((base == Base::NullPtr) || zero) && (ctx.paramType.pointerDepth > 0)) {
             ctx.ics.rank          = ConversionRank::StandardConversion;
             ctx.ics.primaryKind   = ConversionKind::PointerConversion;
             ctx.ics.isNullPtrConv = true;

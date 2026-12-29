@@ -25,6 +25,19 @@ bool Sema::analyze(compiler::parse::TranslationUnit* tu)
 
 compiler::parse::Type Sema::resolveType(compiler::parse::Type type, const std::vector<std::string>& scopeNamespaces)
 {
+    // [temp.point] A later definition cannot supply a member to an earlier constraint check.
+    if (assertionSite_.isValid()
+        && (!type.memberTypeName.empty() || (type.structName.find("::") != std::string::npos))) {
+        const decltype(structs_.end()) owner = structs_.find(
+            type.memberTypeName.empty() ? type.structName.substr(0, type.structName.rfind("::")) : type.structName);
+        if ((owner != structs_.end()) && (owner->second != nullptr)
+            && (owner->second->location.fileId == assertionSite_.fileId)
+            && (owner->second->location.offset > assertionSite_.offset)) {
+            type.structName    = "__dependent_failure::" + type.structName;
+            type.canonicalType = compiler::parse::QualType {};
+            return type;
+        }
+    }
     return detail::resolveTypeImpl(*this, type, scopeNamespaces);
 }
 

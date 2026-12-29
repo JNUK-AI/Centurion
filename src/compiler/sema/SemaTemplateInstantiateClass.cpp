@@ -439,6 +439,26 @@ template <> struct SemaAccess<detail::InstClassLocalTag> {
         }
     }
 
+    /**
+     * @brief Delay qualified names until the matching class alias is available.
+     * @satisfies REQ-CPP23-13-03-L01
+     */
+    static bool needsDeferredOwner(
+        const std::string& name, const std::vector<const compiler::parse::VarDeclStmt*>& pending)
+    {
+        const size_t sep = name.find("::");
+        if (sep == std::string::npos) {
+            return false;
+        }
+        const std::string owner = "__type_alias__:" + name.substr(0, sep);
+        for (const compiler::parse::VarDeclStmt* alias : pending) {
+            if (alias->name == owner) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** @brief Three-pass resolution of member type aliases and static constexpr constants. */
     static bool resolveMemberAliasesAndConstants(Sema& self, detail::ClassInstContext& ctx)
     {
@@ -454,7 +474,8 @@ template <> struct SemaAccess<detail::InstClassLocalTag> {
             if (subT.structName.starts_with("__dependent_failure::")) {
                 return false;
             }
-            if (subT.hasTemplateArgs || !subT.templateArgs.empty() || (subT.nonTypeExpr != nullptr)) {
+            if (subT.hasTemplateArgs || !subT.templateArgs.empty() || (subT.nonTypeExpr != nullptr)
+                || needsDeferredOwner(subT.structName, deferredAliases)) {
                 deferredAliases.push_back(sc);
                 continue;
             }
@@ -557,6 +578,15 @@ template <> struct SemaAccess<detail::InstClassLocalTag> {
                 synthDtor = nullptr;
             }
             detail::cloneNestedMethod(self, ctx, nm, nInst, nInstMemberNs);
+        }
+        // [temp.friend] Give each nested class its own substituted friend declarations.
+        if (!nb->friendFunctions.empty()) {
+            detail::ClassInstContext nested = ctx;
+            nested.tmplSd                   = nb;
+            nested.instSd                   = nInst;
+            nested.instKey                  = nInstKey;
+            nested.instMemberNs             = nInstMemberNs;
+            detail::instantiateFriendFunctions(self, nested);
         }
         self.declareImplicitSpecialMembers(nInst);
         self.tu_->structs.push_back(nInst);

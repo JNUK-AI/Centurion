@@ -367,6 +367,9 @@ inline void applyTemplateFlagsToFunc(FunctionDecl* fn, const TemplateDeclSpecs& 
 template <typename Tag> struct ParserAccess;
 
 namespace detail {
+/// @brief Attach an operator definition to its class template pattern.
+/// @satisfies REQ-CPP23-12-01-L04
+bool attachTemplateOperator(const TranslationUnit* tu, const TemplateDecl* tmpl, FunctionDecl* fn);
 
 /// @brief Forwarded internal parser helper parseAnonNamespace.
 bool parseAnonNamespace(Parser& p, TranslationUnit* tu);

@@ -402,6 +402,26 @@ void setupDirectCallAggRet(ExprCtx& ctx, HIRCallExpr& node, const compiler::pars
     }
 }
 
+/**
+ * @brief Pass the enclosing object for a qualified call to a base method.
+ * @satisfies REQ-CPP23-12-01-L06
+ */
+void attachQualifiedReceiver(ExprCtx& ctx, const compiler::parse::FunctionDecl* method, HIRCallExpr& node)
+{
+    uint32_t slot = 0u;
+    if ((method == nullptr) || !method->isMemberMethod || method->isStatic || !ctx.self->findLocal("this", slot)
+        || (slot >= ctx.func->localRichTypes.size())) {
+        return;
+    }
+    const compiler::parse::Type& source = ctx.func->localRichTypes[slot];
+    compiler::parse::Type target {};
+    target.base         = compiler::parse::BaseTypeKind::Struct;
+    target.pointerDepth = 1u;
+    target.structName   = method->ownerStruct;
+    node.args.push_back(ctx.self->adjustStructPtrConversion(exprLocalRef(slot, source), source, target, false));
+    node.callArgABIs.push_back(SysVParamABI {});
+}
+
 void attachDirectCallReceiver(ExprCtx& ctx, const compiler::parse::CallExpr* call,
     const compiler::parse::FunctionDecl* calleeDecl, HIRCallExpr& node, std::unique_ptr<HIRSeqExpr>& lamSeq)
 {
@@ -412,6 +432,8 @@ void attachDirectCallReceiver(ExprCtx& ctx, const compiler::parse::CallExpr* cal
         tgt.mem        = mem;
         tgt.calleeDecl = calleeDecl;
         attachMemberCallReceiver(ctx, tgt, node, lamSeq);
+    } else if (dynamic_cast<const compiler::parse::QualifiedRefExpr*>(call->calleeExpr) != nullptr) {
+        attachQualifiedReceiver(ctx, calleeDecl, node);
     } else {
         attachNonMemberCallReceiver(ctx, call, calleeDecl, node, lamSeq);
     }

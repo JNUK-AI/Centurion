@@ -186,7 +186,9 @@ template <> struct SemaAccess<SemaCoreAnalyse4LocalTag> {
         for (compiler::parse::StaticAssertDecl* sa : self.tu_->staticAsserts) {
             const std::vector<std::string> savedNs = self.activeNamespaces_;
             self.activeNamespaces_                 = sa->scopeNamespaces;
+            self.assertionSite_                    = sa->location;
             const bool ok                          = checkSingleStaticAssert(self, sa);
+            self.assertionSite_                    = {};
             self.activeNamespaces_                 = savedNs;
             if (!ok) {
                 return false;

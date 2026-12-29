@@ -513,7 +513,6 @@ void copyNestedStructMetadata(
     nInst->bases                   = nb->bases;
     nInst->baseStructName          = nb->baseStructName;
     nInst->friendDecls             = nb->friendDecls;
-    nInst->friendFunctions         = nb->friendFunctions;
 }
 
 /** @brief Copy friend function metadata from template friend f onto clone cf. */

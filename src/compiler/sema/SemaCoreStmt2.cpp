@@ -171,9 +171,9 @@ template <> struct SemaAccess<SemaCoreStmt2LocalTag> {
             et.isRvalueRef           = !elem->isLValue;
             ctorArgs.push_back(std::move(et));
         }
-        bool ambiguous = false;
-        const Sema::FunctionSignature* ctorSig
-            = self.resolveOverload(ctorKey, ctorArgs, false, varDecl->location, ambiguous);
+        bool ambiguous                         = false;
+        const Sema::FunctionSignature* ctorSig = self.resolveWithOperands(
+            ctorKey, { ctorArgs, &varDecl->initValues }, false, varDecl->location, ambiguous);
         if (ambiguous) {
             return false;
         }
