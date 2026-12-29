@@ -402,6 +402,12 @@ int main()
         )";
         const auto res             = compileHosted(noexcSrc, compiler::x64::ELFOutputKind::StaticExecutable);
         COMPILER_EXPECT_TRUE(res.success);
+#if defined(__linux__)
+        struct rlimit coreLimit {};
+        COMPILER_EXPECT_EQ(::getrlimit(RLIMIT_CORE, &coreLimit), 0);
+        COMPILER_EXPECT_EQ(coreLimit.rlim_cur, 1U);
+        COMPILER_EXPECT_EQ(coreLimit.rlim_max, 1U);
+#endif
         const int raw = runElfRawStatus(res.elfBytes, "noexcept_abort");
         COMPILER_EXPECT_TRUE(raw >= 0);
         COMPILER_EXPECT_TRUE(WIFSIGNALED(raw) && WTERMSIG(raw) == SIGABRT);

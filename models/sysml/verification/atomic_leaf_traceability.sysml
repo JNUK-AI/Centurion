@@ -1264,7 +1264,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP231003L04 {
-        doc /* Traces REQ-CPP23-10-03-L04 to tools/run_conformance.py evidence. */
+        doc /* Check conformance results and preserve crash signals without invoking host core handlers. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-10-03-L04";
             parentRequirementId = "REQ-CPP23-10-03";
@@ -1275,9 +1275,9 @@ package CenturionAtomicLeafTraceability {
             smtProof = "";
             bmcProof = "";
             tlaModel = "";
-            runtimeTest = "tests/unit/test_stage4_coroutines_modules.cpp";
-            testCategories = "unit";
-            testTargets = "unit_ctest";
+            runtimeTest = "tests/conformance/test_conformance_runner.py";
+            testCategories = "unit, system";
+            testTargets = "unit_ctest, system_conformance_runner";
         }
         objective {
             verify requirement req : REQCPP231003L04;

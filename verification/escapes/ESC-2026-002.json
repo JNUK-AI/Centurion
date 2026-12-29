@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "escape_id": "ESC-2026-002",
+  "project": "centurion",
+  "observed_revision": "cbfa9580c94c2ed7cf5ddcddf316e03914b72bd1",
+  "vanguard_revision": "106aa350a93e2ac5280321aa3263fc2344ae8f6e",
+  "environment": "Fedora 44 x86_64, Linux 7.2.7, piped systemd core handler and KDE",
+  "expected_behaviour": "Preserve test signals without invoking the desktop crash handler.",
+  "actual_behaviour": "The system journal recorded 38 conformance executables and one intentional noexcept abort. Linux ignores a zero core limit for pipes.",
+  "reproduction": "Run python3 tests/conformance/test_conformance_runner.py build/ccc -k disable_core_dumps with the corrected test and the previous helper. The child reports (0, 0) instead of (1, 1). This check needs no crash.",
+  "severity": "medium",
+  "violated_obligation": "REQ-CPP23-10-03-L04",
+  "primary_cause": "ESC-TEST",
+  "secondary_causes": ["ESC-CONFIG"],
+  "exposure_class": "pre_release",
+  "state": "closed",
+  "disposition": "fixed",
+  "verification_link": "tests/conformance/test_conformance_runner.py",
+  "evidence_refs": [
+    "tools/check_gates.sh",
+    "tests/unit/TestHarness.hpp",
+    "tests/unit/test_stage4_exceptions.cpp",
+    "tools/conformance_specs.py"
+  ],
+  "previous_state": "reproduced",
+  "correction_ref": "tools/conformance_specs.py",
+  "disposition_rationale": "The old test asserted the zero limit without checking handler dispatch. Linux uses one byte to skip piped handlers. Two focused abort checks preserved SIGABRT and produced no new journal entries for core dumps."
+}

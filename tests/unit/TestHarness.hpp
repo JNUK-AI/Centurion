@@ -18,12 +18,15 @@ namespace centurion_test {
  */
 struct CoreDumpSuppressor {
     /**
-     * @brief Set both soft and hard RLIMIT_CORE values to zero for this process and its children.
+     * @brief Use the Linux one-byte limit to suppress both files and piped core handlers.
      */
     CoreDumpSuppressor() noexcept
     {
-        const struct rlimit zeroLimit { 0, 0 };
-        (void)::setrlimit(RLIMIT_CORE, &zeroLimit);
+        const struct rlimit limit { 1, 1 };
+        if (::setrlimit(RLIMIT_CORE, &limit) != 0) {
+            std::cerr << "Cannot suppress test core dumps.\n";
+            std::exit(EXIT_FAILURE);
+        }
     }
 };
 

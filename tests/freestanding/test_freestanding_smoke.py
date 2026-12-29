@@ -13,10 +13,8 @@ import tempfile
 
 def _disable_core_dumps() -> None:
     """Disable core dump generation so crashing smoke test children do not trigger crash handlers."""
-    try:
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    except (ValueError, OSError):
-        pass
+    # Linux ignores zero for piped core handlers. One byte prevents handler dispatch.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
 
 
 def run_cmd(cmd: list[str], timeout: int = 30) -> subprocess.CompletedProcess[str]:

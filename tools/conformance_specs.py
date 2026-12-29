@@ -11,10 +11,8 @@ import resource
 
 def _disable_core_dumps() -> None:
     """Disable core dump generation so crashing tests do not trigger desktop crash handlers."""
-    try:
-        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    except (ValueError, OSError) as exc:
-        _ = exc
+    # Linux ignores zero for piped core handlers. One byte prevents handler dispatch.
+    resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
 
 
 def _raise_stack_limit() -> None:

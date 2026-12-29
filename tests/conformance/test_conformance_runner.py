@@ -371,7 +371,8 @@ class CrashClassificationTests(unittest.TestCase):
             check=True,
             preexec_fn=rc._disable_core_dumps,
         )
-        self.assertEqual(proc.stdout.strip(), "(0, 0)")
+        # Linux skips piped core handlers only for the one-byte sentinel.
+        self.assertEqual(proc.stdout.strip(), "(1, 1)")
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_dir = pathlib.Path(tmp)
