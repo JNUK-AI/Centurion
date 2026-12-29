@@ -1936,7 +1936,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP2312201L01 {
-        doc /* Traces REQ-CPP23-12.2-01-L01 to include/compiler/sema/Overload.hpp evidence. */
+        doc /* The overload test checks that copy-initialisation calls the source conversion function before using the target value. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-12.2-01-L01";
             parentRequirementId = "REQ-CPP23-12.2-01";

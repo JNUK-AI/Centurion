@@ -375,6 +375,14 @@ template <> struct SemaAccess<SemaCoreStmt1LocalTag> {
 
     static bool resolveCopyInitStructVar(Sema& self, compiler::parse::VarDeclStmt* varDecl)
     {
+        // ISO/IEC 14882:2024 [over.match.copy]. A conversion can produce the destination directly.
+        if (varDecl->initializer->richType.structName != varDecl->richType.structName) {
+            bool converted = false;
+            tryUserConvOnVarInit(self, varDecl, varDecl->initializer, UserConvInitOpts {}, converted);
+            if (converted) {
+                return true;
+            }
+        }
         const bool isElided = !varDecl->initializer->isLValue && !varDecl->initializer->richType.isReference
             && (varDecl->initializer->richType.base == compiler::parse::BaseTypeKind::Struct)
             && !varDecl->initializer->richType.isPointer()
@@ -423,10 +431,6 @@ template <> struct SemaAccess<SemaCoreStmt1LocalTag> {
         ctx.isDirect = false;
         if (!resolveTemplateVarCtor(self, ctx, converted)) {
             return false;
-        }
-        if (!converted) {
-            UserConvInitOpts opts {};
-            tryUserConvOnVarInit(self, varDecl, varDecl->initializer, opts, converted);
         }
         if (!converted) {
             self.diagnostics_.emitError(compiler::diag::DiagnosticId::TypeMismatch, varDecl->location, varDecl->name);

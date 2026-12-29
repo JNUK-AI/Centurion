@@ -4,6 +4,7 @@
  * @verifies REQ-CPP23-6.5-01
  * @verifies REQ-CPP23-6.5-02
  * @verifies REQ-CPP23-12.2-01
+ * @verifies REQ-CPP23-12.2-01-L01
  */
 
 #include "TestHarness.hpp"
@@ -988,6 +989,29 @@ int main() {
         const auto nestedArrowRes             = compileHosted(nestedAliasArrowSrc);
         COMPILER_EXPECT_TRUE(nestedArrowRes.success);
         COMPILER_EXPECT_EQ(runElf(nestedArrowRes.elfBytes, "p13_nested_alias_arrow"), 29);
+    }
+
+    // ISO/IEC 14882:2024 [over.match.copy], [dcl.init]. The conversion produces the final object.
+    {
+        const auto result = compileHosted(R"(
+struct Reading {
+    int value;
+    Reading(int n) : value(n) {}
+    Reading(const Reading& other) : value(other.value + 1) {}
+};
+struct Sensor {
+    int raw;
+    operator Reading() const { return Reading(raw * 2); }
+};
+int main() {
+    Sensor sensor { 21 };
+    Reading reading = sensor;
+    Reading copy = reading;
+    return reading.value == 42 && copy.value == 43 ? 0 : 1;
+}
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+        COMPILER_EXPECT_EQ(runElf(result.elfBytes, "copy_conversion"), 0);
     }
 
     return 0;
