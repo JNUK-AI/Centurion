@@ -402,6 +402,19 @@ public:
     }
 
     size_t size() const noexcept { return __data.size(); }
+    valarray& operator=(const T& val)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] = val;
+        }
+        return *this;
+    }
+    valarray& operator=(initializer_list<T> il)
+    {
+        __detail::__val_storage<T> tmp(il);
+        __data.swap(tmp);
+        return *this;
+    }
     void resize(size_t n, T c = T())
     {
         __data.assign_fill(n, c);
@@ -570,6 +583,139 @@ public:
         }
         return *this;
     }
+    valarray& operator-=(const T& v)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] -= v;
+        }
+        return *this;
+    }
+    valarray& operator*=(const T& v)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] *= v;
+        }
+        return *this;
+    }
+    valarray& operator/=(const T& v)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] /= v;
+        }
+        return *this;
+    }
+    valarray& operator%=(const T& v)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] %= v;
+        }
+        return *this;
+    }
+    valarray& operator^=(const T& v)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] ^= v;
+        }
+        return *this;
+    }
+    valarray& operator&=(const T& v)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] &= v;
+        }
+        return *this;
+    }
+    valarray& operator|=(const T& v)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] |= v;
+        }
+        return *this;
+    }
+    valarray& operator<<=(const T& v)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] <<= v;
+        }
+        return *this;
+    }
+    valarray& operator>>=(const T& v)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] >>= v;
+        }
+        return *this;
+    }
+    valarray& operator+=(const valarray& rhs)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] += rhs.__data[i];
+        }
+        return *this;
+    }
+    valarray& operator-=(const valarray& rhs)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] -= rhs.__data[i];
+        }
+        return *this;
+    }
+    valarray& operator*=(const valarray& rhs)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] *= rhs.__data[i];
+        }
+        return *this;
+    }
+    valarray& operator/=(const valarray& rhs)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] /= rhs.__data[i];
+        }
+        return *this;
+    }
+    valarray& operator%=(const valarray& rhs)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] %= rhs.__data[i];
+        }
+        return *this;
+    }
+    valarray& operator^=(const valarray& rhs)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] ^= rhs.__data[i];
+        }
+        return *this;
+    }
+    valarray& operator&=(const valarray& rhs)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] &= rhs.__data[i];
+        }
+        return *this;
+    }
+    valarray& operator|=(const valarray& rhs)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] |= rhs.__data[i];
+        }
+        return *this;
+    }
+    valarray& operator<<=(const valarray& rhs)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] <<= rhs.__data[i];
+        }
+        return *this;
+    }
+    valarray& operator>>=(const valarray& rhs)
+    {
+        for (size_t i = 0; i < size(); ++i) {
+            __data[i] >>= rhs.__data[i];
+        }
+        return *this;
+    }
 
     T* begin() noexcept { return __data.begin(); }
     const T* begin() const noexcept { return __data.begin(); }
@@ -579,9 +725,13 @@ public:
 
 inline gslice::gslice(size_t s, const valarray<size_t>& l, const valarray<size_t>& d)
     : __start(s)
-    , __lengths(l.begin(), l.end())
-    , __strides(d.begin(), d.end())
 {
+    for (size_t i = 0; i < l.size(); ++i) {
+        __lengths.push_back(l[i]);
+    }
+    for (size_t i = 0; i < d.size(); ++i) {
+        __strides.push_back(d[i]);
+    }
 }
 inline valarray<size_t> gslice::size() const { return valarray<size_t>(__lengths.data(), __lengths.size()); }
 inline valarray<size_t> gslice::stride() const { return valarray<size_t>(__strides.data(), __strides.size()); }

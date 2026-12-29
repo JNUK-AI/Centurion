@@ -113,6 +113,10 @@ void emitOmittedMemberNsdmis(
 void emitOneMemberInitField(MemberInitCtx& mCtx, const compiler::parse::StructField& field,
     const compiler::parse::MemberInit& mi, MemberInitResult& res);
 
+bool structNeedsVptrInit(const compiler::parse::TranslationUnit& tu, const compiler::parse::StructDecl* sd, int depth);
+
+bool structNeedsVptrInit(const compiler::parse::TranslationUnit& tu, const compiler::parse::StructDecl* sd, int depth);
+
 void lowerOneGlobalVar(ModuleLowerCtx& ctx, const compiler::parse::GlobalVarDecl* gv);
 
 void emitClassVtableAndRtti(ModuleLowerCtx& ctx, const compiler::parse::StructDecl* sd);

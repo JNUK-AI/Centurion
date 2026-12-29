@@ -120,36 +120,223 @@ void emitGlobalAtexit(
     dCtx.initFn->body.push_back(compiler::hir::detail::makeDeclExprStmt(std::move(atexitCall)));
 }
 
-void emitOneDynamicGlobal(DynInitCtx& dCtx, const compiler::parse::GlobalVarDecl* gv)
+void emitGlobalVptrAtOffset(DynInitCtx& dCtx, const compiler::parse::GlobalVarDecl* gv, const std::string& ztvSym,
+    uint64_t targetOffset, uint64_t addrPoint)
 {
-    const compiler::parse::StructDecl* gvSd
-        = ((gv->type.base == compiler::parse::BaseTypeKind::Struct) && (gv->type.pointerDepth == 0u))
-        ? compiler::hir::detail::findStructDecl(*dCtx.modCtx->tu, gv->type.structName)
-        : nullptr;
+    const compiler::parse::Type u64T           = compiler::hir::detail::makeDeclU64Type();
+    std::unique_ptr<HIRGlobalAddrExpr> ztvAddr = makeGlobalAddrExpr(ztvSym, false);
+    auto vptrVal                               = std::make_unique<HIRBinaryExpr>();
+    vptrVal->type                              = compiler::parse::TypeKind::Int64;
+    vptrVal->richType                          = u64T;
+    vptrVal->op                                = compiler::parse::BinaryOp::Add;
+    vptrVal->lhs                               = std::move(ztvAddr);
+    vptrVal->rhs = compiler::hir::detail::makeDeclIntConst(static_cast<int64_t>(addrPoint), u64T);
+
+    auto store       = std::make_unique<HIRStoreMemExpr>();
+    store->type      = compiler::parse::TypeKind::Int64;
+    store->richType  = u64T;
+    store->address   = (targetOffset == 0u)
+          ? std::unique_ptr<HIRExpr>(makeGlobalAddrExpr(gv->qualifiedName, gv->isThreadLocal))
+          : dCtx.state->adjustPtrStatic(
+              makeGlobalAddrExpr(gv->qualifiedName, gv->isThreadLocal), static_cast<int64_t>(targetOffset), false);
+    store->value     = std::move(vptrVal);
+    store->sizeBytes = 8u;
+    dCtx.initFn->body.push_back(compiler::hir::detail::makeDeclExprStmt(std::move(store)));
+}
+
+struct GlobalSubobjVptrCtx {
+    DynInitCtx* dCtx { nullptr };
+    const compiler::parse::GlobalVarDecl* gv { nullptr };
+    const std::string* ztvSym { nullptr };
+    uint64_t baseOffset { 0u };
+};
+
+void emitGlobalSubobjectVptrs(const GlobalSubobjVptrCtx& vCtx,
+    const std::vector<compiler::parse::BaseSubobjectInfo>& list, const std::vector<uint64_t>& secAddrPoints)
+{
+    for (const compiler::parse::BaseSubobjectInfo& sub : list) {
+        if ((sub.vptrIndex > 0) && (static_cast<size_t>(sub.vptrIndex - 1) < secAddrPoints.size())) {
+            emitGlobalVptrAtOffset(*vCtx.dCtx, vCtx.gv, *vCtx.ztvSym, vCtx.baseOffset + sub.offsetBytes,
+                secAddrPoints[static_cast<size_t>(sub.vptrIndex - 1)]);
+        }
+    }
+}
+
+struct GlobalVptrWork {
+    const compiler::parse::StructDecl* sd;
+    uint64_t baseOffset;
+    int depth;
+};
+
+void enqueueGlobalVptrFields(
+    const compiler::parse::TranslationUnit& tu, const GlobalVptrWork& cur, std::vector<GlobalVptrWork>& work)
+{
+    for (const compiler::parse::StructField& field : cur.sd->fields) {
+        if ((field.type.base != compiler::parse::BaseTypeKind::Struct) || field.type.isPointer()
+            || field.type.isReference) {
+            continue;
+        }
+        const compiler::parse::StructDecl* fSd = compiler::hir::detail::findStructDecl(tu, field.type.structName);
+        if (!structNeedsVptrInit(tu, fSd, 0)) {
+            continue;
+        }
+        const uint64_t fOff = cur.baseOffset + field.offsetBytes;
+        const size_t count  = field.type.isArray() ? static_cast<size_t>(field.type.arrayLength) : 1u;
+        for (size_t idx = 0u; idx < count; ++idx) {
+            work.push_back({ fSd, fOff + (idx * std::max<uint64_t>(1u, fSd->sizeBytes)), cur.depth + 1 });
+        }
+    }
+}
+
+void emitGlobalStructVptrsAt(
+    DynInitCtx& dCtx, const compiler::parse::GlobalVarDecl* gv, const compiler::parse::StructDecl* rootSd, uint64_t off)
+{
+    std::vector<GlobalVptrWork> work { { rootSd, off, 0 } };
+    while (!work.empty()) {
+        const GlobalVptrWork cur = work.back();
+        work.pop_back();
+        if ((cur.sd == nullptr) || (cur.depth > 16)) {
+            continue;
+        }
+        if (cur.sd->isPolymorphic || (!cur.sd->virtualBases.empty())) {
+            const VtableLayoutInfo vtblInfo = computeVtableLayout(cur.sd, *dCtx.modCtx->tu);
+            const std::string ztvSym        = dCtx.modCtx->abi->mangleVtableSymbol(cur.sd->qualifiedName);
+            emitGlobalVptrAtOffset(dCtx, gv, ztvSym, cur.baseOffset, vtblInfo.primaryAddrPoint);
+            const GlobalSubobjVptrCtx vCtx { &dCtx, gv, &ztvSym, cur.baseOffset };
+            emitGlobalSubobjectVptrs(vCtx, cur.sd->baseSubobjects, vtblInfo.secAddrPoints);
+            emitGlobalSubobjectVptrs(vCtx, cur.sd->virtualBases, vtblInfo.secAddrPoints);
+        }
+        enqueueGlobalVptrFields(*dCtx.modCtx->tu, cur, work);
+    }
+}
+
+void emitGlobalVptrStores(
+    DynInitCtx& dCtx, const compiler::parse::GlobalVarDecl* gv, const compiler::parse::StructDecl* elemSd)
+{
+    if ((elemSd == nullptr) || gv->type.isReference || gv->type.isPointer()
+        || !structNeedsVptrInit(*dCtx.modCtx->tu, elemSd, 0)) {
+        return;
+    }
+    if (gv->type.isArray()) {
+        const uint64_t elemSz = std::max<uint64_t>(1u, elemSd->sizeBytes);
+        const size_t count    = (gv->type.arrayLength > 0u) ? static_cast<size_t>(gv->type.arrayLength) : 0u;
+        for (size_t idx = 0u; idx < count; ++idx) {
+            emitGlobalStructVptrsAt(dCtx, gv, elemSd, idx * elemSz);
+        }
+        return;
+    }
+    emitGlobalStructVptrsAt(dCtx, gv, elemSd, 0u);
+}
+
+void emitDynamicGlobalInitValues(
+    DynInitCtx& dCtx, const compiler::parse::GlobalVarDecl* gv, const compiler::parse::StructDecl* gvSd)
+{
+    if ((gvSd != nullptr) && (!gv->type.isReference) && (!gv->type.isArray())) {
+        emitDynamicGlobalStructBrace(dCtx, gv, gvSd);
+        emitGlobalVptrStores(dCtx, gv, gvSd);
+        return;
+    }
+    if (gv->type.isArray() && (!gv->type.isReference)) {
+        const DynArrayInitSpec aSpec { &gv->type, 0u, 0u, &gv->initValues, true, gv };
+        emitDynamicGlobalArrayElems(dCtx, aSpec);
+        emitGlobalVptrStores(dCtx, gv, gvSd);
+        return;
+    }
+    if (gv->initValues.size() == 1u) {
+        auto st       = std::make_unique<HIRStoreMemExpr>();
+        st->type      = gv->type.toTypeKind();
+        st->richType  = gv->type;
+        st->address   = makeGlobalAddrExpr(gv->qualifiedName, gv->isThreadLocal);
+        st->value     = dCtx.state->wrapImplicitCast(dCtx.state->lowerExpr(gv->initValues[0]), gv->type);
+        st->sizeBytes = compiler::hir::detail::clampStoreWidth(gv->type.scalarSizeBytes());
+        dCtx.initFn->body.push_back(compiler::hir::detail::makeDeclExprStmt(std::move(st)));
+    }
+}
+
+void emitGlobalArrayDefaultInits(DynInitCtx& dCtx, const compiler::parse::GlobalVarDecl* gv,
+    const compiler::parse::StructDecl* elemSd, const std::string& ctorKey, bool hasCtor)
+{
+    const uint64_t elemSz            = std::max<uint64_t>(1u, elemSd->sizeBytes);
+    const size_t count               = (gv->type.arrayLength > 0u) ? static_cast<size_t>(gv->type.arrayLength) : 0u;
+    const compiler::parse::Type ptrT = compiler::hir::detail::makeDeclU64Type();
+    const uint32_t baseSlot
+        = dCtx.state->declareLocal("__ginit_arr_" + std::to_string(dCtx.initFn->localTypes.size()), ptrT);
+    auto saveBase         = std::make_unique<HIRVarDeclStmt>();
+    saveBase->type        = compiler::parse::TypeKind::Int64;
+    saveBase->richType    = ptrT;
+    saveBase->localIndex  = baseSlot;
+    saveBase->initializer = makeGlobalAddrExpr(gv->qualifiedName, gv->isThreadLocal);
+    dCtx.initFn->body.push_back(std::move(saveBase));
+    for (size_t idx = 0u; idx < count; ++idx) {
+        if (hasCtor) {
+            std::unique_ptr<HIRExpr> elemAddr = dCtx.state->adjustPtrStatic(
+                compiler::hir::detail::makeDeclLocalRef(baseSlot, ptrT), static_cast<int64_t>(idx * elemSz), false);
+            std::unique_ptr<HIRCallExpr> ccall = compiler::hir::detail::makeDeclVoidCall(
+                dCtx.modCtx->module->mangledSymbols.at(ctorKey), std::move(elemAddr));
+            dCtx.initFn->body.push_back(compiler::hir::detail::makeDeclExprStmt(std::move(ccall)));
+        } else {
+            dCtx.state->emitStructDefaultMemberInits(elemSd, baseSlot, idx * elemSz, {}, true, dCtx.initFn->body, true);
+        }
+    }
+    if (!hasCtor) {
+        emitGlobalVptrStores(dCtx, gv, elemSd);
+    }
+}
+
+void emitGlobalDefaultOrVptr(
+    DynInitCtx& dCtx, const compiler::parse::GlobalVarDecl* gv, const compiler::parse::StructDecl* elemSd)
+{
+    const std::string ctorKey = elemSd->qualifiedName + "::__ctor#0";
+    const bool hasCtor        = dCtx.modCtx->module->mangledSymbols.contains(ctorKey);
+    if (gv->type.isArray()) {
+        emitGlobalArrayDefaultInits(dCtx, gv, elemSd, ctorKey, hasCtor);
+        return;
+    }
+    if (hasCtor) {
+        std::unique_ptr<HIRCallExpr> ccall = compiler::hir::detail::makeDeclVoidCall(
+            dCtx.modCtx->module->mangledSymbols.at(ctorKey), makeGlobalAddrExpr(gv->qualifiedName, gv->isThreadLocal));
+        dCtx.initFn->body.push_back(compiler::hir::detail::makeDeclExprStmt(std::move(ccall)));
+        return;
+    }
+    emitDynamicGlobalStructBrace(dCtx, gv, elemSd);
+    emitGlobalVptrStores(dCtx, gv, elemSd);
+}
+
+void emitDynamicGlobalBody(DynInitCtx& dCtx, const compiler::parse::GlobalVarDecl* gv,
+    const compiler::parse::StructDecl* gvSd, const compiler::parse::StructDecl* elemSd, bool needsGlobalVptr)
+{
     if (gv->resolvedCtorDecl != nullptr) {
         emitDynamicGlobalCtor(dCtx, gv);
     } else if (gv->initializer != nullptr) {
-        emitGlobalDirectInit(dCtx, gv, gvSd);
-    } else if (!gv->initValues.empty()) {
-        if ((gvSd != nullptr) && (!gv->type.isReference) && (!gv->type.isArray())) {
-            emitDynamicGlobalStructBrace(dCtx, gv, gvSd);
-        } else if (gv->type.isArray() && (!gv->type.isReference)) {
-            const DynArrayInitSpec aSpec { &gv->type, 0u, 0u, &gv->initValues, true, gv };
-            emitDynamicGlobalArrayElems(dCtx, aSpec);
-        } else if (gv->initValues.size() == 1u) {
-            auto st       = std::make_unique<HIRStoreMemExpr>();
-            st->type      = gv->type.toTypeKind();
-            st->richType  = gv->type;
-            st->address   = makeGlobalAddrExpr(gv->qualifiedName, gv->isThreadLocal);
-            st->value     = dCtx.state->wrapImplicitCast(dCtx.state->lowerExpr(gv->initValues[0]), gv->type);
-            st->sizeBytes = compiler::hir::detail::clampStoreWidth(gv->type.scalarSizeBytes());
-            dCtx.initFn->body.push_back(compiler::hir::detail::makeDeclExprStmt(std::move(st)));
+        const auto* initList = dynamic_cast<const compiler::parse::InitListExpr*>(gv->initializer);
+        if ((initList != nullptr) && initList->elements.empty() && needsGlobalVptr) {
+            emitGlobalDefaultOrVptr(dCtx, gv, elemSd);
         } else {
-            // Unsupported dynamic global shape needs no synthetic store.
+            emitGlobalDirectInit(dCtx, gv, gvSd);
         }
+    } else if (!gv->initValues.empty()) {
+        emitDynamicGlobalInitValues(dCtx, gv, elemSd);
+    } else if (needsGlobalVptr) {
+        emitGlobalDefaultOrVptr(dCtx, gv, elemSd);
     } else {
         // No initializer payload.
     }
+}
+
+void emitOneDynamicGlobal(DynInitCtx& dCtx, const compiler::parse::GlobalVarDecl* gv)
+{
+    const bool isStructObj = (gv->type.base == compiler::parse::BaseTypeKind::Struct) && (gv->type.pointerDepth == 0u)
+        && !gv->type.isReference;
+    const compiler::parse::StructDecl* elemSd
+        = isStructObj ? compiler::hir::detail::findStructDecl(*dCtx.modCtx->tu, gv->type.structName) : nullptr;
+    const compiler::parse::StructDecl* gvSd = (isStructObj && !gv->type.isArray()) ? elemSd : nullptr;
+    const bool needsGlobalVptr              = structNeedsVptrInit(*dCtx.modCtx->tu, elemSd, 0);
+    if (gv->hasConstInitBytes && needsGlobalVptr) {
+        emitGlobalVptrStores(dCtx, gv, elemSd);
+        emitGlobalAtexit(dCtx, gv, gvSd);
+        return;
+    }
+    emitDynamicGlobalBody(dCtx, gv, gvSd, elemSd, needsGlobalVptr);
     emitGlobalAtexit(dCtx, gv, gvSd);
 }
 

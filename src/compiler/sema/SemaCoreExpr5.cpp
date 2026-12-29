@@ -336,12 +336,40 @@ template <> struct SemaAccess<SemaCoreExpr5LocalTag> {
             return false;
         }
         if ((win != nullptr) && (win->decl != nullptr)) {
+            const decltype((self.structs_).end()) sit = self.structs_.find(ne->allocType.structName);
+            const compiler::parse::StructDecl* sd     = (sit != self.structs_.end()) ? sit->second : nullptr;
+            if (shouldPreferImplicitCopyMoveForNew(ne, sd, win->decl)) {
+                return true;
+            }
             ne->resolvedCtor     = (*ctx.ctorKey) + "#" + std::to_string(ne->args.size());
             ne->resolvedCtorDecl = win->decl;
             outHandled           = true;
             return self.appendCtorDefaultArgs(ne->args, win->decl, ne->args.size(), ne->location);
         }
         return true;
+    }
+
+    static bool shouldPreferImplicitCopyMoveForNew(const compiler::parse::NewExpr* ne,
+        const compiler::parse::StructDecl* sd, const compiler::parse::FunctionDecl* winDecl)
+    {
+        if ((sd == nullptr) || (ne->args.size() != 1u) || (ne->args[0] == nullptr)
+            || !isStructNonPtr(ne->args[0]->richType) || (ne->args[0]->richType.structName != sd->qualifiedName)
+            || isDeletedCopyMoveCtor(ne->args[0]->isLValue, sd)) {
+            return false;
+        }
+        const bool unaryOrDefaulted = (winDecl->params.size() == 1u)
+            || ((winDecl->params.size() > 1u) && (winDecl->params[1].defaultValue != nullptr));
+        if (!unaryOrDefaulted) {
+            return false;
+        }
+        const compiler::parse::Type& pt   = winDecl->params[0].richType;
+        const compiler::parse::Type& argT = ne->args[0]->richType;
+        const bool argConst               = argT.isConst || argT.isPointeeConst;
+        if (!ne->args[0]->isLValue) {
+            return (!sd->moveCtorDeleted && !argConst) ? (!pt.isReference || pt.isRvalueRef || pt.isPointeeConst)
+                                                       : (!pt.isReference || (pt.isPointeeConst && !pt.isRvalueRef));
+        }
+        return !pt.isReference || pt.isPointeeConst;
     }
 
     static bool isCopyOrMoveNewArg(

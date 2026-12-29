@@ -6,7 +6,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for layering and [AGENTS.md](AGENTS.md) f
 > **Current Status:** Phases 0–18 and Core C++23 Waves 1–2 are complete.
 > `SysML` v2 models use `VanguardNormative`, `strict_hygiene`, and leaf-only requirement granularity (`772` requirements across `22` files).
 > Deterministic three-stage self-hosting matches `SHA-256(ccc-stage2) == SHA-256(ccc-stage3)` across `37/37` TUs.
-> External conformance reports `4,798 / 16,456` strict passes (`0` ICEs, `0` Layer 1 runtime crashes, `0` regressions).
+> External conformance reports `5,052 / 16,456` strict passes (`0` ICEs, `0` runtime crashes, `0` regressions).
 
 ---
 
@@ -64,7 +64,7 @@ Record every assumption outside automated proofs in [verification/tcb_assumption
 | **Phases 2–5** | Backend, HIR/SSA optimiser, frontend, runtime, and `stdlib/` | `49` baseline requirements verified or TCB. |
 | **Phases 6–10** | Full ISO C++23 compliance modes, semantics, and hosted library | `88` requirements verified; zero planned items. |
 | **Phases 11–18** | Hardening, modular HIR, `stdlib/` conformance, and self-hosting | `107` requirements verified; deterministic 3-stage bootstrap. |
-| **Post-Phase 18** | Zero-ICE hardening and Core C++23 compliance Waves 1–2 | `0` ICEs; `0` Layer 1 runtime crashes; `4,798 / 16,456` strict passes. |
+| **Post-Phase 18** | Zero-ICE hardening and Core C++23 compliance Waves 1–2 | `0` ICEs; `0` runtime crashes; `5,052 / 16,456` strict passes. |
 | **Vanguard v1.3.0** | Fail-closed manifest schema, proof hygiene, `CC-009`, `[[dag.library_isolation]]`, STE100, MISRA C++:2023, test matrix | Full Vanguard v1.3.0 gate parity. |
 
 ## `CE-01` — Preprocessing reference trace

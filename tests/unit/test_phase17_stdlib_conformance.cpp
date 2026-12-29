@@ -9,18 +9,22 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <csetjmp>
 #include <cstdlib>
 #include <expected>
 #include <filesystem>
 #include <functional>
 #include <initializer_list>
 #include <iomanip>
+#include <ios>
 #include <iterator>
 #include <memory>
 #include <random>
 #include <ranges>
+#include <regex>
 #include <sstream>
 #include <string>
+#include <system_error>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -229,5 +233,134 @@ int main()
     std::tm tmb {};
     miss >> std::get_time(&tmb, "%Y");
     oss << std::put_time(&tmb, "%Y");
+
+    // Regression checks for runtime crashes across valarray, sstream, syserr, regex, algorithm, random, and setjmp.
+    std::valarray<int> ca1 = { 1, 2, 3 };
+    std::valarray<int> ca2 = { 4, 5, 6 };
+    ca1 += ca2;
+    ca1 -= ca2;
+    ca1 *= 2;
+    ca1 /= 2;
+    ca1 %= 5;
+    ca1 |= 1;
+    ca1 &= 7;
+    ca1 ^= 3;
+    ca1 <<= 1;
+    ca1 >>= 1;
+    if (ca1.size() != 3 || ca1[0] != 2 || ca1[1] != 0 || ca1[2] != 0) {
+        return 18;
+    }
+    ca1 = 9;
+    if (ca1[0] != 9 || ca1[1] != 9 || ca1[2] != 9) {
+        return 26;
+    }
+    ca1 = { 7, 8, 9, 10 };
+    if (ca1.size() != 4 || ca1[0] != 7 || ca1[3] != 10) {
+        return 27;
+    }
+    const std::valarray<std::size_t> glLens    = { 2u, 3u };
+    const std::valarray<std::size_t> glStrides = { 6u, 2u };
+    const std::gslice gsCheck(1u, glLens, glStrides);
+    if (gsCheck.start() != 1u || gsCheck.size().size() != 2u || gsCheck.stride().size() != 2u
+        || gsCheck.size()[1] != 3u) {
+        return 28;
+    }
+
+    const int iwIdx = std::ios_base::xalloc();
+    std::stringstream ss1("hello world");
+    ss1.iword(iwIdx) = 123L;
+    ss1.pword(iwIdx) = &ca1;
+    std::string movedWord;
+    ss1 >> movedWord;
+    char chBuf[2] {};
+    ss1.read(chBuf, 1);
+    const std::streamsize savedGc = ss1.gcount();
+    std::stringstream ss2(std::move(ss1));
+    if (movedWord != "hello" || ss2.gcount() != savedGc || ss1.gcount() != 0 || ss2.iword(iwIdx) != 123L
+        || ss2.pword(iwIdx) != &ca1) {
+        return 19;
+    }
+    std::stringstream ss3;
+    ss3.iword(iwIdx) = 456L;
+    ss3.swap(ss2);
+    if (ss3.iword(iwIdx) != 123L || ss2.iword(iwIdx) != 456L || ss3.gcount() != savedGc) {
+        return 29;
+    }
+    std::ostringstream ate1("abcdef", std::ios_base::out | std::ios_base::ate);
+    ate1.seekp(2, std::ios_base::beg);
+    std::ostringstream ate2(std::move(ate1));
+    if (static_cast<long long>(ate2.tellp()) != 2LL) {
+        return 30;
+    }
+
+    std::error_code ec;
+    ec = std::errc::invalid_argument;
+    std::error_condition cond;
+    cond = std::errc::not_enough_memory;
+    std::system_error se(ec, "ctx");
+    std::ios_base::failure iof("iofail");
+    if (ec.value() != static_cast<int>(std::errc::invalid_argument) || se.code() != ec || iof.what() == nullptr
+        || cond.value() != static_cast<int>(std::errc::not_enough_memory)) {
+        return 20;
+    }
+
+    std::regex rx;
+    rx = "(a([bc]))";
+    if (rx.mark_count() != 2 || !std::regex_match("ab", rx)) {
+        return 21;
+    }
+    const std::string longA(200u, 'a');
+    if (!std::regex_match(longA, std::regex("a+")) || !std::regex_match(longA, std::regex(".*"))) {
+        return 31;
+    }
+    bool caughtAssignBad = false;
+    const auto oldFlags  = rx.flags();
+    try {
+        rx.assign("(unclosed", std::regex_constants::icase);
+    } catch (const std::regex_error&) {
+        caughtAssignBad = true;
+    }
+    if (!caughtAssignBad || rx.flags() != oldFlags || !std::regex_match("ab", rx)) {
+        return 32;
+    }
+    bool caughtComplexity = false;
+    try {
+        const std::regex evil("(a+)+b");
+        (void)std::regex_search("aaaaaaaaaaaaaaaaaaaaaac", evil);
+    } catch (const std::regex_error& err) {
+        caughtComplexity = (err.code() == std::regex_constants::error_complexity);
+    }
+    if (!caughtComplexity) {
+        return 22;
+    }
+
+    int emptyArr[1] = { 0 };
+    if (std::min_element(emptyArr, emptyArr) != emptyArr || std::max_element(emptyArr, emptyArr) != emptyArr
+        || std::minmax_element(emptyArr, emptyArr).first != emptyArr) {
+        return 23;
+    }
+
+    std::linear_congruential_engine<unsigned, 1664525u, 1013904223u, 0u> lcg0(1u);
+    (void)lcg0();
+    std::linear_congruential_engine<unsigned short, 25173u, 13849u, 0u> lcg16(1u);
+    if (lcg16() != static_cast<unsigned short>(25173u + 13849u)) {
+        return 33;
+    }
+    const std::discrete_distribution<int> ddNorm = { 2.0, 6.0 };
+    const std::vector<double> probs              = ddNorm.probabilities();
+    const double rawEmpty[1]                     = { 0.0 };
+    const std::discrete_distribution<int> ddEmpty(rawEmpty, rawEmpty);
+    if (probs.size() != 2u || std::fabs(probs[0] - 0.25) > 1e-9 || std::fabs(probs[1] - 0.75) > 1e-9
+        || ddEmpty.probabilities().size() != 1u || std::fabs(ddEmpty.probabilities()[0] - 1.0) > 1e-9) {
+        return 34;
+    }
+    if (sizeof(std::jmp_buf) < 200u) {
+        return 24;
+    }
+    std::jmp_buf jb;
+    if (setjmp(jb) == 0) {
+        std::longjmp(jb, 7);
+        return 25;
+    }
     return 0;
 }

@@ -34,8 +34,9 @@ bool hasPackInitElem(const std::vector<Expr*>& vals)
 void deduceLocalArrayLength(ASTContext& ctx, VarDeclStmt* decl)
 {
     // @satisfies REQ-CPP23-9.4-01-L01
-    if (hasPackInitElem(decl->initValues) || (decl->richType.arrayLength != 0) || decl->initValues.empty()
-        || !decl->richType.canonicalType.isValid()) {
+    if (hasPackInitElem(decl->initValues) || (decl->richType.arrayLength != 0)
+        || !decl->richType.arrayLengthParam.empty() || (decl->richType.arrayLengthExpr != nullptr)
+        || decl->initValues.empty() || !decl->richType.canonicalType.isValid()) {
         return;
     }
     if (ctx.types().kindOf(decl->richType.canonicalType) != TypeNodeKind::Array) {

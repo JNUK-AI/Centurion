@@ -345,6 +345,12 @@ void attachNonMemberCallReceiver(ExprCtx& ctx, const compiler::parse::CallExpr* 
         node.callArgABIs.push_back(SysVParamABI {});
         return;
     }
+    if ((call->calleeExpr->richType.base == compiler::parse::BaseTypeKind::Struct)
+        && !call->calleeExpr->richType.isPointer()) {
+        node.args.push_back(ctx.self->lowerExpr(call->calleeExpr));
+        node.callArgABIs.push_back(SysVParamABI {});
+        return;
+    }
     compiler::parse::Type tmpT = call->calleeExpr->richType;
     tmpT.isReference           = false;
     const uint32_t tmpSlot     = declareExprTemp(ctx, "__functor_tmp_", tmpT);

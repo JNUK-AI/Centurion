@@ -224,6 +224,40 @@ public:
 protected:
     ios_base() noexcept = default;
     virtual ~ios_base() = default;
+    void __move_state_from(ios_base& rhs) noexcept
+    {
+        __flags = rhs.__flags;
+        __precision = rhs.__precision;
+        __width = rhs.__width;
+        __loc = rhs.__loc;
+        for (int i = 0; i < 16; ++i) {
+            __iwords[i] = rhs.__iwords[i];
+            __pwords[i] = rhs.__pwords[i];
+        }
+    }
+    void __swap_state_with(ios_base& rhs) noexcept
+    {
+        const fmtflags f = __flags;
+        __flags = rhs.__flags;
+        rhs.__flags = f;
+        const streamsize p = __precision;
+        __precision = rhs.__precision;
+        rhs.__precision = p;
+        const streamsize w = __width;
+        __width = rhs.__width;
+        rhs.__width = w;
+        const locale l = __loc;
+        __loc = rhs.__loc;
+        rhs.__loc = l;
+        for (int i = 0; i < 16; ++i) {
+            const long iw = __iwords[i];
+            __iwords[i] = rhs.__iwords[i];
+            rhs.__iwords[i] = iw;
+            void* const pw = __pwords[i];
+            __pwords[i] = rhs.__pwords[i];
+            rhs.__pwords[i] = pw;
+        }
+    }
 
 private:
     fmtflags __flags = skipws | dec;
@@ -318,6 +352,32 @@ protected:
         __fill = static_cast<char_type>(' ');
     }
     void set_rdbuf(basic_streambuf<CharT, Traits>* sb) noexcept { __sb = sb; }
+    void move(basic_ios& rhs)
+    {
+        this->__move_state_from(rhs);
+        __tie = rhs.__tie;
+        rhs.__tie = nullptr;
+        __state = rhs.__state;
+        __except = rhs.__except;
+        __fill = rhs.__fill;
+        __sb = nullptr;
+    }
+    void swap(basic_ios& rhs) noexcept
+    {
+        this->__swap_state_with(rhs);
+        auto* t = __tie;
+        __tie = rhs.__tie;
+        rhs.__tie = t;
+        const iostate st = __state;
+        __state = rhs.__state;
+        rhs.__state = st;
+        const iostate ex = __except;
+        __except = rhs.__except;
+        rhs.__except = ex;
+        const char_type fl = __fill;
+        __fill = rhs.__fill;
+        rhs.__fill = fl;
+    }
 
 private:
     basic_streambuf<CharT, Traits>* __sb = nullptr;

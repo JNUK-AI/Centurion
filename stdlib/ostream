@@ -31,6 +31,10 @@ public:
     }
     ~basic_ostream() override = default;
 
+protected:
+    void swap(basic_ostream& rhs) { basic_ios<CharT, Traits>::swap(rhs); }
+
+public:
     basic_ostream(const basic_ostream&) = delete;
     basic_ostream& operator=(const basic_ostream&) = delete;
 

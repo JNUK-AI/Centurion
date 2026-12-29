@@ -630,14 +630,25 @@ namespace __detail {
         bool matched = false;
     };
 
+    static constexpr size_t __k_max_regex_steps = 50000;
+    static constexpr size_t __k_max_regex_depth = 256;
+
+    inline bool __is_simple_char_atom(const __regex_atom& a) noexcept
+    {
+        return a.kind == __regex_atom::Literal || a.kind == __regex_atom::Any || a.kind == __regex_atom::Class;
+    }
+
     inline bool __regex_match_seq(const __regex_ast& ast, string_view text, size_t pos,
         const vector<__regex_seq_item>& seq, size_t idx, vector<__regex_cap>& caps,
-        const function<bool(size_t, vector<__regex_cap>&)>& cont);
+        const function<bool(size_t, vector<__regex_cap>&)>& cont, size_t& steps, size_t depth);
 
     inline bool __regex_match_once(const __regex_ast& ast, string_view text, size_t curPos,
         const __regex_atom& a, vector<__regex_cap>& curCaps,
-        const function<bool(size_t, vector<__regex_cap>&)>& nextCont)
+        const function<bool(size_t, vector<__regex_cap>&)>& nextCont, size_t& steps, size_t depth)
     {
+        if (depth > __k_max_regex_depth || ++steps > __k_max_regex_steps) {
+            throw regex_error(regex_constants::error_complexity);
+        }
         switch (a.kind) {
         case __regex_atom::Literal:
         case __regex_atom::Any:
@@ -691,7 +702,7 @@ namespace __detail {
                     }
                     return nextCont(endPos, afterCaps);
                 };
-                if (__regex_match_seq(ast, text, curPos, alt, 0, saved, groupCont)) {
+                if (__regex_match_seq(ast, text, curPos, alt, 0, saved, groupCont, steps, depth + 1)) {
                     return true;
                 }
             }
@@ -703,11 +714,41 @@ namespace __detail {
 
     inline bool __regex_repeat(const __regex_ast& ast, string_view text, size_t curPos,
         const vector<__regex_seq_item>& seq, size_t idx, vector<__regex_cap>& curCaps,
-        size_t count, const function<bool(size_t, vector<__regex_cap>&)>& cont)
+        size_t count, const function<bool(size_t, vector<__regex_cap>&)>& cont, size_t& steps, size_t depth)
     {
+        if (depth > __k_max_regex_depth || ++steps > __k_max_regex_steps) {
+            throw regex_error(regex_constants::error_complexity);
+        }
         const __regex_seq_item& item = seq[idx];
+        if (__is_simple_char_atom(item.atom) && count == 0) {
+            size_t maxCount = 0;
+            while (maxCount < item.maxRep && curPos + maxCount < text.size()
+                && __regex_match_atom_char(text[curPos + maxCount], item.atom, ast.icase)) {
+                if (++steps > __k_max_regex_steps) {
+                    throw regex_error(regex_constants::error_complexity);
+                }
+                ++maxCount;
+            }
+            if (maxCount < item.minRep) {
+                return false;
+            }
+            if (item.lazy) {
+                for (size_t k = item.minRep; k <= maxCount; ++k) {
+                    if (__regex_match_seq(ast, text, curPos + k, seq, idx + 1, curCaps, cont, steps, depth + 1)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            for (size_t k = maxCount + 1; k > item.minRep; --k) {
+                if (__regex_match_seq(ast, text, curPos + (k - 1), seq, idx + 1, curCaps, cont, steps, depth + 1)) {
+                    return true;
+                }
+            }
+            return false;
+        }
         if (item.lazy && count >= item.minRep) {
-            if (__regex_match_seq(ast, text, curPos, seq, idx + 1, curCaps, cont)) {
+            if (__regex_match_seq(ast, text, curPos, seq, idx + 1, curCaps, cont, steps, depth + 1)) {
                 return true;
             }
         }
@@ -718,30 +759,45 @@ namespace __detail {
                 if (nextPos == beforePos && count >= item.minRep) {
                     return false;
                 }
-                return __regex_repeat(ast, text, nextPos, seq, idx, afterCaps, count + 1, cont);
+                return __regex_repeat(ast, text, nextPos, seq, idx, afterCaps, count + 1, cont, steps, depth + 1);
             };
-            if (__regex_match_once(ast, text, curPos, item.atom, copyCaps, repCont)) {
+            if (__regex_match_once(ast, text, curPos, item.atom, copyCaps, repCont, steps, depth + 1)) {
                 return true;
             }
         }
         if (!item.lazy && count >= item.minRep) {
-            return __regex_match_seq(ast, text, curPos, seq, idx + 1, curCaps, cont);
+            return __regex_match_seq(ast, text, curPos, seq, idx + 1, curCaps, cont, steps, depth + 1);
         }
         return false;
     }
 
     inline bool __regex_match_seq(const __regex_ast& ast, string_view text, size_t pos,
         const vector<__regex_seq_item>& seq, size_t idx, vector<__regex_cap>& caps,
-        const function<bool(size_t, vector<__regex_cap>&)>& cont)
+        const function<bool(size_t, vector<__regex_cap>&)>& cont, size_t& steps, size_t depth)
     {
+        if (depth > __k_max_regex_depth) {
+            throw regex_error(regex_constants::error_complexity);
+        }
+        while (idx < seq.size() && seq[idx].minRep == 1 && seq[idx].maxRep == 1
+            && __is_simple_char_atom(seq[idx].atom)) {
+            if (++steps > __k_max_regex_steps) {
+                throw regex_error(regex_constants::error_complexity);
+            }
+            if (pos >= text.size() || !__regex_match_atom_char(text[pos], seq[idx].atom, ast.icase)) {
+                return false;
+            }
+            ++pos;
+            ++idx;
+        }
         if (idx == seq.size()) {
             return cont(pos, caps);
         }
-        return __regex_repeat(ast, text, pos, seq, idx, caps, 0, cont);
+        return __regex_repeat(ast, text, pos, seq, idx, caps, 0, cont, steps, depth + 1);
     }
 
     inline bool __regex_exec_at(const __regex_ast& ast, string_view text, size_t startPos, bool fullMatch, vector<__regex_cap>& outCaps)
     {
+        size_t steps = 0;
         for (const auto& alt : ast.rootAlts) {
             vector<__regex_cap> caps(ast.numGroups);
             const function<bool(size_t, vector<__regex_cap>&)> done = [&](size_t endPos, vector<__regex_cap>& finalCaps) {
@@ -752,7 +808,7 @@ namespace __detail {
                 outCaps = move(finalCaps);
                 return true;
             };
-            if (__regex_match_seq(ast, text, startPos, alt, 0, caps, done)) {
+            if (__regex_match_seq(ast, text, startPos, alt, 0, caps, done, steps, 0)) {
                 return true;
             }
         }
@@ -795,16 +851,46 @@ public:
         __compile(string_view(s.data(), s.size()));
     }
 
+    basic_regex(const basic_regex&) = default;
+    basic_regex(basic_regex&&) noexcept = default;
+    basic_regex& operator=(const basic_regex&) = default;
+    basic_regex& operator=(basic_regex&&) noexcept = default;
+    basic_regex& operator=(const CharT* p) { return assign(p); }
+    basic_regex& operator=(const string_type& s) { return assign(s); }
+
+    basic_regex& assign(const CharT* p, flag_type f = ECMAScript)
+    {
+        if (p) {
+            shared_ptr<__detail::__regex_ast> nextAst = __compile_ast(string_view(p), f);
+            __ast = move(nextAst);
+        } else {
+            __ast.reset();
+        }
+        __flags = f;
+        return *this;
+    }
+    basic_regex& assign(const string_type& s, flag_type f = ECMAScript)
+    {
+        shared_ptr<__detail::__regex_ast> nextAst = __compile_ast(string_view(s.data(), s.size()), f);
+        __ast = move(nextAst);
+        __flags = f;
+        return *this;
+    }
+
     flag_type flags() const noexcept { return __flags; }
     unsigned mark_count() const noexcept { return __ast ? static_cast<unsigned>(__ast->numGroups - 1) : 0u; }
 
     const __detail::__regex_ast* __get_ast() const noexcept { return __ast.get(); }
 
 private:
+    shared_ptr<__detail::__regex_ast> __compile_ast(string_view pat, flag_type f) const
+    {
+        __detail::__regex_parser parser(pat, f);
+        return make_shared<__detail::__regex_ast>(parser.parse());
+    }
     void __compile(string_view pat)
     {
-        __detail::__regex_parser parser(pat, __flags);
-        __ast = make_shared<__detail::__regex_ast>(parser.parse());
+        __ast = __compile_ast(pat, __flags);
     }
 
     shared_ptr<__detail::__regex_ast> __ast;

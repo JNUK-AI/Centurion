@@ -446,7 +446,16 @@ template <> struct ParserAccess<ParserStmtLocalTag> {
         if (p.check(compiler::lex::TokenKind::KwTypedef)) {
             handled              = true;
             TypeAliasDecl* alias = p.parseTypedefDecl(nullptr);
-            return (alias != nullptr) ? makeEmptyCompound(p, alias->location) : nullptr;
+            if (alias == nullptr) {
+                return nullptr;
+            }
+            auto* aliasStmt                = p.context_.create<UsingDecl>();
+            aliasStmt->location            = alias->location;
+            aliasStmt->isTypeAlias         = true;
+            aliasStmt->name                = alias->name;
+            aliasStmt->aliasTarget         = alias->targetType;
+            aliasStmt->enclosingNamespaces = p.namespaceStack_;
+            return aliasStmt;
         }
         if (p.check(compiler::lex::TokenKind::KwEnum) && isEnumDefStart(p)) {
             handled      = true;

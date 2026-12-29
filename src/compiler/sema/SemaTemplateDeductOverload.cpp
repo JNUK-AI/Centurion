@@ -567,8 +567,8 @@ void cloneMemberInitializers(const compiler::parse::FunctionDecl* tmplFn, const 
     }
 }
 
-compiler::parse::FunctionDecl* findCachedInstantiation(
-    Sema& sema, const std::string& instKey, const std::vector<compiler::parse::Type>& expectedParams)
+compiler::parse::FunctionDecl* findCachedInstantiation(Sema& sema, const std::string& instKey,
+    const std::vector<compiler::parse::Type>& expectedParams, const compiler::parse::FunctionDecl* tmplFn)
 {
     const std::unordered_map<std::string, std::vector<SemaAccess<SemaDeductTag>::Sig>>::const_iterator ovIt
         = SemaAccess<SemaDeductTag>::overloads(sema).find(instKey);
@@ -576,7 +576,9 @@ compiler::parse::FunctionDecl* findCachedInstantiation(
         return nullptr;
     }
     for (const SemaAccess<SemaDeductTag>::Sig& existing : ovIt->second) {
-        if ((existing.paramTypes == expectedParams) && (existing.decl != nullptr)) {
+        if ((existing.paramTypes == expectedParams) && (existing.decl != nullptr)
+            && (existing.isConstMethod == tmplFn->isConstMethod)
+            && (existing.decl->refQualifier == tmplFn->refQualifier)) {
             return existing.decl;
         }
     }
@@ -620,7 +622,7 @@ compiler::parse::FunctionDecl* instantiateSurvivingCandidate(Sema& sema, const V
         tmplFn->params, env.cTypes, env.cPacks, expandedParams, expectedParams,
         [&](const compiler::parse::Type& t) { return SemaAccess<SemaDeductTag>::resolveType(sema, t, env.candNs); },
         &env.cVals, SemaAccess<SemaDeductTag>::tu(sema));
-    compiler::parse::FunctionDecl* cached = findCachedInstantiation(sema, instKey, expectedParams);
+    compiler::parse::FunctionDecl* cached = findCachedInstantiation(sema, instKey, expectedParams, tmplFn);
     if (cached != nullptr) {
         return cached;
     }

@@ -19,6 +19,7 @@ namespace std {
 
 template <typename UIntType, UIntType a, UIntType c, UIntType m>
 class linear_congruential_engine {
+    static_assert(m == 0u || (a < m && c < m), "linear_congruential_engine requires a < m and c < m when m != 0");
     UIntType __state;
 
 public:
@@ -29,16 +30,36 @@ public:
     static constexpr result_type default_seed = 1u;
 
     static constexpr result_type min() noexcept { return c == 0u ? 1u : 0u; }
-    static constexpr result_type max() noexcept { return m - 1u; }
+    static constexpr result_type max() noexcept
+    {
+        if constexpr (m == 0u) {
+            return numeric_limits<result_type>::max();
+        } else {
+            return m - 1u;
+        }
+    }
 
     explicit linear_congruential_engine(result_type s = default_seed) noexcept
-        : __state(s % m == 0u && c == 0u ? 1u : s % m)
+        : __state(0u)
     {
+        seed(s);
     }
-    void seed(result_type s = default_seed) noexcept { __state = (s % m == 0u && c == 0u) ? 1u : (s % m); }
+    void seed(result_type s = default_seed) noexcept
+    {
+        if constexpr (m == 0u) {
+            __state = (s == 0u && c == 0u) ? result_type(1u) : s;
+        } else {
+            const result_type mod = s % m;
+            __state = (mod == 0u && c == 0u) ? result_type(1u) : mod;
+        }
+    }
     result_type operator()() noexcept
     {
-        __state = static_cast<result_type>((static_cast<unsigned __int128>(a) * __state + c) % m);
+        if constexpr (m == 0u) {
+            __state = static_cast<result_type>(static_cast<unsigned __int128>(a) * __state + c);
+        } else {
+            __state = static_cast<result_type>((static_cast<unsigned __int128>(a) * __state + c) % m);
+        }
         return __state;
     }
     void discard(unsigned long long z) noexcept
@@ -652,11 +673,15 @@ public:
     discrete_distribution(initializer_list<double> wl)
         : __probs(wl)
     {
+        __normalize();
     }
     template <typename InputIt>
     discrete_distribution(InputIt first, InputIt last)
-        : __probs(first, last)
     {
+        for (; first != last; ++first) {
+            __probs.push_back(static_cast<double>(*first));
+        }
+        __normalize();
     }
     vector<double> probabilities() const { return __probs; }
     result_type min() const noexcept { return 0; }
@@ -676,16 +701,38 @@ public:
         }
         return max();
     }
+
+private:
+    void __normalize()
+    {
+        double sum = 0.0;
+        for (size_t i = 0; i < __probs.size(); ++i) {
+            sum += __probs[i];
+        }
+        if (__probs.empty() || sum <= 0.0) {
+            __probs.clear();
+            __probs.push_back(1.0);
+            return;
+        }
+        for (size_t i = 0; i < __probs.size(); ++i) {
+            __probs[i] /= sum;
+        }
+    }
 };
 
 template <typename RealType = double>
 class piecewise_constant_distribution {
-    vector<RealType> __intervals { RealType(0.0), RealType(1.0) };
-    vector<RealType> __densities { RealType(1.0) };
+    vector<RealType> __intervals { };
+    vector<RealType> __densities { };
 
 public:
     using result_type = RealType;
-    piecewise_constant_distribution() = default;
+    piecewise_constant_distribution()
+    {
+        __intervals.push_back(RealType(0.0));
+        __intervals.push_back(RealType(1.0));
+        __densities.push_back(RealType(1.0));
+    }
     vector<RealType> intervals() const { return __intervals; }
     vector<RealType> densities() const { return __densities; }
     result_type min() const noexcept { return __intervals.front(); }
@@ -701,12 +748,18 @@ public:
 
 template <typename RealType = double>
 class piecewise_linear_distribution {
-    vector<RealType> __intervals { RealType(0.0), RealType(1.0) };
-    vector<RealType> __densities { RealType(1.0), RealType(1.0) };
+    vector<RealType> __intervals { };
+    vector<RealType> __densities { };
 
 public:
     using result_type = RealType;
-    piecewise_linear_distribution() = default;
+    piecewise_linear_distribution()
+    {
+        __intervals.push_back(RealType(0.0));
+        __intervals.push_back(RealType(1.0));
+        __densities.push_back(RealType(1.0));
+        __densities.push_back(RealType(1.0));
+    }
     vector<RealType> intervals() const { return __intervals; }
     vector<RealType> densities() const { return __densities; }
     result_type min() const noexcept { return __intervals.front(); }

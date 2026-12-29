@@ -112,6 +112,47 @@ uint64_t computeStaticNaturalAlign(const compiler::parse::Type& richType, const 
     return std::max<uint64_t>(1u, richType.scalarAlignBytes());
 }
 
+bool staticStructNeedsVptrInit(const compiler::parse::TranslationUnit& tu, const compiler::parse::StructDecl* sd)
+{
+    if (sd == nullptr) {
+        return false;
+    }
+    std::vector<const compiler::parse::StructDecl*> stack;
+    stack.push_back(sd);
+    std::unordered_set<const compiler::parse::StructDecl*> visited;
+    visited.insert(sd);
+    while (!stack.empty()) {
+        const compiler::parse::StructDecl* cur = stack.back();
+        stack.pop_back();
+        if (cur->isPolymorphic || (!cur->virtualBases.empty())) {
+            return true;
+        }
+        for (const compiler::parse::StructField& field : cur->fields) {
+            const bool isPlain = (field.type.base == compiler::parse::BaseTypeKind::Struct) && !field.type.isPointer()
+                && !field.type.isReference;
+            const compiler::parse::StructDecl* fSd = isPlain ? findStructDecl(tu, field.type.structName) : nullptr;
+            if ((fSd != nullptr) && visited.insert(fSd).second) {
+                stack.push_back(fSd);
+            }
+        }
+    }
+    return false;
+}
+
+void populateStaticStructMeta(StmtCtx& ctx, const compiler::parse::VarDeclStmt* varDecl,
+    const compiler::parse::StructDecl* alignSd, StaticGlobalMeta& meta)
+{
+    const bool isStructOrArr = (varDecl->richType.base == compiler::parse::BaseTypeKind::Struct)
+        && !varDecl->richType.isPointer() && !varDecl->richType.isReference;
+    meta.staticSd      = isStructValueType(varDecl->richType) ? alignSd : nullptr;
+    meta.needsVptrInit = staticStructNeedsVptrInit(*ctx.tu, isStructOrArr ? alignSd : nullptr);
+    if (meta.staticSd != nullptr) {
+        meta.needsDtor      = meta.staticSd->hasDestructor && (meta.staticSd->destructor != nullptr);
+        meta.hasDefaultCtor = ctx.symbols->contains(meta.staticSd->qualifiedName + "::__ctor#0");
+        meta.hasNsdmi       = ctx.self->structHasAnyNsdmi(meta.staticSd);
+    }
+}
+
 StaticGlobalMeta buildStaticGlobalMeta(StmtCtx& ctx, const compiler::parse::VarDeclStmt* varDecl)
 {
     const compiler::parse::StructDecl* alignSd = resolveStaticAlignStruct(*ctx.tu, varDecl->richType);
@@ -133,12 +174,7 @@ StaticGlobalMeta buildStaticGlobalMeta(StmtCtx& ctx, const compiler::parse::VarD
     meta.guardComdat = meta.fnIsWeak ? meta.guardSym : std::string {};
 
     (*ctx.staticLocalSymbols)[varDecl->name] = meta.varSym;
-    meta.staticSd                            = isStructValueType(varDecl->richType) ? alignSd : nullptr;
-    if (meta.staticSd != nullptr) {
-        meta.needsDtor      = meta.staticSd->hasDestructor && (meta.staticSd->destructor != nullptr);
-        meta.hasDefaultCtor = ctx.symbols->contains(meta.staticSd->qualifiedName + "::__ctor#0");
-        meta.hasNsdmi       = ctx.self->structHasAnyNsdmi(meta.staticSd);
-    }
+    populateStaticStructMeta(ctx, varDecl, alignSd, meta);
     return meta;
 }
 
@@ -215,7 +251,7 @@ bool tryEmitStaticConstScalar(StmtCtx& ctx, const compiler::parse::VarDeclStmt* 
 
 bool isConstStaticCandidate(const compiler::parse::VarDeclStmt* varDecl, const StaticGlobalMeta& meta)
 {
-    if ((varDecl->resolvedDecl != nullptr) || meta.needsDtor) {
+    if ((varDecl->resolvedDecl != nullptr) || meta.needsDtor || meta.needsVptrInit) {
         return false;
     }
     return !meta.hasDefaultCtor && !meta.hasNsdmi;
@@ -409,16 +445,108 @@ void emitStaticDynamicStructFields(StmtCtx& ctx, const compiler::parse::VarDeclS
     }
 }
 
+void emitStaticVptrAtOffset(const StaticGlobalMeta& meta, const std::string& ztvSym, uint64_t targetOffset,
+    uint64_t addrPoint, std::vector<std::unique_ptr<HIRStmt>>& outStmts)
+{
+    const compiler::parse::Type u64T = makeStmtU64Type();
+    std::unique_ptr<HIRExpr> vptrVal = makeBinary(compiler::parse::BinaryOp::Add, makeGlobalAddr(ztvSym),
+        makeStmtTypedIntConst(static_cast<int64_t>(addrPoint), u64T), u64T);
+    std::unique_ptr<HIRExpr> addr    = (targetOffset == 0u)
+           ? std::unique_ptr<HIRExpr>(makeGlobalAddr(meta.varSym, meta.isTls))
+           : makePtrPlusOffset(makeGlobalAddr(meta.varSym, meta.isTls), targetOffset, u64T);
+    outStmts.push_back(makeStmtExprStmt(makeStoreMem(std::move(addr), std::move(vptrVal), u64T, 8u)));
+}
+
+struct StaticVptrEmitCtx {
+    StmtCtx* sCtx { nullptr };
+    const StaticGlobalMeta* meta { nullptr };
+    std::vector<std::unique_ptr<HIRStmt>>* outStmts { nullptr };
+};
+
+void emitStaticSubobjectVptrs(const StaticVptrEmitCtx& vCtx, const std::string& ztvSym, uint64_t baseOffset,
+    const std::vector<compiler::parse::BaseSubobjectInfo>& list, const std::vector<uint64_t>& secAddrPoints)
+{
+    for (const compiler::parse::BaseSubobjectInfo& sub : list) {
+        const size_t secIdx = (sub.vptrIndex > 0) ? static_cast<size_t>(sub.vptrIndex - 1) : secAddrPoints.size();
+        if (secIdx < secAddrPoints.size()) {
+            emitStaticVptrAtOffset(
+                *vCtx.meta, ztvSym, baseOffset + sub.offsetBytes, secAddrPoints[secIdx], *vCtx.outStmts);
+        }
+    }
+}
+
+struct StaticVptrWork {
+    const compiler::parse::StructDecl* sd;
+    uint64_t offset;
+    int depth;
+};
+void enqueueStaticVptrFields(
+    const compiler::parse::TranslationUnit& tu, const StaticVptrWork& cur, std::vector<StaticVptrWork>& work)
+{
+    for (const compiler::parse::StructField& field : cur.sd->fields) {
+        const bool plain = (field.type.base == compiler::parse::BaseTypeKind::Struct) && !field.type.isPointer()
+            && !field.type.isReference;
+        const compiler::parse::StructDecl* fSd = plain ? findStructDecl(tu, field.type.structName) : nullptr;
+        if (!staticStructNeedsVptrInit(tu, fSd)) {
+            continue;
+        }
+        const uint64_t step = std::max<uint64_t>(1u, fSd->sizeBytes);
+        const size_t cnt    = field.type.isArray() ? static_cast<size_t>(field.type.arrayLength) : 1u;
+        for (size_t idx = 0u; idx < cnt; ++idx) {
+            work.push_back({ fSd, cur.offset + field.offsetBytes + (idx * step), cur.depth + 1 });
+        }
+    }
+}
+
+void emitStaticStructVptrsAt(
+    const StaticVptrEmitCtx& vCtx, const compiler::parse::StructDecl* rootSd, uint64_t baseOffset)
+{
+    std::vector<StaticVptrWork> work;
+    work.push_back(StaticVptrWork { rootSd, baseOffset, 0 });
+    while (!work.empty()) {
+        const StaticVptrWork cur = work.back();
+        work.pop_back();
+        if ((cur.sd == nullptr) || (cur.depth > 16)) {
+            continue;
+        }
+        if (cur.sd->isPolymorphic || (!cur.sd->virtualBases.empty())) {
+            const VtableLayoutInfo vInfo = computeVtableLayout(cur.sd, *vCtx.sCtx->tu);
+            const std::string ztvSym     = vCtx.sCtx->abi->mangleVtableSymbol(cur.sd->qualifiedName);
+            emitStaticVptrAtOffset(*vCtx.meta, ztvSym, cur.offset, vInfo.primaryAddrPoint, *vCtx.outStmts);
+            emitStaticSubobjectVptrs(vCtx, ztvSym, cur.offset, cur.sd->baseSubobjects, vInfo.secAddrPoints);
+            emitStaticSubobjectVptrs(vCtx, ztvSym, cur.offset, cur.sd->virtualBases, vInfo.secAddrPoints);
+        }
+        enqueueStaticVptrFields(*vCtx.sCtx->tu, cur, work);
+    }
+}
+
+void emitStaticVptrStores(const StaticVptrEmitCtx& vCtx, const compiler::parse::VarDeclStmt* varDecl)
+{
+    if (!vCtx.meta->needsVptrInit) {
+        return;
+    }
+    const compiler::parse::StructDecl* elemSd = findStructDecl(*vCtx.sCtx->tu, varDecl->richType.structName);
+    const uint64_t elemSz                     = std::max<uint64_t>(1u, (elemSd != nullptr) ? elemSd->sizeBytes : 1u);
+    const uint64_t count                      = varDecl->richType.isArray() ? varDecl->richType.arrayLength : 1u;
+    for (uint64_t idx = 0u; idx < count; ++idx) {
+        emitStaticStructVptrsAt(vCtx, elemSd, idx * elemSz);
+    }
+}
+
 void emitStaticDynamicAggregateInit(StmtCtx& ctx, const compiler::parse::VarDeclStmt* varDecl,
     const StaticGlobalMeta& meta, std::vector<std::unique_ptr<HIRStmt>>& outStmts)
 {
-    if (varDecl->richType.isArray() && !varDecl->initValues.empty()) {
+    if (varDecl->richType.isArray()) {
         compiler::parse::Type elemT = varDecl->richType;
         elemT.arrayLength           = 0;
         const uint64_t elemSz       = std::max<uint64_t>(1u, ctx.self->sizeOfType(elemT));
         for (size_t idx = 0u; idx < varDecl->initValues.size(); ++idx) {
             const StaticElemTarget target { idx * elemSz, elemT, varDecl->initValues[idx] };
             emitStaticDynamicElemInit(ctx, meta, target, outStmts);
+        }
+        if (meta.needsVptrInit) {
+            const StaticVptrEmitCtx vCtx { &ctx, &meta, &outStmts };
+            emitStaticVptrStores(vCtx, varDecl);
         }
         return;
     }
@@ -434,7 +562,27 @@ void emitStaticDynamicAggregateInit(StmtCtx& ctx, const compiler::parse::VarDecl
             outStmts.push_back(makeVarDecl(ptrSlot, u64T, makeGlobalAddr(meta.varSym, meta.isTls)));
             ctx.self->emitStructDefaultMemberInits(meta.staticSd, ptrSlot, 0u, initializedFields, true, outStmts, true);
         }
+        if (meta.needsVptrInit) {
+            const StaticVptrEmitCtx vCtx { &ctx, &meta, &outStmts };
+            emitStaticVptrStores(vCtx, varDecl);
+        }
     }
+}
+
+void emitStaticDynamicInitExpr(StmtCtx& ctx, const compiler::parse::VarDeclStmt* varDecl, const StaticGlobalMeta& meta,
+    std::vector<std::unique_ptr<HIRStmt>>& outStmts)
+{
+    if (isStructValueType(varDecl->richType)) {
+        StructDestPair dsts { makeGlobalAddr(meta.varSym, meta.isTls), makeGlobalAddr(meta.varSym, meta.isTls),
+            meta.objSz, false };
+        emitStructInitToDest(ctx, meta.staticSd, varDecl->initializer, std::move(dsts), outStmts);
+        return;
+    }
+    const uint8_t storeSz = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, meta.objSz)));
+    std::unique_ptr<HIRExpr> val
+        = ctx.self->wrapImplicitCast(ctx.self->lowerExpr(varDecl->initializer), varDecl->richType);
+    outStmts.push_back(makeStmtExprStmt(
+        makeStoreMem(makeGlobalAddr(meta.varSym, meta.isTls), std::move(val), varDecl->richType, storeSz)));
 }
 
 void emitStaticDynamicInitBody(StmtCtx& ctx, const compiler::parse::VarDeclStmt* varDecl, const StaticGlobalMeta& meta,
@@ -444,7 +592,9 @@ void emitStaticDynamicInitBody(StmtCtx& ctx, const compiler::parse::VarDeclStmt*
         emitStaticDynamicCtorCall(ctx, varDecl, meta, outStmts);
         return;
     }
-    if ((varDecl->initializer == nullptr) && varDecl->initValues.empty() && meta.hasDefaultCtor) {
+    const auto* initList = dynamic_cast<const compiler::parse::InitListExpr*>(varDecl->initializer);
+    const bool emptyInit = (varDecl->initializer == nullptr) || ((initList != nullptr) && initList->elements.empty());
+    if (emptyInit && varDecl->initValues.empty() && meta.hasDefaultCtor) {
         std::unique_ptr<HIRCallExpr> ccall
             = makeCall(ctx.symbols->at(meta.staticSd->qualifiedName + "::__ctor#0"), makeVoidType());
         ccall->args.push_back(makeGlobalAddr(meta.varSym, meta.isTls));
@@ -452,18 +602,8 @@ void emitStaticDynamicInitBody(StmtCtx& ctx, const compiler::parse::VarDeclStmt*
         outStmts.push_back(makeStmtExprStmt(std::move(ccall)));
         return;
     }
-    if (varDecl->initializer != nullptr) {
-        if (isStructValueType(varDecl->richType)) {
-            StructDestPair dsts { makeGlobalAddr(meta.varSym, meta.isTls), makeGlobalAddr(meta.varSym, meta.isTls),
-                meta.objSz, false };
-            emitStructInitToDest(ctx, meta.staticSd, varDecl->initializer, std::move(dsts), outStmts);
-        } else {
-            const uint8_t storeSz = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, meta.objSz)));
-            std::unique_ptr<HIRExpr> val
-                = ctx.self->wrapImplicitCast(ctx.self->lowerExpr(varDecl->initializer), varDecl->richType);
-            outStmts.push_back(makeStmtExprStmt(
-                makeStoreMem(makeGlobalAddr(meta.varSym, meta.isTls), std::move(val), varDecl->richType, storeSz)));
-        }
+    if ((varDecl->initializer != nullptr) && !(emptyInit && meta.needsVptrInit)) {
+        emitStaticDynamicInitExpr(ctx, varDecl, meta, outStmts);
         return;
     }
     emitStaticDynamicAggregateInit(ctx, varDecl, meta, outStmts);

@@ -492,5 +492,146 @@ int main()
         std::filesystem::remove(tmpObj, ec);
     }
 
+    // 8. Polymorphic static local/global vptr initialisation, compound-assign rejection, and coroutine array init.
+    {
+        const std::string polySrc = R"(
+            struct Base {
+                virtual ~Base() = default;
+                virtual int val() const = 0;
+            };
+            struct Derived : Base {
+                int seed = 7;
+                int val() const override { return 12 + seed; }
+            };
+            struct DerivedWithCtor : Base {
+                int v;
+                DerivedWithCtor() : v(5) {}
+                int val() const override { return v; }
+            };
+            struct Wrapper {
+                Derived d;
+            };
+            Derived gDerived {};
+            Derived gArr[2];
+            Wrapper gWrap;
+            const Base& localPoly() {
+                static Derived sDerived {};
+                return sDerived;
+            }
+            const Base& localCtorPoly() {
+                static DerivedWithCtor sCtor {};
+                return sCtor;
+            }
+            int main() {
+                const int n = 4;
+                int arr[n] = {0};
+                arr[0] = 4;
+                const Base& gb = gDerived;
+                const Base& ab = gArr[1];
+                const Base& wb = gWrap.d;
+                return localPoly().val() + gb.val() + ab.val() + wb.val() + localCtorPoly().val() + arr[0];
+            }
+        )";
+        const auto polyRes        = compileHosted(polySrc, compiler::x64::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(polyRes.success);
+        COMPILER_EXPECT_EQ(runElf(polyRes.elfBytes, "poly_static_global"), 85);
+
+        const std::string semaFixSrc = R"(
+            #include <utility>
+            struct Movable {
+                int tag;
+                explicit Movable(int t) : tag(t) {}
+                template <typename U>
+                Movable(U&&) : tag(99) {}
+            };
+            struct PolyBase {
+                int tag;
+                PolyBase() : tag(1) {}
+                template <typename U>
+                PolyBase(const U&) : tag(7) {}
+            };
+            struct PolySub : PolyBase {};
+            struct RefProxy {
+                int v = 10;
+                operator int&() { return v; }
+            };
+            struct OpBox {
+                int v = 0;
+                template <typename T>
+                int operator+(T rhs) const { return v + static_cast<int>(rhs) + 1; }
+                template <typename T>
+                int operator+(T rhs) { return v + static_cast<int>(rhs) + 2; }
+            };
+            int main() {
+                Movable m(11);
+                Movable* mp = new Movable(std::move(m));
+                PolySub sub;
+                PolyBase* bp = new PolyBase(sub);
+                RefProxy rp;
+                rp += 5;
+                OpBox ob { 3 };
+                const OpBox cob { 3 };
+                const int r = mp->tag + bp->tag + rp.v + (ob + 1) + (cob + 1);
+                delete mp;
+                delete bp;
+                return r;
+            }
+        )";
+        const auto semaFixRes        = compileHosted(semaFixSrc, compiler::x64::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(semaFixRes.success);
+        COMPILER_EXPECT_EQ(runElf(semaFixRes.elfBytes, "sema_fixes"), 44);
+
+        const std::string badCompoundSrc = R"(
+            struct NoOp { int x; };
+            int main() {
+                NoOp a { 1 };
+                NoOp b { 2 };
+                a += b;
+                return a.x;
+            }
+        )";
+        const auto badCompoundRes = compileHosted(badCompoundSrc, compiler::x64::ELFOutputKind::RelocatableObject);
+        COMPILER_EXPECT_TRUE(!badCompoundRes.success);
+
+        const std::string coroArrSrc = R"(
+            #include <coroutine>
+            struct Small { int x; };
+            struct Task {
+                struct promise_type {
+                    int out = 0;
+                    Task get_return_object() {
+                        return Task { std::coroutine_handle<promise_type>::from_promise(*this) };
+                    }
+                    std::suspend_never initial_suspend() { return {}; }
+                    std::suspend_always final_suspend() noexcept { return {}; }
+                    void return_value(int v) { out = v; }
+                    void unhandled_exception() {}
+                };
+                std::coroutine_handle<promise_type> h;
+            };
+            Task coroWithArr() {
+                Small sa[3] = { Small { 3 }, Small { 4 }, Small { 5 } };
+                int sentinel = 17;
+                double da[2] = { 1, 2 };
+                char cs[] = "hi";
+                int acc = sa[0].x + sa[1].x + sa[2].x + sentinel + static_cast<int>(da[0] + da[1]);
+                if (cs[0] == 'h' && cs[1] == 'i' && cs[2] == '\0') {
+                    acc += 10;
+                }
+                co_await std::suspend_never {};
+                co_return acc;
+            }
+            int main() {
+                Task t = coroWithArr();
+                const int r = t.h.promise().out;
+                t.h.destroy();
+                return r;
+            }
+        )";
+        const auto coroArrRes        = compileHosted(coroArrSrc, compiler::x64::ELFOutputKind::StaticExecutable);
+        COMPILER_EXPECT_TRUE(coroArrRes.success);
+        COMPILER_EXPECT_EQ(runElf(coroArrRes.elfBytes, "coro_arr_exec"), 42);
+    }
+
     return 0;
 }

@@ -216,9 +216,26 @@ void emitCoroDestroyFunction(CoroCtx& ctx, uint64_t frameSize)
     ctx.module->functions.push_back(std::move(destroyFn));
 }
 
-void emitCoroFrameAllocAndInit(
-    CoroCtx& ctx, HIRFunction& hirFn, LoweringState& es, uint32_t frameSlot, uint64_t frameSize)
+struct CoroRetSlots {
+    uint32_t frameSlot { 0u };
+    uint32_t sretSlot { 0u };
+    uint32_t retSlot { 0u };
+};
+
+struct CoroFailCallCtx {
+    CoroCtx* ctx { nullptr };
+    HIRFunction* hirFn { nullptr };
+    LoweringState* es { nullptr };
+    const CoroRetSlots* slots { nullptr };
+};
+
+void emitCoroAllocFailReturn(const CoroFailCallCtx& fc, const compiler::parse::FunctionDecl* allocFailHook);
+
+void emitCoroFrameAllocAndInit(const CoroFailCallCtx& fc, uint64_t frameSize)
 {
+    CoroCtx& ctx                                   = *fc.ctx;
+    HIRFunction& hirFn                             = *fc.hirFn;
+    const CoroRetSlots& slots                      = *fc.slots;
     const compiler::parse::Type voidPtr            = makeVoidPtrType();
     const compiler::parse::FunctionDecl* customNew = findCoroStructMethod(ctx.promiseSd, "operator new");
     const compiler::parse::FunctionDecl* allocFailHook
@@ -227,32 +244,24 @@ void emitCoroFrameAllocAndInit(
     std::unique_ptr<HIRCallExpr> allocCall = makeCall(newSym, voidPtr);
     allocCall->args.push_back(makeI64Const(static_cast<int64_t>(frameSize)));
     allocCall->callArgABIs.push_back(SysVParamABI {});
-    hirFn.body.push_back(makeStmtExprStmt(makeAssignLocal(frameSlot, std::move(allocCall), voidPtr)));
+    hirFn.body.push_back(makeStmtExprStmt(makeAssignLocal(slots.frameSlot, std::move(allocCall), voidPtr)));
     if (allocFailHook != nullptr) {
-        std::unique_ptr<HIRIfStmt> failIf = std::make_unique<HIRIfStmt>();
-        failIf->condition                 = makeBinary(
-            compiler::parse::BinaryOp::Eq, makeLocalRef(frameSlot, voidPtr), makeI64Const(0), makeBoolType());
-        std::unique_ptr<HIRCallExpr> failCall
-            = makeCall(ctx.abi->mangleItaniumSymbol(*allocFailHook), ctx.fn->returnRichType);
-        std::unique_ptr<HIRReturnStmt> failRet = std::make_unique<HIRReturnStmt>();
-        failRet->value = es.wrapCallAggregateReturn(std::move(failCall), ctx.fn->returnRichType);
-        failIf->thenStmts.push_back(std::move(failRet));
-        hirFn.body.push_back(std::move(failIf));
+        emitCoroAllocFailReturn(fc, allocFailHook);
     }
-    hirFn.body.push_back(makeFrameStore(frameSlot, 0u, makeGlobalAddr(ctx.resumeSym), 8u));
-    hirFn.body.push_back(makeFrameStore(frameSlot, 8u, makeGlobalAddr(ctx.destroySym), 8u));
+    hirFn.body.push_back(makeFrameStore(slots.frameSlot, 0u, makeGlobalAddr(ctx.resumeSym), 8u));
+    hirFn.body.push_back(makeFrameStore(slots.frameSlot, 8u, makeGlobalAddr(ctx.destroySym), 8u));
     for (uint64_t pOff = 0u; pOff < ctx.promisePadded; pOff += 8u) {
-        hirFn.body.push_back(makeFrameStore(frameSlot, ctx.promiseOff + pOff, makeI64Const(0), 8u));
+        hirFn.body.push_back(makeFrameStore(slots.frameSlot, ctx.promiseOff + pOff, makeI64Const(0), 8u));
     }
     const std::unordered_map<std::string, std::string>::const_iterator ctorIt
         = ctx.module->mangledSymbols.find(ctx.fn->promiseStructName + "::__ctor#0");
     if (ctorIt != ctx.module->mangledSymbols.end()) {
         std::unique_ptr<HIRCallExpr> ctorCall = makeCall(ctorIt->second, makeVoidType());
-        ctorCall->args.push_back(makeFramePtrAt(frameSlot, ctx.promiseOff));
+        ctorCall->args.push_back(makeFramePtrAt(slots.frameSlot, ctx.promiseOff));
         ctorCall->callArgABIs.push_back(SysVParamABI {});
         hirFn.body.push_back(makeStmtExprStmt(std::move(ctorCall)));
     }
-    hirFn.body.push_back(makeFrameStore(frameSlot, ctx.stateOff, makeI64Const(0), 8u));
+    hirFn.body.push_back(makeFrameStore(slots.frameSlot, ctx.stateOff, makeI64Const(0), 8u));
 }
 
 std::unique_ptr<HIRExpr> makeCoroRetDestPtr(const HIRFunction& hirFn, uint32_t sretSlot, uint32_t retSlot)
@@ -290,7 +299,8 @@ struct CoroConvCtorArgs {
     compiler::parse::Type groRetType;
 };
 
-void emitCoroConvertingCtor(CoroCtx& ctx, HIRFunction& hirFn, const CoroConvCtorArgs& conv)
+void emitCoroConvertingCtor(
+    CoroCtx& ctx, HIRFunction& hirFn, const CoroConvCtorArgs& conv, std::vector<std::unique_ptr<HIRStmt>>& out)
 {
     const SysVParamABI groRetParamABI             = ctx.abi->classifySysVType(conv.groRetType, ctx.tu);
     const SysVAggregateABI groRetABI              = toAggABI(groRetParamABI);
@@ -308,7 +318,7 @@ void emitCoroConvertingCtor(CoroCtx& ctx, HIRFunction& hirFn, const CoroConvCtor
         const bool passIndirect = convCtor->params[0].richType.isReference
             || (groRetParamABI.isAggregate && groRetParamABI.isNonTrivialForCalls);
         ctorCall->callArgABIs.push_back(passIndirect ? SysVParamABI {} : groRetParamABI);
-        hirFn.body.push_back(makeStmtExprStmt(std::move(ctorCall)));
+        out.push_back(makeStmtExprStmt(std::move(ctorCall)));
         return;
     }
     const compiler::parse::Type voidPtr = makeVoidPtrType();
@@ -318,12 +328,12 @@ void emitCoroConvertingCtor(CoroCtx& ctx, HIRFunction& hirFn, const CoroConvCtor
         std::unique_ptr<HIRExpr> ld       = makeLoadMem(std::move(loadAddr), makeStmtU64Type(), 8u, false);
         std::unique_ptr<HIRExpr> dstAddr
             = makePtrPlusOffset(makeCoroRetDestPtr(hirFn, conv.sretSlot, conv.retSlot), off, voidPtr);
-        hirFn.body.push_back(makeStmtExprStmt(makeStoreMem(std::move(dstAddr), std::move(ld), makeStmtU64Type(), 8u)));
+        out.push_back(makeStmtExprStmt(makeStoreMem(std::move(dstAddr), std::move(ld), makeStmtU64Type(), 8u)));
     }
 }
 
-void storeCoroCallResult(HIRFunction& hirFn, std::unique_ptr<HIRCallExpr> call, uint32_t destSlot, bool destIsSret,
-    const compiler::parse::Type& retType)
+void storeCoroCallResult(std::vector<std::unique_ptr<HIRStmt>>& out, std::unique_ptr<HIRCallExpr> call,
+    uint32_t destSlot, bool destIsSret, const compiler::parse::Type& retType)
 {
     if (call->callReturnABI.isAggregate) {
         if (call->callReturnABI.isMemory) {
@@ -336,17 +346,51 @@ void storeCoroCallResult(HIRFunction& hirFn, std::unique_ptr<HIRCallExpr> call, 
         } else {
             call->aggRetDest = makeAddrOfLocal(destSlot);
         }
-        hirFn.body.push_back(makeStmtExprStmt(std::move(call)));
+        out.push_back(makeStmtExprStmt(std::move(call)));
     } else {
-        hirFn.body.push_back(makeStmtExprStmt(makeAssignLocal(destSlot, std::move(call), retType)));
+        out.push_back(makeStmtExprStmt(makeAssignLocal(destSlot, std::move(call), retType)));
     }
 }
 
-struct CoroRetSlots {
-    uint32_t frameSlot { 0u };
-    uint32_t sretSlot { 0u };
-    uint32_t retSlot { 0u };
-};
+void emitCoroAllocFailReturn(const CoroFailCallCtx& fc, const compiler::parse::FunctionDecl* allocFailHook)
+{
+    CoroCtx& ctx                        = *fc.ctx;
+    HIRFunction& hirFn                  = *fc.hirFn;
+    LoweringState& es                   = *fc.es;
+    const CoroRetSlots& slots           = *fc.slots;
+    const compiler::parse::Type voidPtr = makeVoidPtrType();
+    std::unique_ptr<HIRIfStmt> failIf   = std::make_unique<HIRIfStmt>();
+    failIf->condition                   = makeBinary(
+        compiler::parse::BinaryOp::Eq, makeLocalRef(slots.frameSlot, voidPtr), makeI64Const(0), makeBoolType());
+    const compiler::parse::Type failRetType
+        = (allocFailHook->returnRichType.base != compiler::parse::BaseTypeKind::Void) ? allocFailHook->returnRichType
+                                                                                      : ctx.fn->returnRichType;
+    const bool needsConv = (failRetType.base == compiler::parse::BaseTypeKind::Struct)
+        && (ctx.fn->returnRichType.base == compiler::parse::BaseTypeKind::Struct)
+        && (failRetType.structName != ctx.fn->returnRichType.structName);
+    std::unique_ptr<HIRCallExpr> failCall = makeCall(ctx.abi->mangleItaniumSymbol(*allocFailHook), failRetType);
+    failCall->callReturnABI               = toAggABI(ctx.abi->classifySysVType(failRetType, ctx.tu));
+    if (!needsConv) {
+        const bool useSret = hirFn.returnABI.isAggregate && hirFn.returnABI.isMemory;
+        storeCoroCallResult(failIf->thenStmts, std::move(failCall), useSret ? slots.sretSlot : slots.retSlot, useSret,
+            ctx.fn->returnRichType);
+    } else {
+        const uint32_t tmpSlot = es.declareLocal("__coro_alloc_fail_tmp", failRetType);
+        storeCoroCallResult(failIf->thenStmts, std::move(failCall), tmpSlot, false, failRetType);
+        const CoroConvCtorArgs conv { slots.sretSlot, slots.retSlot, tmpSlot, failRetType };
+        emitCoroConvertingCtor(ctx, hirFn, conv, failIf->thenStmts);
+    }
+    std::unique_ptr<HIRReturnStmt> failRet = std::make_unique<HIRReturnStmt>();
+    if (hirFn.returnABI.isAggregate && hirFn.returnABI.isMemory) {
+        failRet->value = makeLocalRef(slots.sretSlot, makeStmtU64Type());
+    } else if (hirFn.returnABI.isAggregate) {
+        failRet->value = makeAddrOfLocal(slots.retSlot);
+    } else {
+        failRet->value = makeLocalRef(slots.retSlot, ctx.fn->returnRichType);
+    }
+    failIf->thenStmts.push_back(std::move(failRet));
+    hirFn.body.push_back(std::move(failIf));
+}
 
 void emitCoroGetReturnObject(CoroCtx& ctx, HIRFunction& hirFn, LoweringState& es, const CoroRetSlots& slots)
 {
@@ -370,13 +414,13 @@ void emitCoroGetReturnObject(CoroCtx& ctx, HIRFunction& hirFn, LoweringState& es
     if (!needsConvertingCtor) {
         const bool useSret = hirFn.returnABI.isAggregate && hirFn.returnABI.isMemory;
         storeCoroCallResult(
-            hirFn, std::move(call), useSret ? slots.sretSlot : slots.retSlot, useSret, ctx.fn->returnRichType);
+            hirFn.body, std::move(call), useSret ? slots.sretSlot : slots.retSlot, useSret, ctx.fn->returnRichType);
         return;
     }
     const uint32_t groSlot = es.declareLocal("__coro_gro_tmp", groRetType);
-    storeCoroCallResult(hirFn, std::move(call), groSlot, false, groRetType);
+    storeCoroCallResult(hirFn.body, std::move(call), groSlot, false, groRetType);
     const CoroConvCtorArgs conv { slots.sretSlot, slots.retSlot, groSlot, groRetType };
-    emitCoroConvertingCtor(ctx, hirFn, conv);
+    emitCoroConvertingCtor(ctx, hirFn, conv, hirFn.body);
 }
 
 void emitCoroRampResumeCall(const CoroCtx& ctx, uint32_t frameSlot, std::vector<std::unique_ptr<HIRStmt>>& out)
@@ -416,7 +460,10 @@ void emitCoroInitialSuspendWait(
         CoroCallArgs sArgs;
         sArgs.exprs.push_back(makeAddrOfLocal(info.initAwLocal));
         sArgs.abis.push_back(SysVParamABI {});
+        const uint32_t savedFrameSlot = ctx.frameSlot;
+        ctx.frameSlot                 = info.frameSlot;
         emitCoroHandleArg(ctx, es, suspDecl, sArgs, ifReady->elseStmts);
+        ctx.frameSlot                      = savedFrameSlot;
         std::unique_ptr<HIRCallExpr> sCall = makeCall(suspSym, suspDecl->returnRichType);
         sCall->callReturnABI               = toAggABI(ctx.abi->classifySysVType(suspDecl->returnRichType, ctx.tu));
         sCall->args                        = std::move(sArgs.exprs);
@@ -503,14 +550,15 @@ void emitCoroEntryFunction(CoroCtx& ctx, uint64_t frameSize)
     emitCoroEntryParams(ctx, hirFn, es);
     const uint32_t frameSlot = es.declareLocal("__coro_entry_frame", makeVoidPtrType());
     const uint32_t retSlot   = es.declareLocal("__coro_ret_obj", ctx.fn->returnRichType);
-    emitCoroFrameAllocAndInit(ctx, hirFn, es, frameSlot, frameSize);
+    const CoroRetSlots retSlots { frameSlot, sretSlot, retSlot };
+    const CoroFailCallCtx failCtx { &ctx, &hirFn, &es, &retSlots };
+    emitCoroFrameAllocAndInit(failCtx, frameSize);
     for (size_t idx = 0u; idx < ctx.fn->params.size(); ++idx) {
         const uint32_t pSlot               = static_cast<uint32_t>(idx + paramSlotBase);
         const compiler::parse::Type& pType = hirFn.paramRichTypes[pSlot];
         const uint8_t sz                   = static_cast<uint8_t>(std::max<uint64_t>(1u, pType.scalarSizeBytes()));
         hirFn.body.push_back(makeFrameStore(frameSlot, ctx.paramOffsets[idx], makeLocalRef(pSlot, pType), sz));
     }
-    const CoroRetSlots retSlots { frameSlot, sretSlot, retSlot };
     emitCoroGetReturnObject(ctx, hirFn, es, retSlots);
     emitCoroInitialSuspend(ctx, hirFn, es, frameSlot);
     std::unique_ptr<HIRReturnStmt> retStmt = std::make_unique<HIRReturnStmt>();

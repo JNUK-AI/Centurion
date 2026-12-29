@@ -41,6 +41,48 @@ public:
     {
         __sync_ptrs();
     }
+    basic_stringbuf(const basic_stringbuf&) = delete;
+    basic_stringbuf& operator=(const basic_stringbuf&) = delete;
+    basic_stringbuf(basic_stringbuf&& rhs) noexcept
+        : basic_streambuf<CharT, Traits>()
+        , __mode(rhs.__mode)
+    {
+        const size_t gpos = rhs.gptr() ? static_cast<size_t>(rhs.gptr() - rhs.eback()) : 0;
+        const size_t ppos = rhs.pptr() ? static_cast<size_t>(rhs.pptr() - rhs.pbase()) : 0;
+        this->__copy_loc_from(rhs);
+        __buf = static_cast<basic_string<CharT, Traits, Allocator>&&>(rhs.__buf);
+        rhs.setg(nullptr, nullptr, nullptr);
+        rhs.setp(nullptr, nullptr);
+        __sync_ptrs(gpos, ppos, false);
+    }
+    basic_stringbuf& operator=(basic_stringbuf&& rhs) noexcept
+    {
+        if (this != &rhs) {
+            const size_t gpos = rhs.gptr() ? static_cast<size_t>(rhs.gptr() - rhs.eback()) : 0;
+            const size_t ppos = rhs.pptr() ? static_cast<size_t>(rhs.pptr() - rhs.pbase()) : 0;
+            this->__copy_loc_from(rhs);
+            __buf = static_cast<basic_string<CharT, Traits, Allocator>&&>(rhs.__buf);
+            __mode = rhs.__mode;
+            rhs.setg(nullptr, nullptr, nullptr);
+            rhs.setp(nullptr, nullptr);
+            __sync_ptrs(gpos, ppos, false);
+        }
+        return *this;
+    }
+    void swap(basic_stringbuf& rhs) noexcept
+    {
+        const size_t lgpos = this->gptr() ? static_cast<size_t>(this->gptr() - this->eback()) : 0;
+        const size_t lppos = this->pptr() ? static_cast<size_t>(this->pptr() - this->pbase()) : 0;
+        const size_t rgpos = rhs.gptr() ? static_cast<size_t>(rhs.gptr() - rhs.eback()) : 0;
+        const size_t rppos = rhs.pptr() ? static_cast<size_t>(rhs.pptr() - rhs.pbase()) : 0;
+        basic_streambuf<CharT, Traits>::swap(rhs);
+        __buf.swap(rhs.__buf);
+        const ios_base::openmode m = __mode;
+        __mode = rhs.__mode;
+        rhs.__mode = m;
+        __sync_ptrs(rgpos, rppos, false);
+        rhs.__sync_ptrs(lgpos, lppos, false);
+    }
 
     basic_string<CharT, Traits, Allocator> str() const { return __buf; }
     basic_string_view<CharT, Traits> view() const noexcept { return __buf; }
@@ -109,7 +151,7 @@ protected:
     }
 
 private:
-    void __sync_ptrs(size_t gpos = 0, size_t ppos = 0)
+    void __sync_ptrs(size_t gpos = 0, size_t ppos = 0, bool forceEnd = true)
     {
         if (__buf.empty()) {
             this->setg(nullptr, nullptr, nullptr);
@@ -123,7 +165,7 @@ private:
         }
         if (__mode & ios_base::out) {
             this->setp(data, data + n);
-            if (__mode & (ios_base::ate | ios_base::app)) {
+            if (forceEnd && (__mode & (ios_base::ate | ios_base::app))) {
                 this->pbump(static_cast<int>(n));
             } else {
                 this->pbump(static_cast<int>(ppos <= n ? ppos : n));
@@ -149,6 +191,33 @@ public:
         : basic_istream<CharT, Traits>(&__sb)
         , __sb(s, which | ios_base::in)
     {
+    }
+    basic_istringstream(const basic_istringstream&) = delete;
+    basic_istringstream& operator=(const basic_istringstream&) = delete;
+    basic_istringstream(basic_istringstream&& rhs)
+        : basic_istream<CharT, Traits>(&__sb)
+        , __sb(static_cast<basic_stringbuf<CharT, Traits, Allocator>&&>(rhs.__sb))
+    {
+        this->__move_from(rhs);
+        this->set_rdbuf(&__sb);
+        rhs.set_rdbuf(&rhs.__sb);
+    }
+    basic_istringstream& operator=(basic_istringstream&& rhs)
+    {
+        if (this != &rhs) {
+            __sb = static_cast<basic_stringbuf<CharT, Traits, Allocator>&&>(rhs.__sb);
+            this->__move_from(rhs);
+            this->set_rdbuf(&__sb);
+            rhs.set_rdbuf(&rhs.__sb);
+        }
+        return *this;
+    }
+    void swap(basic_istringstream& rhs)
+    {
+        basic_istream<CharT, Traits>::swap(rhs);
+        __sb.swap(rhs.__sb);
+        this->set_rdbuf(&__sb);
+        rhs.set_rdbuf(&rhs.__sb);
     }
 
     basic_stringbuf<CharT, Traits, Allocator>* rdbuf() const noexcept { return const_cast<basic_stringbuf<CharT, Traits, Allocator>*>(&__sb); }
@@ -179,6 +248,33 @@ public:
         , __sb(s, which | ios_base::out)
     {
     }
+    basic_ostringstream(const basic_ostringstream&) = delete;
+    basic_ostringstream& operator=(const basic_ostringstream&) = delete;
+    basic_ostringstream(basic_ostringstream&& rhs)
+        : basic_ostream<CharT, Traits>(&__sb)
+        , __sb(static_cast<basic_stringbuf<CharT, Traits, Allocator>&&>(rhs.__sb))
+    {
+        this->move(rhs);
+        this->set_rdbuf(&__sb);
+        rhs.set_rdbuf(&rhs.__sb);
+    }
+    basic_ostringstream& operator=(basic_ostringstream&& rhs)
+    {
+        if (this != &rhs) {
+            __sb = static_cast<basic_stringbuf<CharT, Traits, Allocator>&&>(rhs.__sb);
+            this->move(rhs);
+            this->set_rdbuf(&__sb);
+            rhs.set_rdbuf(&rhs.__sb);
+        }
+        return *this;
+    }
+    void swap(basic_ostringstream& rhs)
+    {
+        basic_ostream<CharT, Traits>::swap(rhs);
+        __sb.swap(rhs.__sb);
+        this->set_rdbuf(&__sb);
+        rhs.set_rdbuf(&rhs.__sb);
+    }
 
     basic_stringbuf<CharT, Traits, Allocator>* rdbuf() const noexcept { return const_cast<basic_stringbuf<CharT, Traits, Allocator>*>(&__sb); }
     basic_string<CharT, Traits, Allocator> str() const { return __sb.str(); }
@@ -207,6 +303,33 @@ public:
         : basic_iostream<CharT, Traits>(&__sb)
         , __sb(s, which)
     {
+    }
+    basic_stringstream(const basic_stringstream&) = delete;
+    basic_stringstream& operator=(const basic_stringstream&) = delete;
+    basic_stringstream(basic_stringstream&& rhs)
+        : basic_iostream<CharT, Traits>(&__sb)
+        , __sb(static_cast<basic_stringbuf<CharT, Traits, Allocator>&&>(rhs.__sb))
+    {
+        this->__move_from(rhs);
+        this->set_rdbuf(&__sb);
+        rhs.set_rdbuf(&rhs.__sb);
+    }
+    basic_stringstream& operator=(basic_stringstream&& rhs)
+    {
+        if (this != &rhs) {
+            __sb = static_cast<basic_stringbuf<CharT, Traits, Allocator>&&>(rhs.__sb);
+            this->__move_from(rhs);
+            this->set_rdbuf(&__sb);
+            rhs.set_rdbuf(&rhs.__sb);
+        }
+        return *this;
+    }
+    void swap(basic_stringstream& rhs)
+    {
+        basic_iostream<CharT, Traits>::swap(rhs);
+        __sb.swap(rhs.__sb);
+        this->set_rdbuf(&__sb);
+        rhs.set_rdbuf(&rhs.__sb);
     }
 
     basic_stringbuf<CharT, Traits, Allocator>* rdbuf() const noexcept { return const_cast<basic_stringbuf<CharT, Traits, Allocator>*>(&__sb); }

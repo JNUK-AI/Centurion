@@ -100,6 +100,9 @@ class error_category;
 class error_code;
 class error_condition;
 
+constexpr error_code make_error_code(errc e) noexcept;
+constexpr error_condition make_error_condition(errc e) noexcept;
+
 // Forward declarations so the error_code/error_condition default constructors
 // can reference the category singletons before their definitions.
 const error_category& generic_category() noexcept;
@@ -628,6 +631,17 @@ public:
     }
 
     /**
+     * @brief Construct from an error code and C-string message.
+     * @param ec Error code to report.
+     * @param what_arg Explanatory C-string message.
+     */
+    system_error(error_code ec, const char* what_arg)
+        : runtime_error(__detail::__join(what_arg ? string(what_arg) : string(), ec.message()))
+        , __code(ec)
+    {
+    }
+
+    /**
      * @brief Construct from a value, category, and message.
      * @param v Error value.
      * @param c Error category.
@@ -635,6 +649,18 @@ public:
      */
     system_error(int v, const error_category& c, const string& what_arg)
         : runtime_error(__detail::__join(what_arg, c.message(v)))
+        , __code(v, c)
+    {
+    }
+
+    /**
+     * @brief Construct from a value, category, and C-string message.
+     * @param v Error value.
+     * @param c Error category.
+     * @param what_arg Explanatory C-string message.
+     */
+    system_error(int v, const error_category& c, const char* what_arg)
+        : runtime_error(__detail::__join(what_arg ? string(what_arg) : string(), c.message(v)))
         , __code(v, c)
     {
     }

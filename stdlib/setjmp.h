@@ -13,7 +13,7 @@
 #endif
 
 #ifndef __CENTURION_USED_NEXT_SETJMP_H
-typedef long jmp_buf[8];
+typedef long jmp_buf[32];
 #ifdef __cplusplus
 extern "C" {
 #endif

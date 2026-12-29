@@ -29,15 +29,14 @@ When VictoriOS needs a C++23 feature, diagnostic, or ABI fix, Centurion implemen
 * **Sovereign Standard Library:** Provides `106` C++23 headers and `23` Annex D headers in [stdlib/](stdlib/), isolated from compiler internals.
 * **Deterministic Self-Hosting:** Passes three-stage bootstrapping across `166/166` translation units at `-O2` with matching Stage 2 and Stage 3 SHA-256 digests.
 * **Verified Baseline:** Passes `59/59` dual-toolchain CTest suites, Vanguard `v1.3.0` formal gates (`772` `SysML` v2 requirements, `9` SMT, `6` `TLA+`, `36` `ESBMC`), and `0` `code-standards` findings.
-* **External Conformance Snapshot:** Scores `4,798 / 16,456` (`29.16%`) strict passes with `0` ICEs and `0` Layer 1 runtime crashes. See [docs/dashboard/conformance_scorecard.md](docs/dashboard/conformance_scorecard.md).
+* **External Conformance Snapshot:** Scores `5,052 / 16,456` (`30.70%`) strict passes with `0` ICEs and `0` runtime crashes. See [docs/dashboard/conformance_scorecard.md](docs/dashboard/conformance_scorecard.md).
 
 ---
 
 ## What Remains To Be Done
 
-* **Native VictoriOS Hosting:** Port `ccc` to run inside VictoriOS userspace and keep live kernel builds passing as VictoriOS evolves.
-* **Core C++23 Language Closure:** Close remaining template, coroutine, overload, exception, and explicit-specialisation gaps. Layer 1 pure-ISO pass rate is currently `52.85%`.
-* **Standard Library Conformance:** Raise `libcxx-stdlib` pass rate under `ccc` above `15.31%` and fix the remaining `40` runtime crashes.
+* **Core C++23 Language Closure:** Close remaining template, coroutine, overload, exception, and explicit-specialisation gaps. Layer 1 pure-ISO pass rate is currently `52.89%`.
+* **Standard Library Conformance:** Raise `libcxx-stdlib` pass rate under `ccc` above `18.38%` with `0` runtime crashes remaining.
 * **Backend and Optimiser Maturity:** Add stronger SSA optimisations, faster register allocation, faster self-hosted compile times, full DWARF debug info, and native linking.
 * **CLI and Driver Ergonomics:** Expand GCC and Clang flag compatibility and add standard `--help` output.
 * **Full Test-Matrix Closure:** Close remaining compiler-specific gaps while `usability` and `accessibility` waivers track the native ELF CLI boundary.

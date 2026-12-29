@@ -81,6 +81,24 @@ template <> struct SemaAccess<SemaCoreBinaryExpr2LocalTag> {
 
     static bool validateBuiltinAssign(Sema& self, compiler::parse::BinaryExpr* binary)
     {
+        if (binary->op >= compiler::parse::BinaryOp::CompoundAdd) {
+            if (isPlainStructValue(binary->lhs->richType)) {
+                convertLhsViaScalarRefOperator(self, binary->lhs);
+                if (isPlainStructValue(binary->lhs->richType)) {
+                    self.diagnostics_.emitError(compiler::diag::DiagnosticId::TypeMismatch, binary->location,
+                        "compound assignment on class type");
+                    return false;
+                }
+            }
+            if (isPlainStructValue(binary->rhs->richType)) {
+                convertOperandViaOperator(self, binary->rhs);
+                if (isPlainStructValue(binary->rhs->richType)) {
+                    self.diagnostics_.emitError(compiler::diag::DiagnosticId::TypeMismatch, binary->location,
+                        "compound assignment with class operand");
+                    return false;
+                }
+            }
+        }
         const bool isArrayToPtr = (binary->op == compiler::parse::BinaryOp::Assign) && binary->lhs->richType.isPointer()
             && binary->rhs->richType.isArray();
         if (!isScalarOrPointer(binary->rhs->richType)
@@ -99,6 +117,66 @@ template <> struct SemaAccess<SemaCoreBinaryExpr2LocalTag> {
         binary->richType     = binary->lhs->richType;
         binary->inferredType = binary->richType.toTypeKind();
         return true;
+    }
+
+    static void convertLhsViaScalarRefOperator(Sema& self, compiler::parse::Expr*& side)
+    {
+        if ((side == nullptr) || !isPlainStructValue(side->richType)) {
+            return;
+        }
+        const decltype((self.structs_).end()) sit = self.structs_.find(side->richType.structName);
+        if ((sit == self.structs_.end()) || (sit->second == nullptr)) {
+            return;
+        }
+        compiler::parse::FunctionDecl* matched = findUniqueScalarLValRefConvMethod(self, sit->second, side->richType);
+        if (matched == nullptr) {
+            return;
+        }
+        auto memOwned                       = std::make_unique<compiler::parse::MemberExpr>();
+        memOwned->location                  = side->location;
+        memOwned->base                      = side;
+        memOwned->memberName                = matched->name;
+        memOwned->isArrow                   = false;
+        compiler::parse::MemberExpr* memRaw = memOwned.get();
+        self.tu_->synthesizedNodes.push_back(std::move(memOwned));
+
+        auto convCall            = std::make_unique<compiler::parse::CallExpr>();
+        convCall->location       = side->location;
+        convCall->callee         = matched->name;
+        convCall->calleeExpr     = memRaw;
+        convCall->resolvedDecl   = matched;
+        convCall->resolvedCallee = matched->qualifiedName;
+        convCall->richType       = matched->returnRichType;
+        convCall->inferredType   = matched->returnRichType.toTypeKind();
+        convCall->isLValue       = true;
+        side                     = convCall.get();
+        self.tu_->synthesizedNodes.push_back(std::move(convCall));
+    }
+
+    static compiler::parse::FunctionDecl* findUniqueScalarLValRefConvMethod(
+        Sema& self, const compiler::parse::StructDecl* sd, const compiler::parse::Type& sideType)
+    {
+        const bool isConstSide                 = sideType.isConst || sideType.isPointeeConst;
+        compiler::parse::FunctionDecl* matched = nullptr;
+        for (compiler::parse::FunctionDecl* m : sd->methods) {
+            if ((m == nullptr) || (m->name.rfind("operator ", 0) != 0) || !m->params.empty()
+                || (isConstSide && !m->isConstMethod) || self.isExplicitConstructorOrOp(m)) {
+                continue;
+            }
+            const compiler::parse::Type& rt = m->returnRichType;
+            compiler::parse::Type valRt     = rt;
+            valRt.isReference               = false;
+            valRt.isRvalueRef               = false;
+            const bool isMutScalarRef       = rt.isReference && !rt.isRvalueRef && !rt.isPointeeConst
+                && (valRt.isArithmetic() || valRt.isPointer());
+            if (isMutScalarRef) {
+                if (matched != nullptr) {
+                    return nullptr;
+                }
+                matched = m;
+            }
+        }
+        return matched;
     }
 
     static void convertOperandViaOperator(Sema& self, compiler::parse::Expr*& side)

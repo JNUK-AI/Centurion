@@ -330,6 +330,23 @@ bool stepOnePatternPair(const PatternPair& item, const MatchCtx& ctx, std::vecto
 
 namespace {
 
+bool haveDistinctMethodConstness(const std::vector<compiler::parse::FunctionDecl*>& decls)
+{
+    bool seenConst    = false;
+    bool seenNonConst = false;
+    for (const compiler::parse::FunctionDecl* d : decls) {
+        if ((d == nullptr) || !d->isMemberMethod) {
+            continue;
+        }
+        if (d->isConstMethod) {
+            seenConst = true;
+        } else {
+            seenNonConst = true;
+        }
+    }
+    return seenConst && seenNonConst;
+}
+
 bool resolveMultiSurvivingCandidates(Sema& sema, const std::vector<ViableTmpl>& viable,
     const std::vector<size_t>& surviving, const std::vector<compiler::parse::Expr*>& callArgs,
     std::vector<compiler::parse::FunctionDecl*>& outInstDecls)
@@ -342,7 +359,7 @@ bool resolveMultiSurvivingCandidates(Sema& sema, const std::vector<ViableTmpl>& 
             multiDecls.push_back(d);
         }
     }
-    if ((multiDecls.size() >= 2u) && areSameConcreteParams(multiDecls)) {
+    if ((multiDecls.size() >= 2u) && areSameConcreteParams(multiDecls) && !haveDistinctMethodConstness(multiDecls)) {
         const compiler::diag::SourceLocation loc
             = callArgs.empty() ? viable[surviving[0]].td->location : callArgs[0]->location;
         SemaAccess<SemaDeductTag>::diagnostics(sema).emitError(

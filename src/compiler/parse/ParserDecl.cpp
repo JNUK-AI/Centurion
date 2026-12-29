@@ -23,7 +23,8 @@ struct ParserDeclCoreLocalTag { };
 
 void deduceGlobalArrayBound(ASTContext& ctx, GlobalVarDecl* gv)
 {
-    if ((gv->type.arrayLength != 0) || gv->initValues.empty() || !gv->type.canonicalType.isValid()) {
+    if ((gv->type.arrayLength != 0) || !gv->type.arrayLengthParam.empty() || (gv->type.arrayLengthExpr != nullptr)
+        || gv->initValues.empty() || !gv->type.canonicalType.isValid()) {
         return;
     }
     if (ctx.types().kindOf(gv->type.canonicalType) != TypeNodeKind::Array) {

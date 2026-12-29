@@ -148,6 +148,7 @@ struct StaticGlobalMeta {
     uint32_t disambig { 0u };
     const compiler::parse::StructDecl* staticSd { nullptr };
     bool needsDtor { false };
+    bool needsVptrInit { false };
     bool hasDefaultCtor { false };
     bool hasNsdmi { false };
 };

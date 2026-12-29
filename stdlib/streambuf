@@ -106,6 +106,31 @@ protected:
     basic_streambuf() = default;
     basic_streambuf(const basic_streambuf&) = default;
     basic_streambuf& operator=(const basic_streambuf&) = default;
+    void swap(basic_streambuf& rhs) noexcept
+    {
+        char_type* tmp = __eback;
+        __eback = rhs.__eback;
+        rhs.__eback = tmp;
+        tmp = __gptr;
+        __gptr = rhs.__gptr;
+        rhs.__gptr = tmp;
+        tmp = __egptr;
+        __egptr = rhs.__egptr;
+        rhs.__egptr = tmp;
+        tmp = __pbase;
+        __pbase = rhs.__pbase;
+        rhs.__pbase = tmp;
+        tmp = __pptr;
+        __pptr = rhs.__pptr;
+        rhs.__pptr = tmp;
+        tmp = __epptr;
+        __epptr = rhs.__epptr;
+        rhs.__epptr = tmp;
+        const locale l = __loc;
+        __loc = rhs.__loc;
+        rhs.__loc = l;
+    }
+    void __copy_loc_from(const basic_streambuf& rhs) noexcept { __loc = rhs.__loc; }
 
     char_type* eback() const noexcept { return __eback; }
     char_type* gptr() const noexcept { return __gptr; }

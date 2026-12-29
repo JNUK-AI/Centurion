@@ -1846,6 +1846,9 @@ constexpr min_max_result<T> minmax(const T& a, const T& b)
 template <typename It>
 constexpr It min_element(It first, It last)
 {
+    if (first == last) {
+        return last;
+    }
     It result = first;
     ++first;
     while (first != last) {
@@ -1867,6 +1870,9 @@ constexpr It min_element(It first, It last)
 template <typename It>
 constexpr It max_element(It first, It last)
 {
+    if (first == last) {
+        return last;
+    }
     It result = first;
     ++first;
     while (first != last) {
@@ -1888,6 +1894,9 @@ constexpr It max_element(It first, It last)
 template <typename It>
 constexpr std::pair<It, It> minmax_element(It first, It last)
 {
+    if (first == last) {
+        return std::pair<It, It>(first, first);
+    }
     It lo = first;
     It hi = first;
     ++first;

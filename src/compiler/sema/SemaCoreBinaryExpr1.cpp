@@ -102,23 +102,51 @@ template <> struct SemaAccess<SemaCoreBinaryExpr1LocalTag> {
     {
         const std::string memKey                     = curClass + "::" + *ctx.opName;
         const decltype((self.overloads_).end()) ovIt = self.overloads_.find(memKey);
-        if (ovIt == self.overloads_.end()) {
+        if (ovIt != self.overloads_.end()) {
+            for (const Sema::FunctionSignature& sig : ovIt->second) {
+                addOneMemberBinaryCand(self, ctx, curClass, memKey, isConstRec, sig.decl);
+            }
+        }
+        tryInstantiateMemberBinaryTemplates(self, ctx, curClass, memKey, isConstRec);
+    }
+
+    static void addOneMemberBinaryCand(Sema& self, BinOpOverloadCtx& ctx, const std::string& curClass,
+        const std::string& memKey, bool isConstRec, compiler::parse::FunctionDecl* decl)
+    {
+        if ((decl == nullptr) || !decl->isMemberMethod || (decl->params.size() != 1u)
+            || (isConstRec && !decl->isConstMethod) || !ctx.seenDecls.insert(decl).second) {
             return;
         }
-        for (const Sema::FunctionSignature& sig : ovIt->second) {
-            if ((sig.decl == nullptr) || !sig.decl->isMemberMethod || (sig.decl->params.size() != 1u)
-                || (isConstRec && !sig.decl->isConstMethod) || !ctx.seenDecls.insert(sig.decl).second) {
-                continue;
-            }
-            ImplicitConversionSequence objIcs = buildMemberObjIcs(self, ctx, curClass, isConstRec, sig.decl);
-            OverloadCandidate c;
-            c.decl                    = sig.decl;
-            c.isTemplateInstantiation = sig.decl->isTemplateInstantiation;
-            c.resolvedKey             = sig.decl->qualifiedName.empty() ? memKey : sig.decl->qualifiedName;
-            c.icsList.push_back(std::move(objIcs));
-            c.icsList.push_back(self.buildICS(
-                ctx.binary->rhs, *ctx.rhsT, sig.decl->params[0].richType, true, false, c.isTemplateInstantiation));
-            ctx.cands.push_back(std::move(c));
+        ImplicitConversionSequence objIcs = buildMemberObjIcs(self, ctx, curClass, isConstRec, decl);
+        OverloadCandidate c;
+        c.decl                    = decl;
+        c.isTemplateInstantiation = decl->isTemplateInstantiation;
+        c.resolvedKey             = decl->qualifiedName.empty() ? memKey : decl->qualifiedName;
+        c.icsList.push_back(std::move(objIcs));
+        c.icsList.push_back(self.buildICS(
+            ctx.binary->rhs, *ctx.rhsT, decl->params[0].richType, true, false, c.isTemplateInstantiation));
+        ctx.cands.push_back(std::move(c));
+    }
+
+    static void tryInstantiateMemberBinaryTemplates(
+        Sema& self, BinOpOverloadCtx& ctx, const std::string& curClass, const std::string& memKey, bool isConstRec)
+    {
+        if (!hasMemberOpTemplate(self, memKey)) {
+            return;
+        }
+        std::string lookupKey = memKey;
+        std::vector<compiler::parse::FunctionDecl*> tmplDecls;
+        bool tmplAmbig = false;
+        std::vector<compiler::parse::Expr*> callArgs { ctx.binary->rhs };
+        const size_t savedDiags = self.diagnostics_.snapshot();
+        const bool resolved     = self.resolveFunctionTemplateCall(
+            lookupKey, {}, callArgs, tmplDecls, tmplAmbig, ctx.binary->location, true);
+        self.diagnostics_.restore(savedDiags);
+        if (!resolved || tmplAmbig) {
+            return;
+        }
+        for (compiler::parse::FunctionDecl* tfn : tmplDecls) {
+            addOneMemberBinaryCand(self, ctx, curClass, memKey, isConstRec, tfn);
         }
     }
 
@@ -359,7 +387,8 @@ template <> struct SemaAccess<SemaCoreBinaryExpr1LocalTag> {
         const bool lhsProxy = !binary->lhs->isLValue
             && (binary->lhs->richType.base == compiler::parse::BaseTypeKind::Struct)
             && !binary->lhs->richType.isPointer() && (binary->op == compiler::parse::BinaryOp::Assign)
-            && self.overloads_.contains(binary->lhs->richType.structName + "::operator=");
+            && (self.overloads_.contains(binary->lhs->richType.structName + "::operator=")
+                || hasMemberOpTemplateInHierarchy(self, binary->lhs->richType.structName, "operator="));
         if (!binary->lhs->isLValue && !lhsProxy) {
             self.diagnostics_.emitError(compiler::diag::DiagnosticId::TypeMismatch, binary->location, "assignment");
             return false;
@@ -369,6 +398,30 @@ template <> struct SemaAccess<SemaCoreBinaryExpr1LocalTag> {
             return false;
         }
         return true;
+    }
+
+    static bool hasMemberOpTemplate(const Sema& self, const std::string& memKey)
+    {
+        for (const compiler::parse::TemplateDecl* td : self.templates_) {
+            if ((td != nullptr) && (td->templatedFunction != nullptr) && (td->qualifiedName == memKey)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static bool hasMemberOpTemplateInHierarchy(
+        const Sema& self, const std::string& structName, const std::string& opName)
+    {
+        std::vector<std::string> classQueue { structName };
+        std::unordered_set<std::string> visited { structName };
+        for (size_t qi = 0u; qi < classQueue.size(); ++qi) {
+            if (hasMemberOpTemplate(self, classQueue[qi] + "::" + opName)) {
+                return true;
+            }
+            enqueueBinOpBases(self, classQueue[qi], classQueue, visited);
+        }
+        return false;
     }
 
     static bool tryAssignStructOverload(Sema& self, compiler::parse::BinaryExpr* binary, bool& outHandled)
@@ -385,7 +438,9 @@ template <> struct SemaAccess<SemaCoreBinaryExpr1LocalTag> {
         }
         const std::string opName = binaryOpToOperatorName(binary->op);
         const std::string memKey = binary->lhs->richType.structName + "::" + opName;
-        if (opName.empty() || (!isCompound && !self.overloads_.contains(memKey))) {
+        if (opName.empty()
+            || (!isCompound && !self.overloads_.contains(memKey)
+                && !hasMemberOpTemplateInHierarchy(self, binary->lhs->richType.structName, opName))) {
             return true;
         }
         compiler::parse::Type rhsArgT = binary->rhs->richType;

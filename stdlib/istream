@@ -382,6 +382,21 @@ public:
         return *this;
     }
 
+protected:
+    void __move_from(basic_istream& rhs)
+    {
+        __gcount = rhs.__gcount;
+        rhs.__gcount = 0;
+        this->move(rhs);
+    }
+    void swap(basic_istream& rhs)
+    {
+        basic_ios<CharT, Traits>::swap(rhs);
+        const streamsize g = __gcount;
+        __gcount = rhs.__gcount;
+        rhs.__gcount = g;
+    }
+
 private:
     bool __read_token(string& out)
     {
@@ -420,6 +435,9 @@ public:
     {
     }
     ~basic_iostream() override = default;
+
+protected:
+    void swap(basic_iostream& rhs) { basic_istream<CharT, Traits>::swap(rhs); }
 };
 
 template <typename CharT, typename Traits>

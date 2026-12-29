@@ -14,10 +14,23 @@ void copyPtrToFrameChunks(
     CoroCtx& ctx, uint32_t srcPtrLocal, uint64_t dstOff, uint64_t byteSize, std::vector<std::unique_ptr<HIRStmt>>& out)
 {
     const compiler::parse::Type voidPtr = makeVoidPtrType();
-    for (uint64_t off = 0u; off < byteSize; off += 8u) {
+    uint64_t off                        = 0u;
+    while (off < byteSize) {
+        const uint64_t rem = byteSize - off;
+        uint8_t chunk      = 1u;
+        if (rem >= 8u) {
+            chunk = 8u;
+        } else if (rem >= 4u) {
+            chunk = 4u;
+        } else if (rem >= 2u) {
+            chunk = 2u;
+        } else {
+            chunk = 1u;
+        }
         std::unique_ptr<HIRExpr> loadAddr = makePtrPlusOffset(makeLocalRef(srcPtrLocal, voidPtr), off, voidPtr);
-        std::unique_ptr<HIRExpr> ld       = makeLoadMem(std::move(loadAddr), makeStmtU64Type(), 8u, false);
-        out.push_back(makeFrameStore(ctx.frameSlot, dstOff + off, std::move(ld), 8u));
+        std::unique_ptr<HIRExpr> ld       = makeLoadMem(std::move(loadAddr), makeStmtU64Type(), chunk, false);
+        out.push_back(makeFrameStore(ctx.frameSlot, dstOff + off, std::move(ld), chunk));
+        off += chunk;
     }
 }
 
@@ -126,7 +139,7 @@ uint64_t getOrAllocCoroSlot(CoroCtx& ctx, const std::string& name, const compile
     if (found != offsets.end()) {
         return found->second;
     }
-    const uint64_t off = allocCoroSlot(ctx, std::max<uint64_t>(8u, t.scalarSizeBytes()));
+    const uint64_t off = allocCoroSlot(ctx, std::max<uint64_t>(8u, ctx.rs->sizeOfType(t)));
     ctx.rs->setCoroFrameOffset(name, off);
     return off;
 }
@@ -333,6 +346,49 @@ void initCoroStructVarDecl(CoroCtx& ctx, const compiler::parse::VarDeclStmt* vd,
     }
 }
 
+void initCoroArrayVarDecl(CoroCtx& ctx, const compiler::parse::VarDeclStmt* vd, uint64_t slotOff, int64_t curId)
+{
+    std::vector<std::unique_ptr<HIRStmt>>& curStmts = ctx.states[static_cast<size_t>(curId)].stmts;
+    compiler::parse::Type elemT                     = vd->richType;
+    elemT.arrayLength                               = 0u;
+    elemT.isUnboundedArray                          = false;
+    elemT.canonicalType                             = compiler::parse::QualType {};
+    const uint64_t elemSz                           = std::max<uint64_t>(1u, ctx.rs->sizeOfType(elemT));
+    const uint64_t totalSz                          = ((ctx.rs->sizeOfType(vd->richType) + 7u) / 8u) * 8u;
+    for (uint64_t off = 0u; off < totalSz; off += 8u) {
+        curStmts.push_back(makeFrameStore(ctx.frameSlot, slotOff + off, makeI64Const(0), 8u));
+    }
+    const size_t maxCount = (vd->richType.arrayLength != 0u) ? static_cast<size_t>(vd->richType.arrayLength) : SIZE_MAX;
+    const auto* strLit    = dynamic_cast<const compiler::parse::StringLiteralExpr*>(vd->initializer);
+    if ((strLit != nullptr) && (elemSz == 1u)) {
+        const size_t copyLen = std::min<size_t>(strLit->value.size(), maxCount);
+        for (size_t i = 0u; i < copyLen; ++i) {
+            const int64_t ch = static_cast<int64_t>(static_cast<unsigned char>(strLit->value[i]));
+            curStmts.push_back(makeFrameStore(ctx.frameSlot, slotOff + i, makeI64Const(ch), 1u));
+        }
+        return;
+    }
+    const auto* il = dynamic_cast<const compiler::parse::InitListExpr*>(vd->initializer);
+    if (il != nullptr) {
+        // Explicit brace-init list overrides initValues.
+    }
+    const std::vector<compiler::parse::Expr*>& vals = (il != nullptr) ? il->elements : vd->initValues;
+    const size_t count                              = std::min<size_t>(vals.size(), maxCount);
+    for (size_t idx = 0u; idx < count; ++idx) {
+        if (vals[idx] == nullptr) {
+            continue;
+        }
+        const uint64_t elemOff = slotOff + (static_cast<uint64_t>(idx) * elemSz);
+        if ((elemT.base == compiler::parse::BaseTypeKind::Struct) && !elemT.isPointer()) {
+            storeStructExprToFrame(ctx, ctx.rs->lowerExpr(vals[idx]), elemOff, elemSz, curStmts);
+        } else {
+            const uint8_t sz             = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, elemSz)));
+            std::unique_ptr<HIRExpr> val = ctx.rs->wrapImplicitCast(ctx.rs->lowerExpr(vals[idx]), elemT);
+            curStmts.push_back(makeFrameStore(ctx.frameSlot, elemOff, std::move(val), sz));
+        }
+    }
+}
+
 void lowerCoroVarDecl(CoroCtx& ctx, const compiler::parse::VarDeclStmt* vd, int64_t& curId)
 {
     const uint64_t slotOff = getOrAllocCoroSlot(ctx, vd->name, vd->richType);
@@ -349,8 +405,15 @@ void lowerCoroVarDecl(CoroCtx& ctx, const compiler::parse::VarDeclStmt* vd, int6
     if ((vd->initializer == nullptr) && vd->initValues.empty()) {
         return;
     }
+    if (vd->richType.isArray() && !vd->richType.isReference && !vd->richType.isPointer()) {
+        initCoroArrayVarDecl(ctx, vd, slotOff, curId);
+        return;
+    }
     if ((vd->richType.base == compiler::parse::BaseTypeKind::Struct) && !vd->richType.isPointer()) {
         initCoroStructVarDecl(ctx, vd, slotOff, curId);
+        return;
+    }
+    if (vd->initializer == nullptr) {
         return;
     }
     const uint8_t sz = static_cast<uint8_t>(std::max<uint64_t>(1u, vd->richType.scalarSizeBytes()));

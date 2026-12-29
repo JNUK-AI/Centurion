@@ -274,13 +274,24 @@ void fillGlobalDataBytes(const ModuleLowerCtx& ctx, const compiler::parse::Globa
     }
 }
 
+bool isPolymorphicGlobalStruct(const compiler::parse::TranslationUnit& tu, const compiler::parse::GlobalVarDecl* gv,
+    const compiler::parse::StructDecl* gvSd)
+{
+    if ((gv->type.base != compiler::parse::BaseTypeKind::Struct) || gv->type.isReference || gv->type.isPointer()) {
+        return false;
+    }
+    const compiler::parse::StructDecl* elemSd = (gvSd != nullptr) ? gvSd : findStructDecl(tu, gv->type.structName);
+    return structNeedsVptrInit(tu, elemSd, 0);
+}
+
 bool isGlobalDynamicInit(const ModuleLowerCtx& ctx, const compiler::parse::GlobalVarDecl* gv,
     const compiler::parse::StructDecl* gvSd, bool allowAddrReloc)
 {
     if (gv->hasConstInitBytes) {
         return false;
     }
-    if ((gv->resolvedCtorDecl != nullptr) || ((gvSd != nullptr) && gvSd->hasDestructor)) {
+    if ((gv->resolvedCtorDecl != nullptr) || ((gvSd != nullptr) && gvSd->hasDestructor)
+        || isPolymorphicGlobalStruct(*ctx.tu, gv, gvSd)) {
         return true;
     }
     if ((gv->initializer != nullptr) && (!isStaticLiteralExpr(ctx, gv->initializer, allowAddrReloc))) {
@@ -518,6 +529,74 @@ void emitOneGlobalStructField(DynInitCtx& dCtx, const compiler::parse::GlobalVar
 
 } // namespace
 
+bool structNeedsVptrInit(const compiler::parse::TranslationUnit& tu, const compiler::parse::StructDecl* sd, int depth)
+{
+    if ((sd == nullptr) || (depth > 16)) {
+        return false;
+    }
+    std::vector<const compiler::parse::StructDecl*> stack;
+    stack.push_back(sd);
+    std::unordered_set<const compiler::parse::StructDecl*> visited;
+    visited.insert(sd);
+    while (!stack.empty()) {
+        const compiler::parse::StructDecl* cur = stack.back();
+        stack.pop_back();
+        if (cur->isPolymorphic || (!cur->virtualBases.empty())) {
+            return true;
+        }
+        for (const compiler::parse::StructField& field : cur->fields) {
+            if ((field.type.base != compiler::parse::BaseTypeKind::Struct) || field.type.isPointer()
+                || field.type.isReference) {
+                continue;
+            }
+            const compiler::parse::StructDecl* fSd = findStructDecl(tu, field.type.structName);
+            if ((fSd != nullptr) && visited.insert(fSd).second) {
+                stack.push_back(fSd);
+            }
+        }
+    }
+    return false;
+}
+
+struct GlobalSectionArg {
+    const compiler::parse::GlobalVarDecl* gv { nullptr };
+    const GlobalLayoutInfo* info { nullptr };
+    std::string staticRefTargetSym;
+    int64_t staticRefAddend { 0 };
+    bool hasStaticRefRel { false };
+    bool constPoly { false };
+    bool isDynamic { false };
+};
+
+void assignGlobalSectionAndBytes(ModuleLowerCtx& ctx, const GlobalSectionArg& arg, HIRGlobal& hg)
+{
+    const compiler::parse::GlobalVarDecl* gv = arg.gv;
+    if (isZeroInitGlobal(gv, arg.isDynamic)) {
+        hg.section = gv->isThreadLocal ? SectionKind::TBss : SectionKind::Bss;
+        if (arg.isDynamic) {
+            ctx.dynamicGlobals.push_back(gv);
+        }
+    } else if (gv->hasConstInitBytes) {
+        const SectionKind polySec = gv->isThreadLocal ? SectionKind::TData : SectionKind::Data;
+        hg.section                = arg.constPoly ? polySec : chooseGlobalDataSection(gv);
+        hg.bytes                  = gv->constInitBytes;
+        hg.bytes.resize(std::max<uint64_t>(hg.bytes.size(), arg.info->totalSz), 0u);
+        if (arg.constPoly) {
+            ctx.dynamicGlobals.push_back(gv);
+        }
+    } else if (arg.hasStaticRefRel) {
+        hg.section = SectionKind::Data;
+        hg.bytes.assign(8u, 0u);
+        hg.relocations.push_back(HIRDataReloc { 0u, arg.staticRefTargetSym, arg.staticRefAddend });
+    } else {
+        hg.section = chooseGlobalDataSection(gv);
+        fillGlobalDataBytes(ctx, gv, arg.info->elemSz, arg.info->totalSz, hg);
+    }
+    if ((!hg.relocations.empty()) && (hg.section == SectionKind::Rodata)) {
+        hg.section = SectionKind::Data;
+    }
+}
+
 void lowerOneGlobalVar(ModuleLowerCtx& ctx, const compiler::parse::GlobalVarDecl* gv)
 {
     ctx.globalSymbols[gv->qualifiedName] = gv->qualifiedName;
@@ -529,11 +608,13 @@ void lowerOneGlobalVar(ModuleLowerCtx& ctx, const compiler::parse::GlobalVarDecl
         return;
     }
     const GlobalLayoutInfo info = computeGlobalLayout(*ctx.tu, gv);
-    std::string staticRefTargetSym;
-    int64_t staticRefAddend    = 0;
-    const bool hasStaticRefRel = resolveStaticRefReloc(ctx, gv, staticRefTargetSym, staticRefAddend);
-    const bool isDynamic
-        = (!hasStaticRefRel) && isGlobalDynamicInit(ctx, gv, info.gvSd, allowsStaticAddrReloc(gv, info));
+    GlobalSectionArg sArg {};
+    sArg.gv              = gv;
+    sArg.info            = &info;
+    sArg.hasStaticRefRel = resolveStaticRefReloc(ctx, gv, sArg.staticRefTargetSym, sArg.staticRefAddend);
+    sArg.constPoly       = gv->hasConstInitBytes && isPolymorphicGlobalStruct(*ctx.tu, gv, info.gvSd);
+    sArg.isDynamic
+        = (!sArg.hasStaticRefRel) && isGlobalDynamicInit(ctx, gv, info.gvSd, allowsStaticAddrReloc(gv, info));
 
     HIRGlobal hg;
     hg.symbolName         = gv->qualifiedName;
@@ -541,26 +622,7 @@ void lowerOneGlobalVar(ModuleLowerCtx& ctx, const compiler::parse::GlobalVarDecl
     hg.alignBytes         = info.align;
     hg.isHiddenVisibility = gv->isHiddenVisibility;
     assignGlobalLinkage(gv, hg);
-    if (isZeroInitGlobal(gv, isDynamic)) {
-        hg.section = gv->isThreadLocal ? SectionKind::TBss : SectionKind::Bss;
-        if (isDynamic) {
-            ctx.dynamicGlobals.push_back(gv);
-        }
-    } else if (gv->hasConstInitBytes) {
-        hg.section = chooseGlobalDataSection(gv);
-        hg.bytes   = gv->constInitBytes;
-        hg.bytes.resize(std::max<uint64_t>(hg.bytes.size(), info.totalSz), 0u);
-    } else if (hasStaticRefRel) {
-        hg.section = SectionKind::Data;
-        hg.bytes.assign(8u, 0u);
-        hg.relocations.push_back(HIRDataReloc { 0u, std::move(staticRefTargetSym), staticRefAddend });
-    } else {
-        hg.section = chooseGlobalDataSection(gv);
-        fillGlobalDataBytes(ctx, gv, info.elemSz, info.totalSz, hg);
-    }
-    if ((!hg.relocations.empty()) && (hg.section == SectionKind::Rodata)) {
-        hg.section = SectionKind::Data;
-    }
+    assignGlobalSectionAndBytes(ctx, sArg, hg);
     ctx.module->globals.push_back(std::move(hg));
 }
 
