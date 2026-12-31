@@ -2679,7 +2679,7 @@ package CenturionAtomicLeafRequirements {
             clause = "24";
             normType = "shall";
         }
-        doc /* stdlib list shall satisfy REQ-CPP23-24-02 contract requirements. */
+        doc /* List emplacement shall return an iterator that refers to the inserted element. */
     }
 
     requirement def <'REQ-CPP23-24-02-L08'> REQCPP232402L08 {
@@ -4970,6 +4970,16 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* Type lookup shall resolve nested types from using-declarations against the instantiated base class. */
+    }
+
+    requirement def <'REQ-CPP23-13.8-01-L06'> REQCPP2313801L06 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.8 / 9.9";
+            normType = "shall";
+        }
+        doc /* Nested classes shall bind their base types to the enclosing template specialisation. */
     }
 
     requirement def <'REQ-CPP23-7.2-01-L12'> REQCPP237201L12 {

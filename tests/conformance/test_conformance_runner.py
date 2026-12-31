@@ -283,6 +283,21 @@ class DirectiveParserTests(unittest.TestCase):
         )
 
 
+class NestedBaseTests(unittest.TestCase):
+    """Run nested base conversions under Centurion. @verifies REQ-CPP23-13.8-01-L06"""
+
+    def test_nested_base(self) -> None:
+        rc = import_runner()
+        for name in ("nested_base", "list_emplace"):
+            with self.subTest(name=name):
+                path = pathlib.Path(__file__).resolve().with_name(name + ".cpp")
+                spec = rc.TestSpec(test_id=name, suite="centurion", bucket="list", path=path,
+                                   kind="positive_run", mode="ccc")
+                result = rc.execute_single_test(spec, CCC_BIN, pathlib.Path("/usr/bin/clang++"),
+                                               ROOT_DIR / "stdlib", ROOT_DIR, 15.0)
+                self.assertEqual(result.status, "PASS", result.detail)
+
+
 class FutureRuntimeTests(unittest.TestCase):
     """Run the sovereign futures header under Centurion. @verifies REQ-CPP23-33-01-L06"""
 

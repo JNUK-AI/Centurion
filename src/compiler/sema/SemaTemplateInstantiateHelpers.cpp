@@ -510,8 +510,6 @@ void copyNestedStructMetadata(
     nInst->alignAsBytes            = nb->alignAsBytes;
     nInst->isFinal                 = nb->isFinal;
     nInst->isTemplateInstantiation = true;
-    nInst->bases                   = nb->bases;
-    nInst->baseStructName          = nb->baseStructName;
     nInst->friendDecls             = nb->friendDecls;
 }
 

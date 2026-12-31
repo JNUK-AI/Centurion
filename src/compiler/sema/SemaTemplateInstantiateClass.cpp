@@ -564,6 +564,13 @@ template <> struct SemaAccess<detail::InstClassLocalTag> {
         compiler::parse::StructDecl* nInst = nOwned.get();
         self.tu_->synthesizedNodes.push_back(std::move(nOwned));
         copyNestedStructMetadata(nb, nInst, nInstKey);
+        // [temp.inst] Bind sibling base names before layout and overload resolution.
+        if (!nb->bases.empty()) {
+            auto nested   = ctx;
+            nested.tmplSd = nb;
+            nested.instSd = nInst;
+            expandInstantiatedBases(self, nested);
+        }
         nInst->alignAsExpr
             = cloneExpr(nb->alignAsExpr, ctx.bindings.types, ctx.bindings.vals, self.tu_, &ctx.bindings.packs);
         std::vector<std::string> nInstMemberNs = ctx.instMemberNs;

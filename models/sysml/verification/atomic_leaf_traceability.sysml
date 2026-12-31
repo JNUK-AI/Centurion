@@ -5611,7 +5611,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP232402L07 {
-        doc /* Traces REQ-CPP23-24-02-L07 to stdlib/list evidence. */
+        doc /* Checks list emplacement and iterator identity in tests/conformance/list_emplace.cpp. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-24-02-L07";
             parentRequirementId = "REQ-CPP23-24-02";
@@ -10416,6 +10416,27 @@ package CenturionAtomicLeafTraceability {
         }
         objective {
             verify requirement req : REQCPP2313801L05;
+        }
+    }
+
+    verification def TraceREQCPP2313801L06 {
+        doc /* Check the base conversion of an instantiated nested class. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.8-01-L06";
+            parentRequirementId = "REQ-CPP23-13.8-01";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 7";
+            component = "src/compiler/sema/SemaTemplateInstantiateClass.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/conformance/nested_base.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP2313801L06;
         }
     }
 
