@@ -415,12 +415,39 @@ template <> struct SemaAccess<SemaCoreType3LocalTag> {
                 || (!scopeNamespaces.empty() && resolveImportedType(self, scopeNamespaces.back(), type)));
     }
 
+    /** @brief Look up a local integral argument without searching scoped enumerators [temp.arg.nontype].
+     * @satisfies REQ-CPP23-9-01-L15
+     */
+    static bool localIntegralArgument(const Sema& self, const compiler::parse::Type& arg, int64_t& value)
+    {
+        if (arg.structName.empty() || arg.hasTemplateArgs || !arg.memberTypeName.empty()
+            || (arg.nonTypeExpr != nullptr)) {
+            return false;
+        }
+        using Scope = decltype(self.localConstValues_.rbegin());
+        for (Scope it = self.localConstValues_.rbegin(); it != self.localConstValues_.rend(); ++it) {
+            const decltype(it->end()) entry = it->find(arg.structName);
+            if (entry != it->end()) {
+                return entry->second.toInt64(value);
+            }
+        }
+        return false;
+    }
+
     static compiler::parse::Type resolveStructOrAliasType(
         Sema& self, compiler::parse::Type type, const std::vector<std::string>& scopeNamespaces)
     {
         for (compiler::parse::Type& arg : type.templateArgs) {
-            if ((arg.base != compiler::parse::BaseTypeKind::TemplateParam) || (arg.nonTypeExpr != nullptr)) {
+            // [temp.arg.nontype] Use the value in the specialisation key.
+            // @satisfies REQ-CPP23-9-01-L15
+            int64_t value = 0;
+            if (localIntegralArgument(self, arg, value)) {
+                arg.base       = compiler::parse::BaseTypeKind::TemplateParam;
+                arg.structName = std::to_string(value);
+            } else if ((arg.base != compiler::parse::BaseTypeKind::TemplateParam) || (arg.nonTypeExpr != nullptr)) {
                 arg = self.resolveType(arg, scopeNamespaces);
+            } else {
+                // Preserve unresolved dependent parameters for subsequent substitution.
             }
         }
         if (type.hasTemplateArgs || !type.templateArgs.empty()) {

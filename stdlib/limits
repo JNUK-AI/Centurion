@@ -5,6 +5,9 @@
 #pragma once
 
 #include <cfloat>
+#if defined(__CENTURION__)
+#include "__detail/__wide_integer.hpp"
+#endif
 #include <climits>
 #include <cstddef>
 #include <version>
@@ -198,6 +201,14 @@ __CENTURION_INT_LIMITS(long, LONG_MIN, LONG_MAX, 63, 18, true)
 __CENTURION_INT_LIMITS(unsigned long, 0ul, ULONG_MAX, 64, 19, false)
 __CENTURION_INT_LIMITS(long long, LLONG_MIN, LLONG_MAX, 63, 18, true)
 __CENTURION_INT_LIMITS(unsigned long long, 0ull, ULLONG_MAX, 64, 19, false)
+// [numeric.limits] Report the full extended range. @satisfies REQ-CPP23-17-01-L18
+#if defined(__CENTURION__)
+__CENTURION_INT_LIMITS(__int128_t, __int128_t(0UL, 1UL << 63), __int128_t(~0UL, ~0UL >> 1), 127, 38, true)
+__CENTURION_INT_LIMITS(__uint128_t, __uint128_t(0), __uint128_t(~0UL, ~0UL), 128, 38, false)
+#elif defined(__SIZEOF_INT128__)
+__CENTURION_INT_LIMITS(unsigned __int128, 0, ~static_cast<unsigned __int128>(0), 128, 38, false)
+__CENTURION_INT_LIMITS(__int128, -static_cast<__int128>(~static_cast<unsigned __int128>(0) >> 1) - 1, static_cast<__int128>(~static_cast<unsigned __int128>(0) >> 1), 127, 38, true)
+#endif
 __CENTURION_FLOAT_LIMITS(float, FLT_MANT_DIG, FLT_DIG, FLT_DECIMAL_DIG, FLT_MIN, -FLT_MAX, FLT_MAX, FLT_EPSILON, FLT_MIN_EXP, FLT_MIN_10_EXP, FLT_MAX_EXP, FLT_MAX_10_EXP)
 __CENTURION_FLOAT_LIMITS(double, DBL_MANT_DIG, DBL_DIG, DBL_DECIMAL_DIG, DBL_MIN, -DBL_MAX, DBL_MAX, DBL_EPSILON, DBL_MIN_EXP, DBL_MIN_10_EXP, DBL_MAX_EXP, DBL_MAX_10_EXP)
 __CENTURION_FLOAT_LIMITS(long double, LDBL_MANT_DIG, LDBL_DIG, LDBL_DECIMAL_DIG, LDBL_MIN, -LDBL_MAX, LDBL_MAX, LDBL_EPSILON, LDBL_MIN_EXP, LDBL_MIN_10_EXP, LDBL_MAX_EXP, LDBL_MAX_10_EXP)

@@ -691,7 +691,7 @@ package CenturionTraceability {
             subsystem = "Stdlib";
             status = "verified";
             targetPhase = "Phase 5";
-            component = "stdlib/version, stdlib/cstddef, stdlib/cstdint, stdlib/cfloat, stdlib/climits, stdlib/limits, stdlib/stdfloat, stdlib/new, stdlib/typeinfo, stdlib/source_location, stdlib/exception, stdlib/initializer_list, stdlib/compare, stdlib/coroutine, stdlib/cstdarg, stdlib/cstdlib";
+            component = "stdlib/version, stdlib/cstddef, stdlib/cstdint, stdlib/__detail/__wide_integer.hpp, stdlib/cfloat, stdlib/climits, stdlib/limits, stdlib/stdfloat, stdlib/new, stdlib/typeinfo, stdlib/source_location, stdlib/exception, stdlib/initializer_list, stdlib/compare, stdlib/coroutine, stdlib/cstdarg, stdlib/cstdlib";
             smtProof = "";
             bmcProof = "verification/bmc/stdlib_lang_support_bmc.cpp";
             tlaModel = "";
@@ -1151,7 +1151,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/compiler/parse/Parser.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/sema/SemaCoreStmt2.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/compiler/parse/Parser.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/sema/SemaCoreStmt2.cpp, src/compiler/sema/SemaCoreType3.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/sema_core_bmc.cpp";
             tlaModel = "";
@@ -1931,7 +1931,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 14";
-            component = "src/compiler/sema/SemaTemplateInternal.hpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp";
+            component = "src/compiler/sema/SemaTemplateInternal.hpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateDeductCloneExpr.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp";
             smtProof = "";
             bmcProof = "";
             tlaModel = "verification/tla/TemplateDepth.tla";
@@ -2111,7 +2111,7 @@ package CenturionTraceability {
             subsystem = "Stdlib";
             status = "runtime";
             targetPhase = "Phase 17";
-            component = "stdlib/cmath, stdlib/random, stdlib/valarray, stdlib/chrono, stdlib/locale, stdlib/iomanip, stdlib/sstream, stdlib/filesystem, stdlib/regex, stdlib/atomic";
+            component = "stdlib/cmath, stdlib/random, stdlib/__detail/__random_engines.hpp, stdlib/__detail/__random.hpp, stdlib/__detail/__random_weights.hpp, stdlib/valarray, stdlib/chrono, stdlib/locale, stdlib/iomanip, stdlib/sstream, stdlib/filesystem, stdlib/regex, stdlib/atomic";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";

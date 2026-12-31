@@ -641,6 +641,16 @@ template <> struct SemaAccess<detail::InstFuncLocalTag> {
             }
             return true;
         }
+        // [temp.res] A local type alias can name a functional cast.
+        // @satisfies REQ-CPP23-13.7.7.3-01-L06
+        const auto* alias = dynamic_cast<const compiler::parse::UsingDecl*>(st);
+        if ((alias != nullptr) && alias->isTypeAlias) {
+            ctx.localVars.insert(alias->name);
+            if (typeDependsOnTemplateParams(alias->aliasTarget, ctx.tparams)) {
+                ctx.depExprNames.insert(alias->name);
+            }
+            return true;
+        }
         const auto* vd = dynamic_cast<const compiler::parse::VarDeclStmt*>(st);
         if (vd != nullptr) {
             ctx.localVars.insert(vd->name);

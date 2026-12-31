@@ -72,7 +72,8 @@ private:
  * @satisfies REQ-CPP23-13-03-L01
  */
 struct PackBindings {
-    std::unordered_map<std::string, compiler::parse::Type> wideIntegers; ///< Declared 64-bit non-type parameter types.
+    std::unordered_map<std::string, compiler::parse::Type>
+        wideIntegers; ///< Declared 32-bit and 64-bit non-type parameter types.
     std::unordered_map<std::string, std::vector<compiler::parse::Type>>
         typePacks; ///< Expanded type pack arguments by name.
     std::unordered_map<std::string, std::vector<int64_t>> valPacks; ///< Expanded non-type value pack arguments.
@@ -255,7 +256,7 @@ inline void bindWideInteger(const compiler::parse::TemplateParam& param,
     }
     const decltype(types.end()) bound = types.find(param.nonType.structName);
     const compiler::parse::Type& type = bound == types.end() ? param.nonType : bound->second;
-    if (type.isIntegral() && (type.scalarSizeBytes() == 8u)) {
+    if (type.isIntegral() && (type.scalarSizeBytes() >= 4u)) {
         packs.wideIntegers[param.name] = type;
     }
 }

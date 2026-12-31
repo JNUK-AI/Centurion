@@ -240,9 +240,13 @@ template <> struct SemaAccess<SemaOverloadRankTag> {
         outCand.resolvedKey             = key;
         const size_t checkArgs          = std::min(argTypes.size(), totalParams);
         for (size_t i = 0; i < checkArgs; ++i) {
-            // Only pointer conversions require the literal. Keep template constructor deduction in its own pass.
-            const bool pointer          = sig.paramTypes[i + offset].isPointer();
-            compiler::parse::Expr* expr = (pointer && (args.expressions != nullptr)) ? (*args.expressions)[i] : nullptr;
+            // [over.ics.list] Retain braced operands for list conversions.
+            // @satisfies REQ-CPP23-12-01-L11
+            compiler::parse::Expr* expr = args.expressions == nullptr ? nullptr : (*args.expressions)[i];
+            if (!sig.paramTypes[i + offset].isPointer()
+                && (dynamic_cast<compiler::parse::InitListExpr*>(expr) == nullptr)) {
+                expr = nullptr;
+            }
             outCand.icsList.push_back(sema.buildICS(
                 expr, argTypes[i], sig.paramTypes[i + offset], true, false, outCand.isTemplateInstantiation));
         }

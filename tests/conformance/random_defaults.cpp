@@ -1,5 +1,6 @@
 /** @file random_defaults.cpp
  * @brief Check C++23 [class.default.ctor] and [dcl.fct.default].
+ * @verifies REQ-CPP23-13.7.7.3-01-L06
  * @verifies REQ-CPP23-11-03-L02
  */
 template <typename T> struct Batch {
@@ -13,8 +14,20 @@ template <typename T> struct Batch {
     }
 };
 
+/** @brief Check a functional cast through a local alias [temp.res].
+ * @satisfies REQ-CPP23-13.7.7.3-01-L06
+ */
+template <typename T> bool aliasCast()
+{
+    typedef Batch<T> Local;
+    return Local(5).count == 5;
+}
+
 int main()
 {
+    if (!aliasCast<double>()) {
+        return 4;
+    }
     Batch<double> defaults;
     Batch<double> brace {};
     Batch<double> partial(6);

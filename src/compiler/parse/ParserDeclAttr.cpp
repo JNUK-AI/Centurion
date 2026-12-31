@@ -555,7 +555,9 @@ template <> struct ParserAccess<ParserDeclAttrLocalTag> {
     static bool parseBuiltinOrNamedType(
         Parser& p, DeclSpecFlags& flags, Type& outType, QualType& qt, Expr** outPlaceholderConstraint)
     {
-        while (isBuiltinSpecStart(p.current())) {
+        // [basic.lookup] Prefer declared integer aliases to fallback extension spellings.
+        // @satisfies REQ-CPP23-7-01-L29
+        while (isBuiltinSpecStart(p.current()) && !p.isKnownTypeName(p.current().lexeme)) {
             applyLeadingDeclSpecFlag(flags, p.current().kind);
             applyExtendedBuiltinFlag(flags, p.current());
             p.advance();

@@ -371,6 +371,15 @@ bool ConstEvalVM::tryEvalCalleeExprCall(
 
 bool ConstEvalVM::evalCallExprNode(compiler::parse::CallExpr* call, EvalFrame& frame, const CallOutcome& outcome)
 {
+    // [expr.type.conv] Apply the resolved scalar conversion for an alias.
+    // @satisfies REQ-CPP23-7.7-01-L11
+    if (call->resolvedCallee == "__functional_cast") {
+        APValue operand = APValue::makeInt(0, false, 32, compiler::parse::Type {});
+        if (!call->args.empty() && !evalExpr(call->args.front(), frame, operand)) {
+            return false;
+        }
+        return convertAPValue(operand, call->richType, *outcome.outRet);
+    }
     bool handled = false;
     bool ok      = tryEvalBuiltinOrAllocCall(call, frame, *outcome.outRet, handled);
     if (handled) {

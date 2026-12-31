@@ -123,6 +123,24 @@ struct BoundTmplEnv {
     std::vector<std::string> candNs;
 };
 
+/** @brief Bind named parameters for unevaluated operands [temp.deduct].
+ * @satisfies REQ-CPP23-13.7.7.3-01-L07
+ */
+void pushParameterScope(Sema& sema, const compiler::parse::FunctionDecl* fn, const BoundTmplEnv& env)
+{
+    SemaAccess<SemaDeductTag>::scopes(sema).emplace_back();
+    if (fn != nullptr) {
+        for (const compiler::parse::ParamDecl& p : fn->params) {
+            if (!p.isPackExpansion && !p.name.empty()) {
+                const compiler::parse::Type pSub = detail::substituteType(
+                    p.richType, env.cTypes, &env.cPacks, &env.cVals, SemaAccess<SemaDeductTag>::tu(sema));
+                SemaAccess<SemaDeductTag>::scopes(sema).back()[p.name]
+                    = SemaAccess<SemaDeductTag>::resolveType(sema, pSub, env.candNs);
+            }
+        }
+    }
+}
+
 bool checkCandidateConstraint(Sema& sema, const ViableTmpl& cand, const BoundTmplEnv& env,
     const std::vector<compiler::parse::Expr*>& callArgs, bool& outFailed)
 {
@@ -141,17 +159,7 @@ bool checkCandidateConstraint(Sema& sema, const ViableTmpl& cand, const BoundTmp
             SemaAccess<SemaDeductTag>::activeStruct(sema) = cand.td->templatedFunction->ownerStruct;
         }
     }
-    SemaAccess<SemaDeductTag>::scopes(sema).emplace_back();
-    if (cand.td->templatedFunction != nullptr) {
-        for (const compiler::parse::ParamDecl& p : cand.td->templatedFunction->params) {
-            if (!p.isPackExpansion && !p.name.empty()) {
-                const compiler::parse::Type pSub = detail::substituteType(
-                    p.richType, env.cTypes, &env.cPacks, &env.cVals, SemaAccess<SemaDeductTag>::tu(sema));
-                SemaAccess<SemaDeductTag>::scopes(sema).back()[p.name]
-                    = SemaAccess<SemaDeductTag>::resolveType(sema, pSub, env.candNs);
-            }
-        }
-    }
+    pushParameterScope(sema, cand.td->templatedFunction, env);
     const bool ok
         = SemaAccess<SemaDeductTag>::satisfiesConstraint(sema, cand.td->requiresClause, env.cTypes, env.cVals);
     SemaAccess<SemaDeductTag>::scopes(sema).pop_back();
@@ -171,6 +179,11 @@ bool checkImmediateTypeValid(Sema& sema, const compiler::parse::Type& pat, const
     const bool needsInstOrMember    = sub.hasTemplateArgs || !sub.templateArgs.empty() || !sub.memberTypeName.empty();
     const size_t beforeErrs         = SemaAccess<SemaDeductTag>::diagnostics(sema).snapshot();
     const compiler::parse::Type res = SemaAccess<SemaDeductTag>::resolveType(sema, sub, env.candNs);
+    // [temp.deduct] Resolution can fail after the first substitution.
+    // @satisfies REQ-CPP23-13.7.7.3-01-L07
+    if (res.structName.starts_with("__dependent_failure::")) {
+        return false;
+    }
     if (SemaAccess<SemaDeductTag>::diagnostics(sema).snapshot() > beforeErrs) {
         return false;
     }
@@ -196,7 +209,15 @@ bool checkImmediatePackParamValid(Sema& sema, const compiler::parse::Type& param
 
 bool checkImmediateSignatureValid(Sema& sema, const compiler::parse::FunctionDecl* fn, BoundTmplEnv& env)
 {
-    if (!checkImmediateTypeValid(sema, fn->returnRichType, env)) {
+    // [temp.deduct] Trailing return types can name function parameters.
+    if (fn->returnRichType.decltypeExpr != nullptr) {
+        pushParameterScope(sema, fn, env);
+    }
+    const bool valid = checkImmediateTypeValid(sema, fn->returnRichType, env);
+    if (fn->returnRichType.decltypeExpr != nullptr) {
+        SemaAccess<SemaDeductTag>::scopes(sema).pop_back();
+    }
+    if (!valid) {
         return false;
     }
     for (const compiler::parse::ParamDecl& p : fn->params) {

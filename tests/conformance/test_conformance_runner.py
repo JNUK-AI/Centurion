@@ -326,12 +326,31 @@ class FutureRuntimeTests(unittest.TestCase):
                 self.assertEqual(result.status, "PASS", result.detail)
 
 
+class ArrayRangeTests(unittest.TestCase):
+    """Check array size after deduction. @verifies REQ-CPP23-STDLIB-17B-L07"""
+
+    def test_array_size(self) -> None:
+        rc = import_runner()
+        path = pathlib.Path(__file__).resolve().with_name("array_size.cpp")
+        spec = rc.TestSpec(test_id="array_size", suite="centurion", bucket="ranges", path=path,
+                           kind="positive_run", mode="ccc")
+        result = rc.execute_single_test(spec, CCC_BIN, pathlib.Path("/usr/bin/clang++"),
+                                        ROOT_DIR / "stdlib", ROOT_DIR, 15.0)
+        self.assertEqual(result.status, "PASS", result.detail)
+
+
 class RandomRuntimeTests(unittest.TestCase):
     """Run engine and distribution tests. @verifies REQ-CPP23-27-02-L08"""
 
     def test_random_runtime(self) -> None:
         rc = import_runner()
-        for name in ("random_defaults", "random_engines", "random_parameters", "random_width"):
+        cases = (
+            "random_bits", "random_canonical", "random_conversion", "random_carry", "random_defaults",
+            "random_engines", "random_engine_stream", "random_extended", "random_stream",
+            "random_generator", "random_parameters", "random_scalar", "random_seed",
+            "random_types", "random_weights", "random_width",
+        )
+        for name in cases:
             with self.subTest(name=name):
                 path = pathlib.Path(__file__).resolve().with_name(name + ".cpp")
                 spec = rc.TestSpec(test_id=name, suite="centurion", bucket="random", path=path,
@@ -339,6 +358,16 @@ class RandomRuntimeTests(unittest.TestCase):
                 result = rc.execute_single_test(spec, CCC_BIN, pathlib.Path("/usr/bin/clang++"),
                                                ROOT_DIR / "stdlib", ROOT_DIR, 15.0)
                 self.assertEqual(result.status, "PASS", result.detail)
+
+    def test_random_stream_header(self) -> None:
+        """Check stream round trips with the host header oracle. @verifies REQ-CPP23-STDLIB-17C-L14"""
+        rc = import_runner()
+        path = pathlib.Path(__file__).resolve().with_name("random_stream.cpp")
+        spec = rc.TestSpec(test_id="random_stream", suite="centurion", bucket="random", path=path,
+                           kind="positive_run", mode="host-header-audit")
+        result = rc.execute_single_test(spec, CCC_BIN, pathlib.Path("/usr/bin/clang++"),
+                                        ROOT_DIR / "stdlib", ROOT_DIR, 15.0)
+        self.assertEqual(result.status, "PASS", result.detail)
 
 
 class ThreadRuntimeTests(unittest.TestCase):

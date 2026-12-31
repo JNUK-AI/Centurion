@@ -309,9 +309,15 @@ template <> struct SemaAccess<SemaCoreStmt2LocalTag> {
             foldConstexprVarInit(self, varDecl, initAP);
             return true;
         }
-        if ((varDecl->initializer != nullptr) && varDecl->richType.isConst && varDecl->richType.isIntegral()) {
+        // [dcl.init] A single direct initialiser can supply an integral constant.
+        // @satisfies REQ-CPP23-9-01-L14
+        compiler::parse::Expr* scalar = varDecl->initializer;
+        if ((scalar == nullptr) && (varDecl->initValues.size() == 1)) {
+            scalar = varDecl->initValues.front();
+        }
+        if ((scalar != nullptr) && varDecl->richType.isConst && varDecl->richType.isIntegral()) {
             int64_t val = 0;
-            if (self.evalConstExpr(varDecl->initializer, val)) {
+            if (self.evalConstExpr(scalar, val)) {
                 const uint8_t bits = static_cast<uint8_t>(varDecl->richType.scalarSizeBytes() * 8);
                 recordLocalConstValue(self, varDecl->name,
                     APValue::makeInt(val, varDecl->richType.isUnsigned(), static_cast<uint8_t>(bits == 0 ? 32 : bits),

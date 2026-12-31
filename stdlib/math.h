@@ -45,6 +45,12 @@ double frexp(double x, int* exp);
 float frexpf(float x, int* exp);
 double ldexp(double x, int exp);
 float ldexpf(float x, int exp);
+/** @brief Return the gamma function [c.math]. @satisfies REQ-CPP23-D-02-L09 */
+double tgamma(double x);
+/** @brief Return the logarithm of the absolute gamma function [c.math]. @satisfies REQ-CPP23-D-02-L09 */
+double lgamma(double x);
+/** @brief Preserve small increments in the logarithm [c.math]. @satisfies REQ-CPP23-D-02-L09 */
+double log1p(double x);
 double log(double x);
 double log10(double x);
 float log10f(float x);

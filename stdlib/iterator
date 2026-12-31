@@ -2010,15 +2010,14 @@ __ITER_NODISCARD constexpr auto size(const C& c) -> decltype(c.size())
  * @tparam T Element type.
  * @tparam N Element count.
  * @param a Array reference.
+ * @satisfies REQ-CPP23-STDLIB-17B-L07
  * @return Element count.
  */
-#if !defined(__CENTURION__)
 template <typename T, size_t N>
 constexpr size_t size(const T (&)[N]) noexcept
 {
     return N;
 }
-#endif
 
 /**
  * @brief Return signed element count of container c.
@@ -2273,6 +2272,7 @@ namespace ranges {
      * @tparam R Range type.
      * @param r Range reference.
      * @return Element count.
+     * @satisfies REQ-CPP23-STDLIB-17B-L07
      */
     template <typename R>
     constexpr auto size(const R& r) -> decltype(std::size(r))
@@ -2280,13 +2280,12 @@ namespace ranges {
         return std::size(r);
     }
 
-#if !defined(__CENTURION__)
+    /** @brief Return the array extent [range.prim.size]. @satisfies REQ-CPP23-STDLIB-17B-L07 */
     template <typename T, size_t N>
     constexpr size_t size(const T (&a)[N]) noexcept
     {
         return N;
     }
-#endif
 
     /**
      * @brief ranges::ssize: signed container size.

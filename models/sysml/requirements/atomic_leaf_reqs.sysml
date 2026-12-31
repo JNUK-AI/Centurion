@@ -862,6 +862,16 @@ package CenturionAtomicLeafRequirements {
         doc /* SemaOverload.cpp shall satisfy REQ-CPP23-12-01 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-12-01-L11'> REQCPP231201L11 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "12.2 / 12.6";
+            normType = "shall";
+        }
+        doc /* Overload ranking shall retain braced arguments for initialiser list conversions. */
+    }
+
     requirement def <'REQ-CPP23-12-01-L06'> REQCPP231201L06 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -979,7 +989,7 @@ package CenturionAtomicLeafRequirements {
             clause = "13.7 / 13.10";
             normType = "shall";
         }
-        doc /* Template binding shall retain the signedness and width of each declared 64-bit integer template argument. */
+        doc /* Template binding shall retain the signedness and width of each declared 32-bit or 64-bit integer template argument. */
     }
 
     requirement def <'REQ-CPP23-13-03-L02'> REQCPP231303L02 {
@@ -989,7 +999,7 @@ package CenturionAtomicLeafRequirements {
             clause = "13.7 / 13.10";
             normType = "shall";
         }
-        doc /* Template substitution shall retain all bits of a 64-bit integer argument in cloned expressions. */
+        doc /* Template substitution shall retain all bits of a 32-bit or 64-bit integer argument in cloned expressions. */
     }
 
     requirement def <'REQ-CPP23-13-03-L03'> REQCPP231303L03 {
@@ -1020,6 +1030,16 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* SemaTemplateDeduct.cpp slice 5 shall satisfy REQ-CPP23-13-03 contract requirements. */
+    }
+
+    requirement def <'REQ-CPP23-13-03-L17'> REQCPP231303L17 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.7 / 13.10";
+            normType = "shall";
+        }
+        doc /* Cloned integer expressions shall preserve the declared signedness of 32-bit and 64-bit template arguments. */
     }
 
     requirement def <'REQ-CPP23-13-03-L06'> REQCPP231303L06 {
@@ -1230,6 +1250,26 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* Sema.hpp slice 5 shall satisfy REQ-CPP23-13.7.7.3-01 contract requirements. */
+    }
+
+    requirement def <'REQ-CPP23-13.7.7.3-01-L07'> REQCPP231377301L07 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.7.7.3";
+            normType = "shall";
+        }
+        doc /* Overload resolution shall discard candidates when substituted return types fail during type resolution. */
+    }
+
+    requirement def <'REQ-CPP23-13.7.7.3-01-L06'> REQCPP231377301L06 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.7.7.3";
+            normType = "shall";
+        }
+        doc /* Template definition lookup shall recognise local type aliases in functional casts. */
     }
 
     requirement def <'REQ-CPP23-13.8-01-L01'> REQCPP2313801L01 {
@@ -1812,6 +1852,26 @@ package CenturionAtomicLeafRequirements {
         doc /* stdlib version shall satisfy REQ-CPP23-17-01 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-17-01-L18'> REQCPP231701L18 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[numeric.limits]";
+            normType = "shall";
+        }
+        doc /* Extended integer limits shall represent the complete signed and unsigned ranges. */
+    }
+
+    requirement def <'REQ-CPP23-17-01-L17'> REQCPP231701L17 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[cstdint.syn]";
+            normType = "shall";
+        }
+        doc /* Extended integer aliases shall retain both words during arithmetic and comparisons. */
+    }
+
     requirement def <'REQ-CPP23-17-01-L02'> REQCPP231701L02 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -1829,7 +1889,7 @@ package CenturionAtomicLeafRequirements {
             clause = "17";
             normType = "shall";
         }
-        doc /* stdlib cstdint shall satisfy REQ-CPP23-17-01 contract requirements. */
+        doc /* The integer header shall provide exact, fast and minimum-width unsigned types for random engine results. */
     }
 
     requirement def <'REQ-CPP23-17-01-L04'> REQCPP231701L04 {
@@ -3069,7 +3129,7 @@ package CenturionAtomicLeafRequirements {
             clause = "27 / 28";
             normType = "shall";
         }
-        doc /* Predefined random engines shall produce the specified reference sequences for their default seed. */
+        doc /* Predefined random engines shall produce the specified reference sequences after default construction or integer seeding. */
     }
 
     requirement def <'REQ-CPP23-27-02-L09'> REQCPP232702L09 {
@@ -4512,6 +4572,16 @@ package CenturionAtomicLeafRequirements {
         doc /* AST.hpp slice 1 shall satisfy REQ-CPP23-7-01 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-7-01-L29'> REQCPP23701L29 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[basic.lookup]";
+            normType = "shall";
+        }
+        doc /* Declared integer aliases shall take precedence over fallback extension spellings. */
+    }
+
     requirement def <'REQ-CPP23-7-01-L02'> REQCPP23701L02 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -5212,6 +5282,16 @@ package CenturionAtomicLeafRequirements {
         doc /* SemaConstEval.cpp slice 5 shall satisfy REQ-CPP23-7.7-01 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-7.7-01-L11'> REQCPP237701L11 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7.7";
+            normType = "shall";
+        }
+        doc /* Constant evaluation shall convert functional cast operands to the resolved scalar type. */
+    }
+
     requirement def <'REQ-CPP23-7.7-01-L06'> REQCPP237701L06 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -5590,6 +5670,26 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* Placeholder deduction shall preserve the reference category of decltype(auto) operator results. */
+    }
+
+    requirement def <'REQ-CPP23-9-01-L14'> REQCPP23901L14 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "9";
+            normType = "shall";
+        }
+        doc /* Direct initialisation shall retain integral constants for local template arguments. */
+    }
+
+    requirement def <'REQ-CPP23-9-01-L15'> REQCPP23901L15 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "9";
+            normType = "shall";
+        }
+        doc /* Class template arguments shall resolve local integral constants without confusing scoped enumerators with type names. */
     }
 
     requirement def <'REQ-CPP23-9-01-L05'> REQCPP23901L05 {
@@ -6172,6 +6272,16 @@ package CenturionAtomicLeafRequirements {
         doc /* stdlib version shall satisfy REQ-CPP23-STDLIB-17A contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-STDLIB-17A-L11'> REQCPP23STDLIB17AL11 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[meta.unary.cat]";
+            normType = "shall";
+        }
+        doc /* Type traits shall classify extended integer aliases as integral types with mutually exclusive class and integer categories. */
+    }
+
     requirement def <'REQ-CPP23-STDLIB-17A-L02'> REQCPP23STDLIB17AL02 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -6292,6 +6402,16 @@ package CenturionAtomicLeafRequirements {
         doc /* stdlib iterator shall satisfy REQ-CPP23-STDLIB-17B contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-STDLIB-17B-L07'> REQCPP23STDLIB17BL07 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[range.prim.size]";
+            normType = "shall";
+        }
+        doc /* Array size overloads shall return the declared extent during range constraint checks. */
+    }
+
     requirement def <'REQ-CPP23-STDLIB-17B-L04'> REQCPP23STDLIB17BL04 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -6332,6 +6452,26 @@ package CenturionAtomicLeafRequirements {
         doc /* stdlib cmath shall satisfy REQ-CPP23-STDLIB-17C contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-STDLIB-17C-L32'> REQCPP23STDLIB17CL32 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.eng.sub]";
+            normType = "shall";
+        }
+        doc /* Subtract-with-carry engines shall accept extended unsigned words and retain their configured bit width. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L31'> REQCPP23STDLIB17CL31 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.dist.uni.int]";
+            normType = "shall";
+        }
+        doc /* Uniform sampling shall retain both words of extended integer bounds and samples. */
+    }
+
     requirement def <'REQ-CPP23-STDLIB-17C-L02'> REQCPP23STDLIB17CL02 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -6339,7 +6479,67 @@ package CenturionAtomicLeafRequirements {
             clause = "27-33";
             normType = "shall";
         }
-        doc /* Distribution constructors shall preserve each explicit parameter and supply the specified defaults for omitted arguments. */
+        doc /* Distribution constructors shall preserve explicit parameters and support implicit default construction with the specified defaults. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L30'> REQCPP23STDLIB17CL30 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.req.dist]";
+            normType = "shall";
+        }
+        doc /* Distribution streams shall retain normalised weights and interval boundaries. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L29'> REQCPP23STDLIB17CL29 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.eng.lcong]";
+            normType = "shall";
+        }
+        doc /* Congruential transitions shall preserve the full remainder when the product exceeds the result width. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L28'> REQCPP23STDLIB17CL28 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.req.dist]";
+            normType = "shall";
+        }
+        doc /* Weighted distributions shall evaluate callable weights at the specified sample positions. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L27'> REQCPP23STDLIB17CL27 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.req.adapt]";
+            normType = "shall";
+        }
+        doc /* Adaptors shall reset their counters and tables after sequence initialisation. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L26'> REQCPP23STDLIB17CL26 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.req.seedseq]";
+            normType = "shall";
+        }
+        doc /* Engines shall assemble seed sequence words in increasing order of significance. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L25'> REQCPP23STDLIB17CL25 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.req.eng]";
+            normType = "shall";
+        }
+        doc /* Engine streams shall preserve the sequence of future values after partial cycles. */
     }
 
     requirement def <'REQ-CPP23-STDLIB-17C-L03'> REQCPP23STDLIB17CL03 {
@@ -6420,6 +6620,146 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* stdlib atomic shall satisfy REQ-CPP23-STDLIB-17C contract requirements. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L11'> REQCPP23STDLIB17CL11 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.dist]";
+            normType = "shall";
+        }
+        doc /* Distribution observers shall return the specified support bounds and active parameter values. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L12'> REQCPP23STDLIB17CL12 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.dist]";
+            normType = "shall";
+        }
+        doc /* Scalar distributions shall sample their specified laws using the supplied engine and parameter values. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L13'> REQCPP23STDLIB17CL13 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.dist.uni]";
+            normType = "shall";
+        }
+        doc /* Uniform samplers shall exclude the real upper endpoint and reject biased integer samples. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L14'> REQCPP23STDLIB17CL14 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.req.dist]";
+            normType = "shall";
+        }
+        doc /* Scalar distributions shall preserve parameters across stream round trips. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L15'> REQCPP23STDLIB17CL15 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.eng.mers]";
+            normType = "shall";
+        }
+        doc /* Mersenne Twister specialisations shall expose the specified state dimensions and tempering constants. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L16'> REQCPP23STDLIB17CL16 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.eng.mers]";
+            normType = "shall";
+        }
+        doc /* Mersenne Twister specialisations shall expose their specified masks and initialisation multiplier. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L17'> REQCPP23STDLIB17CL17 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.util.canonical]";
+            normType = "shall";
+        }
+        doc /* Canonical generation shall combine engine draws in ascending radix order and return a fraction below one. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L18'> REQCPP23STDLIB17CL18 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.dist.samp.discrete]";
+            normType = "shall";
+        }
+        doc /* Discrete distributions shall normalise supplied weights and sample indices according to their probabilities. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L19'> REQCPP23STDLIB17CL19 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.dist.samp.pconst]";
+            normType = "shall";
+        }
+        doc /* Piecewise constant distributions shall normalise interval weights and sample uniformly within each selected interval. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L20'> REQCPP23STDLIB17CL20 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.dist.samp.plinear]";
+            normType = "shall";
+        }
+        doc /* Piecewise linear distributions shall integrate adjacent endpoint densities and sample the resulting linear segments. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L21'> REQCPP23STDLIB17CL21 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.req.dist]";
+            normType = "shall";
+        }
+        doc /* Weighted distributions shall preserve their intervals and normalised weights during parameter copies. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L22'> REQCPP23STDLIB17CL22 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.util.seedseq]";
+            normType = "shall";
+        }
+        doc /* Seed sequences shall mix all supplied seed words into the requested output range modulo two to the power of 32. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L23'> REQCPP23STDLIB17CL23 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.adapt.ibits]";
+            normType = "shall";
+        }
+        doc /* Independent bit engines shall concatenate unbiased blocks of the specified widths from successive base engine draws. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L24'> REQCPP23STDLIB17CL24 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[rand.req.urng]";
+            normType = "shall";
+        }
+        doc /* Uniform bit generators shall return unsigned integers and expose matching constant bounds in increasing order. */
     }
 
     requirement def <'REQ-ELF-1.2-01-L01'> REQELF1201L01 {

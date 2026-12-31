@@ -289,13 +289,13 @@ namespace {
  * @param literal Cloned integer expression.
  * @param env Active template bindings.
  * @param name Parameter name.
- * @satisfies REQ-CPP23-13-03-L02
+ * @satisfies REQ-CPP23-13-03-L17
  */
 void applyBoundIntegerType(compiler::parse::IntLiteralExpr& literal, const CloneEnv& env, const std::string& name)
 {
     const TypeMap::const_iterator bound = env.packs.wideIntegers.find(name);
     if (bound != env.packs.wideIntegers.end()) {
-        literal.is64Bit    = true;
+        literal.is64Bit    = bound->second.scalarSizeBytes() == 8u;
         literal.isUnsigned = bound->second.isUnsigned();
         literal.isLongLong = bound->second.isLongLong;
     }

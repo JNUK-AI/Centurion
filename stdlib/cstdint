@@ -25,6 +25,19 @@ using int64_t = long;
 /// Unsigned 64-bit integer type.
 using uint64_t = unsigned long;
 
+/** @brief Unsigned 32-bit type for [cstdint.syn].
+ * @satisfies REQ-CPP23-17-01-L03
+ */
+using uint_fast32_t = uint32_t;
+/** @brief Unsigned 64-bit type for [cstdint.syn].
+ * @satisfies REQ-CPP23-17-01-L03
+ */
+using uint_fast64_t = uint64_t;
+/** @brief Unsigned 32-bit type for [cstdint.syn].
+ * @satisfies REQ-CPP23-17-01-L03
+ */
+using uint_least32_t = uint32_t;
+
 /// Signed integer type capable of holding a pointer value.
 using intptr_t = long;
 /// Unsigned integer type capable of holding a pointer value.
@@ -63,6 +76,10 @@ using intmax_t = long;
 /// Global greatest-width unsigned integer type.
 using uintmax_t = unsigned long;
 
+using std::uint_fast32_t;
+using std::uint_fast64_t;
+using std::uint_least32_t;
+
 #define INT8_MIN (-128)
 #define INT8_MAX 127
 #define UINT8_MAX 255U
@@ -84,3 +101,7 @@ using uintmax_t = unsigned long;
 #define SIZE_MAX UINT64_MAX
 #define PTRDIFF_MIN INT64_MIN
 #define PTRDIFF_MAX INT64_MAX
+
+#if defined(__CENTURION__)
+#include "__detail/__wide_integer.hpp"
+#endif

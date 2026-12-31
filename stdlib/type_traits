@@ -9,6 +9,9 @@
 #pragma once
 
 #include "__detail/__config.hpp"
+#if defined(__CENTURION__)
+#include "__detail/__wide_integer.hpp"
+#endif
 #include "__detail/__swap.hpp"
 #include "__detail/__type_traits_core.hpp"
 #include <version>
@@ -374,7 +377,7 @@ namespace __detail {
         static constexpr bool value = true;
     };
 
-#if defined(__SIZEOF_INT128__) && !defined(__CENTURION__)
+#if defined(__SIZEOF_INT128__) || defined(__CENTURION__)
     template <>
     struct is_integral_enum<__int128_t> : true_type {
         static constexpr bool value = true;
@@ -436,6 +439,13 @@ namespace __detail {
     struct is_signed_enum<short> : true_type {
         static constexpr bool value = true;
     };
+#if defined(__SIZEOF_INT128__) || defined(__CENTURION__)
+    /** @brief Classify the extended integer [meta.unary.prop]. @satisfies REQ-CPP23-STDLIB-17A-L11 */
+    template <>
+    struct is_signed_enum<__int128_t> : true_type {
+        static constexpr bool value = true; ///< Match the extended integer sign.
+    };
+#endif
     template <>
     struct is_signed_enum<int> : true_type {
         static constexpr bool value = true;
@@ -470,6 +480,13 @@ namespace __detail {
         static constexpr bool value = false;
     };
 
+#if defined(__SIZEOF_INT128__) || defined(__CENTURION__)
+    /** @brief Classify the extended integer [meta.unary.prop]. @satisfies REQ-CPP23-STDLIB-17A-L11 */
+    template <>
+    struct is_unsigned_enum<__uint128_t> : true_type {
+        static constexpr bool value = true; ///< Match the extended integer sign.
+    };
+#endif
     template <>
     struct is_unsigned_enum<bool> : true_type {
         static constexpr bool value = true;
@@ -567,12 +584,13 @@ inline constexpr bool is_compound_v = is_compound<T>::value;
 #if CENTURION_STDLIB_HAS_CORE_TYPE_BUILTINS
 
 /**
- * @brief Check whether T is a class type (builtin-backed).
+ * @brief Check the class category after excluding extended integers [meta.unary.cat].
+ * @satisfies REQ-CPP23-STDLIB-17A-L11
  * @tparam T Candidate type.
  */
 template <typename T>
-struct is_class : __detail::__trait<__is_class(T)> {
-    static constexpr bool value = __is_class(T); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
+struct is_class : __detail::__trait<(__is_class(T) && !is_integral_v<T>)> {
+    static constexpr bool value = (__is_class(T) && !is_integral_v<T>); ///< Direct value member (Centurion cannot read inherited statics, gap G5-007).
 };
 
 /**
