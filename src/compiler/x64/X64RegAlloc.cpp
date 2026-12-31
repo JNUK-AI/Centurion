@@ -524,7 +524,14 @@ std::unordered_map<uint32_t, X64Register> LinearScanAllocator::allocate(const co
     usedCalleeSaved_.clear();
 
     std::unordered_map<uint32_t, X64Register> regMap;
-    if (!fn.hasBody || fn.blocks.empty() || fn.hasExceptionHandling) {
+    static constexpr std::array<X64Register, 5> kCalleeSavedOrder
+        = { X64Register::RBX, X64Register::R12, X64Register::R13, X64Register::R14, X64Register::R15 };
+    if (!fn.hasBody || fn.blocks.empty()) {
+        return regMap;
+    }
+    // [except.handle] The landing pad resumes without the unwound callees' epilogues.
+    if (fn.hasExceptionHandling) {
+        usedCalleeSaved_.assign(kCalleeSavedOrder.begin(), kCalleeSavedOrder.end());
         return regMap;
     }
 
@@ -537,8 +544,6 @@ std::unordered_map<uint32_t, X64Register> LinearScanAllocator::allocate(const co
     filterAndSortIntervals(scan.callIndices, intervals_);
     assignLinearScanRegs(intervals_);
 
-    static constexpr std::array<X64Register, 5> kCalleeSavedOrder
-        = { X64Register::RBX, X64Register::R12, X64Register::R13, X64Register::R14, X64Register::R15 };
     std::unordered_set<uint8_t> usedSet;
     for (const LiveInterval& iv : intervals_) {
         if (iv.allocated) {

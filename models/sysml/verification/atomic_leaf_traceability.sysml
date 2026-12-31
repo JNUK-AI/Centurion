@@ -4833,6 +4833,27 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQCPP23702L21 {
+        doc /* Traces REQ-CPP23-7-02-L21 to src/compiler/x64/X64LowerExpr.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7-02-L21";
+            parentRequirementId = "REQ-CPP23-7-02";
+            subsystem = "X64";
+            status = "runtime";
+            targetPhase = "Phase 14";
+            component = "src/compiler/x64/X64LowerExpr.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/conformance/thread_arguments.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP23702L21;
+        }
+    }
+
     verification def TraceREQCPP2321301L05 {
         doc /* Traces REQ-CPP23-21.3-01-L05 to src/compiler/sema/Sema.cpp evidence. */
         @VerificationTrace {

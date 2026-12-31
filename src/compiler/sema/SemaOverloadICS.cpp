@@ -262,6 +262,10 @@ template <> struct SemaAccess<SemaOverloadIcsTag> {
                 || (!ctx.allowExplicit && sema.isExplicitConstructorOrOp(method))) {
                 continue;
             }
+            if (ctx.paramIsLValueRef && !ctx.paramType.isPointeeConst && !ctx.paramType.isConst
+                && (!method->returnRichType.isReference || method->returnRichType.isRvalueRef)) {
+                continue;
+            }
             const ImplicitConversionSequence second
                 = sema.buildICS(nullptr, method->returnRichType, ctx.paramType, false, false, false);
             if (!second.isValid()) {
@@ -609,6 +613,10 @@ template <> struct SemaAccess<SemaOverloadIcsTag> {
             return buildPointerICS(sema, ctx);
         }
         if (violatesRefBindingPrecheck(sema, ctx)) {
+            // [dcl.init.ref] A class conversion can produce the required lvalue.
+            if (ctx.allowUserDefined && ctx.paramIsLValueRef && (ctx.argType.structName != ctx.paramType.structName)) {
+                tryConversionOp(sema, ctx);
+            }
             return ctx.ics;
         }
         if ((ctx.argType.base == compiler::parse::BaseTypeKind::Struct)

@@ -949,7 +949,7 @@ package CenturionAtomicLeafRequirements {
             clause = "12.2";
             normType = "shall";
         }
-        doc /* SemaOverload.cpp shall satisfy REQ-CPP23-12.2-01 contract requirements. */
+        doc /* Reference binding shall consider conversion functions that return a compatible lvalue reference. */
     }
 
     requirement def <'REQ-CPP23-12.2-01-L04'> REQCPP2312201L04 {
@@ -1429,7 +1429,7 @@ package CenturionAtomicLeafRequirements {
             clause = "14.1 / 14.6";
             normType = "shall";
         }
-        doc /* X64Machine.cpp shall satisfy REQ-CPP23-14-02 contract requirements. */
+        doc /* Exception handlers shall preserve the nonvolatile general-purpose registers after an unwind. */
     }
 
     requirement def <'REQ-CPP23-14-02-L07'> REQCPP231402L07 {
@@ -2300,6 +2300,16 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* Static arithmetic casts shall invoke the selected conversion function of a class operand. */
+    }
+
+    requirement def <'REQ-CPP23-7-02-L21'> REQCPP23702L21 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7.6.8";
+            normType = "shall";
+        }
+        doc /* Floating-point three-way comparison shall distinguish less, equivalent, greater and unordered results. */
     }
 
     requirement def <'REQ-CPP23-21.3-01-L05'> REQCPP2321301L05 {
@@ -3489,7 +3499,7 @@ package CenturionAtomicLeafRequirements {
             clause = "33";
             normType = "shall";
         }
-        doc /* stdlib thread shall satisfy REQ-CPP23-33-01 contract requirements. */
+        doc /* The thread entry function shall invoke the stored callable with the stored arguments as rvalues. */
     }
 
     requirement def <'REQ-CPP23-33-01-L13'> REQCPP233301L13 {

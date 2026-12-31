@@ -267,6 +267,33 @@ void lowerFloatNegate(LowerCtx& ctx, const compiler::ssa::SSAInstruction& inst)
 }
 
 /**
+ * @brief Expand scalar comparison flags into a partial ordering [expr.spaceship].
+ * @param ctx Instruction output context.
+ * @satisfies REQ-CPP23-7-02-L21
+ */
+void emitFloatOrdering(LowerCtx& ctx)
+{
+    const X64Operand greater   = X64Operand::makeReg(X64Register::RAX);
+    const X64Operand less      = X64Operand::makeReg(X64Register::RCX);
+    const X64Operand unordered = X64Operand::makeReg(X64Register::RDX);
+    emitInst(ctx,
+        X64Instruction { X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::Above, greater, {}, RelocationKind::None });
+    emitInst(ctx,
+        X64Instruction { X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::Below, less, {}, RelocationKind::None });
+    emitInst(ctx,
+        X64Instruction {
+            X64Mnemonic::Setcc, X64Width::Bits8, X64Condition::Parity, unordered, {}, RelocationKind::None });
+    emitOp(ctx, X64Mnemonic::Movzx8To64, X64Width::Bits64, greater, greater);
+    emitOp(ctx, X64Mnemonic::Movzx8To64, X64Width::Bits64, less, less);
+    emitOp(ctx, X64Mnemonic::Movzx8To64, X64Width::Bits64, unordered, unordered);
+    emitOp(ctx, X64Mnemonic::Sub, X64Width::Bits64, greater, less);
+    // UCOMIS sets carry and parity for NaN. Map that -1 to partial_ordering code 2.
+    emitOp(ctx, X64Mnemonic::Add, X64Width::Bits64, greater, unordered);
+    emitOp(ctx, X64Mnemonic::Add, X64Width::Bits64, unordered, unordered);
+    emitOp(ctx, X64Mnemonic::Add, X64Width::Bits64, greater, unordered);
+}
+
+/**
  * @brief Emit one ordered or unordered floating-point comparison sequence.
  * @param ctx Lowering context.
  * @param ucomi Ucomiss or Ucomisd mnemonic.
@@ -279,6 +306,10 @@ void emitFloatCompare(LowerCtx& ctx, X64Mnemonic ucomi, X64Width w, compiler::pa
     emitInst(ctx,
         X64Instruction { ucomi, w, {}, X64Operand::makeXmm(swap ? X64XmmReg::XMM1 : X64XmmReg::XMM0),
             X64Operand::makeXmm(swap ? X64XmmReg::XMM0 : X64XmmReg::XMM1), RelocationKind::None });
+    if (op == compiler::parse::BinaryOp::Spaceship) {
+        emitFloatOrdering(ctx);
+        return;
+    }
     if ((op == compiler::parse::BinaryOp::Eq) || (op == compiler::parse::BinaryOp::Ne)) {
         const bool isEq = (op == compiler::parse::BinaryOp::Eq);
         emitInst(ctx,

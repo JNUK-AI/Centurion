@@ -23,6 +23,27 @@
 
 namespace std {
 
+namespace __detail {
+    /** @brief Store a callable and its next argument until the worker starts. */
+    template <typename F, typename A>
+    struct __thread_argument {
+        F fn;
+        A value;
+        template <typename G, typename B>
+        __thread_argument(G&& f, B&& a)
+            : fn(static_cast<G&&>(f))
+            , value(static_cast<B&&>(a))
+        {
+        }
+
+        template <typename... Tail>
+        void operator()(Tail&&... tail)
+        {
+            std::invoke(std::move(fn), std::move(value), static_cast<Tail&&>(tail)...);
+        }
+    };
+}
+
 class thread {
 public:
     using native_handle_type = pthread_t;
@@ -74,8 +95,26 @@ public:
         requires(!is_same_v<remove_cvref_t<F>, thread>)
     explicit thread(F&& f, Args&&... args)
     {
-        using Tuple = tuple<decay_t<F>, decay_t<Args>...>;
-        auto data = make_unique<Tuple>(forward<F>(f), forward<Args>(args)...);
+        __bind(std::forward<F>(f), std::forward<Args>(args)...);
+    }
+
+private:
+    template <typename F>
+    void __bind(F&& f)
+    {
+        __start(make_unique<decay_t<F>>(static_cast<F&&>(f)));
+    }
+
+    template <typename F, typename A, typename... Tail>
+    void __bind(F&& f, A&& a, Tail&&... tail)
+    {
+        using Work = __detail::__thread_argument<decay_t<F>, decay_t<A>>;
+        __bind(Work(static_cast<F&&>(f), static_cast<A&&>(a)), static_cast<Tail&&>(tail)...);
+    }
+
+    template <typename Tuple>
+    void __start(unique_ptr<Tuple> data)
+    {
         const int rc = pthread_create(&__handle, nullptr, &__thread_entry<Tuple>, data.get());
         if (rc != 0) {
             throw system_error(error_code(rc, generic_category()), "thread");
@@ -84,6 +123,7 @@ public:
         __joinable = true;
     }
 
+public:
     ~thread()
     {
         if (joinable()) {
@@ -139,10 +179,7 @@ private:
     static void* __thread_entry(void* arg)
     {
         unique_ptr<Tuple> data(static_cast<Tuple*>(arg));
-        apply([](auto&& fn, auto&&... as) {
-            invoke(forward<decltype(fn)>(fn), forward<decltype(as)>(as)...);
-        },
-            *data);
+        std::invoke(std::move(*data));
         return nullptr;
     }
 
