@@ -611,7 +611,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "include/compiler/sema/Overload.hpp, src/compiler/sema/SemaOverload.cpp, src/compiler/sema/SemaOverloadInternal.hpp, src/compiler/sema/SemaOverloadCompare.cpp, src/compiler/sema/SemaOverloadConvert.cpp, src/compiler/sema/SemaOverloadDefaulted.cpp, src/compiler/sema/SemaOverloadICS.cpp, include/compiler/sema/Sema.hpp";
+            component = "include/compiler/sema/Overload.hpp, src/compiler/sema/SemaOverload.cpp, src/compiler/sema/SemaOverloadInternal.hpp, src/compiler/sema/SemaOverloadCompare.cpp, src/compiler/sema/SemaOverloadConvert.cpp, src/compiler/sema/SemaOverloadDefaulted.cpp, src/compiler/sema/SemaOverloadICS.cpp, include/compiler/sema/Sema.hpp, src/compiler/sema/SemaClassTraitsConv.cpp";
             smtProof = "verification/smt/overload_ranking_proof.py";
             bmcProof = "verification/bmc/overload_bmc.cpp";
             tlaModel = "";
@@ -1111,7 +1111,7 @@ package CenturionTraceability {
             subsystem = "Parse";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/AST.hpp, include/compiler/parse/ASTStmt.hpp, include/compiler/parse/Parser.hpp, src/compiler/parse/Parser.cpp, src/compiler/parse/ASTVerifier.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/ASTStmt.hpp, include/compiler/parse/Parser.hpp, src/compiler/parse/Parser.cpp, src/compiler/parse/ASTVerifier.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/sema/SemaCoreBinaryExpr2.cpp, src/compiler/sema/SemaCoreExpr5.cpp, src/compiler/sema/SemaCoreExpr3.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/parser_bmc.cpp";
             tlaModel = "";
@@ -1151,7 +1151,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/compiler/parse/Parser.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Parser.hpp, src/compiler/parse/Parser.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/sema/SemaCoreStmt2.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/sema_core_bmc.cpp";
             tlaModel = "";
@@ -1191,7 +1191,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 6";
-            component = "include/compiler/parse/Type.hpp, include/compiler/parse/AST.hpp, src/compiler/parse/Parser.cpp, include/compiler/sema/ScopeGraph.hpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/sema/SemaLookup.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp";
+            component = "include/compiler/parse/Type.hpp, include/compiler/parse/AST.hpp, src/compiler/parse/Parser.cpp, include/compiler/sema/ScopeGraph.hpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaClass.cpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/sema/SemaLookup.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, src/compiler/parse/ParserDeclMember.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/scope_graph_bmc.cpp";
             tlaModel = "";
@@ -1291,7 +1291,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/parse/AST.hpp, include/compiler/sema/Sema.hpp, include/compiler/sema/Overload.hpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaOverload.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/sema/Sema.hpp, include/compiler/sema/Overload.hpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaOverload.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/sema/SemaCoreCall2.cpp";
             smtProof = "verification/smt/overload_ranking_proof.py";
             bmcProof = "verification/bmc/overload_bmc.cpp";
             tlaModel = "";
@@ -1311,7 +1311,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/parse/Type.hpp, src/compiler/parse/Parser.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, include/compiler/parse/AST.hpp, include/compiler/parse/ASTDecl.hpp, include/compiler/parse/Parser.hpp";
+            component = "include/compiler/parse/Type.hpp, src/compiler/parse/Parser.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaTemplateDeduct.cpp, src/compiler/sema/SemaTemplateInstantiate.cpp, src/compiler/sema/SemaConcepts.cpp, include/compiler/parse/AST.hpp, include/compiler/parse/ASTDecl.hpp, include/compiler/parse/Parser.hpp, src/compiler/parse/ParserDeclTemplateBody.cpp, src/compiler/sema/SemaTemplateInstantiateLookup.cpp";
             smtProof = "verification/smt/concept_subsumption_proof.py";
             bmcProof = "verification/bmc/sema_template_bmc.cpp";
             tlaModel = "verification/tla/TemplateDepth.tla";
@@ -2191,7 +2191,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 18";
-            component = "src/compiler/sema";
+            component = "src/compiler/sema, src/compiler/sema/SemaConcepts.cpp";
             smtProof = "verification/smt/concept_subsumption_proof.py";
             bmcProof = "verification/bmc/sema_template_bmc.cpp";
             tlaModel = "";

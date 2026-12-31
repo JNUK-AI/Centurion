@@ -2,6 +2,7 @@
  * @file SemaCoreExpr5.cpp
  * @brief Expression analysis helpers for expression analysis (part 5 of 6).
  */
+#include "SemaCoreCallInternal.hpp"
 #include "SemaCoreExprInternal.hpp"
 
 namespace compiler::sema {
@@ -44,8 +45,16 @@ template <> struct SemaAccess<SemaCoreExpr5LocalTag> {
         sub->resolvedDecl           = sig->decl;
         sub->resolvedOperatorSymbol = sig->isConstMethod ? (opSym + "#const") : opSym;
         sub->richType               = sig->returnType;
-        sub->inferredType           = sub->richType.toTypeKind();
-        sub->isLValue               = sub->richType.isReference && !sub->richType.isRvalueRef;
+        // [dcl.spec.auto] Use the deduced subscript result for its value category.
+        // @satisfies REQ-CPP23-7-02-L16
+        if ((sub->resolvedDecl != nullptr) && (sub->richType.base == compiler::parse::BaseTypeKind::Auto)) {
+            if (!detail::deduceAutoReturn(self, sub->resolvedDecl, true, true)) {
+                return false;
+            }
+            sub->richType = sub->resolvedDecl->returnRichType;
+        }
+        sub->inferredType = sub->richType.toTypeKind();
+        sub->isLValue     = sub->richType.isReference && !sub->richType.isRvalueRef;
         return true;
     }
 

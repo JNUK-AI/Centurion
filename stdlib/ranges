@@ -34,19 +34,30 @@ struct dangling {
 
 namespace ranges {
 
+    /**
+     * @brief Opt-in trait: range's iterators remain valid after the range is destroyed.
+     * @tparam R Range type.
+     */
+    template <typename R>
+    inline constexpr bool enable_borrowed_range = false;
+
     namespace __detail {
+
+        /**
+         * @brief Accept lvalues and temporary ranges whose iterators remain valid.
+         * @tparam R Deduced range type.
+         * @satisfies REQ-CPP23-26-02-L07
+         */
+        template <typename R>
+        concept __can_borrow = is_lvalue_reference_v<R> || enable_borrowed_range<remove_cvref_t<R>>;
 
         /**
          * @brief CPO implementing ranges::begin [ISO/IEC 14882:2024 §24.4.4].
          */
         struct __begin_fn {
             template <typename R>
-            constexpr auto operator()(R& r) const -> decltype(r.begin())
-            {
-                return r.begin();
-            }
-            template <typename R>
-            constexpr auto operator()(const R& r) const -> decltype(r.begin())
+                requires __can_borrow<R>
+            constexpr auto operator()(R&& r) const -> decltype(r.begin())
             {
                 return r.begin();
             }
@@ -70,12 +81,8 @@ namespace ranges {
          */
         struct __end_fn {
             template <typename R>
-            constexpr auto operator()(R& r) const -> decltype(r.end())
-            {
-                return r.end();
-            }
-            template <typename R>
-            constexpr auto operator()(const R& r) const -> decltype(r.end())
+                requires __can_borrow<R>
+            constexpr auto operator()(R&& r) const -> decltype(r.end())
             {
                 return r.end();
             }
@@ -120,12 +127,8 @@ namespace ranges {
          */
         struct __rbegin_fn {
             template <typename R>
-            constexpr auto operator()(R& r) const -> decltype(r.rbegin())
-            {
-                return r.rbegin();
-            }
-            template <typename R>
-            constexpr auto operator()(const R& r) const -> decltype(r.rbegin())
+                requires __can_borrow<R>
+            constexpr auto operator()(R&& r) const -> decltype(r.rbegin())
             {
                 return r.rbegin();
             }
@@ -143,12 +146,8 @@ namespace ranges {
          */
         struct __rend_fn {
             template <typename R>
-            constexpr auto operator()(R& r) const -> decltype(r.rend())
-            {
-                return r.rend();
-            }
-            template <typename R>
-            constexpr auto operator()(const R& r) const -> decltype(r.rend())
+                requires __can_borrow<R>
+            constexpr auto operator()(R&& r) const -> decltype(r.rend())
             {
                 return r.rend();
             }
@@ -215,13 +214,6 @@ namespace ranges {
     inline constexpr __detail::__cdata_fn cdata { };
 
     // [ISO/IEC 14882:2024 §24.5] range access: size/ssize/empty/data live in <iterator>.
-
-    /**
-     * @brief Opt-in trait: range's iterators remain valid after the range is destroyed.
-     * @tparam R Range type.
-     */
-    template <typename R>
-    inline constexpr bool enable_borrowed_range = false;
 
     /**
      * @brief Opt-out trait: disable sized sentinel support for a sentinel type.

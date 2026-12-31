@@ -2,6 +2,7 @@
  * @file SemaCoreExpr3.cpp
  * @brief Expression analysis helpers for expression analysis (part 3 of 6).
  */
+#include "SemaCoreCallInternal.hpp"
 #include "SemaCoreExprInternal.hpp"
 
 namespace compiler::sema {
@@ -167,9 +168,18 @@ template <> struct SemaAccess<SemaCoreExpr3LocalTag> {
             return false;
         }
         if (sig != nullptr) {
+            // [dcl.spec.auto] Resolve a placeholder before the dereference enters a constraint.
+            // @satisfies REQ-CPP23-7-02-L15
             unary->resolvedDecl = sig->decl;
             unary->richType     = sig->returnType;
-            unary->inferredType = sig->returnType.toTypeKind();
+            if ((unary->resolvedDecl != nullptr) && (unary->richType.base == compiler::parse::BaseTypeKind::Auto)) {
+                if (!detail::deduceAutoReturn(self, unary->resolvedDecl, true, true)) {
+                    outHandled = true;
+                    return false;
+                }
+                unary->richType = unary->resolvedDecl->returnRichType;
+            }
+            unary->inferredType = unary->richType.toTypeKind();
             unary->isLValue     = unary->richType.isReference && !unary->richType.isRvalueRef;
             outHandled          = true;
             return true;

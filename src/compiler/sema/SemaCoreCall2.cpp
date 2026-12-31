@@ -312,11 +312,16 @@ template <> struct SemaAccess<SemaCoreCall2LocalTag> {
             || ((ct.base == compiler::parse::BaseTypeKind::Void) && (ct.pointerDepth == 1));
     }
 
-    static bool isArbitraryCalleeExpr(const compiler::parse::Expr* e)
+    static bool isArbitraryCalleeExpr(const CallCtx& ctx)
     {
+        const compiler::parse::Expr* e = ctx.call->calleeExpr;
+        if (dynamic_cast<const compiler::parse::QualifiedRefExpr*>(e) != nullptr) {
+            // [over.call.object] A qualified global can name a function object.
+            // @satisfies REQ-CPP23-12-01-L10
+            return ctx.self.globals_.contains(detail::resolveQualifiedCallName(ctx.self, ctx.call));
+        }
         return (e != nullptr) && (dynamic_cast<const compiler::parse::DeclRefExpr*>(e) == nullptr)
-            && (dynamic_cast<const compiler::parse::MemberExpr*>(e) == nullptr)
-            && (dynamic_cast<const compiler::parse::QualifiedRefExpr*>(e) == nullptr);
+            && (dynamic_cast<const compiler::parse::MemberExpr*>(e) == nullptr);
     }
 
     static bool handleIndirectFnPtrResult(const CallCtx& ctx, compiler::parse::QualType fnQt)
@@ -338,7 +343,7 @@ template <> struct SemaAccess<SemaCoreCall2LocalTag> {
     static bool handleIndirectCallee(const CallCtx& ctx, bool& handled)
     {
         handled = false;
-        if (!isArbitraryCalleeExpr(ctx.call->calleeExpr)) {
+        if (!isArbitraryCalleeExpr(ctx)) {
             return false;
         }
         if (!ctx.self.analyzeExpr(ctx.call->calleeExpr)) {

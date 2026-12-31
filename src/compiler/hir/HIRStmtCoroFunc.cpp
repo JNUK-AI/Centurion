@@ -498,10 +498,7 @@ void emitCoroInitialSuspend(CoroCtx& ctx, HIRFunction& hirFn, LoweringState& es,
         isCall->callReturnABI               = toAggABI(ctx.abi->classifySysVType(initDecl->returnRichType, ctx.tu));
         isCall->args.push_back(makeFramePtrAt(frameSlot, ctx.promiseOff));
         isCall->callArgABIs.push_back(SysVParamABI {});
-        if (isCall->callReturnABI.isAggregate) {
-            isCall->aggRetDest = makeAddrOfLocal(initAwLocal);
-        }
-        hirFn.body.push_back(makeStmtExprStmt(std::move(isCall)));
+        storeCoroCallResult(hirFn.body, std::move(isCall), initAwLocal, false, initDecl->returnRichType);
     }
     if (initAwName == "std::suspend_never") {
         emitCoroRampResumeCall(ctx, frameSlot, hirFn.body);

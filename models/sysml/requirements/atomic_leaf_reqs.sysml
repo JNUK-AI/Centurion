@@ -842,6 +842,16 @@ package CenturionAtomicLeafRequirements {
         doc /* Sema.cpp shall satisfy REQ-CPP23-12-01 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-12-01-L10'> REQCPP231201L10 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "12.2 / 12.6";
+            normType = "shall";
+        }
+        doc /* Call resolution shall consider function objects with qualified global names. */
+    }
+
     requirement def <'REQ-CPP23-12-01-L05'> REQCPP231201L05 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -940,6 +950,16 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* SemaOverload.cpp shall satisfy REQ-CPP23-12.2-01 contract requirements. */
+    }
+
+    requirement def <'REQ-CPP23-12.2-01-L04'> REQCPP2312201L04 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "12.2";
+            normType = "shall";
+        }
+        doc /* Conversion traits shall consider viable implicit constructor templates. */
     }
 
     requirement def <'REQ-CPP23-12.2-01-L03'> REQCPP2312201L03 {
@@ -1082,6 +1102,16 @@ package CenturionAtomicLeafRequirements {
         doc /* Parser.cpp shall satisfy REQ-CPP23-13.7-01 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-13.7-01-L09'> REQCPP2313701L09 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.2 / 13.7";
+            normType = "shall";
+        }
+        doc /* Constructor template declarations shall preserve explicit specifiers. */
+    }
+
     requirement def <'REQ-CPP23-13.7-01-L03'> REQCPP2313701L03 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -1110,6 +1140,16 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* SemaTemplateInstantiate.cpp shall satisfy REQ-CPP23-13.7-01 contract requirements. */
+    }
+
+    requirement def <'REQ-CPP23-13.7-01-L10'> REQCPP2313701L10 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.2 / 13.7";
+            normType = "shall";
+        }
+        doc /* Variable templates shall retain dependent patterns for partial specialisation matching. */
     }
 
     requirement def <'REQ-CPP23-13.7-01-L06'> REQCPP2313701L06 {
@@ -2012,6 +2052,16 @@ package CenturionAtomicLeafRequirements {
         doc /* stdlib concepts shall satisfy REQ-CPP23-18-02 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-18-02-L03'> REQCPP231802L03 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "18";
+            normType = "shall";
+        }
+        doc /* stdlib concepts shall test default initialisation with zero constructor arguments. */
+    }
+
     requirement def <'REQ-CPP23-18-02-L02'> REQCPP231802L02 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -2170,6 +2220,16 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* stdlib type_traits shall satisfy REQ-CPP23-21-02 contract requirements. */
+    }
+
+    requirement def <'REQ-CPP23-21-02-L03'> REQCPP232102L03 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "21";
+            normType = "shall";
+        }
+        doc /* stdlib type_traits shall preserve identical lvalue references in the common reference type. */
     }
 
     requirement def <'REQ-CPP23-21-02-L02'> REQCPP232102L02 {
@@ -2792,6 +2852,36 @@ package CenturionAtomicLeafRequirements {
         doc /* stdlib iterator shall satisfy REQ-CPP23-26-02 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-26-02-L05'> REQCPP232602L05 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "25 / 26";
+            normType = "shall";
+        }
+        doc /* stdlib iterator shall select iterator concepts from the explicit tag before the category tag. */
+    }
+
+    requirement def <'REQ-CPP23-26-02-L07'> REQCPP232602L07 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "25 / 26";
+            normType = "shall";
+        }
+        doc /* Range access shall reject temporary ranges without borrowed iterators. */
+    }
+
+    requirement def <'REQ-CPP23-26-02-L06'> REQCPP232602L06 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "25 / 26";
+            normType = "shall";
+        }
+        doc /* The iterator move function object shall mark its result as nodiscard. */
+    }
+
     requirement def <'REQ-CPP23-26-02-L02'> REQCPP232602L02 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -2830,6 +2920,16 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* stdlib algorithm shall satisfy REQ-CPP23-27-01 contract requirements. */
+    }
+
+    requirement def <'REQ-CPP23-27-01-L05'> REQCPP232701L05 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "27-28";
+            normType = "shall";
+        }
+        doc /* Sampling shall require a random access output iterator when the population iterator does not support forward traversal. */
     }
 
     requirement def <'REQ-CPP23-27-01-L02'> REQCPP232701L02 {
@@ -3992,6 +4092,16 @@ package CenturionAtomicLeafRequirements {
         doc /* Parser.cpp shall satisfy REQ-CPP23-6.5-02 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-6.5-02-L13'> REQCPP236502L13 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "6.5";
+            normType = "shall";
+        }
+        doc /* Friend definitions shall search the enclosing class for type aliases. */
+    }
+
     requirement def <'REQ-CPP23-6.5-02-L04'> REQCPP236502L04 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -4690,6 +4800,36 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* Sema.cpp shall satisfy REQ-CPP23-7-02 contract requirements. */
+    }
+
+    requirement def <'REQ-CPP23-7-02-L17'> REQCPP23702L17 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7-9";
+            normType = "shall";
+        }
+        doc /* Assignment requirements shall accept only modifiable lvalues for built-in assignment. */
+    }
+
+    requirement def <'REQ-CPP23-7-02-L16'> REQCPP23702L16 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7-9";
+            normType = "shall";
+        }
+        doc /* Expression analysis shall deduce placeholder return types for overloaded subscript operators. */
+    }
+
+    requirement def <'REQ-CPP23-7-02-L15'> REQCPP23702L15 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7-9";
+            normType = "shall";
+        }
+        doc /* Expression analysis shall deduce placeholder return types for overloaded dereference operators. */
     }
 
     requirement def <'REQ-CPP23-7-02-L06'> REQCPP23702L06 {
@@ -5412,6 +5552,16 @@ package CenturionAtomicLeafRequirements {
         doc /* Sema.cpp shall satisfy REQ-CPP23-9-01 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-9-01-L13'> REQCPP23901L13 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "9";
+            normType = "shall";
+        }
+        doc /* Placeholder deduction shall preserve the reference category of decltype(auto) operator results. */
+    }
+
     requirement def <'REQ-CPP23-9-01-L05'> REQCPP23901L05 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -5609,7 +5759,7 @@ package CenturionAtomicLeafRequirements {
             clause = "9.5.4";
             normType = "shall";
         }
-        doc /* HIRDecl.cpp shall satisfy REQ-CPP23-9.5.4-02 contract requirements. */
+        doc /* The compiler shall provide separate return storage for large initial awaiters. */
     }
 
     requirement def <'REQ-CPP23-9.5.4-02-L04'> REQCPP2395402L04 {
@@ -6761,6 +6911,16 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* SemaConcepts.cpp shall resolve member signatures without caching provisional incomplete-pass constraint failures. */
+    }
+
+    requirement def <'REQ-CPP23-13.8-02-L05'> REQCPP2313802L05 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.5.3 / 13.8";
+            normType = "shall";
+        }
+        doc /* SemaConcepts.cpp shall check simple and compound requirements in an unevaluated context. */
     }
 
     requirement def <'REQ-CPP23-13.8-02-L03'> REQCPP2313802L03 {

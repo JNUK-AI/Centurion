@@ -81,6 +81,13 @@ template <> struct SemaAccess<SemaCoreBinaryExpr2LocalTag> {
 
     static bool validateBuiltinAssign(Sema& self, compiler::parse::BinaryExpr* binary)
     {
+        // @satisfies REQ-CPP23-7-02-L17
+        // [expr.ass] A built-in assignment needs a modifiable lvalue.
+        if (self.inUnevaluatedContext_ && binary->lhs->richType.isConst) {
+            self.diagnostics_.emitError(
+                compiler::diag::DiagnosticId::TypeMismatch, binary->location, "const assignment");
+            return false;
+        }
         if (binary->op >= compiler::parse::BinaryOp::CompoundAdd) {
             if (isPlainStructValue(binary->lhs->richType)) {
                 convertLhsViaScalarRefOperator(self, binary->lhs);
@@ -114,6 +121,8 @@ template <> struct SemaAccess<SemaCoreBinaryExpr2LocalTag> {
                 "bitwise/mod compound assignment on float");
             return false;
         }
+        // [expr.ass] Assignment yields an lvalue that refers to the left operand.
+        binary->isLValue     = true;
         binary->richType     = binary->lhs->richType;
         binary->inferredType = binary->richType.toTypeKind();
         return true;

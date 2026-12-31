@@ -1,6 +1,22 @@
 /**
  * @file test_sema_lookup_overload.cpp
  * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.1 lookup, ADL, conversions, and overloads.
+ * @verifies REQ-CPP23-12-01-L10
+ * @verifies REQ-CPP23-12.2-01-L04
+ * @verifies REQ-CPP23-13.7-01-L09
+ * @verifies REQ-CPP23-13.7-01-L10
+ * @verifies REQ-CPP23-6.5-02-L13
+ * @verifies REQ-CPP23-7-02-L15
+ * @verifies REQ-CPP23-7-02-L16
+ * @verifies REQ-CPP23-7-02-L17
+ * @verifies REQ-CPP23-9-01-L13
+ * @verifies REQ-CPP23-13.8-02-L05
+ * @verifies REQ-CPP23-26-02-L05
+ * @verifies REQ-CPP23-26-02-L06
+ * @verifies REQ-CPP23-26-02-L07
+ * @verifies REQ-CPP23-27-01-L05
+ * @verifies REQ-CPP23-18-02-L03
+ * @verifies REQ-CPP23-21-02-L03
  * @verifies REQ-CPP23-6.5-01
  * @verifies REQ-CPP23-6.5-01-L01
  * @verifies REQ-CPP23-6.5-02
@@ -1046,6 +1062,126 @@ int main() {
 )");
         COMPILER_EXPECT_TRUE(result.success);
         COMPILER_EXPECT_EQ(runElf(result.elfBytes, "nested_operator"), 0);
+    }
+
+    // ISO/IEC 14882:2024 [expr.prim.req], [concept.assignable], [iterator.concept.output].
+    {
+        const auto result = compileHosted(R"(
+#include <iterator>
+struct Cursor {
+    using difference_type = long;
+    using iterator_category = std::input_iterator_tag;
+    using value_type = int;
+    int* p;
+    decltype(auto) operator[](long i) const { return p[i]; }
+    decltype(auto) operator*() const { return *p; }
+    Cursor& operator++() { ++p; return *this; }
+    Cursor operator++(int) { Cursor old = *this; ++p; return old; }
+};
+struct Locked { Locked& operator=(Locked&&) = delete; };
+struct BadStep {
+    using difference_type = long;
+    void operator++();
+    void operator++(int);
+};
+static_assert(std::same_as<std::common_reference_t<const Cursor&, const Cursor&>, const Cursor&>);
+static_assert(std::move_constructible<Cursor>);
+static_assert(std::assignable_from<Cursor&, Cursor>);
+static_assert(std::output_iterator<Cursor, int>);
+static_assert(std::input_iterator<Cursor>);
+static_assert(std::random_access_iterator<int*>);
+static_assert(requires(Cursor c) { { *c } -> std::same_as<int&>; { c[0] } -> std::same_as<int&>; });
+static_assert(std::output_iterator<int*, int>);
+static_assert(!std::output_iterator<const int*, int>);
+static_assert(!std::assignable_from<Locked&, Locked>);
+static_assert(!std::weakly_incrementable<BadStep>);
+int main() { return 0; }
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+    }
+
+    // ISO/IEC 14882:2024 [temp.spec.partial.match], [class.conv.ctor], [class.friend], [over.call.object].
+    {
+        const auto result = compileHosted(R"(
+#include <concepts>
+template<class T> struct Holder { T& get(); };
+template<class T> inline constexpr bool tagged = false;
+template<class U> inline constexpr bool tagged<Holder<U>> = true;
+static_assert(tagged<Holder<int&>>);
+static_assert(!tagged<int>);
+struct Accept { template<class T> Accept(T&&) {} };
+struct Direct { template<class T> explicit Direct(T&&) {} };
+static_assert(std::convertible_to<Holder<int&>&&, Accept>);
+static_assert(!std::convertible_to<Holder<int&>&&, Direct>);
+namespace n {
+struct Ptr {
+    using Step = long;
+    int* p;
+    friend int* operator+(Ptr a, Step n) { return a.p + n; }
+};
+struct Invoke { template<class T> constexpr T operator()(T t) const { return t; } };
+inline constexpr Invoke invoke{};
+}
+int main() { return n::invoke(0); }
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+    }
+
+    // ISO/IEC 14882:2024 [range.access], [iterator.cust.move].
+    {
+        const auto result = compileHosted(R"(
+#include <ranges>
+struct Series {
+    int* begin() const { return nullptr; }
+    int* end() const { return nullptr; }
+    int* rbegin() const { return nullptr; }
+    int* rend() const { return nullptr; }
+};
+template<class T> concept Accessible = requires(T&& t) {
+    std::ranges::begin(static_cast<T&&>(t));
+    std::ranges::end(static_cast<T&&>(t));
+    std::ranges::rbegin(static_cast<T&&>(t));
+    std::ranges::rend(static_cast<T&&>(t));
+};
+static_assert(Accessible<Series&>);
+static_assert(Accessible<const Series&>);
+static_assert(!Accessible<Series>);
+int main() { return 0; }
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+    }
+    {
+        const auto result = compileHosted(R"(
+#include <iterator>
+int main() { int value = 0; int* p = &value; std::ranges::iter_move(p); return 0; }
+)");
+        COMPILER_EXPECT_TRUE(hasDiagnostic(result, compiler::diag::DiagnosticId::PreprocessorWarning));
+    }
+
+    // ISO/IEC 14882:2024 [alg.random.sample].
+    {
+        const std::string population = R"(
+#include <algorithm>
+struct Input {
+    using value_type = int;
+    using pointer = int*;
+    using reference = int&;
+    using difference_type = long;
+    using iterator_category = std::input_iterator_tag;
+    int* p;
+    int& operator*() const { return *p; }
+    Input& operator++() { ++p; return *this; }
+    bool operator!=(Input b) const { return p != b.p; }
+};
+struct Engine { unsigned operator()() const { return 0; } };
+int main() {
+    int v = 0;
+    Input p{&v};
+)";
+        const auto valid             = compileHosted(population + "std::sample(p, p, &v, 1, Engine{}); return 0; }");
+        COMPILER_EXPECT_TRUE(valid.success);
+        const auto invalid = compileHosted(population + "std::sample(p, p, p, 1, Engine{}); return 0; }");
+        COMPILER_EXPECT_TRUE(hasDiagnostic(invalid, compiler::diag::DiagnosticId::StaticAssertFailed));
     }
 
     // ISO/IEC 14882:2024 [temp.constr.order], [temp.spec.partial].

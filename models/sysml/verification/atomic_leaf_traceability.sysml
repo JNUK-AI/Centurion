@@ -1767,6 +1767,27 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQCPP231201L10 {
+        doc /* Check REQ-CPP23-12-01-L10 with the iterator constraint tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-12-01-L10";
+            parentRequirementId = "REQ-CPP23-12-01";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 7";
+            component = "src/compiler/sema/SemaCoreCall2.cpp";
+            smtProof = "verification/smt/overload_ranking_proof.py";
+            bmcProof = "verification/bmc/overload_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP231201L10;
+        }
+    }
+
     verification def TraceREQCPP231201L05 {
         doc /* Tests check null conversions, integer priority, constant duration construction and restrictions on references to main. */
         @VerificationTrace {
@@ -1974,6 +1995,27 @@ package CenturionAtomicLeafTraceability {
         }
         objective {
             verify requirement req : REQCPP2312201L02;
+        }
+    }
+
+    verification def TraceREQCPP2312201L04 {
+        doc /* Check REQ-CPP23-12.2-01-L04 with the iterator constraint tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-12.2-01-L04";
+            parentRequirementId = "REQ-CPP23-12.2-01";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 4";
+            component = "src/compiler/sema/SemaClassTraitsConv.cpp";
+            smtProof = "verification/smt/overload_ranking_proof.py";
+            bmcProof = "verification/bmc/overload_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP2312201L04;
         }
     }
 
@@ -2271,6 +2313,27 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQCPP2313701L09 {
+        doc /* Check REQ-CPP23-13.7-01-L09 with the iterator constraint tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.7-01-L09";
+            parentRequirementId = "REQ-CPP23-13.7-01";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 7";
+            component = "src/compiler/parse/ParserDeclTemplateBody.cpp";
+            smtProof = "verification/smt/concept_subsumption_proof.py";
+            bmcProof = "verification/bmc/sema_template_bmc.cpp";
+            tlaModel = "verification/tla/TemplateDepth.tla";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP2313701L09;
+        }
+    }
+
     verification def TraceREQCPP2313701L03 {
         doc /* Traces REQ-CPP23-13.7-01-L03 to src/compiler/sema/Sema.cpp evidence. */
         @VerificationTrace {
@@ -2331,6 +2394,27 @@ package CenturionAtomicLeafTraceability {
         }
         objective {
             verify requirement req : REQCPP2313701L05;
+        }
+    }
+
+    verification def TraceREQCPP2313701L10 {
+        doc /* Check REQ-CPP23-13.7-01-L10 with the iterator constraint tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.7-01-L10";
+            parentRequirementId = "REQ-CPP23-13.7-01";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 7";
+            component = "src/compiler/sema/SemaTemplateInstantiateLookup.cpp";
+            smtProof = "verification/smt/concept_subsumption_proof.py";
+            bmcProof = "verification/bmc/sema_template_bmc.cpp";
+            tlaModel = "verification/tla/TemplateDepth.tla";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP2313701L10;
         }
     }
 
@@ -4224,6 +4308,27 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQCPP231802L03 {
+        doc /* Check REQ-CPP23-18-02-L03 with the iterator constraint tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-18-02-L03";
+            parentRequirementId = "REQ-CPP23-18-02";
+            subsystem = "Stdlib";
+            status = "verified";
+            targetPhase = "Phase 8";
+            component = "stdlib/concepts";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_concepts_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP231802L03;
+        }
+    }
+
     verification def TraceREQCPP231802L02 {
         doc /* Traces REQ-CPP23-18-02-L02 to stdlib/compare evidence. */
         @VerificationTrace {
@@ -4557,6 +4662,27 @@ package CenturionAtomicLeafTraceability {
         }
         objective {
             verify requirement req : REQCPP232102L01;
+        }
+    }
+
+    verification def TraceREQCPP232102L03 {
+        doc /* Check REQ-CPP23-21-02-L03 with the iterator constraint tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-21-02-L03";
+            parentRequirementId = "REQ-CPP23-21-02";
+            subsystem = "Stdlib";
+            status = "verified";
+            targetPhase = "Phase 8";
+            component = "stdlib/type_traits";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_type_traits_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP232102L03;
         }
     }
 
@@ -5862,6 +5988,69 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQCPP232602L05 {
+        doc /* Check REQ-CPP23-26-02-L05 with the iterator constraint tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-26-02-L05";
+            parentRequirementId = "REQ-CPP23-26-02";
+            subsystem = "Stdlib";
+            status = "verified";
+            targetPhase = "Phase 8";
+            component = "stdlib/iterator";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_ranges_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
+        }
+        objective {
+            verify requirement req : REQCPP232602L05;
+        }
+    }
+
+    verification def TraceREQCPP232602L07 {
+        doc /* Check REQ-CPP23-26-02-L07 with the range access tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-26-02-L07";
+            parentRequirementId = "REQ-CPP23-26-02";
+            subsystem = "Stdlib";
+            status = "verified";
+            targetPhase = "Phase 8";
+            component = "stdlib/ranges";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_ranges_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
+        }
+        objective {
+            verify requirement req : REQCPP232602L07;
+        }
+    }
+
+    verification def TraceREQCPP232602L06 {
+        doc /* Check REQ-CPP23-26-02-L06 with the range access tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-26-02-L06";
+            parentRequirementId = "REQ-CPP23-26-02";
+            subsystem = "Stdlib";
+            status = "verified";
+            targetPhase = "Phase 8";
+            component = "stdlib/iterator";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_ranges_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
+        }
+        objective {
+            verify requirement req : REQCPP232602L06;
+        }
+    }
+
     verification def TraceREQCPP232602L02 {
         doc /* Traces REQ-CPP23-26-02-L02 to stdlib/ranges evidence. */
         @VerificationTrace {
@@ -5943,6 +6132,27 @@ package CenturionAtomicLeafTraceability {
         }
         objective {
             verify requirement req : REQCPP232701L01;
+        }
+    }
+
+    verification def TraceREQCPP232701L05 {
+        doc /* Check REQ-CPP23-27-01-L05 with the sampling tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-27-01-L05";
+            parentRequirementId = "REQ-CPP23-27-01";
+            subsystem = "Stdlib";
+            status = "verified";
+            targetPhase = "Phase 5";
+            component = "stdlib/algorithm";
+            smtProof = "";
+            bmcProof = "verification/bmc/stdlib_algorithms_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP232701L05;
         }
     }
 
@@ -8382,6 +8592,27 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQCPP236502L13 {
+        doc /* Check REQ-CPP23-6.5-02-L13 with the iterator constraint tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-6.5-02-L13";
+            parentRequirementId = "REQ-CPP23-6.5-02";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 6";
+            component = "src/compiler/parse/ParserDeclMember.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/scope_graph_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP236502L13;
+        }
+    }
+
     verification def TraceREQCPP236502L04 {
         doc /* Traces REQ-CPP23-6.5-02-L04 to include/compiler/sema/ScopeGraph.hpp evidence. */
         @VerificationTrace {
@@ -9849,6 +10080,69 @@ package CenturionAtomicLeafTraceability {
         }
         objective {
             verify requirement req : REQCPP23702L05;
+        }
+    }
+
+    verification def TraceREQCPP23702L17 {
+        doc /* Check REQ-CPP23-7-02-L17 with the iterator constraint tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7-02-L17";
+            parentRequirementId = "REQ-CPP23-7-02";
+            subsystem = "Parse";
+            status = "verified";
+            targetPhase = "Phase 6";
+            component = "src/compiler/sema/SemaCoreBinaryExpr2.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
+        }
+        objective {
+            verify requirement req : REQCPP23702L17;
+        }
+    }
+
+    verification def TraceREQCPP23702L16 {
+        doc /* Check REQ-CPP23-7-02-L16 with the iterator constraint tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7-02-L16";
+            parentRequirementId = "REQ-CPP23-7-02";
+            subsystem = "Parse";
+            status = "verified";
+            targetPhase = "Phase 6";
+            component = "src/compiler/sema/SemaCoreExpr5.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
+        }
+        objective {
+            verify requirement req : REQCPP23702L16;
+        }
+    }
+
+    verification def TraceREQCPP23702L15 {
+        doc /* Check REQ-CPP23-7-02-L15 with the iterator constraint tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7-02-L15";
+            parentRequirementId = "REQ-CPP23-7-02";
+            subsystem = "Parse";
+            status = "verified";
+            targetPhase = "Phase 6";
+            component = "src/compiler/sema/SemaCoreExpr3.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
+        }
+        objective {
+            verify requirement req : REQCPP23702L15;
         }
     }
 
@@ -11361,6 +11655,27 @@ package CenturionAtomicLeafTraceability {
         }
         objective {
             verify requirement req : REQCPP23901L04;
+        }
+    }
+
+    verification def TraceREQCPP23901L13 {
+        doc /* Check REQ-CPP23-9-01-L13 with the iterator constraint tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-9-01-L13";
+            parentRequirementId = "REQ-CPP23-9-01";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 6";
+            component = "src/compiler/sema/SemaCoreStmt2.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/sema_core_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP23901L13;
         }
     }
 
@@ -14197,6 +14512,27 @@ package CenturionAtomicLeafTraceability {
         }
         objective {
             verify requirement req : REQCPP2313802L02;
+        }
+    }
+
+    verification def TraceREQCPP2313802L05 {
+        doc /* Check REQ-CPP23-13.8-02-L05 with the iterator constraint tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.8-02-L05";
+            parentRequirementId = "REQ-CPP23-13.8-02";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/sema/SemaConcepts.cpp";
+            smtProof = "verification/smt/concept_subsumption_proof.py";
+            bmcProof = "verification/bmc/sema_template_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit, resilience";
+            testTargets = "unit_ctest, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : REQCPP2313802L05;
         }
     }
 

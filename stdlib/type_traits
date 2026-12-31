@@ -3408,7 +3408,7 @@ struct common_reference<T, U, Rest...> : common_reference<typename common_refere
  */
 template <typename T, typename U>
 struct common_reference {
-    using type = common_type_t<T, U>; ///< Fallback to the common type.
+    using type = common_type_t<decay_t<T>, decay_t<U>>; ///< Fallback to the common type.
 };
 
 /**
@@ -3417,7 +3417,19 @@ struct common_reference {
  * @tparam U Second referenced type.
  */
 template <typename T, typename U>
+    requires (!is_same_v<T, U>)
 struct common_reference<T&, U&> : __detail::__common_ref_lvalue<T, U> {
+};
+
+/**
+ * @brief Preserve identical lvalue references, including cv-qualifiers [meta.trans.other].
+ * @tparam T Referenced type.
+ * @satisfies REQ-CPP23-21-02-L03
+ */
+template <typename T>
+    requires is_lvalue_reference_v<T>
+struct common_reference<T, T> {
+    using type = T; ///< The common lvalue reference.
 };
 #endif
 

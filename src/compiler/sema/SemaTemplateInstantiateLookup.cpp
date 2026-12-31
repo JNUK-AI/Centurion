@@ -248,7 +248,11 @@ template <> struct SemaAccess<detail::InstLookupLocalTag> {
             std::unordered_map<std::string, compiler::parse::Type> localBind;
             bool allMatch = true;
             for (size_t i = 0u; i < resolvedArgs.size(); ++i) {
-                const compiler::parse::Type patT = self.resolveType(td->specializationArgs[i], td->scopeNamespaces);
+                // [temp.spec.partial.match] Retain the dependent arguments until deduction.
+                // @satisfies REQ-CPP23-13.7-01-L10
+                const compiler::parse::Type& pattern = td->specializationArgs[i];
+                const compiler::parse::Type patT
+                    = pattern.templateArgs.empty() ? self.resolveType(pattern, td->scopeNamespaces) : pattern;
                 if (!matchPatternType(patT, resolvedArgs[i], td->params, localBind, &self.structs_, ts)) {
                     allMatch = false;
                     break;

@@ -615,7 +615,13 @@ template <> struct SemaAccess<SemaConceptsTag> {
         }
         compiler::parse::Expr* cloned = cloneExpr(req.expr, typeBindings, valBindings, sema.tu_);
         SFINAEGuard sfinae(sema.diagnostics_);
-        if ((cloned == nullptr) || !sema.analyzeExpr(cloned)) {
+        // [expr.prim.req.simple], [expr.prim.req.compound] Both operands are unevaluated.
+        // @satisfies REQ-CPP23-13.8-02-L05
+        const bool savedUneval     = sema.inUnevaluatedContext_;
+        sema.inUnevaluatedContext_ = true;
+        const bool valid           = (cloned != nullptr) && sema.analyzeExpr(cloned);
+        sema.inUnevaluatedContext_ = savedUneval;
+        if (!valid) {
             return false;
         }
         if (req.isNoexcept && !isExprNoexcept(cloned)) {

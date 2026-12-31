@@ -209,17 +209,21 @@ template <> struct ParserAccess<ParserDeclTplBodyLocalTag> {
 
     static bool parseTemplateCtor(Parser& p, TranslationUnit* tu, TemplateDecl* tmpl, const TemplateDeclSpecs& specs)
     {
-        auto* ctor            = p.context_.create<FunctionDecl>();
-        ctor->location        = p.current().location;
-        ctor->name            = p.advance().lexeme;
-        ctor->qualifiedName   = p.qualifyName(ctor->name);
-        ctor->returnRichType  = Type::fromTypeKind(TypeKind::Void);
-        ctor->returnType      = TypeKind::Void;
-        ctor->isConstructor   = true;
-        ctor->isMemberMethod  = true;
-        ctor->isInline        = specs.isInline;
-        ctor->isConstexpr     = specs.isConstexpr;
-        ctor->isConsteval     = specs.isConsteval;
+        auto* ctor           = p.context_.create<FunctionDecl>();
+        ctor->location       = p.current().location;
+        ctor->name           = p.advance().lexeme;
+        ctor->qualifiedName  = p.qualifyName(ctor->name);
+        ctor->returnRichType = Type::fromTypeKind(TypeKind::Void);
+        ctor->returnType     = TypeKind::Void;
+        ctor->isConstructor  = true;
+        ctor->isMemberMethod = true;
+        ctor->isInline       = specs.isInline;
+        ctor->isConstexpr    = specs.isConstexpr;
+        ctor->isConsteval    = specs.isConsteval;
+        // [class.conv.ctor] Conversion checks need the constructor template specifier.
+        // @satisfies REQ-CPP23-13.7-01-L09
+        ctor->isExplicit      = specs.isExplicitConv;
+        ctor->explicitCond    = specs.explicitConvCond;
         ctor->scopeNamespaces = tmpl->scopeNamespaces;
         if (!p.expect(compiler::lex::TokenKind::LParen, "(") || !p.parseParamList(ctor->params, false, true)) {
             return false;

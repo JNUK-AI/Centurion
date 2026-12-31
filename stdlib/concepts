@@ -140,6 +140,7 @@ concept constructible_from = destructible<T> && is_constructible_v<T, Args...>;
 
 /**
  * @brief Require type T to be default-constructible.
+ * @satisfies REQ-CPP23-18-02-L03
  * @tparam T Candidate type.
  */
 #if !defined(__CENTURION__)
@@ -147,7 +148,7 @@ template <typename T>
 concept default_initializable = constructible_from<T> && requires { T { }; } && requires { ::new T; };
 #else
 template <typename T>
-concept default_initializable = constructible_from<T> && requires { T { }; };
+concept default_initializable = destructible<T> && is_default_constructible_v<T> && requires { T { }; };
 #endif
 
 /**

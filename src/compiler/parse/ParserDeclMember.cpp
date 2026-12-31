@@ -393,7 +393,11 @@ template <> struct ParserAccess<ParserDeclMemberLocalTag> {
         method->ownerStruct       = sd->qualifiedName;
         method->access            = currentAccess;
         method->scopeNamespaces   = p.namespaceStack_;
-        if (!specs.isFriend) {
+        if (specs.isFriend) {
+            // [class.friend] Lookup in an inline friend includes the enclosing class.
+            // @satisfies REQ-CPP23-6.5-02-L13
+            method->scopeNamespaces.push_back(sd->name);
+        } else {
             method->scopeNamespaces.push_back(sd->qualifiedName);
         }
         method->params = std::move(fnChunk.params);

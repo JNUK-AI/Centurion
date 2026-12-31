@@ -135,6 +135,33 @@ template <> struct SemaAccess<SemaClassTraitsConvTag> {
     }
 
     /**
+     * @brief Probe a converting constructor template without emitting candidate diagnostics.
+     * @satisfies REQ-CPP23-12.2-01-L04
+     */
+    static bool convertsByTemplate(
+        Sema& self, const compiler::parse::Type& lhs, const compiler::parse::StructDecl& record, bool needNothrow)
+    {
+        compiler::parse::DeclRefExpr arg;
+        arg.richType               = lhs;
+        arg.richType.isReference   = false;
+        arg.richType.isRvalueRef   = false;
+        arg.richType.canonicalType = {};
+        arg.isLValue               = lhs.isReference && !lhs.isRvalueRef;
+        std::string key            = record.qualifiedName + "::__ctor";
+        std::vector<compiler::parse::FunctionDecl*> matches;
+        bool ambiguous     = false;
+        const size_t start = self.diagnostics_.snapshot();
+        const bool found   = self.resolveFunctionTemplateCall(key, {}, { &arg }, matches, ambiguous, {}, true);
+        self.diagnostics_.restore(start);
+        if (!found || ambiguous || (matches.size() != 1u) || (matches.front() == nullptr)) {
+            return false;
+        }
+        const compiler::parse::FunctionDecl* ctor = matches.front();
+        return !ctor->isDeleted && !self.isExplicitConstructorOrOp(ctor)
+            && (ctor->access == compiler::parse::AccessSpecifier::Public) && satisfiesNothrow(ctor, needNothrow);
+    }
+
+    /**
      * @brief Evaluate user-defined converting constructor and conversion operator checks.
      */
     static bool evalUserDefinedConversion(Sema& self, compiler::parse::TypeTraitKind kind,
@@ -160,6 +187,9 @@ template <> struct SemaAccess<SemaClassTraitsConvTag> {
                     && self.evaluateTypeTrait(kind, lhs, c->params[0].richType, {})) {
                     return satisfiesNothrow(c, needNothrow);
                 }
+            }
+            if (convertsByTemplate(self, lhs, *toSd, needNothrow)) {
+                return true;
             }
         }
         const compiler::parse::StructDecl* fromSd = classFindRecord(self, fromPlain);

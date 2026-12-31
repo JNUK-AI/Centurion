@@ -366,7 +366,19 @@ template <> struct SemaAccess<SemaCoreStmt2LocalTag> {
         if ((self.activeDeducedReturn_ != nullptr)
             && (self.activeDeducedReturn_->base == compiler::parse::BaseTypeKind::Auto)) {
             compiler::parse::Type deduced = ret->value->richType;
-            if (expectedReturn.isReference) {
+            // [dcl.spec.auto] Deduce decltype(auto) from the expression without decay.
+            // @satisfies REQ-CPP23-9-01-L13
+            const compiler::parse::TypeSystem* ts = self.tu_ == nullptr ? nullptr : self.tu_->typeSystem;
+            if ((ts != nullptr) && expectedReturn.canonicalType.isValid()
+                && ts->nodeOf(expectedReturn.canonicalType.id).isAutoDecltype) {
+                if (ret->value->isLValue && !deduced.isReference
+                    && (dynamic_cast<compiler::parse::DeclRefExpr*>(ret->value) == nullptr)
+                    && (dynamic_cast<compiler::parse::MemberExpr*>(ret->value) == nullptr)
+                    && (dynamic_cast<compiler::parse::QualifiedRefExpr*>(ret->value) == nullptr)) {
+                    deduced.isReference = true;
+                    deduced.isRvalueRef = false;
+                }
+            } else if (expectedReturn.isReference) {
                 deduced.isReference = true;
                 deduced.isRvalueRef = expectedReturn.isRvalueRef && !ret->value->isLValue;
                 deduced.isConst     = expectedReturn.isConst || ret->value->richType.isConst;

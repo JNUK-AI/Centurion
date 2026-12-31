@@ -2819,6 +2819,7 @@ constexpr bool equal(It1 first1, It1 last1, It2 first2, It2 last2)
 
 /**
  * @brief Randomly sample n elements from [first, last) into d_first.
+ * @satisfies REQ-CPP23-27-01-L05
  * @tparam It Population iterator type.
  * @tparam OutIt Output iterator type.
  * @tparam URBG Random bit generator type.
@@ -2832,6 +2833,10 @@ constexpr bool equal(It1 first1, It1 last1, It2 first2, It2 last2)
 template <typename It, typename OutIt, typename URBG>
 constexpr OutIt sample(It first, It last, OutIt d_first, ptrdiff_t n, URBG&& g)
 {
+    // ISO/IEC 14882:2024 [alg.random.sample].
+    static_assert(is_base_of_v<forward_iterator_tag, typename iterator_traits<It>::iterator_category>
+        || is_base_of_v<random_access_iterator_tag, typename iterator_traits<OutIt>::iterator_category>,
+        "A single-pass population requires a random access sample iterator.");
     ptrdiff_t seen = 0;
     ptrdiff_t taken = 0;
     while (first != last && taken < n) {

@@ -288,7 +288,7 @@ class NestedBaseTests(unittest.TestCase):
 
     def test_nested_base(self) -> None:
         rc = import_runner()
-        for name in ("nested_base", "list_emplace"):
+        for name in ("nested_base", "list_emplace", "initial_suspend"):
             with self.subTest(name=name):
                 path = pathlib.Path(__file__).resolve().with_name(name + ".cpp")
                 spec = rc.TestSpec(test_id=name, suite="centurion", bucket="list", path=path,
