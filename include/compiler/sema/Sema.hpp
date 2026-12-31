@@ -422,11 +422,12 @@ private:
      * @param operand Operand expression pointer to wrap when conversion is required.
      * @param paramType Target parameter type of the resolved callee.
      * @param isTemplateInstantiation True when callee is a template instantiation.
+     * @param allowExplicit Permit explicit operators for direct initialisation.
      * @return True when conversion succeeded or was not needed.
      * @satisfies REQ-ARCH-SEMA-01-L02
      */
-    bool materializeOperandConversion(
-        compiler::parse::Expr*& operand, const compiler::parse::Type& paramType, bool isTemplateInstantiation);
+    bool materializeOperandConversion(compiler::parse::Expr*& operand, const compiler::parse::Type& paramType,
+        bool isTemplateInstantiation, bool allowExplicit = false);
 
     /**
      * @brief Propagate an aggregate element type into nested braced-init-lists and converting constructors.

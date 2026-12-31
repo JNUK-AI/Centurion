@@ -2282,6 +2282,26 @@ package CenturionAtomicLeafRequirements {
         doc /* SemaClass.cpp shall satisfy REQ-CPP23-21.3-01 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-21.3-01-L11'> REQCPP2321301L11 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "21.3 / 15.2";
+            normType = "shall";
+        }
+        doc /* The compiler shall evaluate trivial copyability from eligible special members and subobjects independently of access to data members. */
+    }
+
+    requirement def <'REQ-CPP23-7-02-L20'> REQCPP23702L20 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7.6.1.9";
+            normType = "shall";
+        }
+        doc /* Static arithmetic casts shall invoke the selected conversion function of a class operand. */
+    }
+
     requirement def <'REQ-CPP23-21.3-01-L05'> REQCPP2321301L05 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -5249,7 +5269,7 @@ package CenturionAtomicLeafRequirements {
             clause = "7.7";
             normType = "shall";
         }
-        doc /* SemaConstEval.cpp shall satisfy REQ-CPP23-7.7-02 contract requirements. */
+        doc /* Constant evaluation shall invoke the selected converting constructor for initialisation from another class. */
     }
 
     requirement def <'REQ-CPP23-7.7-02-L03'> REQCPP237702L03 {

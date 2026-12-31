@@ -27,6 +27,13 @@ template <> struct SemaAccess<SemaCoreExpr4LocalTag> {
             && !self.convertToBoolIfStruct(cast->expr)) {
             return false;
         }
+        // [expr.static.cast] Direct initialisation can select an explicit conversion function.
+        if ((cast->kind == compiler::parse::CastKind::Static) && cast->targetType.isArithmetic()
+            && !cast->targetType.isReference && (cast->targetType.base != compiler::parse::BaseTypeKind::Bool)
+            && (cast->expr->richType.base == compiler::parse::BaseTypeKind::Struct) && !cast->expr->richType.isPointer()
+            && !self.materializeOperandConversion(cast->expr, cast->targetType, false, true)) {
+            return false;
+        }
         if (!detail::checkCastBaseOffset(self, cast)) {
             return false;
         }

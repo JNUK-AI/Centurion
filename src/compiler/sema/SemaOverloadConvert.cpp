@@ -679,15 +679,15 @@ bool Sema::appendCtorDefaultArgs(std::vector<compiler::parse::Expr*>& args,
     return true;
 }
 
-bool Sema::materializeOperandConversion(
-    compiler::parse::Expr*& operand, const compiler::parse::Type& paramType, bool isTemplateInstantiation)
+bool Sema::materializeOperandConversion(compiler::parse::Expr*& operand, const compiler::parse::Type& paramType,
+    bool isTemplateInstantiation, bool allowExplicit)
 {
     if (operand == nullptr) {
         return true;
     }
     // [ISO/IEC 14882:2024 §12.2.2] Wrap operand with converting constructor or conversion function when required.
     const ImplicitConversionSequence ics
-        = buildICS(operand, operand->richType, paramType, true, false, isTemplateInstantiation);
+        = buildICS(operand, operand->richType, paramType, true, allowExplicit, isTemplateInstantiation);
     if ((ics.rank != ConversionRank::UserDefined) || (ics.userConvDecl == nullptr)) {
         return true;
     }

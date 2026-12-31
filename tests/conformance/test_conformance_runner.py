@@ -298,6 +298,19 @@ class NestedBaseTests(unittest.TestCase):
                 self.assertEqual(result.status, "PASS", result.detail)
 
 
+class CalendarTests(unittest.TestCase):
+    """Compile and run calendar traits, casts and duration conversions under Centurion."""
+
+    def test_calendar_traits(self) -> None:
+        rc = import_runner()
+        path = pathlib.Path(__file__).resolve().with_name("calendar_traits.cpp")
+        spec = rc.TestSpec(test_id="calendar_traits", suite="centurion", bucket="chrono", path=path,
+                           kind="positive_run", mode="ccc")
+        result = rc.execute_single_test(spec, CCC_BIN, pathlib.Path("/usr/bin/clang++"),
+                                        ROOT_DIR / "stdlib", ROOT_DIR, 15.0)
+        self.assertEqual(result.status, "PASS", result.detail)
+
+
 class FutureRuntimeTests(unittest.TestCase):
     """Run the sovereign futures header under Centurion. @verifies REQ-CPP23-33-01-L06"""
 

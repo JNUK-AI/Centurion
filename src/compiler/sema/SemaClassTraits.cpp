@@ -550,6 +550,34 @@ template <> struct SemaAccess<SemaClassTraitsTag> {
     }
 
     /**
+     * @brief Check the copy operations of each class subobject under [class.prop].
+     * @satisfies REQ-CPP23-21.3-01-L11
+     */
+    static bool isTriviallyCopyable(Sema& self, const compiler::parse::Type& root)
+    {
+        if (root.isReference) {
+            return false;
+        }
+        std::vector<std::pair<compiler::parse::Type, uint32_t>> work;
+        work.emplace_back(root, 0u);
+        while (!work.empty()) {
+            const auto [type, depth] = work.back();
+            work.pop_back();
+            if (!checkTriviallyDestructibleNode(self, type, depth, work)) {
+                return false;
+            }
+            if (type.isReference || type.isArray() || isScalarLikeType(type)) {
+                continue;
+            }
+            const compiler::parse::StructDecl* record = findRecord(self, type);
+            if ((record == nullptr) || !record->virtualBases.empty() || !hasOnlyTrivialCopyMoveMembers(record)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * @brief Evaluate triviality, POD, standard-layout, aggregate, and implicit-lifetime traits.
      */
     static bool evalTrivialityTrait(Sema& self, compiler::parse::TypeTraitKind kind, const compiler::parse::Type& lhs)
@@ -576,7 +604,7 @@ template <> struct SemaAccess<SemaClassTraitsTag> {
         if (kind == compiler::parse::TypeTraitKind::IsStandardLayout) {
             return !sd->isPolymorphic && sd->virtualBases.empty();
         }
-        return !sd->isForwardDecl && sd->isPodForLayout && !sd->isPolymorphic && hasOnlyTrivialCopyMoveMembers(sd);
+        return isTriviallyCopyable(self, lhs);
     }
 
     /**

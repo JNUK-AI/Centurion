@@ -123,12 +123,8 @@ bool ConstEvalVM::evalArrayVarInit(
 bool ConstEvalVM::evalStructVarInitFromExpr(
     const VarInitRequest& req, const compiler::parse::StructDecl* sd, uint64_t oid, EvalFrame& frame, APValue& outValue)
 {
-    APValue rhs;
-    if (!evalExpr(req.initialiser, frame, rhs)) {
-        return false;
-    }
-    const bool useCtor = (rhs.kind != APValueKind::Struct) && (sd != nullptr) && (req.ctorDecl != nullptr);
-    if (useCtor) {
+    // [dcl.init] A conversion between class types must initialise the destination.
+    if ((sd != nullptr) && (req.ctorDecl != nullptr) && (req.initialiser->richType.structName != sd->qualifiedName)) {
         const ConstEvalLValue dstLVal { oid, {}, false };
         const std::vector<compiler::parse::Expr*> oneArg { req.initialiser };
         if (!evalCtor(req.ctorDecl, dstLVal, oneArg, frame, false)) {
@@ -137,8 +133,7 @@ bool ConstEvalVM::evalStructVarInitFromExpr(
         outValue = objects_[oid].value;
         return true;
     }
-    outValue = std::move(rhs);
-    return true;
+    return evalExpr(req.initialiser, frame, outValue);
 }
 
 bool ConstEvalVM::evalStructVarDefaultInit(const compiler::parse::Type& varType, const compiler::parse::StructDecl* sd,

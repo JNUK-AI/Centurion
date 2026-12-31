@@ -4791,6 +4791,48 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQCPP2321301L11 {
+        doc /* Traces REQ-CPP23-21.3-01-L11 to src/compiler/sema/SemaClassTraits.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-21.3-01-L11";
+            parentRequirementId = "REQ-CPP23-21.3-01";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 14";
+            component = "src/compiler/sema/SemaClassTraits.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/conformance/calendar_traits.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP2321301L11;
+        }
+    }
+
+    verification def TraceREQCPP23702L20 {
+        doc /* Traces REQ-CPP23-7-02-L20 to src/compiler/sema/SemaCoreExpr4.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7-02-L20";
+            parentRequirementId = "REQ-CPP23-7-02";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 14";
+            component = "src/compiler/sema/SemaCoreExpr4.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/conformance/calendar_traits.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP23702L20;
+        }
+    }
+
     verification def TraceREQCPP2321301L05 {
         doc /* Traces REQ-CPP23-21.3-01-L05 to src/compiler/sema/Sema.cpp evidence. */
         @VerificationTrace {
