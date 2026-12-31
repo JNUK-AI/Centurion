@@ -28,6 +28,38 @@ template <> struct SemaAccess<SemaCoreCall4LocalTag> {
         }
     }
 
+    /** @brief Deduce explicit object templates beside ordinary member candidates.
+     * @satisfies REQ-CPP23-11-02-L04
+     */
+    static bool appendObjectTemplateCandidates(const CallCtx& ctx, const std::string& key, const MemberSearchState& ms,
+        std::vector<OverloadCandidate>& candidates)
+    {
+        if (ms.mem->isArrow) {
+            return true;
+        }
+        const bool hasExplicit = std::any_of(
+            ctx.self.templates_.begin(), ctx.self.templates_.end(), [&](const compiler::parse::TemplateDecl* td) {
+                return (td->qualifiedName == key) && (td->templatedFunction != nullptr)
+                    && !td->templatedFunction->params.empty() && td->templatedFunction->params.front().isExplicitObject;
+            });
+        if (!hasExplicit) {
+            return true;
+        }
+        std::vector<compiler::parse::Expr*> args { ms.mem->base };
+        args.insert(args.end(), ctx.call->args.begin(), ctx.call->args.end());
+        std::vector<compiler::parse::FunctionDecl*> decls;
+        std::string lookup = key;
+        bool ambiguous     = false;
+        ctx.self.resolveFunctionTemplateCall(
+            lookup, ctx.call->templateArgs, args, decls, ambiguous, ctx.call->location, true);
+        for (compiler::parse::FunctionDecl* fn : decls) {
+            if (!fn->params.empty() && fn->params.front().isExplicitObject) {
+                detail::appendSingleMemberTemplateFn(ctx, fn, candidates);
+            }
+        }
+        return !ambiguous;
+    }
+
     static bool appendMemberTemplateCands(
         const CallCtx& ctx, const std::string& candSym, MemberSearchState& ms, std::vector<OverloadCandidate>& memCands)
     {
@@ -46,9 +78,11 @@ template <> struct SemaAccess<SemaCoreCall4LocalTag> {
             return false;
         }
         for (compiler::parse::FunctionDecl* instFn : instDecls) {
-            detail::appendSingleMemberTemplateFn(ctx, instFn, memCands);
+            if (instFn->params.empty() || !instFn->params.front().isExplicitObject) {
+                detail::appendSingleMemberTemplateFn(ctx, instFn, memCands);
+            }
         }
-        return true;
+        return appendObjectTemplateCandidates(ctx, candSym, ms, memCands);
     }
 
     static bool tryExplicitObjectMemberTemplate(const CallCtx& ctx, const std::string& candSym, MemberSearchState& ms)
@@ -214,6 +248,15 @@ template <> struct SemaAccess<SemaCoreCall4LocalTag> {
         if (c.decl == nullptr) {
             return;
         }
+        // [over.match.funcs] Use the explicit parameter type for cv and reference binding.
+        if (!c.decl->params.empty() && c.decl->params.front().isExplicitObject) {
+            const compiler::parse::Type& type = c.decl->params.front().richType;
+            c.isConstMethod                   = !type.isReference || type.isPointeeConst || type.isConst;
+            if (type.isReference && (isRValueRec != type.isRvalueRef) && (!isRValueRec || !c.isConstMethod)) {
+                c.viable = false;
+            }
+            return;
+        }
         if ((c.decl->refQualifier == compiler::parse::RefQualifier::LValue) && isRValueRec && !c.isConstMethod) {
             c.viable = false;
         } else if ((c.decl->refQualifier == compiler::parse::RefQualifier::RValue) && !isRValueRec) {
@@ -324,6 +367,40 @@ template <> struct SemaAccess<SemaCoreCall4LocalTag> {
         return true;
     }
 
+    /** @brief Convert an explicit receiver before handling ordinary arguments.
+     * @satisfies REQ-CPP23-11-02-L03
+     */
+    static bool prepareExplicitObject(const CallCtx& ctx, const MemberSearchState& ms)
+    {
+        if (ms.matchedDecl->params.empty() || !ms.matchedDecl->params.front().isExplicitObject) {
+            return true;
+        }
+        const compiler::parse::Type& type = ms.matchedDecl->params.front().richType;
+        if (ms.mem->isArrow) {
+            if (type.isReference || (ms.mem->resolvedDecl != nullptr)) {
+                return true;
+            }
+            auto deref      = std::make_unique<compiler::parse::UnaryExpr>();
+            deref->op       = compiler::parse::UnaryOp::Deref;
+            deref->operand  = ms.mem->base;
+            deref->location = ms.mem->location;
+            if (!ctx.self.analyzeExpr(deref.get())) {
+                return false;
+            }
+            ms.mem->base    = deref.get();
+            ms.mem->isArrow = false;
+            ctx.self.tu_->synthesizedNodes.push_back(std::move(deref));
+        }
+        const bool instantiated      = ms.matchedDecl->isTemplateInstantiation;
+        compiler::parse::Expr*& base = ms.mem->base;
+        if (!type.isReference && !ctx.self.buildICS(base, base->richType, type, true, false, instantiated).isValid()) {
+            ctx.self.diagnostics_.emitError(
+                compiler::diag::DiagnosticId::TypeMismatch, ms.mem->location, "object argument");
+            return false;
+        }
+        return ctx.self.materializeOperandConversion(base, type, instantiated);
+    }
+
     static bool finalizeMemberCall(const CallCtx& ctx, const MemberSearchState& ms)
     {
         if (!checkMemberCallAccess(ctx, ms)) {
@@ -333,6 +410,9 @@ template <> struct SemaAccess<SemaCoreCall4LocalTag> {
             // [ISO/IEC 14882:2024 §9.12.5] Warn when calling a [[deprecated]] member function.
             ctx.self.diagnostics_.emit(compiler::diag::DiagnosticId::PreprocessorWarning,
                 compiler::diag::DiagnosticSeverity::Warning, ctx.call->location, "deprecated function called");
+        }
+        if (!prepareExplicitObject(ctx, ms)) {
+            return false;
         }
         if (!ctx.self.applyDefaultArgsAndConversions(ctx.call, ms.winningCand)
             || !detail::deduceAutoReturn(ctx.self, ms.matchedDecl, true, true)) {

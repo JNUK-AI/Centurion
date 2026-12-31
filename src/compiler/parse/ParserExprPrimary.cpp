@@ -236,6 +236,11 @@ template <> struct ParserAccess<ParserExprPrimaryLocalTag> {
         if (!parseLambdaSpecs(p, lam, dummyPacked)) {
             return nullptr;
         }
+        // [expr.prim.lambda] An explicit object lambda cannot use static or mutable.
+        if (!lam->params.empty() && lam->params.front().isExplicitObject && (lam->isMutable || lam->isStatic)) {
+            p.reportError(compiler::diag::DiagnosticId::TypeMismatch, loc, "explicit object lambda");
+            return nullptr;
+        }
         if (p.match(compiler::lex::TokenKind::Arrow)) {
             lam->hasExplicitReturnType = true;
             if (!p.parseTypeId(lam->returnType)) {

@@ -840,6 +840,97 @@ int main() {
         COMPILER_EXPECT_EQ(supWarns, 0u);
     }
 
+    // ISO/IEC 14882:2024 [dcl.fct], [over.match.funcs], [expr.call].
+    {
+        const auto object = compileHosted(R"(
+struct Reading {
+    unsigned long bits;
+    unsigned long read(this Reading copy, unsigned long add) { return copy.bits + add; }
+    int tag(this Reading&) { return 1; }
+    int tag(this Reading const&) { return 2; }
+    int tag(this Reading&&) { return 3; }
+};
+int main() {
+    Reading r{41};
+    const Reading& c = r;
+    Reading* p = &r;
+    if (p->read(3) != 44 || r.read(1) != 42 || c.read(2) != 43) return 1;
+    if (r.tag() != 1 || c.tag() != 2) return 2;
+    return Reading{0}.tag() == 3 ? 0 : 3;
+}
+)");
+        COMPILER_EXPECT_TRUE(compileHosted(R"(
+struct View {
+    void read(this View const&);
+    void read() &;
+    void read() volatile &;
+    void read() const &&;
+};
+int main() { return 0; }
+)")
+                .success);
+        COMPILER_EXPECT_TRUE(object.success);
+        COMPILER_EXPECT_EQ(runElf(object.elfBytes, "object_parameter"), 0);
+        // [temp.func.order] A viable constrained member can outrank an unconstrained member.
+        const auto ranked = compileHosted(R"(
+template<class T> concept Small = sizeof(T) == 4;
+struct Access {
+    int pick(this Access&, Small auto) { return 4; }
+    static int pick(auto) { return 7; }
+    int select(this Access&&, Small auto) { return 5; }
+    int select(auto) { return 9; }
+};
+int main() {
+    Access a;
+    if (a.pick(1) != 4 || a.pick(1L) != 7) return 1;
+    if (a.select(1) != 9) return 2;
+    return static_cast<Access&&>(a).select(1) == 5 ? 0 : 3;
+}
+)");
+        COMPILER_EXPECT_TRUE(ranked.success);
+        COMPILER_EXPECT_EQ(runElf(ranked.elfBytes, "object_constraints"), 0);
+
+        // [class.copy.assign] Keep the receiver distinct from the source.
+        const auto assignment = compileHosted(R"(
+struct Slot {
+    int n;
+    Slot& operator=(const Slot& src) { n = src.n + 1; return *this; }
+    Slot& operator=(Slot&& src) { n = src.n + 2; src.n = 0; return *this; }
+};
+struct Record {
+    Slot slot;
+    Record& operator=(this Record&, const Record&) = default;
+    Record& operator=(this Record&, Record&&) = default;
+};
+int main() {
+    Record a{{1}}, b{{7}};
+    a = b;
+    if (a.slot.n != 8 || b.slot.n != 7) return 1;
+    a = static_cast<Record&&>(b);
+    if (a.slot.n != 9 || b.slot.n != 0) return 2;
+    return 0;
+}
+)");
+        COMPILER_EXPECT_TRUE(assignment.success);
+        COMPILER_EXPECT_EQ(runElf(assignment.elfBytes, "object_assignment"), 0);
+        for (const char* invalid : {
+                 "struct A { int f(this A) const; };",
+                 "struct A { int f(this A&) &; };",
+                 "struct A { int f(this A); static int f(); };",
+                 "struct A { int f(); int f(this A&&); };",
+                 "struct A { static int f(this A); };",
+                 "struct A { void* operator new(this unsigned long); };",
+                 "struct A { void f(this int) {} }; void test(A a) { a.f(); }",
+                 "struct A { virtual int f(this A); };",
+                 "struct A { int f(this A = {}); };",
+                 "struct A { int x; int f(this A) { return this->x; } };",
+                 "int f(this int n) { return n; }",
+                 "void f() { auto bad = [](this auto) mutable {}; }",
+             }) {
+            COMPILER_EXPECT_TRUE(!compileHosted(std::string(invalid) + " int main() { return 0; }").success);
+        }
+    }
+
     // 7. [REQ-CPP23-11-02] deducing this, defaulted <=>/==, out-of-line statics,
     //    virtual base diamond, friend templates, and constrained special-member triviality.
     {

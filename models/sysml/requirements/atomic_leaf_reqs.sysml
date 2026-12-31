@@ -699,7 +699,7 @@ package CenturionAtomicLeafRequirements {
             clause = "11.4 / 11.10";
             normType = "shall";
         }
-        doc /* Parser.cpp shall satisfy REQ-CPP23-11-02 contract requirements. */
+        doc /* The parser shall reject prohibited explicit object parameter declarations. */
     }
 
     requirement def <'REQ-CPP23-11-02-L02'> REQCPP231102L02 {
@@ -709,7 +709,7 @@ package CenturionAtomicLeafRequirements {
             clause = "11.4 / 11.10";
             normType = "shall";
         }
-        doc /* SemaClass.cpp shall satisfy REQ-CPP23-11-02 contract requirements. */
+        doc /* Defaulted assignment shall use the explicit object parameter as the destination for each member assignment. */
     }
 
     requirement def <'REQ-CPP23-11-02-L03'> REQCPP231102L03 {
@@ -719,7 +719,7 @@ package CenturionAtomicLeafRequirements {
             clause = "11.4 / 11.10";
             normType = "shall";
         }
-        doc /* Sema.cpp shall satisfy REQ-CPP23-11-02 contract requirements. */
+        doc /* The analyser shall respect receiver qualifiers when it selects explicit object methods. */
     }
 
     requirement def <'REQ-CPP23-11-02-L04'> REQCPP231102L04 {
@@ -729,7 +729,7 @@ package CenturionAtomicLeafRequirements {
             clause = "11.4 / 11.10";
             normType = "shall";
         }
-        doc /* SemaTemplateDeduct.cpp shall satisfy REQ-CPP23-11-02 contract requirements. */
+        doc /* Template deduction shall consider explicit object arguments when the compiler checks associated constraints. */
     }
 
     requirement def <'REQ-CPP23-11-02-L05'> REQCPP231102L05 {
@@ -769,7 +769,7 @@ package CenturionAtomicLeafRequirements {
             clause = "11.4 / 11.10";
             normType = "shall";
         }
-        doc /* HIRExpr.cpp shall satisfy REQ-CPP23-11-02 contract requirements. */
+        doc /* The compiler shall pass explicit object arguments according to the declared parameter type. */
     }
 
     requirement def <'REQ-CPP23-11-02-L09'> REQCPP231102L09 {
@@ -3069,7 +3069,7 @@ package CenturionAtomicLeafRequirements {
             clause = "27-28";
             normType = "shall";
         }
-        doc /* stdlib algorithm shall satisfy REQ-CPP23-27-01 contract requirements. */
+        doc /* The predicate overload of equal shall require matching range lengths and a true result for every corresponding pair. */
     }
 
     requirement def <'REQ-CPP23-27-01-L05'> REQCPP232701L05 {

@@ -193,13 +193,41 @@ template <> struct SemaAccess<SemaCoreAnalyse2LocalTag> {
         }
     }
 
+    /** @brief Identify implicitly static allocation functions.
+     * @satisfies REQ-CPP23-11-02-L03
+     */
+    static bool isAllocationFunction(const std::string& name)
+    {
+        return (name == "operator new") || (name == "operator new[]") || (name == "operator delete")
+            || (name == "operator delete[]");
+    }
+
+    /** @brief Validate the explicit object declaration before signature registration.
+     * @satisfies REQ-CPP23-11-02-L03
+     */
+    static bool validObjectDeclaration(Sema& self, const compiler::parse::FunctionDecl& fn)
+    {
+        // ISO/IEC 14882:2024 [dcl.fct], [class.static.mfct], [class.virtual].
+        if (fn.params.empty() || !fn.params.front().isExplicitObject) {
+            return true;
+        }
+        if (fn.isStatic || isAllocationFunction(fn.name) || fn.isVirtual || fn.isFriend || !fn.isMemberMethod
+            || fn.isConstMethod || fn.isVolatileMethod || (fn.refQualifier != compiler::parse::RefQualifier::None)) {
+            self.diagnostics_.emitError(
+                compiler::diag::DiagnosticId::TypeMismatch, fn.params.front().location, "explicit object parameter");
+            return false;
+        }
+        return true;
+    }
+
     static bool registerFunc(Sema& self, compiler::parse::FunctionDecl* fn)
     {
+        if (!validObjectDeclaration(self, *fn)) {
+            return false;
+        }
         fn->returnRichType = self.resolveType(fn->returnRichType, fn->scopeNamespaces);
         fn->returnType     = fn->returnRichType.toTypeKind();
-        if (fn->isMemberMethod && fn->ownerStruct.ends_with("::promise_type")
-            && ((fn->name == "operator new") || (fn->name == "operator new[]") || (fn->name == "operator delete")
-                || (fn->name == "operator delete[]"))) {
+        if (fn->isMemberMethod && fn->ownerStruct.ends_with("::promise_type") && isAllocationFunction(fn->name)) {
             fn->isStatic = true;
         }
         if (fn->qualifiedName.empty()) {
@@ -241,11 +269,67 @@ template <> struct SemaAccess<SemaCoreAnalyse2LocalTag> {
         return true;
     }
 
+    /** @brief Check whether two declarations have corresponding object parameters.
+     * @satisfies REQ-CPP23-11-02-L03
+     */
+    static bool matchingObjectType(const compiler::parse::Type& object, const compiler::parse::FunctionDecl& other)
+    {
+        // [basic.scope.scope] A static member has no object parameter.
+        if (other.isStatic) {
+            return true;
+        }
+        if ((object.structName != other.ownerStruct)
+            || ((object.isConst || object.isPointeeConst) != other.isConstMethod)
+            || ((object.isVolatile || object.isPointeeVolatile) != other.isVolatileMethod)) {
+            return false;
+        }
+        return (other.refQualifier == compiler::parse::RefQualifier::None)
+            || (object.isReference
+                && (object.isRvalueRef == (other.refQualifier == compiler::parse::RefQualifier::RValue)));
+    }
+
+    /** @brief Select unconstrained class members before overload registration.
+     * @satisfies REQ-CPP23-11-02-L03
+     */
+    static bool isOrdinaryMember(const compiler::parse::FunctionDecl& fn)
+    {
+        return !fn.ownerStruct.empty() && !fn.isTemplateInstantiation && (fn.requiresClause == nullptr);
+    }
+
+    /** @brief Detect conflicting declarations with one explicit object parameter.
+     * @satisfies REQ-CPP23-11-02-L03
+     */
+    static bool objectDeclarationsConflict(
+        const compiler::parse::FunctionDecl& a, const compiler::parse::FunctionDecl& b)
+    {
+        if ((a.ownerStruct != b.ownerStruct) || !isOrdinaryMember(a) || !isOrdinaryMember(b)) {
+            return false;
+        }
+        const bool first  = !a.params.empty() && a.params.front().isExplicitObject;
+        const bool second = !b.params.empty() && b.params.front().isExplicitObject;
+        if (first == second) {
+            return false;
+        }
+        const compiler::parse::FunctionDecl& receiver = first ? a : b;
+        const compiler::parse::FunctionDecl& other    = first ? b : a;
+        if (!matchingObjectType(receiver.params.front().richType, other)) {
+            return false;
+        }
+        return std::equal(receiver.params.begin() + 1, receiver.params.end(), other.params.begin(), other.params.end(),
+            [](const compiler::parse::ParamDecl& lhs, const compiler::parse::ParamDecl& rhs) {
+                return lhs.richType == rhs.richType;
+            });
+    }
+
     static bool registerNonFriendFunc(Sema& self, compiler::parse::FunctionDecl* fn,
         const std::vector<compiler::parse::Type>& paramTypes, const std::string& funcKey, const std::string& regKey)
     {
         std::vector<Sema::FunctionSignature>& ovList = self.overloads_[fn->qualifiedName];
         for (Sema::FunctionSignature& existing : ovList) {
+            if ((existing.decl != nullptr) && objectDeclarationsConflict(*existing.decl, *fn)) {
+                self.diagnostics_.emitError(compiler::diag::DiagnosticId::DuplicateDeclaration, fn->location, fn->name);
+                return false;
+            }
             if (isMatchingOverloadSig(existing, fn, paramTypes)) {
                 if (!mergeExistingOverload(self, existing, fn)) {
                     return false;

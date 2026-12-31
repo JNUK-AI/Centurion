@@ -296,6 +296,16 @@ void attachMemberCallReceiver(
     if (isStaticMemberCall) {
         return;
     }
+    // [expr.call] Pass a by-value explicit object according to its parameter type.
+    if ((tgt.calleeDecl != nullptr) && !tgt.calleeDecl->params.empty()
+        && tgt.calleeDecl->params.front().isExplicitObject) {
+        const compiler::parse::Type& type = tgt.calleeDecl->params.front().richType;
+        if (!type.isReference && !tgt.mem->isArrow) {
+            node.args.push_back(ctx.self->lowerArgForParam(tgt.mem->base, type));
+            node.callArgABIs.push_back(ctx.self->classifyCallArgABI(type));
+            return;
+        }
+    }
     compiler::parse::Type recPtrT = tgt.mem->base->richType;
     recPtrT.isReference           = false;
 

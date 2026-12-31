@@ -253,10 +253,13 @@ bool isCopyOrMoveCtor(const compiler::parse::FunctionDecl* ctor, const std::stri
  */
 bool isCopyOrMoveAssign(const compiler::parse::FunctionDecl* method, const std::string& ownerStruct, bool& outIsMove)
 {
-    if ((method == nullptr) || (method->name != "operator=") || (method->params.size() != 1u)) {
+    if ((method == nullptr) || (method->name != "operator=") || method->params.empty()) {
         return false;
     }
-    const compiler::parse::Type& p0 = method->params[0].richType;
+    if (method->params.size() != (method->params.front().isExplicitObject ? 2u : 1u)) {
+        return false;
+    }
+    const compiler::parse::Type& p0 = method->params.back().richType;
     if (p0.isPointer() || (p0.base != compiler::parse::BaseTypeKind::Struct)) {
         return false;
     }

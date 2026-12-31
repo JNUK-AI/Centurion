@@ -1453,7 +1453,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP231102L01 {
-        doc /* Traces REQ-CPP23-11-02-L01 to src/compiler/parse/Parser.cpp evidence. */
+        doc /* Traces REQ-CPP23-11-02-L01 to explicit object checks in tests/unit/test_sema_class_model.cpp. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-11-02-L01";
             parentRequirementId = "REQ-CPP23-11-02";
@@ -1495,7 +1495,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP231102L03 {
-        doc /* Traces REQ-CPP23-11-02-L03 to src/compiler/sema/Sema.cpp evidence. */
+        doc /* Traces REQ-CPP23-11-02-L03 to explicit object checks in tests/unit/test_sema_class_model.cpp. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-11-02-L03";
             parentRequirementId = "REQ-CPP23-11-02";
@@ -1600,7 +1600,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP231102L08 {
-        doc /* Traces REQ-CPP23-11-02-L08 to src/compiler/hir/HIRExpr.cpp evidence. */
+        doc /* Traces REQ-CPP23-11-02-L08 to explicit object checks in tests/unit/test_sema_class_model.cpp. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-11-02-L08";
             parentRequirementId = "REQ-CPP23-11-02";

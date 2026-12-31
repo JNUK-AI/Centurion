@@ -53,27 +53,70 @@ bool needsDefaultedAssignBody(const compiler::parse::FunctionDecl* fn, const com
     return fn->isDefaulted && fn->isMemberMethod && (fn->name == "operator=") && emptyBody;
 }
 
+/** @brief Name the explicit receiver of a defaulted assignment.
+ * @satisfies REQ-CPP23-11-02-L02
+ */
+compiler::parse::Expr* explicitReceiver(compiler::parse::TranslationUnit* tu, const compiler::parse::FunctionDecl* fn)
+{
+    auto ref                      = std::make_unique<compiler::parse::DeclRefExpr>();
+    ref->location                 = fn->location;
+    ref->name                     = fn->params.front().name;
+    compiler::parse::Expr* result = ref.get();
+    tu->synthesizedNodes.push_back(std::move(ref));
+    return result;
+}
+
+/** @brief Build the receiver expression for a field access.
+ * @satisfies REQ-CPP23-11-02-L02
+ */
+compiler::parse::Expr* fieldReceiver(compiler::parse::TranslationUnit* tu, const compiler::parse::FunctionDecl* fn)
+{
+    if (fn->params.front().isExplicitObject) {
+        return explicitReceiver(tu, fn);
+    }
+    auto self                     = std::make_unique<compiler::parse::ThisExpr>();
+    self->location                = fn->location;
+    compiler::parse::Expr* result = self.get();
+    tu->synthesizedNodes.push_back(std::move(self));
+    return result;
+}
+
+/** @brief Preserve the source value category for defaulted move assignment.
+ * @satisfies REQ-CPP23-11-02-L02
+ */
+compiler::parse::Expr* assignmentSource(compiler::parse::TranslationUnit* tu, const compiler::parse::FunctionDecl* fn,
+    compiler::parse::Expr* field, const compiler::parse::Type& type)
+{
+    if (!fn->params.front().isExplicitObject || !fn->params.back().richType.isRvalueRef || type.isReference) {
+        return field;
+    }
+    auto cast                     = std::make_unique<compiler::parse::CastExpr>();
+    cast->location                = fn->location;
+    cast->targetType              = type;
+    cast->targetType.isReference  = true;
+    cast->targetType.isRvalueRef  = true;
+    cast->expr                    = field;
+    compiler::parse::Expr* result = cast.get();
+    tu->synthesizedNodes.push_back(std::move(cast));
+    return result;
+}
+
 /**
  * @brief Append an assignment statement `this->field = rhs.field;` into a synthesized body.
  * @param tu Owning translation unit.
  * @param fn Function declaration receiving the statement.
  * @param rhsName Source parameter name.
- * @param fieldName Struct field name.
+ * @param field Struct field declaration.
  * @param body Destination compound statement body.
  */
 void emitFieldAssignStmt(compiler::parse::TranslationUnit* tu, const compiler::parse::FunctionDecl* fn,
-    const std::string& rhsName, const std::string& fieldName, compiler::parse::CompoundStmt* body)
+    const std::string& rhsName, const compiler::parse::StructField& field, compiler::parse::CompoundStmt* body)
 {
-    auto thisOwned                     = std::make_unique<compiler::parse::ThisExpr>();
-    thisOwned->location                = fn->location;
-    compiler::parse::ThisExpr* thisRaw = thisOwned.get();
-    tu->synthesizedNodes.push_back(std::move(thisOwned));
-
     auto lhsMemOwned                       = std::make_unique<compiler::parse::MemberExpr>();
     lhsMemOwned->location                  = fn->location;
-    lhsMemOwned->base                      = thisRaw;
-    lhsMemOwned->memberName                = fieldName;
-    lhsMemOwned->isArrow                   = true;
+    lhsMemOwned->base                      = fieldReceiver(tu, fn);
+    lhsMemOwned->memberName                = field.name;
+    lhsMemOwned->isArrow                   = !fn->params.front().isExplicitObject;
     compiler::parse::MemberExpr* lhsMemRaw = lhsMemOwned.get();
     tu->synthesizedNodes.push_back(std::move(lhsMemOwned));
 
@@ -86,7 +129,7 @@ void emitFieldAssignStmt(compiler::parse::TranslationUnit* tu, const compiler::p
     auto rhsMemOwned                       = std::make_unique<compiler::parse::MemberExpr>();
     rhsMemOwned->location                  = fn->location;
     rhsMemOwned->base                      = rhsRefRaw;
-    rhsMemOwned->memberName                = fieldName;
+    rhsMemOwned->memberName                = field.name;
     rhsMemOwned->isArrow                   = false;
     compiler::parse::MemberExpr* rhsMemRaw = rhsMemOwned.get();
     tu->synthesizedNodes.push_back(std::move(rhsMemOwned));
@@ -95,7 +138,7 @@ void emitFieldAssignStmt(compiler::parse::TranslationUnit* tu, const compiler::p
     assignOwned->location                  = fn->location;
     assignOwned->op                        = compiler::parse::BinaryOp::Assign;
     assignOwned->lhs                       = lhsMemRaw;
-    assignOwned->rhs                       = rhsMemRaw;
+    assignOwned->rhs                       = assignmentSource(tu, fn, rhsMemRaw, field.type);
     compiler::parse::BinaryExpr* assignRaw = assignOwned.get();
     tu->synthesizedNodes.push_back(std::move(assignOwned));
 
@@ -116,6 +159,14 @@ void emitFieldAssignStmt(compiler::parse::TranslationUnit* tu, const compiler::p
 void emitReturnDerefedThis(
     compiler::parse::TranslationUnit* tu, const compiler::parse::FunctionDecl* fn, compiler::parse::CompoundStmt* body)
 {
+    if (!fn->params.empty() && fn->params.front().isExplicitObject) {
+        auto ret      = std::make_unique<compiler::parse::ReturnStmt>();
+        ret->location = fn->location;
+        ret->value    = explicitReceiver(tu, fn);
+        body->statements.push_back(ret.get());
+        tu->synthesizedNodes.push_back(std::move(ret));
+        return;
+    }
     auto retThisOwned                     = std::make_unique<compiler::parse::ThisExpr>();
     retThisOwned->location                = fn->location;
     compiler::parse::ThisExpr* retThisRaw = retThisOwned.get();
@@ -353,14 +404,14 @@ void Sema::synthesizeDefaultedAssign(compiler::parse::FunctionDecl* fn, const st
     if ((sit == structs_.end()) || (sit->second == nullptr)) {
         return;
     }
-    if (!fn->params.empty() && fn->params[0].name.empty()) {
-        fn->params[0].name = "__rhs";
+    if (!fn->params.empty() && fn->params.back().name.empty()) {
+        fn->params.back().name = "__rhs";
     }
     auto bodyOwned      = std::make_unique<compiler::parse::CompoundStmt>();
     bodyOwned->location = fn->location;
     if (!fn->params.empty()) {
         for (const compiler::parse::StructField& fld : sit->second->fields) {
-            emitFieldAssignStmt(tu_, fn, fn->params[0].name, fld.name, bodyOwned.get());
+            emitFieldAssignStmt(tu_, fn, fn->params.back().name, fld, bodyOwned.get());
         }
     }
     emitReturnDerefedThis(tu_, fn, bodyOwned.get());

@@ -430,6 +430,8 @@ void copyInstantiatedFunctionFlags(const ViableTmpl& win, const BoundTmplEnv& en
     cf->isDeprecated                            = tmplFn->isDeprecated;
     cf->isWeak                                  = tmplFn->isWeak;
     cf->noexceptExpr            = detail::cloneExpr(tmplFn->noexceptExpr, env.cTypes, env.cVals, tu, &env.cPacks);
+    cf->requiresClause          = win.td->requiresClause;
+    cf->refQualifier            = tmplFn->refQualifier;
     cf->isMemberMethod          = tmplFn->isMemberMethod;
     cf->isStatic                = tmplFn->isStatic;
     cf->isConstMethod           = tmplFn->isConstMethod;

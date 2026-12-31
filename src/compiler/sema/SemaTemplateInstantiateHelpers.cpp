@@ -457,6 +457,7 @@ void copyMethodDeclFlags(const compiler::parse::FunctionDecl* src, compiler::par
     dst->isConstexpr       = src->isConstexpr;
     dst->isConsteval       = src->isConsteval;
     dst->isStatic          = src->isStatic;
+    dst->requiresClause    = src->requiresClause;
     dst->isMemberMethod    = src->isMemberMethod;
     dst->isConstMethod     = src->isConstMethod;
     dst->refQualifier      = src->refQualifier;

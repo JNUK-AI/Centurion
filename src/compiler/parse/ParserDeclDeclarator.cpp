@@ -363,6 +363,10 @@ template <> struct ParserAccess<ParserDeclDeclaratorLocalTag> {
         } else {
             // Explicit parameter identifier parsed.
         }
+        if (param.isExplicitObject && (param.isPackExpansion || p.check(compiler::lex::TokenKind::Equal))) {
+            p.reportError(compiler::diag::DiagnosticId::TypeMismatch, param.location, "explicit object parameter");
+            return false;
+        }
         if (p.match(compiler::lex::TokenKind::Equal)) {
             param.defaultValue = p.parseExpression();
             if (param.defaultValue == nullptr) {

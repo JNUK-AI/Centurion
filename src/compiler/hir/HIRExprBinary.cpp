@@ -108,7 +108,7 @@ std::unique_ptr<HIRExpr> lowerOverloadedAssignSeq(ExprCtx& ctx, const compiler::
     std::unique_ptr<HIRCallExpr> call = exprCall(ctx.abi->mangleItaniumSymbol(*opDecl), opDecl->returnRichType);
     SysVParamABI rhsAbi {};
     std::unique_ptr<HIRExpr> rhsArg
-        = lowerOverloadedBinArg(ctx, opDecl, effRhs, opDecl->isMemberMethod ? 0u : 1u, rhsAbi);
+        = lowerOverloadedBinArg(ctx, opDecl, effRhs, opDecl->params.size() == 1u ? 0u : 1u, rhsAbi);
     if (rhsArg == nullptr) {
         rhsArg = exprIntConst(0, effRhs->richType);
     }
@@ -182,7 +182,7 @@ std::unique_ptr<HIRExpr> lowerExprOverloadedBinary(ExprCtx& ctx, const compiler:
     }
     std::unique_ptr<HIRCallExpr> call = exprCall(ctx.abi->mangleItaniumSymbol(*opDecl), opDecl->returnRichType);
     SysVParamABI argAbi {};
-    if (opDecl->isMemberMethod) {
+    if (opDecl->isMemberMethod && (opDecl->params.size() == 1u)) {
         call->args.push_back(lowerOverloadedBinLhsMember(ctx, effLhs));
         call->callArgABIs.push_back(SysVParamABI {});
         call->args.push_back(lowerOverloadedBinArg(ctx, opDecl, effRhs, 0u, argAbi));

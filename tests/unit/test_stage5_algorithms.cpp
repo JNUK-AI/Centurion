@@ -43,6 +43,11 @@ static_assert(std::adjacent_find(dup, dup + 4) == dup + 1);
 static_assert(std::equal(a, a + 6, a));
 constexpr int b[] = { 1, 2, 3 };
 static_assert(!std::equal(a, a + 6, b, b + 3));
+// [alg.equal] The predicate compares corresponding elements in two bounded ranges.
+constexpr auto follows = [](int x, int y) { return x == y + 1; };
+static_assert(std::equal(a + 1, a + 4, b, b + 3, follows));
+static_assert(!std::equal(a, a + 3, b, b + 3, follows));
+static_assert(!std::equal(a + 1, a + 3, b, b + 3, follows));
 static_assert(std::mismatch(a, a + 6, b, b + 3).first == a + 3);
 static_assert(std::search(a, a + 6, b, b + 2) == a); // subsequence at start
 constexpr int pat[] = { 3, 4 };

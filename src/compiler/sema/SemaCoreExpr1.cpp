@@ -249,7 +249,9 @@ template <> struct SemaAccess<SemaCoreExpr1LocalTag> {
     {
         compiler::parse::Type found {};
         if (!self.lookupVar("this", found)) {
-            if (self.activeStruct_.empty()) {
+            const compiler::parse::FunctionDecl* fn = self.activeFuncDecl_;
+            if (self.activeStruct_.empty()
+                || ((fn != nullptr) && !fn->params.empty() && fn->params.front().isExplicitObject)) {
                 self.diagnostics_.emitError(compiler::diag::DiagnosticId::UndeclaredIdentifier, te->location, "this");
                 return false;
             }

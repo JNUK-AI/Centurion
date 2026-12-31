@@ -445,10 +445,11 @@ template <> struct SemaAccess<SemaCoreCall3LocalTag> {
         if (instFn == nullptr) {
             return;
         }
+        const size_t offset    = !instFn->params.empty() && instFn->params.front().isExplicitObject ? 1u : 0u;
         const bool isVar       = instFn->isVariadic;
-        const size_t maxParams = instFn->params.size();
+        const size_t maxParams = instFn->params.size() - offset;
         if (((ctx.call->args.size() > maxParams) && !isVar)
-            || !detail::hasRequiredDefaults(instFn, ctx.call->args.size(), 0u)) {
+            || !detail::hasRequiredDefaults(instFn, ctx.call->args.size(), offset)) {
             return;
         }
         OverloadCandidate c;
@@ -459,8 +460,8 @@ template <> struct SemaAccess<SemaCoreCall3LocalTag> {
         c.resolvedKey             = instFn->qualifiedName;
         const size_t nCheck       = std::min(ctx.call->args.size(), maxParams);
         for (size_t i = 0; i < nCheck; ++i) {
-            c.icsList.push_back(
-                ctx.self.buildICS(ctx.call->args[i], ctx.argTypes[i], instFn->params[i].richType, true, false, true));
+            c.icsList.push_back(ctx.self.buildICS(
+                ctx.call->args[i], ctx.argTypes[i], instFn->params[i + offset].richType, true, false, true));
         }
         if (isVar && (ctx.call->args.size() > maxParams)) {
             detail::appendEllipsisICS(c, ctx.call->args.size(), maxParams);

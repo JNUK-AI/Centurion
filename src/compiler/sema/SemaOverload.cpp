@@ -153,6 +153,44 @@ std::vector<size_t> collectViableCandidateIndices(const std::vector<OverloadCand
 }
 
 /**
+ * @brief Check for an explicit object in the selected signature.
+ * @param fn Candidate method.
+ * @return True when the receiver occupies the first parameter.
+ * @satisfies REQ-CPP23-11-02-L04
+ */
+bool hasExplicitReceiver(const compiler::parse::FunctionDecl& fn)
+{
+    return !fn.params.empty() && fn.params.front().isExplicitObject;
+}
+
+/**
+ * @brief Detect corresponding methods with one additional associated constraint.
+ * @param lhs First viable candidate.
+ * @param rhs Second viable candidate.
+ * @return True for equal non-object parameters and different constraint presence.
+ * @satisfies REQ-CPP23-11-02-L04
+ */
+bool compareObjectConstraints(const OverloadCandidate& lhs, const OverloadCandidate& rhs)
+{
+    // [temp.func.order] Compare associated constraints after the receiver adjustment.
+    if ((lhs.decl == nullptr) || (rhs.decl == nullptr) || (lhs.decl->ownerStruct != rhs.decl->ownerStruct)
+        || ((lhs.decl->requiresClause != nullptr) == (rhs.decl->requiresClause != nullptr))) {
+        return false;
+    }
+    const bool lhsObject = hasExplicitReceiver(*lhs.decl);
+    const bool rhsObject = hasExplicitReceiver(*rhs.decl);
+    if (!lhsObject && !rhsObject) {
+        return false;
+    }
+    const std::vector<compiler::parse::ParamDecl>& a = lhs.decl->params;
+    const std::vector<compiler::parse::ParamDecl>& b = rhs.decl->params;
+    return std::equal(a.begin() + (lhsObject ? 1 : 0), a.end(), b.begin() + (rhsObject ? 1 : 0), b.end(),
+        [](const compiler::parse::ParamDecl& first, const compiler::parse::ParamDecl& second) {
+            return first.richType == second.richType;
+        });
+}
+
+/**
  * @brief Compare member-method tie-breakers between two equally ranked overload candidates.
  * @param lhs First candidate.
  * @param rhs Second candidate.
@@ -161,6 +199,9 @@ std::vector<size_t> collectViableCandidateIndices(const std::vector<OverloadCand
  */
 bool isMemberTieBreakBetter(const OverloadCandidate& lhs, const OverloadCandidate& rhs, bool isConstObject)
 {
+    if (compareObjectConstraints(lhs, rhs)) {
+        return lhs.decl->requiresClause != nullptr;
+    }
     if (!lhs.isMemberMethod || !rhs.isMemberMethod) {
         return false;
     }

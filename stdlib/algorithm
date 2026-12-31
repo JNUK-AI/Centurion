@@ -2818,6 +2818,32 @@ constexpr bool equal(It1 first1, It1 last1, It2 first2, It2 last2)
 }
 
 /**
+ * @brief Compare two bounded ranges with a predicate [alg.equal].
+ * @tparam It1 First iterator type.
+ * @tparam It2 Second iterator type.
+ * @tparam Pred Binary predicate type.
+ * @param first1 First range start.
+ * @param last1 First range end.
+ * @param first2 Second range start.
+ * @param last2 Second range end.
+ * @param pred Test for corresponding elements.
+ * @return True if both ranges match and end together.
+ * @satisfies REQ-CPP23-27-01-L01
+ */
+template <typename It1, typename It2, typename Pred>
+constexpr bool equal(It1 first1, It1 last1, It2 first2, It2 last2, Pred pred)
+{
+    while (first1 != last1 && first2 != last2) {
+        if (!pred(*first1, *first2)) {
+            return false;
+        }
+        ++first1;
+        ++first2;
+    }
+    return first1 == last1 && first2 == last2;
+}
+
+/**
  * @brief Randomly sample n elements from [first, last) into d_first.
  * @satisfies REQ-CPP23-27-01-L05
  * @tparam It Population iterator type.

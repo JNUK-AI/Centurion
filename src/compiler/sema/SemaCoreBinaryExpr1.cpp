@@ -113,18 +113,25 @@ template <> struct SemaAccess<SemaCoreBinaryExpr1LocalTag> {
     static void addOneMemberBinaryCand(Sema& self, BinOpOverloadCtx& ctx, const std::string& curClass,
         const std::string& memKey, bool isConstRec, compiler::parse::FunctionDecl* decl)
     {
-        if ((decl == nullptr) || !decl->isMemberMethod || (decl->params.size() != 1u)
-            || (isConstRec && !decl->isConstMethod) || !ctx.seenDecls.insert(decl).second) {
+        if ((decl == nullptr) || !decl->isMemberMethod || decl->params.empty()) {
             return;
         }
-        ImplicitConversionSequence objIcs = buildMemberObjIcs(self, ctx, curClass, isConstRec, decl);
+        const bool explicitObject = decl->params.front().isExplicitObject;
+        if ((decl->params.size() != (explicitObject ? 2u : 1u))
+            || (!explicitObject && isConstRec && !decl->isConstMethod) || !ctx.seenDecls.insert(decl).second) {
+            return;
+        }
+        ImplicitConversionSequence objIcs = explicitObject
+            ? self.buildICS(
+                  ctx.binary->lhs, *ctx.lhsT, decl->params.front().richType, true, false, decl->isTemplateInstantiation)
+            : buildMemberObjIcs(self, ctx, curClass, isConstRec, decl);
         OverloadCandidate c;
         c.decl                    = decl;
         c.isTemplateInstantiation = decl->isTemplateInstantiation;
         c.resolvedKey             = decl->qualifiedName.empty() ? memKey : decl->qualifiedName;
         c.icsList.push_back(std::move(objIcs));
         c.icsList.push_back(self.buildICS(
-            ctx.binary->rhs, *ctx.rhsT, decl->params[0].richType, true, false, c.isTemplateInstantiation));
+            ctx.binary->rhs, *ctx.rhsT, decl->params.back().richType, true, false, c.isTemplateInstantiation));
         ctx.cands.push_back(std::move(c));
     }
 
@@ -265,7 +272,7 @@ template <> struct SemaAccess<SemaCoreBinaryExpr1LocalTag> {
             return self.materializeOperandConversion(
                 binary->rhs, decl->params[0].richType, decl->isTemplateInstantiation);
         }
-        if (!decl->isMemberMethod && (decl->params.size() >= 2u)) {
+        if ((decl->params.size() >= 2u) && (!decl->isMemberMethod || decl->params.front().isExplicitObject)) {
             return self.materializeOperandConversion(
                        binary->lhs, decl->params[0].richType, decl->isTemplateInstantiation)
                 && self.materializeOperandConversion(
