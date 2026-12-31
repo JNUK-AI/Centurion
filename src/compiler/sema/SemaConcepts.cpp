@@ -397,29 +397,18 @@ std::string buildConstraintCacheKey(const compiler::parse::Expr* constraint,
     std::ostringstream keyStream;
     keyStream << static_cast<const void*>(constraint);
     std::string cacheKey = keyStream.str();
-    if (!typeBindings.empty()) {
-        std::vector<std::string> tKeys;
-        tKeys.reserve(typeBindings.size());
-        for (const auto& [k, v] : typeBindings) {
-            tKeys.push_back(k + "=" + formatTypeKey(v));
-        }
-        std::sort(tKeys.begin(), tKeys.end());
-        for (const std::string& tk : tKeys) {
-            cacheKey.push_back('|');
-            cacheKey.append(tk);
-        }
+    std::vector<std::string> keys;
+    keys.reserve(typeBindings.size() + valBindings.size());
+    for (const auto& [k, v] : typeBindings) {
+        keys.push_back(k + "=" + formatTypeKey(v));
     }
-    if (!valBindings.empty()) {
-        std::vector<std::string> vKeys;
-        vKeys.reserve(valBindings.size());
-        for (const auto& [k, v] : valBindings) {
-            vKeys.push_back(k + "#" + std::to_string(v));
-        }
-        std::sort(vKeys.begin(), vKeys.end());
-        for (const std::string& vk : vKeys) {
-            cacheKey.push_back('|');
-            cacheKey.append(vk);
-        }
+    for (const auto& [k, v] : valBindings) {
+        keys.push_back(k + "#" + std::to_string(v));
+    }
+    std::sort(keys.begin(), keys.end());
+    for (const std::string& key : keys) {
+        cacheKey.push_back('|');
+        cacheKey.append(key);
     }
     return cacheKey;
 }
@@ -621,7 +610,11 @@ template <> struct SemaAccess<SemaConceptsTag> {
         sema.inUnevaluatedContext_ = true;
         const bool valid           = (cloned != nullptr) && sema.analyzeExpr(cloned);
         sema.inUnevaluatedContext_ = savedUneval;
-        if (!valid) {
+        // [dcl.spec.auto] Calls need a deduced return type even in unevaluated operands.
+        // @satisfies REQ-CPP23-13.8-02-L07
+        if (!valid
+            || ((dynamic_cast<compiler::parse::CallExpr*>(cloned) != nullptr)
+                && (cloned->richType.base == compiler::parse::BaseTypeKind::Auto))) {
             return false;
         }
         if (req.isNoexcept && !isExprNoexcept(cloned)) {
@@ -726,6 +719,14 @@ template <> struct SemaAccess<SemaConceptsTag> {
         for (size_t i = 0; (i < cd->params.size()) && (i < qref->templateArgs.size()); ++i) {
             bindConceptArg(
                 sema, cd, cd->params[i], qref->templateArgs[i], typeBindings, valBindings, nestedTypes, nestedVals);
+        }
+        // [temp.param] Substitute defaults using the previous concept arguments.
+        // @satisfies REQ-CPP23-13.8-02-L06
+        for (size_t i = qref->templateArgs.size(); i < cd->params.size(); ++i) {
+            const compiler::parse::TemplateParam& p = cd->params[i];
+            if (p.hasDefault && p.isTypeParam) {
+                bindConceptArg(sema, cd, p, p.defaultType, nestedTypes, nestedVals, nestedTypes, nestedVals);
+            }
         }
         const std::vector<std::string> savedNs = sema.activeNamespaces_;
         if (!cd->scopeNamespaces.empty()) {

@@ -2292,6 +2292,16 @@ package CenturionAtomicLeafRequirements {
         doc /* stdlib scoped_allocator shall satisfy REQ-CPP23-20-01 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-20-01-L04'> REQCPP232001L04 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "20";
+            normType = "shall";
+        }
+        doc /* The allocator shall reserve storage without requiring a default constructor for the element type. */
+    }
+
     requirement def <'REQ-CPP23-20-02-L01'> REQCPP232002L01 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -4972,6 +4982,26 @@ package CenturionAtomicLeafRequirements {
         doc /* Expression analysis shall deduce placeholder return types for overloaded subscript operators. */
     }
 
+    requirement def <'REQ-CPP23-7-02-L19'> REQCPP23702L19 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7-9";
+            normType = "shall";
+        }
+        doc /* Local aliases shall diagnose invalid decltype operands outside substitution contexts. */
+    }
+
+    requirement def <'REQ-CPP23-7-02-L18'> REQCPP23702L18 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "7-9";
+            normType = "shall";
+        }
+        doc /* New expressions shall reject deleted constructors during scalar and array substitution. */
+    }
+
     requirement def <'REQ-CPP23-7-02-L15'> REQCPP23702L15 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -7341,6 +7371,46 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* SemaConcepts.cpp shall check simple and compound requirements in an unevaluated context. */
+    }
+
+    requirement def <'REQ-CPP23-13.8-02-L07'> REQCPP2313802L07 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.5.3 / 13.8";
+            normType = "shall";
+        }
+        doc /* Expression requirements shall reject calls with undeduced result types. */
+    }
+
+    requirement def <'REQ-CPP23-13.8-02-L06'> REQCPP2313802L06 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.5.3 / 13.8";
+            normType = "shall";
+        }
+        doc /* Concept constraints shall substitute dependent default type arguments using earlier bindings. */
+    }
+
+    requirement def <'REQ-CPP23-13.8-02-L09'> REQCPP2313802L09 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.5.3 / 13.8";
+            normType = "shall";
+        }
+        doc /* Pack discovery shall inspect parameter types inside requires expressions. */
+    }
+
+    requirement def <'REQ-CPP23-13.8-02-L08'> REQCPP2313802L08 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "13.5.3 / 13.8";
+            normType = "shall";
+        }
+        doc /* Template candidates shall expand folded requirements before constraint evaluation. */
     }
 
     requirement def <'REQ-CPP23-13.8-02-L03'> REQCPP2313802L03 {

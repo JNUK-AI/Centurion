@@ -1,6 +1,12 @@
 /**
  * @file test_sema_templates_concepts.cpp
  * @brief TDD unit and ELF64 execution tests for Stage 3 Milestone 3.3 templates and concepts.
+ * @verifies REQ-CPP23-13.8-02-L08
+ * @verifies REQ-CPP23-13.8-02-L09
+ * @verifies REQ-CPP23-7-02-L18
+ * @verifies REQ-CPP23-13.8-02-L06
+ * @verifies REQ-CPP23-13.8-02-L07
+ * @verifies REQ-CPP23-7-02-L19
  * @verifies REQ-CPP23-13.7.7.3-01
  * @verifies REQ-CPP23-13.7-01
  * @verifies REQ-CPP23-13.8-01
@@ -1565,6 +1571,55 @@ int main(){return 0;}
         COMPILER_EXPECT_TRUE(!compileHosted(pending + "int main() { Pending<int> item; return 0; }").success);
         COMPILER_EXPECT_TRUE(
             compileHosted(pending + "int main() { Pending<int>* p = nullptr; return p != nullptr; }").success);
+    }
+    // ISO/IEC 14882:2024 [expr.prim.req], [expr.new], [temp.param], [dcl.spec.auto], [dcl.type.decltype].
+    COMPILER_EXPECT_TRUE(compileHosted(R"(
+struct Denied { Denied() = delete; };
+struct Defaults { Defaults(int i = 8) {} };
+struct Good {};
+template<class T> concept CanAllocate = requires { new T; };
+template<class T> concept CanAllocateMany = requires { new T[2]; };
+template<class T> requires CanAllocate<T> constexpr int score(T*) { return 2; }
+template<class T> constexpr int score(T*) { return 1; }
+static_assert(CanAllocate<Good> && CanAllocateMany<Good>);
+static_assert(!CanAllocate<Denied>);
+static_assert(!CanAllocateMany<Denied>);
+static_assert(CanAllocateMany<Defaults>);
+static_assert(score(static_cast<Denied*>(nullptr)) == 1);
+int main() { return 0; }
+)")
+            .success);
+    COMPILER_EXPECT_TRUE(compileHosted(R"(
+template<class T, class U = T> concept Identical = __is_same(T, U);
+static_assert(Identical<int>);
+static_assert(!Identical<int, unsigned>);
+int main() { return 0; }
+)")
+            .success);
+    COMPILER_EXPECT_TRUE(compileHosted(R"(
+struct Pending { static auto value(); };
+struct Good { static int value(); };
+template<class T> concept HasValue = requires { T::value(); };
+static_assert(HasValue<Good>);
+static_assert(!HasValue<Pending>);
+int main(){return 0;}
+)")
+            .success);
+    COMPILER_EXPECT_TRUE(!compileHosted(R"(
+template<class T> requires false void reject(T);
+int main(){ using Result = decltype(reject(3)); }
+)")
+            .success);
+    // [temp.variadic] The empty conjunction holds, but a void local parameter invalidates a non-empty fold.
+    {
+        const std::string folded = R"(
+template<class... Ts> requires (requires(Ts arg) { true; } && ...)
+constexpr bool valid() { return true; }
+static_assert(valid<>());
+static_assert(valid<long, int>());
+)";
+        COMPILER_EXPECT_TRUE(compileHosted(folded + "int main() { return 0; }").success);
+        COMPILER_EXPECT_TRUE(!compileHosted(folded + "int main() { return valid<long, void>(); }").success);
     }
     return 0;
 }

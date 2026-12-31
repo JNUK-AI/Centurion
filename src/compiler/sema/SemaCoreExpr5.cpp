@@ -458,6 +458,22 @@ template <> struct SemaAccess<SemaCoreExpr5LocalTag> {
         return true;
     }
 
+    /**
+     * @brief Check the default constructor for array elements without explicit initialisers.
+     * @satisfies REQ-CPP23-7-02-L18
+     */
+    static bool acceptsArrayDefault(
+        Sema& self, const compiler::parse::NewExpr* ne, const compiler::parse::StructDecl* sd)
+    {
+        if (!ne->isArray || !ne->args.empty() || (sd == nullptr) || !sd->defaultCtorDeleted) {
+            return true;
+        }
+        bool ambiguous = false;
+        const Sema::FunctionSignature* ctor
+            = self.resolveOverload(ne->allocType.structName + "::__ctor", {}, false, ne->location, ambiguous);
+        return !ambiguous && (ctor != nullptr) && (ctor->decl != nullptr) && !ctor->decl->isDeleted;
+    }
+
     static bool validateNewPlacementAndType(Sema& self, compiler::parse::NewExpr* ne)
     {
         if (ne->placementAddr != nullptr) {
@@ -476,6 +492,13 @@ template <> struct SemaAccess<SemaCoreExpr5LocalTag> {
         }
         if (isStructNonPtr(ne->allocType)) {
             const decltype((self.structs_).end()) sit = self.structs_.find(ne->allocType.structName);
+            // [expr.new] Each array element needs a viable default constructor.
+            // @satisfies REQ-CPP23-7-02-L18
+            if ((sit != self.structs_.end()) && !acceptsArrayDefault(self, ne, sit->second)) {
+                self.diagnostics_.emitError(
+                    compiler::diag::DiagnosticId::DeletedFunctionCall, ne->location, ne->allocType.structName);
+                return false;
+            }
             if ((sit != self.structs_.end()) && sit->second->isAbstract) {
                 self.diagnostics_.emitError(
                     compiler::diag::DiagnosticId::AbstractClassInstantiation, ne->location, ne->allocType.structName);

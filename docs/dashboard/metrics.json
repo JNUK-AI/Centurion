@@ -1,8 +1,8 @@
 {
   "project": "Centurion \u2014 Sovereign C++23 x86-64 Compiler (ccc)",
   "target_triple": "x86_64-unknown-victorios",
-  "git_sha": "6460d11",
-  "generated_utc": "2026-12-31 15:58:32 UTC",
+  "git_sha": "6b47710",
+  "generated_utc": "2026-12-31 19:27:38 UTC",
   "summary": {
     "doxygen": {
       "total": 2935,
@@ -52,392 +52,392 @@
     },
     "coverage": {
       "gcno_count": 202,
-      "lines_total": 124311,
-      "lines_covered": 49556,
-      "lines_pct": 39.86,
-      "functions_total": 5839,
-      "functions_covered": 4267,
-      "functions_pct": 73.08,
-      "branches_total": 109676,
-      "branches_covered": 35212,
-      "branches_pct": 32.11,
+      "lines_total": 124331,
+      "lines_covered": 49584,
+      "lines_pct": 39.88,
+      "functions_total": 5841,
+      "functions_covered": 4269,
+      "functions_pct": 73.09,
+      "branches_total": 109730,
+      "branches_covered": 35266,
+      "branches_pct": 32.14,
       "branches_eh_excluded": 0
     },
     "ctest": {
       "total": 74,
       "passed": 74,
       "failed": 0,
-      "duration_s": 2491.085,
+      "duration_s": 2039.971,
       "tests": [
         {
           "name": "unit.target_and_diag",
           "status": "PASS",
-          "time_s": 0.01
+          "time_s": 0.0036
         },
         {
           "name": "unit.lexer_parser",
           "status": "PASS",
-          "time_s": 0.0371
+          "time_s": 0.0214
         },
         {
           "name": "unit.type_system",
           "status": "PASS",
-          "time_s": 0.0218
+          "time_s": 0.0183
         },
         {
           "name": "unit.parser_cpp23",
           "status": "PASS",
-          "time_s": 1.0828
+          "time_s": 0.5354
         },
         {
           "name": "unit.preprocessor",
           "status": "PASS",
-          "time_s": 0.0244
+          "time_s": 0.0118
         },
         {
           "name": "unit.sema_hir",
           "status": "PASS",
-          "time_s": 0.0974
+          "time_s": 0.0417
         },
         {
           "name": "unit.sema_lookup_overload",
           "status": "PASS",
-          "time_s": 7.085
+          "time_s": 6.6482
         },
         {
           "name": "unit.sema_class_model",
           "status": "PASS",
-          "time_s": 1.6088
+          "time_s": 0.8999
         },
         {
           "name": "unit.sema_templates_concepts",
           "status": "PASS",
-          "time_s": 10.3642
+          "time_s": 6.4202
         },
         {
           "name": "unit.sema_consteval",
           "status": "PASS",
-          "time_s": 5.6267
+          "time_s": 3.2641
         },
         {
           "name": "unit.ssa_verifier",
           "status": "PASS",
-          "time_s": 0.07
+          "time_s": 0.0325
         },
         {
           "name": "unit.x64_mir_elf",
           "status": "PASS",
-          "time_s": 0.0781
+          "time_s": 0.0323
         },
         {
           "name": "unit.driver",
           "status": "PASS",
-          "time_s": 0.2028
+          "time_s": 0.0997
         },
         {
           "name": "unit.phase1_frontend",
           "status": "PASS",
-          "time_s": 0.4107
+          "time_s": 0.2083
         },
         {
           "name": "unit.phase1_backend",
           "status": "PASS",
-          "time_s": 0.0915
+          "time_s": 0.0371
         },
         {
           "name": "unit.phase2_cpp23_frontend",
           "status": "PASS",
-          "time_s": 0.549
+          "time_s": 0.3306
         },
         {
           "name": "unit.phase2_itanium_abi",
           "status": "PASS",
-          "time_s": 0.7269
+          "time_s": 0.3863
         },
         {
           "name": "unit.phase3_ssa_optimizer",
           "status": "PASS",
-          "time_s": 0.2269
+          "time_s": 0.1272
         },
         {
           "name": "unit.phase3_modules_coroutines",
           "status": "PASS",
-          "time_s": 0.2002
+          "time_s": 0.1128
         },
         {
           "name": "unit.phase3_selfhost_hosted",
           "status": "PASS",
-          "time_s": 2.465
+          "time_s": 1.3463
         },
         {
           "name": "unit.phase4_fp_sse2",
           "status": "PASS",
-          "time_s": 0.1615
+          "time_s": 0.0744
         },
         {
           "name": "unit.phase4_core_cpp23",
           "status": "PASS",
-          "time_s": 6.6115
+          "time_s": 6.2576
         },
         {
           "name": "unit.phase5_stdlib",
           "status": "PASS",
-          "time_s": 8.2657
+          "time_s": 5.0889
         },
         {
           "name": "unit.stage5_foundation",
           "status": "PASS",
-          "time_s": 0.008
+          "time_s": 0.0028
         },
         {
           "name": "unit.stage5_metaprog",
           "status": "PASS",
-          "time_s": 0.0048
+          "time_s": 0.0016
         },
         {
           "name": "unit.stage5_utility_tuple",
           "status": "PASS",
-          "time_s": 0.0039
+          "time_s": 0.0019
         },
         {
           "name": "unit.stage5_iterator",
           "status": "PASS",
-          "time_s": 0.0078
+          "time_s": 0.0024
         },
         {
           "name": "unit.stage5_lang_support",
           "status": "PASS",
-          "time_s": 0.0041
+          "time_s": 0.0019
         },
         {
           "name": "unit.stage5_functional",
           "status": "PASS",
-          "time_s": 0.0066
+          "time_s": 0.0022
         },
         {
           "name": "unit.stage5_memory",
           "status": "PASS",
-          "time_s": 0.0038
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_algorithms",
           "status": "PASS",
-          "time_s": 0.0038
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_ranges_p1",
           "status": "PASS",
-          "time_s": 0.0028
+          "time_s": 0.0016
         },
         {
           "name": "unit.stage5_contiguous",
           "status": "PASS",
-          "time_s": 0.0038
+          "time_s": 0.0019
         },
         {
           "name": "unit.stage5_strings",
           "status": "PASS",
-          "time_s": 0.007
+          "time_s": 0.0017
         },
         {
           "name": "unit.stage5_vocab",
           "status": "PASS",
-          "time_s": 0.0042
+          "time_s": 0.0016
         },
         {
           "name": "unit.phase8_support_concepts_diag",
           "status": "PASS",
-          "time_s": 0.0084
+          "time_s": 0.0016
         },
         {
           "name": "unit.phase8_memory_traits_ratio",
           "status": "PASS",
-          "time_s": 0.0069
+          "time_s": 0.0015
         },
         {
           "name": "unit.phase8_charconv_format_strings",
           "status": "PASS",
-          "time_s": 0.004
+          "time_s": 0.0033
         },
         {
           "name": "unit.phase8_containers",
           "status": "PASS",
-          "time_s": 0.0052
+          "time_s": 0.0024
         },
         {
           "name": "unit.phase8_ranges_generator_numerics",
           "status": "PASS",
-          "time_s": 0.0056
+          "time_s": 0.0016
         },
         {
           "name": "unit.phase9_memory_model",
           "status": "PASS",
-          "time_s": 0.1208
+          "time_s": 0.0622
         },
         {
           "name": "unit.phase9_chrono_locale",
           "status": "PASS",
-          "time_s": 0.0039
+          "time_s": 0.0017
         },
         {
           "name": "unit.phase9_iostreams_print_annex_d",
           "status": "PASS",
-          "time_s": 0.004
+          "time_s": 0.0016
         },
         {
           "name": "unit.phase9_filesystem",
           "status": "PASS",
-          "time_s": 0.0056
+          "time_s": 0.0019
         },
         {
           "name": "unit.phase9_regex",
           "status": "PASS",
-          "time_s": 0.0058
+          "time_s": 0.0016
         },
         {
           "name": "unit.phase9_concurrency",
           "status": "PASS",
-          "time_s": 0.0074
+          "time_s": 0.0017
         },
         {
           "name": "unit.phase17_stdlib_conformance",
           "status": "PASS",
-          "time_s": 0.0093
+          "time_s": 0.0043
         },
         {
           "name": "unit.phase10_selfhost_conformance",
           "status": "PASS",
-          "time_s": 6.1788
+          "time_s": 3.8545
         },
         {
           "name": "unit.coverage_boost",
           "status": "PASS",
-          "time_s": 0.3105
+          "time_s": 0.1869
         },
         {
           "name": "clauses.iso14882_2024",
           "status": "PASS",
-          "time_s": 0.5752
+          "time_s": 0.3622
         },
         {
           "name": "unit.victorios_libc_link",
           "status": "PASS",
-          "time_s": 2.7881
+          "time_s": 1.5252
         },
         {
           "name": "unit.victorios_regressions",
           "status": "PASS",
-          "time_s": 0.3576
+          "time_s": 0.1892
         },
         {
           "name": "unit.victorios_kernel_bringup",
           "status": "PASS",
-          "time_s": 0.3815
+          "time_s": 0.214
         },
         {
           "name": "unit.victorios_ring3_servers",
           "status": "PASS",
-          "time_s": 0.822
+          "time_s": 0.4787
         },
         {
           "name": "unit.victorios_libc_loader",
           "status": "PASS",
-          "time_s": 0.1457
+          "time_s": 0.0694
         },
         {
           "name": "unit.victorios_native_ccc",
           "status": "PASS",
-          "time_s": 0.0949
+          "time_s": 0.0385
         },
         {
           "name": "resilience.fault_injection",
           "status": "PASS",
-          "time_s": 0.2822
+          "time_s": 0.1342
         },
         {
           "name": "unit.stage4_abi",
           "status": "PASS",
-          "time_s": 0.8645
+          "time_s": 0.4456
         },
         {
           "name": "unit.stage4_exceptions",
           "status": "PASS",
-          "time_s": 1.0993
+          "time_s": 0.5436
         },
         {
           "name": "unit.stage4_coroutines_modules",
           "status": "PASS",
-          "time_s": 6.9406
+          "time_s": 3.94
         },
         {
           "name": "unit.stage4_x64_backend",
           "status": "PASS",
-          "time_s": 0.45
+          "time_s": 0.2217
         },
         {
           "name": "differential.clang_gcc_oracle",
           "status": "PASS",
-          "time_s": 72.0063
+          "time_s": 44.2693
         },
         {
           "name": "freestanding.victorios_kernel_smoke",
           "status": "PASS",
-          "time_s": 0.8321
+          "time_s": 0.4353
         },
         {
           "name": "smoke.victorios_kernel_sources",
           "status": "PASS",
-          "time_s": 0.1489
+          "time_s": 0.085
         },
         {
           "name": "smoke.victorios_ring3_sources",
           "status": "PASS",
-          "time_s": 0.4883
+          "time_s": 0.271
         },
         {
           "name": "smoke.victorios_libc_sources",
           "status": "PASS",
-          "time_s": 0.3468
+          "time_s": 0.1859
         },
         {
           "name": "smoke.victorios_native_ccc_plan",
           "status": "PASS",
-          "time_s": 0.1102
+          "time_s": 0.059
         },
         {
           "name": "smoke.victorios_live_kernel",
           "status": "PASS",
-          "time_s": 45.1468
+          "time_s": 45.5597
         },
         {
           "name": "smoke.victorios_live_ring3",
           "status": "PASS",
-          "time_s": 127.051
+          "time_s": 121.353
         },
         {
           "name": "smoke.victorios_live_libc",
           "status": "PASS",
-          "time_s": 217.379
+          "time_s": 198.003
         },
         {
           "name": "smoke.victorios_live_native_ccc",
           "status": "PASS",
-          "time_s": 614.198
+          "time_s": 517.993
         },
         {
           "name": "conformance.runner_unit",
           "status": "PASS",
-          "time_s": 72.4926
+          "time_s": 45.3791
         },
         {
           "name": "selfhost.three_stage_bootstrap",
           "status": "PASS",
-          "time_s": 1271.22
+          "time_s": 1020.71
         },
         {
           "name": "verification.gate_schedule",
           "status": "PASS",
-          "time_s": 2.1089
+          "time_s": 1.3571
         }
       ]
     }
@@ -512,16 +512,16 @@
       "files": 91,
       "doxy_total": 420,
       "doxy_documented": 420,
-      "lines_total": 26127,
-      "lines_covered": 22599,
-      "functions_total": 2128,
-      "functions_covered": 2027,
-      "branches_total": 24872,
-      "branches_covered": 17563,
+      "lines_total": 26147,
+      "lines_covered": 22627,
+      "functions_total": 2130,
+      "functions_covered": 2029,
+      "branches_total": 24926,
+      "branches_covered": 17617,
       "doxy_pct": 100.0,
-      "lines_pct": 86.5,
-      "functions_pct": 95.25,
-      "branches_pct": 70.61
+      "lines_pct": 86.54,
+      "functions_pct": 95.26,
+      "branches_pct": 70.68
     },
     {
       "module": "hir",
@@ -2934,16 +2934,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 445,
-      "lines_covered": 416,
-      "lines_pct": 93.48,
+      "lines_total": 441,
+      "lines_covered": 415,
+      "lines_pct": 94.1,
       "functions_total": 28,
       "functions_covered": 28,
       "functions_pct": 100.0,
-      "branches_total": 340,
-      "branches_covered": 268,
-      "branches_pct": 78.82,
-      "uncovered_ranges": "258, 261, 360-363, 366-367, 447, 465, 472-474, 496, 519-523, 552-553, 572, 638, 657, 661, 665, 717, 744, 785"
+      "branches_total": 348,
+      "branches_covered": 278,
+      "branches_pct": 79.89,
+      "uncovered_ranges": "258, 261, 360-363, 366-367, 436, 454, 461-463, 485, 508-512, 561, 650, 654, 658, 710, 745, 786"
     },
     {
       "file": "src/compiler/sema/SemaConstEval.cpp",
@@ -3049,15 +3049,15 @@
       "doxy_pct": 100.0,
       "has_gcov": true,
       "lines_total": 533,
-      "lines_covered": 438,
-      "lines_pct": 82.18,
+      "lines_covered": 441,
+      "lines_pct": 82.74,
       "functions_total": 30,
       "functions_covered": 28,
       "functions_pct": 93.33,
       "branches_total": 488,
-      "branches_covered": 303,
-      "branches_pct": 62.09,
-      "uncovered_ranges": "60-62, 80, 156-157, 173, 176, 181, 211, 244, 256-257, 328, 331, 337-338, 340-341, 348, 352, 357, 383-385, 392-393, 396, 415, 418, 438, 459-460, 477, 483, 496-500, 514, 527, 533-534, 552, 582, 585, 588, 591, 594, 630-632, 634-635, 645, 652, 657-658, 682, 698, 700-704, 706-710, 712, 715, 717-727, 730-734, 736-738, 740-742"
+      "branches_covered": 308,
+      "branches_pct": 63.11,
+      "uncovered_ranges": "60-62, 80, 156-157, 173, 176, 181, 211, 244, 256-257, 328, 331, 337-338, 340-341, 348, 352, 357, 383-385, 392-393, 396, 418, 438, 477, 483, 496-500, 514, 527, 533-534, 552, 582, 585, 588, 591, 594, 630-632, 634-635, 645, 652, 657-658, 682, 698, 700-704, 706-710, 712, 715, 717-727, 730-734, 736-738, 740-742"
     },
     {
       "file": "src/compiler/sema/SemaConstEvalHelpers.cpp",
@@ -3340,8 +3340,8 @@
       "functions_covered": 40,
       "functions_pct": 100.0,
       "branches_total": 448,
-      "branches_covered": 356,
-      "branches_pct": 79.46,
+      "branches_covered": 357,
+      "branches_pct": 79.69,
       "uncovered_ranges": "73, 187, 192, 200, 214-215, 227-228, 238-239, 247-248, 280, 303, 331-333, 348-350, 360-361, 405-407"
     },
     {
@@ -3410,15 +3410,15 @@
       "doxy_pct": 100.0,
       "has_gcov": true,
       "lines_total": 322,
-      "lines_covered": 289,
-      "lines_pct": 89.75,
+      "lines_covered": 291,
+      "lines_pct": 90.37,
       "functions_total": 26,
       "functions_covered": 26,
       "functions_pct": 100.0,
       "branches_total": 316,
-      "branches_covered": 243,
-      "branches_pct": 76.9,
-      "uncovered_ranges": "41-43, 45-49, 51-52, 66-67, 70, 74, 95, 149-150, 264, 267-268, 300, 312-313, 316, 370, 376, 427, 443, 448-450, 453, 458"
+      "branches_covered": 245,
+      "branches_pct": 77.53,
+      "uncovered_ranges": "41-43, 45-49, 51-52, 66-67, 70, 74, 95, 264, 267-268, 300, 312-313, 316, 370, 376, 427, 443, 448-450, 453, 458"
     },
     {
       "file": "src/compiler/sema/SemaCoreCall6.cpp",
@@ -3599,16 +3599,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 347,
-      "lines_covered": 304,
-      "lines_pct": 87.61,
-      "functions_total": 28,
-      "functions_covered": 28,
+      "lines_total": 356,
+      "lines_covered": 313,
+      "lines_pct": 87.92,
+      "functions_total": 29,
+      "functions_covered": 29,
       "functions_pct": 100.0,
-      "branches_total": 392,
-      "branches_covered": 283,
-      "branches_pct": 72.19,
-      "uncovered_ranges": "35-36, 39, 43, 52, 110, 118, 132, 140-141, 150-151, 170, 182, 187-190, 278-280, 283, 329, 345, 358, 372, 381, 411, 415-416, 449, 452, 455-456, 466-469, 474-475, 494-495, 499"
+      "branches_total": 416,
+      "branches_covered": 302,
+      "branches_pct": 72.6,
+      "uncovered_ranges": "35-36, 39, 43, 52, 110, 118, 132, 140-141, 150-151, 170, 182, 187-190, 278-280, 283, 329, 345, 358, 372, 381, 411, 415-416, 449, 452, 455-456, 482-485, 490-491, 517-518, 522"
     },
     {
       "file": "src/compiler/sema/SemaCoreExpr6.cpp",
@@ -3770,16 +3770,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 320,
-      "lines_covered": 260,
-      "lines_pct": 81.25,
+      "lines_total": 325,
+      "lines_covered": 265,
+      "lines_pct": 81.54,
       "functions_total": 21,
       "functions_covered": 20,
       "functions_pct": 95.24,
-      "branches_total": 316,
-      "branches_covered": 205,
-      "branches_pct": 64.87,
-      "uncovered_ranges": "66, 69-72, 74-75, 77-78, 81, 90-92, 94, 105-107, 111-113, 132, 136, 151-153, 185, 193-195, 215-217, 228-229, 235-236, 253, 268, 280-282, 287-289, 338, 342-343, 356-358, 365-367, 399, 427-428, 470-472, 475"
+      "branches_total": 322,
+      "branches_covered": 211,
+      "branches_pct": 65.53,
+      "uncovered_ranges": "66, 69-72, 74-75, 77-78, 81, 90-92, 94, 105-107, 111-113, 132, 136, 151-153, 185, 193-195, 215-217, 228-229, 235-236, 253, 268, 280-282, 287-289, 338, 342-343, 356-358, 365-367, 399, 435-436, 478-480, 483"
     },
     {
       "file": "src/compiler/sema/SemaCoreStmtInternal.hpp",
@@ -4169,16 +4169,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 377,
-      "lines_covered": 303,
-      "lines_pct": 80.37,
-      "functions_total": 19,
-      "functions_covered": 19,
+      "lines_total": 384,
+      "lines_covered": 310,
+      "lines_pct": 80.73,
+      "functions_total": 20,
+      "functions_covered": 20,
       "functions_pct": 100.0,
-      "branches_total": 310,
-      "branches_covered": 193,
+      "branches_total": 318,
+      "branches_covered": 198,
       "branches_pct": 62.26,
-      "uncovered_ranges": "39, 46, 50, 74-79, 81-82, 84-85, 87-88, 106, 109, 197-202, 204-206, 229, 270-271, 280, 287-288, 292-294, 296-297, 299, 319-321, 323-324, 340-342, 344-345, 347-348, 350, 367, 369, 374-376, 378, 380-381, 383-384, 389, 447, 478-482, 484-487, 539, 549"
+      "uncovered_ranges": "39, 46, 50, 74-79, 81-82, 84-85, 87-88, 106, 109, 197-202, 204-206, 229, 288-289, 298, 305-306, 310-312, 314-315, 317, 337-339, 341-342, 358-360, 362-363, 365-366, 368, 385, 387, 392-394, 396, 398-399, 401-402, 407, 465, 496-500, 502-505, 557, 567"
     },
     {
       "file": "src/compiler/sema/SemaTemplateDeductOverload.cpp",
@@ -4188,16 +4188,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 457,
-      "lines_covered": 433,
-      "lines_pct": 94.75,
+      "lines_total": 460,
+      "lines_covered": 436,
+      "lines_pct": 94.78,
       "functions_total": 32,
       "functions_covered": 30,
       "functions_pct": 93.75,
-      "branches_total": 365,
-      "branches_covered": 291,
-      "branches_pct": 79.73,
-      "uncovered_ranges": "21, 51, 98, 110, 188, 199, 204, 227, 292, 368-371, 373-379, 384, 630, 635, 638"
+      "branches_total": 373,
+      "branches_covered": 297,
+      "branches_pct": 79.62,
+      "uncovered_ranges": "21, 51, 98, 110, 195, 206, 211, 234, 299, 375-378, 380-386, 391, 637, 642, 645"
     },
     {
       "file": "src/compiler/sema/SemaTemplateDeductPattern.cpp",

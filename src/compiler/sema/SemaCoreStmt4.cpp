@@ -405,7 +405,15 @@ template <> struct SemaAccess<SemaCoreStmt4LocalTag> {
         auto* ud = dynamic_cast<compiler::parse::UsingDecl*>(targetNode);
         if (ud != nullptr) {
             if (ud->isTypeAlias) {
-                ud->aliasTarget = self.resolveType(ud->aliasTarget, self.activeNamespaces_);
+                const bool directDecltype = ud->aliasTarget.decltypeExpr != nullptr;
+                ud->aliasTarget           = self.resolveType(ud->aliasTarget, self.activeNamespaces_);
+                // [dcl.type.decltype] A local alias needs a valid operand.
+                // @satisfies REQ-CPP23-7-02-L19
+                if (directDecltype && (ud->aliasTarget.structName == "__dependent_failure::decltype")) {
+                    self.diagnostics_.emitError(
+                        compiler::diag::DiagnosticId::TypeMismatch, ud->location, "decltype operand");
+                    return false;
+                }
             }
             if (!self.blockUsings_.empty()) {
                 self.blockUsings_.back().push_back(ud);

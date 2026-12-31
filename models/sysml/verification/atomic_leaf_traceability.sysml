@@ -4812,6 +4812,27 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQCPP232001L04 {
+        doc /* Traces REQ-CPP23-20-01-L04 to stdlib/memory evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-20-01-L04";
+            parentRequirementId = "REQ-CPP23-20-01";
+            subsystem = "Stdlib";
+            status = "runtime";
+            targetPhase = "Phase 5";
+            component = "stdlib/memory";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/conformance/allocator_raw.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP232001L04;
+        }
+    }
+
     verification def TraceREQCPP232002L01 {
         doc /* Traces REQ-CPP23-20-02-L01 to stdlib/memory evidence. */
         @VerificationTrace {
@@ -10440,6 +10461,48 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQCPP23702L19 {
+        doc /* Check REQ-CPP23-7-02-L19 with the constraint substitution tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7-02-L19";
+            parentRequirementId = "REQ-CPP23-7-02";
+            subsystem = "Parse";
+            status = "verified";
+            targetPhase = "Phase 6";
+            component = "src/compiler/sema/SemaCoreStmt4.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
+        }
+        objective {
+            verify requirement req : REQCPP23702L19;
+        }
+    }
+
+    verification def TraceREQCPP23702L18 {
+        doc /* Check REQ-CPP23-7-02-L18 with the constraint substitution tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7-02-L18";
+            parentRequirementId = "REQ-CPP23-7-02";
+            subsystem = "Parse";
+            status = "verified";
+            targetPhase = "Phase 6";
+            component = "src/compiler/sema/SemaCoreExpr5.cpp";
+            smtProof = "";
+            bmcProof = "verification/bmc/parser_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
+            testCategories = "unit, fuzz";
+            testTargets = "unit_ctest, fuzz_and_sanitisers";
+        }
+        objective {
+            verify requirement req : REQCPP23702L18;
+        }
+    }
+
     verification def TraceREQCPP23702L15 {
         doc /* Check REQ-CPP23-7-02-L15 with the iterator constraint tests. */
         @VerificationTrace {
@@ -15415,6 +15478,90 @@ package CenturionAtomicLeafTraceability {
         }
         objective {
             verify requirement req : REQCPP2313802L05;
+        }
+    }
+
+    verification def TraceREQCPP2313802L07 {
+        doc /* Check REQ-CPP23-13.8-02-L07 with the constraint substitution tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.8-02-L07";
+            parentRequirementId = "REQ-CPP23-13.8-02";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/sema/SemaConcepts.cpp";
+            smtProof = "verification/smt/concept_subsumption_proof.py";
+            bmcProof = "verification/bmc/sema_template_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
+            testCategories = "unit, resilience";
+            testTargets = "unit_ctest, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : REQCPP2313802L07;
+        }
+    }
+
+    verification def TraceREQCPP2313802L06 {
+        doc /* Check REQ-CPP23-13.8-02-L06 with the constraint substitution tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.8-02-L06";
+            parentRequirementId = "REQ-CPP23-13.8-02";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/sema/SemaConcepts.cpp";
+            smtProof = "verification/smt/concept_subsumption_proof.py";
+            bmcProof = "verification/bmc/sema_template_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
+            testCategories = "unit, resilience";
+            testTargets = "unit_ctest, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : REQCPP2313802L06;
+        }
+    }
+
+    verification def TraceREQCPP2313802L09 {
+        doc /* Check REQ-CPP23-13.8-02-L09 with the constraint substitution tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.8-02-L09";
+            parentRequirementId = "REQ-CPP23-13.8-02";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/sema/SemaTemplateDeductMatch.cpp";
+            smtProof = "verification/smt/concept_subsumption_proof.py";
+            bmcProof = "verification/bmc/sema_template_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
+            testCategories = "unit, resilience";
+            testTargets = "unit_ctest, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : REQCPP2313802L09;
+        }
+    }
+
+    verification def TraceREQCPP2313802L08 {
+        doc /* Check REQ-CPP23-13.8-02-L08 with the constraint substitution tests. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-13.8-02-L08";
+            parentRequirementId = "REQ-CPP23-13.8-02";
+            subsystem = "Sema";
+            status = "verified";
+            targetPhase = "Phase 18";
+            component = "src/compiler/sema/SemaTemplateDeductOverload.cpp";
+            smtProof = "verification/smt/concept_subsumption_proof.py";
+            bmcProof = "verification/bmc/sema_template_bmc.cpp";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
+            testCategories = "unit, resilience";
+            testTargets = "unit_ctest, resilience_iso_clauses";
+        }
+        objective {
+            verify requirement req : REQCPP2313802L08;
         }
     }
 

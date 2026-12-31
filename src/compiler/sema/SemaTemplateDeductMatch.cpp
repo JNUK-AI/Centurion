@@ -249,6 +249,24 @@ bool checkPackLengthInTypeList(
     return false;
 }
 
+/**
+ * @brief Find a pack in the local parameters of a requires expression.
+ * @satisfies REQ-CPP23-13.8-02-L09
+ */
+bool checkRequirementPack(const compiler::parse::Expr* expr, const detail::PackBindings& packs, size_t& outPackLen)
+{
+    // [temp.variadic] Local requirement parameters can introduce the only pack use.
+    const auto* rq = dynamic_cast<const compiler::parse::RequiresExpr*>(expr);
+    if (rq != nullptr) {
+        for (const compiler::parse::ParamDecl& param : rq->params) {
+            if (lookupTypeOrValPackLen(param.richType, packs, outPackLen)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 bool checkPackLengthOnNodeDirect(
@@ -298,7 +316,7 @@ bool checkPackLengthOnNodeDirect(
         }
         return checkPackLengthInTypeList(tt->extraArgs, packs, outPackLen);
     }
-    return false;
+    return checkRequirementPack(expr, packs, outPackLen);
 }
 
 bool checkPackLengthTypeExprChildren(const compiler::parse::Expr* expr, const detail::PackBindings& packs,

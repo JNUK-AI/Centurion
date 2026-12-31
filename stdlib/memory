@@ -872,14 +872,9 @@ struct allocator {
             return nullptr;
         }
         if consteval {
-#if !defined(__CENTURION__)
             // Raw storage: element lifetimes are started by construct_at,
             // so plain new T[] (which would start them) is wrong here.
             return static_cast<T*>(::operator new(count * sizeof(T)));
-#else
-            // [gap G5-026] Centurion cannot call ::operator new directly
-            return new T[count];
-#endif
         } else {
             return static_cast<T*>(std::calloc(count, sizeof(T)));
         }
@@ -915,11 +910,7 @@ struct allocator {
             return;
         }
         if consteval {
-#if !defined(__CENTURION__)
             ::operator delete(ptr);
-#else
-            delete[] ptr;
-#endif
         } else {
             std::free(ptr);
         }

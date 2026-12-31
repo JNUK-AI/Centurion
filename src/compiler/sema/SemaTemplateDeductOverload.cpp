@@ -160,8 +160,15 @@ bool checkCandidateConstraint(Sema& sema, const ViableTmpl& cand, const BoundTmp
         }
     }
     pushParameterScope(sema, cand.td->templatedFunction, env);
-    const bool ok
-        = SemaAccess<SemaDeductTag>::satisfiesConstraint(sema, cand.td->requiresClause, env.cTypes, env.cVals);
+    // [temp.variadic] Expand a fold while all argument packs remain available.
+    // @satisfies REQ-CPP23-13.8-02-L08
+    const compiler::parse::Expr* constraint = cand.td->requiresClause;
+    if (dynamic_cast<const compiler::parse::FoldExpr*>(constraint) != nullptr) {
+        constraint
+            = detail::cloneExpr(constraint, env.cTypes, env.cVals, SemaAccess<SemaDeductTag>::tu(sema), &env.cPacks);
+    }
+    const bool ok = (constraint != nullptr)
+        && SemaAccess<SemaDeductTag>::satisfiesConstraint(sema, constraint, env.cTypes, env.cVals);
     SemaAccess<SemaDeductTag>::scopes(sema).pop_back();
     SemaAccess<SemaDeductTag>::activeNamespaces(sema) = savedNs;
     SemaAccess<SemaDeductTag>::activeStruct(sema)     = savedStruct;
