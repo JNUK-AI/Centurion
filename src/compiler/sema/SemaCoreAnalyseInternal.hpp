@@ -66,6 +66,9 @@ void pushOdrStruct(std::vector<OdrWorkItem>& work, const compiler::parse::Type& 
 void pushOdrStructName(std::vector<OdrWorkItem>& work, const std::string& name);
 bool registerAliasesAndEnums(Sema& self, AnalyzeState& st);
 bool registerAllFunctions(Sema& self);
+/// @brief Collect concrete explicit function specialisations for normal overload registration.
+/// @satisfies REQ-CPP23-13.7-01-L05
+bool collectFunctionSpecialisations(Sema& self);
 bool registerConceptsAndTemplates(Sema& self, AnalyzeState& st);
 bool registerEnumsAndStructs(Sema& self, AnalyzeState& st);
 void resetSemaState(Sema& self, compiler::parse::TranslationUnit* tu);

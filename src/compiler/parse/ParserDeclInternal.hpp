@@ -469,8 +469,9 @@ bool parseUsingDeclList(
 /// @brief Forwarded internal parser helper parseUsingDirectiveOrEnum.
 bool parseUsingDirectiveOrEnum(
     Parser& p, const compiler::diag::SourceLocation& startLoc, bool isEnum, UsingDecl** outUsing);
-/// @brief Forwarded internal parser helper parseVarSpecArgs.
-bool parseVarSpecArgs(Parser& p, std::vector<Type>* outVarSpecArgs);
+/// @brief Parse a template argument list and any following function declarator.
+/// @satisfies REQ-CPP23-13.7-01-L05
+bool parseSpecialisationSuffix(Parser& p, std::vector<Type>* args, std::vector<Parser::DeclaratorChunk>& chunks);
 /// @brief Forwarded internal parser helper parseOneStructMember.
 bool parseOneStructMember(Parser& p, StructDecl* sd, const std::string& baseName, AccessSpecifier& currentAccess,
     const compiler::diag::SourceLocation& startLoc);

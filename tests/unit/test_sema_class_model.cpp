@@ -1038,6 +1038,27 @@ int main() {
         COMPILER_EXPECT_TRUE(nestedFriendRes.success);
         COMPILER_EXPECT_EQ(runElf(nestedFriendRes.elfBytes, "p13_nested_friend"), 19);
 
+        // [class.friend], [expr.prim.lambda] Check access in a friend class specialisation.
+        std::string closureSource = R"(
+template<class T> struct Visitor;
+class Secret {
+    template<class T> friend struct Visitor;
+    int value = 42;
+};
+template<> struct Visitor<int> {
+    static int read(Secret& item) {
+        auto get = [&]() { return item.value; };
+        return get();
+    }
+};
+int main() { Secret item; return Visitor<int>::read(item); }
+)";
+        const auto allowed        = compileHosted(closureSource);
+        COMPILER_EXPECT_TRUE(allowed.success);
+        const std::string grant = "template<class T> friend struct Visitor;";
+        closureSource.erase(closureSource.find(grant), grant.size());
+        COMPILER_EXPECT_TRUE(!compileHosted(closureSource).success);
+
         // 9b. Out-of-line defaulted destructor (§9.5.2).
         const auto oolDtorRes = compileHosted(R"(
 struct NonTrivial {

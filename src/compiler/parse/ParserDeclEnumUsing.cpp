@@ -505,29 +505,23 @@ template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
         return p.parseType(alias->targetType);
     }
 
-    static bool parseVarSpecArgs(Parser& p, std::vector<Type>* outVarSpecArgs)
+    /** @brief Parse a template-id before the function suffix in an explicit specialisation.
+     * @satisfies REQ-CPP23-13.7-01-L05
+     */
+    static bool parseSpecialisationSuffix(
+        Parser& p, std::vector<Type>* args, std::vector<Parser::DeclaratorChunk>& chunks)
     {
-        if ((outVarSpecArgs == nullptr) || !p.match(compiler::lex::TokenKind::Less)) {
+        // ISO/IEC 14882:2024 [temp.expl.spec]. Reuse expression argument parsing to avoid speculative diagnostics.
+        if ((args == nullptr) || !p.check(compiler::lex::TokenKind::Less)) {
             return true;
         }
-        // [ISO/IEC 14882:2024 §13.7.6] Parse variable template specialisation arguments: tag<T*>.
-        while (!p.check(compiler::lex::TokenKind::Greater) && !p.check(compiler::lex::TokenKind::ShiftRight)
-            && !p.check(compiler::lex::TokenKind::EndOfFile)) {
-            Type specArg;
-            if (!p.parseTypeId(specArg)) {
-                Expr* nttp = p.parseLogicalOr();
-                if (nttp == nullptr) {
-                    return false;
-                }
-                specArg.base        = BaseTypeKind::TemplateParam;
-                specArg.nonTypeExpr = nttp;
-            }
-            outVarSpecArgs->push_back(std::move(specArg));
-            if (!p.match(compiler::lex::TokenKind::Comma)) {
-                break;
-            }
+        bool parsed = false;
+        detail::tryAttachSegmentArgs(p, {}, *args, parsed, true);
+        if (!parsed) {
+            p.reportError(compiler::diag::DiagnosticId::ExpectedToken, p.current().location, "template arguments");
+            return false;
         }
-        return p.expectTemplateGreater();
+        return detail::parseDeclaratorPostfixChunks(p, chunks, true, true);
     }
 
     static FunctionDecl* findOutOfLineMethodMatch(
@@ -739,9 +733,9 @@ bool parseUsingDirectiveOrEnum(
     return ParserAccess<ParserDeclEnumUsingLocalTag>::parseUsingDirectiveOrEnum(p, startLoc, isEnum, outUsing);
 }
 
-bool parseVarSpecArgs(Parser& p, std::vector<Type>* outVarSpecArgs)
+bool parseSpecialisationSuffix(Parser& p, std::vector<Type>* args, std::vector<Parser::DeclaratorChunk>& chunks)
 {
-    return ParserAccess<ParserDeclEnumUsingLocalTag>::parseVarSpecArgs(p, outVarSpecArgs);
+    return ParserAccess<ParserDeclEnumUsingLocalTag>::parseSpecialisationSuffix(p, args, chunks);
 }
 
 bool parseOneStructMember(Parser& p, StructDecl* sd, const std::string& baseName, AccessSpecifier& currentAccess,

@@ -392,6 +392,9 @@ template <> struct SemaAccess<SemaCoreAnalyse2LocalTag> {
                 return false;
             }
         }
+        if (!detail::collectFunctionSpecialisations(self)) {
+            return false;
+        }
         const size_t regFnCount = self.tu_->functions.size();
         for (size_t fi = 0; fi < regFnCount; ++fi) {
             if (!registerFunc(self, self.tu_->functions[fi])) {

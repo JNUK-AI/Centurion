@@ -449,7 +449,7 @@ bool Parser::parseDeclarationType(Type& type, bool& isConstexpr, bool& isConstev
 }
 
 bool Parser::parseFunctionOrGlobal(
-    TranslationUnit* tu, LinkageKind linkage, TemplateDeclSpecs specs, bool isExtern, std::vector<Type>* outVarSpecArgs)
+    TranslationUnit* tu, LinkageKind linkage, TemplateDeclSpecs specs, bool isExtern, std::vector<Type>* outSpecArgs)
 {
     const compiler::diag::SourceLocation startLoc = current().location;
     Type declType;
@@ -459,7 +459,7 @@ bool Parser::parseFunctionOrGlobal(
         || !parseDeclarator(declName, chunks, true, false, true)) {
         return false;
     }
-    if (chunks.empty() && !detail::parseVarSpecArgs(*this, outVarSpecArgs)) {
+    if (chunks.empty() && !detail::parseSpecialisationSuffix(*this, outSpecArgs, chunks)) {
         return false;
     }
     if (!chunks.empty() && (chunks.back().kind == DeclaratorChunkKind::Function)) {

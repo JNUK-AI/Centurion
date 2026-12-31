@@ -238,9 +238,10 @@ template <> struct ParserAccess<ParserDeclTplLocalTag> {
         const size_t savedPos                     = p.cursor_;
         const bool savedPendingGreater            = p.pendingRightAngle_;
         const compiler::diag::SourceLocation qLoc = p.current().location;
-        const bool parsedConcept                  = p.parseQualifiedName(cScopes, cScopeArgs, cName, cArgs)
-            && (isConceptAutoFollow(p.current().kind)
-                || (p.isKnownConceptName(cName) && isParamEndFollow(p.current().kind)));
+        // [temp.param] A qualified type followed by a name also introduces a non-type parameter.
+        const bool parsedConcept = p.parseQualifiedName(cScopes, cScopeArgs, cName, cArgs)
+            && p.isKnownConceptName(joinScopes(cScopes, cName))
+            && (isConceptAutoFollow(p.current().kind) || isParamEndFollow(p.current().kind));
         if (parsedConcept) {
             return finishConstrainedTemplateParam(p, param, outParams, outLocalTypeNames, qLoc, std::move(cScopes),
                 std::move(cScopeArgs), std::move(cName), std::move(cArgs), outImplicitConstraint);

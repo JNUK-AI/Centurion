@@ -603,6 +603,13 @@ bool Sema::isFriendOf(const std::string& ownerStruct) const
     if ((it == structs_.end()) || (it->second == nullptr)) {
         return false;
     }
+    // [class.friend], [expr.prim.lambda] The closure retains its enclosing class access.
+    if (activeStruct_.starts_with("__lambda_") && !activeNamespaces_.empty()) {
+        const std::string& enclosing = activeNamespaces_.back();
+        if (structs_.contains(enclosing) && matchesFriendDeclList(it->second, enclosing, {})) {
+            return true;
+        }
+    }
     return matchesFriendDeclList(it->second, activeStruct_, activeFunction_)
         || matchesFriendFunctionList(it->second, activeFunction_);
 }

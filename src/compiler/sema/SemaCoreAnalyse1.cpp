@@ -179,6 +179,14 @@ template <> struct SemaAccess<SemaCoreAnalyse1LocalTag> {
                 compiler::diag::DiagnosticId::DuplicateDeclaration, tmpl->location, tmpl->qualifiedName);
             return false;
         }
+        if ((tmpl->templatedFunction != nullptr) && !tmpl->specializationArgs.empty()) {
+            // [temp.expl.spec] Only primary templates enter overload deduction.
+            if (!tmpl->isExplicitSpecialization) {
+                self.diagnostics_.emitError(compiler::diag::DiagnosticId::DeductionFailure, tmpl->location, tmpl->name);
+                return false;
+            }
+            return true;
+        }
         if (isDupDeclOnlyFuncTemplate(self, tmpl)) {
             return true;
         }

@@ -20,7 +20,8 @@ bool isTemplateCandidateEligible(const compiler::parse::TemplateDecl* td, const 
     if (td->templatedFunction->isConstructor && (candName.find("::__ctor") == std::string::npos)) {
         return false;
     }
-    if ((td->qualifiedName != candName) && (td->name != candName)) {
+    // ISO/IEC 14882:2024 [basic.lookup.unqual]. A member requires its class lookup key.
+    if ((td->qualifiedName != candName) && ((td->name != candName) || !td->templatedFunction->ownerStruct.empty())) {
         return false;
     }
     return detail::matchesTemplateFnArity(td->templatedFunction, argCount);

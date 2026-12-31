@@ -65,6 +65,44 @@ int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
  */
 int main()
 {
+    // ISO/IEC 14882:2024 [temp.param], [temp.constr].
+    {
+        const auto result = compileHosted(R"(
+namespace Seq {
+using Size = unsigned long;
+template<class T> concept Small = sizeof(T) <= 4;
+}
+template<Seq::Size I> int index() { return I; }
+template<Seq::Small T> int size(T) { return sizeof(T); }
+int main() { return index<0>() + index<3>() + size(0); }
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+        COMPILER_EXPECT_EQ(runElf(result.elfBytes, "qualified_parameter"), 7);
+    }
+    // ISO/IEC 14882:2024 [temp.expl.spec], [temp.spec].
+    {
+        const auto selected = compileHosted(R"(
+template<int N> int id() { return N; }
+template<> int id<0>() { return 42; }
+template<class T> int pick(T v) { return 3; }
+template<> int pick<int>(int n) { return n + 1; }
+int main() {
+    if (id<0>() != 42 || id<2>() != 2) return 1;
+    if (pick<int>(4) != 5 || pick(8) != 9) return 2;
+    return pick(1L) == 3 ? 0 : 3;
+}
+)");
+        COMPILER_EXPECT_TRUE(selected.success);
+        COMPILER_EXPECT_EQ(runElf(selected.elfBytes, "function_specialisation"), 0);
+        const std::string primary    = "template<int N> int id(); ";
+        const std::string definition = "template<> int id<0>() { return 1; } ";
+        const std::string mainBody   = "int main() { return 0; }";
+        COMPILER_EXPECT_TRUE(!compileHosted(definition + mainBody).success);
+        COMPILER_EXPECT_TRUE(!compileHosted(primary + definition + definition + mainBody).success);
+        COMPILER_EXPECT_TRUE(!compileHosted(primary + "template<> int id<0>(int) {return 3;}" + mainBody).success);
+        COMPILER_EXPECT_TRUE(!compileHosted(primary + "template<> long id<0>() {return 3;}" + mainBody).success);
+    }
+
     // ISO/IEC 14882:2024 [dcl.typedef], [allocator.requirements].
     {
         const std::string source = R"(

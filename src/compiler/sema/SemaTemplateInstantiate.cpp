@@ -60,6 +60,92 @@ template <> struct SemaAccess<detail::InstCoreLocalTag> {
         return true;
     }
 
+    /** @brief Check concrete parameters and return type after substitution.
+     * @satisfies REQ-CPP23-13.7-01-L05
+     */
+    static bool matchesFunctionType(Sema& self, const compiler::parse::TemplateDecl& primary,
+        const compiler::parse::TemplateDecl& spec, const TemplateBindings& bindings)
+    {
+        const compiler::parse::FunctionDecl& pattern  = *primary.templatedFunction;
+        const compiler::parse::FunctionDecl& concrete = *spec.templatedFunction;
+        const auto substitute                         = [&](const compiler::parse::Type& type) {
+            return self.resolveType(substituteType(type, bindings.types, &bindings.packs, &bindings.vals, self.tu_),
+                                        primary.scopeNamespaces);
+        };
+        if ((pattern.params.size() != concrete.params.size()) || (pattern.isVariadic != concrete.isVariadic)
+            || (substitute(pattern.returnRichType)
+                != self.resolveType(concrete.returnRichType, spec.scopeNamespaces))) {
+            return false;
+        }
+        for (size_t i = 0; i < pattern.params.size(); ++i) {
+            if (substitute(pattern.params[i].richType)
+                != self.resolveType(concrete.params[i].richType, spec.scopeNamespaces)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** @brief Bind an explicit argument list against a primary function template.
+     * @satisfies REQ-CPP23-13.7-01-L05
+     */
+    static bool bindSpecialisation(
+        Sema& self, const compiler::parse::TemplateDecl& primary, const compiler::parse::TemplateDecl& spec)
+    {
+        if ((primary.templatedFunction == nullptr) || primary.isExplicitSpecialization
+            || (primary.qualifiedName != spec.qualifiedName)
+            || (primary.params.size() != spec.specializationArgs.size())) {
+            return false;
+        }
+        TemplateBindings bindings;
+        std::vector<compiler::parse::Type> args = spec.specializationArgs;
+        for (size_t i = 0; i < args.size(); ++i) {
+            args[i]       = self.resolveType(args[i], spec.scopeNamespaces);
+            int64_t value = 0;
+            if (primary.params[i].isTypeParam == detail::tryParseNonTypeInt(args[i].structName, value)) {
+                return false;
+            }
+            detail::bindSingleTemplateArg(primary.params[i], args[i], bindings.types, bindings.vals);
+        }
+        if (!matchesFunctionType(self, primary, spec, bindings)) {
+            return false;
+        }
+        compiler::parse::FunctionDecl* fn = spec.templatedFunction;
+        fn->qualifiedName                 = buildInstKey(primary.qualifiedName, args);
+        fn->name                          = fn->qualifiedName;
+        copyInstantiationMetadata(&primary, primary.templatedFunction, fn);
+        populateInstTemplateArgs(&primary, bindings, fn, true);
+        self.tu_->functions.push_back(fn);
+        return true;
+    }
+
+    /** @brief Match each explicit function specialisation to an earlier primary.
+     * @satisfies REQ-CPP23-13.7-01-L05
+     */
+    static bool collectFunctionSpecialisations(Sema& self)
+    {
+        // ISO/IEC 14882:2024 [temp.expl.spec]. Reuse normal registration to detect duplicate definitions.
+        const std::vector<compiler::parse::TemplateDecl*>& declarations = self.tu_->templates;
+        for (size_t i = 0; i < declarations.size(); ++i) {
+            const compiler::parse::TemplateDecl* spec = declarations[i];
+            if ((spec->templatedFunction == nullptr) || spec->specializationArgs.empty()) {
+                continue;
+            }
+            bool matched = false;
+            for (size_t j = 0; j < i; ++j) {
+                if (bindSpecialisation(self, *declarations[j], *spec)) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) {
+                self.diagnostics_.emitError(compiler::diag::DiagnosticId::DeductionFailure, spec->location, spec->name);
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** @brief Populate and register an instantiated free function template specialization. */
     static std::string buildConcreteFuncInst(Sema& self, compiler::parse::TemplateDecl* chosen,
         const std::vector<compiler::parse::Type>& args, const std::string& instKey)
@@ -322,6 +408,17 @@ std::string Sema::instantiateStructTemplate(const std::string& tmplName,
     }
     return SemaAccess<detail::InstCoreLocalTag>::materializeSelectedClass(*this, sel);
 }
+
+namespace detail {
+/// @brief Match explicit functions before registering ordinary overloads.
+/// @param self Semantic analysis state.
+/// @return True if each specialisation matches a primary template.
+/// @satisfies REQ-CPP23-13.7-01-L05
+bool collectFunctionSpecialisations(Sema& self)
+{
+    return SemaAccess<InstCoreLocalTag>::collectFunctionSpecialisations(self);
+}
+} // namespace detail
 
 std::string Sema::instantiateFunctionTemplate(const std::string& tmplName,
     const std::vector<compiler::parse::Type>& rawArgs, const std::vector<std::string>& scopeNamespaces,

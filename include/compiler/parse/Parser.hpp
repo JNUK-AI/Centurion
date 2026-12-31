@@ -183,12 +183,12 @@ private:
      * @param linkage Linkage specification.
      * @param specs Leading declaration specifiers.
      * @param isExtern True if extern specifier appeared.
-     * @param outVarSpecArgs Optional output vector for variable template specialisation arguments.
+     * @param outSpecArgs Optional output vector for explicit template arguments.
      * @return True on success.
      * @satisfies REQ-CPP23-7-01-L18
      */
     bool parseFunctionOrGlobal(TranslationUnit* tu, LinkageKind linkage, TemplateDeclSpecs specs, bool isExtern,
-        std::vector<Type>* outVarSpecArgs = nullptr);
+        std::vector<Type>* outSpecArgs = nullptr);
 
     /**
      * @brief Parse a declaration type and its constant evaluation specifier.

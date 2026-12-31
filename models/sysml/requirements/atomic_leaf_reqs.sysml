@@ -619,7 +619,7 @@ package CenturionAtomicLeafRequirements {
             clause = "11";
             normType = "shall";
         }
-        doc /* SemaClass.cpp shall satisfy REQ-CPP23-11-01 contract requirements. */
+        doc /* A lambda in a member function shall retain the private access granted to the enclosing class. */
     }
 
     requirement def <'REQ-CPP23-11-01-L02'> REQCPP231101L02 {
@@ -1099,7 +1099,7 @@ package CenturionAtomicLeafRequirements {
             clause = "13.2 / 13.7";
             normType = "shall";
         }
-        doc /* Parser.cpp shall satisfy REQ-CPP23-13.7-01 contract requirements. */
+        doc /* The parser shall distinguish qualified non-type parameter types from concept names. */
     }
 
     requirement def <'REQ-CPP23-13.7-01-L09'> REQCPP2313701L09 {
@@ -1139,7 +1139,7 @@ package CenturionAtomicLeafRequirements {
             clause = "13.2 / 13.7";
             normType = "shall";
         }
-        doc /* SemaTemplateInstantiate.cpp shall satisfy REQ-CPP23-13.7-01 contract requirements. */
+        doc /* The compiler shall select the matching explicit function specialisation for a concrete template argument list. */
     }
 
     requirement def <'REQ-CPP23-13.7-01-L10'> REQCPP2313701L10 {
@@ -4169,7 +4169,7 @@ package CenturionAtomicLeafRequirements {
             clause = "6.5";
             normType = "shall";
         }
-        doc /* SemaTemplateDeduct.cpp shall satisfy REQ-CPP23-6.5-02 contract requirements. */
+        doc /* Unqualified namespace calls shall exclude unrelated class member templates from the candidate set. */
     }
 
     requirement def <'REQ-CPP23-6.5-02-L11'> REQCPP236502L11 {

@@ -94,6 +94,23 @@ bool hasDiagnostic(const compiler::driver::CompileResult& res, compiler::diag::D
 
 int main()
 {
+    // ISO/IEC 14882:2024 [basic.lookup.unqual].
+    {
+        const auto result = compileHosted(R"(
+namespace N {
+int read(unsigned long v) { return v; }
+int read(unsigned v) { return read(static_cast<unsigned long>(v)); }
+template<unsigned M> struct Cell {
+    template<class T = char> int read(T v = 'x', T x = 'y') const { return 10; }
+};
+Cell<1> a;
+Cell<2> b;
+}
+int main() { return N::read(1u) == 1 ? 0 : 1; }
+)");
+        COMPILER_EXPECT_TRUE(result.success);
+        COMPILER_EXPECT_EQ(runElf(result.elfBytes, "template_member_lookup"), 0);
+    }
     // ISO/IEC 14882:2024 [dcl.enum], [basic.lookup.qual].
     {
         const auto result = compileHosted(R"(

@@ -2293,7 +2293,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP2313701L02 {
-        doc /* Traces REQ-CPP23-13.7-01-L02 to src/compiler/parse/Parser.cpp evidence. */
+        doc /* Traces REQ-CPP23-13.7-01-L02 to qualified template parameter checks in tests/unit/test_sema_templates_concepts.cpp. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-13.7-01-L02";
             parentRequirementId = "REQ-CPP23-13.7-01";
@@ -2377,7 +2377,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP2313701L05 {
-        doc /* Traces REQ-CPP23-13.7-01-L05 to src/compiler/sema/SemaTemplateInstantiate.cpp evidence. */
+        doc /* Traces REQ-CPP23-13.7-01-L05 to explicit function specialisation checks in tests/unit/test_sema_templates_concepts.cpp. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-13.7-01-L05";
             parentRequirementId = "REQ-CPP23-13.7-01";
@@ -8740,7 +8740,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP236502L10 {
-        doc /* Traces REQ-CPP23-6.5-02-L10 to src/compiler/sema/SemaTemplateDeduct.cpp evidence. */
+        doc /* Traces REQ-CPP23-6.5-02-L10 to unrelated member template checks in tests/unit/test_sema_lookup_overload.cpp. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-6.5-02-L10";
             parentRequirementId = "REQ-CPP23-6.5-02";
