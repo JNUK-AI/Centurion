@@ -884,3 +884,16 @@ min_font_px = 11.0
 require_aria = true
 check_cvd = true
 min_cvd_delta = 30.0
+
+# Only these single-test smoke labels can consume the current standard run.
+[custom.ctest_reuse]
+gates = ["smoke_ring3_live", "smoke_libc_live", "smoke_native_ccc_live"]
+outputs = ["docs/dashboard/index.html", "docs/dashboard/metrics.json"]
+repositories = ["${CCC_VICTORIOS_ROOT}", "${CCC_VICTORIOS_ROOT}/tools/vanguard"]
+inputs = [
+    "build/ccc", "build/ccc_cxxabi.o", "build/CMakeCache.txt",
+    "${CCC_VICTORIOS_ROOT}/build/victorios-esp.img",
+    "/usr/share/edk2/ovmf/OVMF_CODE.fd", "/usr/share/edk2/ovmf/OVMF_VARS.fd",
+    "/usr/bin/clang++", "/usr/bin/clang", "/usr/bin/ld.lld", "/usr/bin/lld-link",
+]
+tools = ["ctest", "cmake", "ninja", "qemu-system-x86_64", "mcopy", "ar", "objdump", "readelf", "nm", "debugfs", "mkfs.ext2", "e2fsck"]

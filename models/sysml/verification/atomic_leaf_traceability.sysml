@@ -465,6 +465,27 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQARCHGATES01L05 {
+        doc /* Traces REQ-ARCH-GATES-01-L05 to tools/check_gates.sh evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-GATES-01-L05";
+            parentRequirementId = "REQ-ARCH-GATES-01";
+            subsystem = "Architecture";
+            status = "runtime";
+            targetPhase = "Phase 0";
+            component = "tools/check_gates.sh";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/verification/test_gate_schedule.py";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQARCHGATES01L05;
+        }
+    }
+
     verification def TraceREQARCHDIAG01L01 {
         doc /* Traces REQ-ARCH-DIAG-01-L01 to include/compiler/diag/Diagnostics.hpp evidence. */
         @VerificationTrace {

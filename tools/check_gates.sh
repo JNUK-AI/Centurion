@@ -149,7 +149,16 @@ cmake --build build-gcc
 
 timing gate-6
 echo "[6/14] Running CTest suite (unit, ISO clauses, differential oracle, freestanding smoke)..."
-ctest --test-dir build --no-tests=error --output-on-failure -E 'webkit_format_check|doxygen_coverage_check|ste100_style_check|host_coverage_check|sysml_verify|host_sanitisers_and_fuzz_check|module_dag_check|test_matrix_check|commit_report_check|code_standards_check'
+# Pin this invocation and keep its receipt in the invoking shell.
+if [[ -z ${CCC_VICTORIOS_ROOT:-} ]]; then
+    CCC_VICTORIOS_ROOT="$ROOT_DIR/../VictoriOS"
+    if [[ ! -d $CCC_VICTORIOS_ROOT ]]; then CCC_VICTORIOS_ROOT="$ROOT_DIR/../victorios"; fi
+fi
+export CCC_VICTORIOS_ROOT
+read -r VANGUARD_CTEST_SESSION < /proc/sys/kernel/random/uuid
+export VANGUARD_CTEST_SESSION
+receipt=$(python3 tools/vanguard/vanguard.py record-ctest "$ROOT_DIR" "$ROOT_DIR/build" --config "$config" \
+    --exclude 'webkit_format_check|doxygen_coverage_check|ste100_style_check|host_coverage_check|sysml_verify|host_sanitisers_and_fuzz_check|module_dag_check|test_matrix_check|commit_report_check|code_standards_check')
 
 timing gate-7
 echo "[7/14] Generating Doxygen docs and UML graphs (WARN_AS_ERROR=YES)..."
@@ -180,7 +189,7 @@ python3 tools/generate_dashboard.py \
 # Finish tracked dashboard writes before Vanguard fingerprints the source tree.
 timing gate-11
 echo "[11/14] Running Vanguard 11-discipline test-matrix gate..."
-python3 tools/vanguard/vanguard.py test-matrix "$ROOT_DIR" "$ROOT_DIR/build" --config "$config"
+python3 tools/vanguard/vanguard.py test-matrix "$ROOT_DIR" "$ROOT_DIR/build" --config "$config" --ctest-receipt "$receipt"
 
 timing gate-12
 echo "[12/14] Running SysML v2 verification, traceability audit, and formal proofs..."

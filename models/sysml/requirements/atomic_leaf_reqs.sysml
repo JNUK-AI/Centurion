@@ -222,6 +222,16 @@ package CenturionAtomicLeafRequirements {
         doc /* Unmapped changes shall retain all tests in the requested tier. */
     }
 
+    requirement def <'REQ-ARCH-GATES-01-L05'> REQARCHGATES01L05 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Pipeline";
+            clause = "1";
+            normType = "shall";
+        }
+        doc /* Merge verification shall supply only the current standard CTest run as evidence for designated live smoke checks. */
+    }
+
     requirement def <'REQ-ARCH-DIAG-01-L01'> REQARCHDIAG01L01 {
         @NormativeRef {
             'standard' = "CENTURION-ARCH";

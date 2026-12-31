@@ -26,6 +26,7 @@ class GateSchedule(unittest.TestCase):
                     '#!/bin/sh\n'
                     'echo "${CTEST_PARALLEL_LEVEL:-unset} ${0##*/} $*" >> calls\n'
                     'if [ "$(wc -l < calls)" = "$FAIL" ]; then exit 17; fi\n'
+                    'if [ "$2" = "record-ctest" ]; then echo unique-receipt; fi\n'
                     'if [ -n "$FAIL" ] && [ "$2" = "$FAIL" ]; then exit 17; fi\n'
                 )
                 tool.chmod(0o755)
@@ -46,11 +47,13 @@ class GateSchedule(unittest.TestCase):
             with self.subTest(profile=profile):
                 status, calls = self.run_gates(profile, jobs)
                 self.assertEqual(status, 0)
-                self.assertEqual(sum(" ctest " in c for c in calls), 2)
+                self.assertEqual(sum(" ctest " in c for c in calls), 1)
+                self.assertEqual(sum(" record-ctest " in c for c in calls), 1)
                 self.assertTrue(all(c.startswith((jobs or "4") + " ") for c in calls))
                 matrix, = [c for c in calls if " test-matrix " in c]
                 sysml, = [c for c in calls if " sysml-verify " in c]
                 dashboard, = [c for c in calls if "generate_dashboard.py" in c]
+                self.assertIn("--ctest-receipt unique-receipt", matrix)
                 self.assertLess(calls.index(dashboard), calls.index(matrix))
                 self.assertLess(calls.index(matrix), calls.index(sysml))
                 self.assertIn("--reuse-verified-matrix", sysml)
@@ -68,7 +71,7 @@ class GateSchedule(unittest.TestCase):
 
     def test_merge_schedule(self):
         expected = [" format ", " dag ", "clang++", "--build build", "g++",
-                    "--build build-gcc", " ctest ", " doxygen ", " ste100 ",
+                    "--build build-gcc", " record-ctest ", " doxygen ", " ste100 ",
                     " code-standards ", "ENABLE_COVERAGE=ON", "--build build-cov",
                     "ctest --test-dir build-cov ", "generate_dashboard.py", " test-matrix ",
                     " sysml-verify ", " sanitisers ", " commit-report "]
@@ -90,6 +93,7 @@ class GateSchedule(unittest.TestCase):
             self.assertEqual(status, 0)
             ctest, = [c for c in calls if " ctest " in c]
             self.assertIn("--no-tests=error", ctest)
+            self.assertFalse(any("record-ctest" in c or "--ctest-receipt" in c for c in calls))
             self.assertEqual("victorios_live_" in ctest, tier == "dev")
             self.assertEqual(any(" code-standards " in c for c in calls), tier == "integration")
             self.assertNotIn("ALL ENGINEERING GATES PASSED", self.output)

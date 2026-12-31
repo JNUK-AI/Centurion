@@ -103,6 +103,17 @@ Each live VictoriOS test and the compiler bootstrap run alone.
 Each bootstrap stage compiles up to eight translation units concurrently.
 The [manifest](vanguard.toml) sets separate limits for proofs, coverage, sanitisers and Doxygen.
 
+The standard CTest stage records a unique JUnit report in `build/verification`.
+The merge script passes its receipt directly to the test matrix.
+The matrix can reuse Ring 3, libc and native Centurion smoke results from that invocation.
+It checks the source, configuration, executables, test definitions, environment, toolchain, VictoriOS checkout and boot image.
+A missing or stale receipt triggers fresh execution. The coverage build always runs its own tests.
+
+Look for `[REUSE]` in the matrix log. Each entry gives the original duration.
+The manifest binds the JUnit report to the matrix results.
+The `[custom.ctest_reuse]` table lists eligible gates and external inputs.
+Only the generated dashboard page and metrics can change between the standard tests and the matrix.
+
 Each full run updates the tracked dashboard before it executes the test matrix.
 Keep the VictoriOS checkout unchanged throughout verification.
 The SysML gate always runs the formal proofs and checks test coverage of requirements.
