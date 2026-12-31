@@ -284,6 +284,23 @@ bool tryCloneLiteralOrThisExpr(
 
 namespace {
 
+/**
+ * @brief Apply integer argument width and sign during substitution [temp.arg.nontype].
+ * @param literal Cloned integer expression.
+ * @param env Active template bindings.
+ * @param name Parameter name.
+ * @satisfies REQ-CPP23-13-03-L02
+ */
+void applyBoundIntegerType(compiler::parse::IntLiteralExpr& literal, const CloneEnv& env, const std::string& name)
+{
+    const TypeMap::const_iterator bound = env.packs.wideIntegers.find(name);
+    if (bound != env.packs.wideIntegers.end()) {
+        literal.is64Bit    = true;
+        literal.isUnsigned = bound->second.isUnsigned();
+        literal.isLongLong = bound->second.isLongLong;
+    }
+}
+
 void cloneDeclRefExpr(const compiler::parse::DeclRefExpr* ref, const CloneEnv& env,
     compiler::parse::TranslationUnit* owner, compiler::parse::Expr** dst)
 {
@@ -320,7 +337,8 @@ void cloneDeclRefExpr(const compiler::parse::DeclRefExpr* ref, const CloneEnv& e
         auto n      = std::make_unique<compiler::parse::IntLiteralExpr>();
         n->location = ref->location;
         n->value    = vit->second;
-        *dst        = keepExpr(owner, std::move(n));
+        applyBoundIntegerType(*n, env, ref->name);
+        *dst = keepExpr(owner, std::move(n));
         return;
     }
     *dst = keepExpr(owner, std::make_unique<compiler::parse::DeclRefExpr>(*ref));

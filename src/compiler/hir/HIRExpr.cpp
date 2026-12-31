@@ -144,12 +144,22 @@ void emitSingleLambdaCapture(ExprCtx& ctx, const LambdaCapInfo& cap, std::vector
 std::unique_ptr<HIRExpr> lowerRefArgForParam(
     ExprCtx& ctx, const compiler::parse::Expr* argExpr, const compiler::parse::Type& paramType)
 {
-    if (returnsRefAddressExpr(argExpr)) {
-        return ctx.self->adjustStructPtrConversion(ctx.self->lowerExpr(argExpr), argExpr->richType, paramType, false);
-    }
-    if (argExpr->isLValue || argExpr->richType.isArray()) {
-        return ctx.self->adjustStructPtrConversion(
-            ctx.self->lowerLValueAddr(argExpr), argExpr->richType, paramType, false);
+    // [dcl.init.ref] Materialise a converted temporary before binding a floating-point reference.
+    compiler::parse::Type target = paramType;
+    target.isReference           = false;
+    target.isRvalueRef           = false;
+    compiler::parse::Type source = argExpr->richType;
+    source.isReference           = false;
+    const bool convert           = target.isFloatingPoint() && source.isArithmetic() && (source.base != target.base);
+    if (!convert) {
+        if (returnsRefAddressExpr(argExpr)) {
+            return ctx.self->adjustStructPtrConversion(
+                ctx.self->lowerExpr(argExpr), argExpr->richType, paramType, false);
+        }
+        if (argExpr->isLValue || argExpr->richType.isArray()) {
+            return ctx.self->adjustStructPtrConversion(
+                ctx.self->lowerLValueAddr(argExpr), argExpr->richType, paramType, false);
+        }
     }
     const bool isStructVal = (argExpr->richType.base == compiler::parse::BaseTypeKind::Struct)
         && !argExpr->richType.isPointer() && !argExpr->richType.isArray();
@@ -157,13 +167,17 @@ std::unique_ptr<HIRExpr> lowerRefArgForParam(
         return ctx.self->adjustStructPtrConversion(
             ctx.self->lowerStructAddr(argExpr), argExpr->richType, paramType, false);
     }
-    compiler::parse::Type tmpT      = argExpr->richType;
+    compiler::parse::Type tmpT      = convert ? target : argExpr->richType;
     tmpT.isReference                = false;
     const uint32_t tmpSlot          = declareExprTemp(ctx, "__reftmp_", tmpT);
     std::unique_ptr<HIRSeqExpr> seq = std::make_unique<HIRSeqExpr>();
     seq->type                       = compiler::parse::TypeKind::Int64;
     seq->richType                   = exprU64Type();
-    seq->stmts.push_back(exprVarDecl(tmpSlot, tmpT, ctx.self->lowerExpr(argExpr)));
+    std::unique_ptr<HIRExpr> value  = ctx.self->lowerExpr(argExpr);
+    if (convert) {
+        value = ctx.self->wrapImplicitCast(ctx.self->derefScalarOrPtrRef(std::move(value)), target);
+    }
+    seq->stmts.push_back(exprVarDecl(tmpSlot, tmpT, std::move(value)));
     seq->result = exprAddrOfLocal(tmpSlot);
     return ctx.self->adjustStructPtrConversion(std::move(seq), argExpr->richType, paramType, false);
 }

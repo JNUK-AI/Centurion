@@ -141,15 +141,38 @@ template <> struct SemaAccess<SemaCoreStmt2LocalTag> {
         return true;
     }
 
+    /**
+     * @brief Identify default constructors that need arguments at the call site [class.default.ctor].
+     * @param candidates Registered constructors of the declared class.
+     * @return True when a constructor has only defaulted parameters.
+     * @satisfies REQ-CPP23-11-03-L02
+     */
+    static bool needsDefaultArguments(const std::vector<Sema::FunctionSignature>& candidates)
+    {
+        for (const Sema::FunctionSignature& candidate : candidates) {
+            const compiler::parse::FunctionDecl* decl = candidate.decl;
+            if ((decl != nullptr) && !decl->params.empty() && (decl->params.front().defaultValue != nullptr)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     static bool resolveDirectVarCtor(Sema& self, compiler::parse::VarDeclStmt* varDecl)
     {
         if (varDecl->richType.isArray() || (varDecl->richType.base != compiler::parse::BaseTypeKind::Struct)
-            || varDecl->richType.isPointer() || varDecl->richType.isReference || varDecl->initValues.empty()) {
+            || varDecl->richType.isPointer() || varDecl->richType.isReference) {
             return true;
         }
         const std::string ctorKey = varDecl->richType.structName + "::__ctor";
         if (!self.overloads_.contains(ctorKey)) {
             return true;
+        }
+        if (varDecl->initValues.empty()) {
+            if ((varDecl->initializer != nullptr) || !needsDefaultArguments(self.overloads_.at(ctorKey))) {
+                return true;
+            }
+            return resolveDirectVarCtorOverload(self, varDecl, ctorKey);
         }
         bool handledInitList = false;
         if (!tryInitListCtorOnVar(self, varDecl, ctorKey, handledInitList)) {

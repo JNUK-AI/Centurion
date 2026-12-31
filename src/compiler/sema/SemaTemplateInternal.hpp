@@ -72,6 +72,7 @@ private:
  * @satisfies REQ-CPP23-13-03-L01
  */
 struct PackBindings {
+    std::unordered_map<std::string, compiler::parse::Type> wideIntegers; ///< Declared 64-bit non-type parameter types.
     std::unordered_map<std::string, std::vector<compiler::parse::Type>>
         typePacks; ///< Expanded type pack arguments by name.
     std::unordered_map<std::string, std::vector<int64_t>> valPacks; ///< Expanded non-type value pack arguments.
@@ -239,6 +240,26 @@ bool matchPatternType(const compiler::parse::Type& pattern, const compiler::pars
     const compiler::parse::TypeSystem* typeSystem                                = nullptr);
 
 /// @cond INTERNAL
+/**
+ * @brief Retain the declared integer type during substitution [temp.arg.nontype].
+ * @param param Template parameter with its declared type.
+ * @param types Bindings for earlier type parameters.
+ * @param packs Active substitution metadata.
+ * @satisfies REQ-CPP23-13-03-L01
+ */
+inline void bindWideInteger(const compiler::parse::TemplateParam& param,
+    const std::unordered_map<std::string, compiler::parse::Type>& types, PackBindings& packs)
+{
+    if (param.isTypeParam || param.isAutoNTTP) {
+        return;
+    }
+    const decltype(types.end()) bound = types.find(param.nonType.structName);
+    const compiler::parse::Type& type = bound == types.end() ? param.nonType : bound->second;
+    if (type.isIntegral() && (type.scalarSizeBytes() == 8u)) {
+        packs.wideIntegers[param.name] = type;
+    }
+}
+
 inline void bindSingleTemplateArg(const compiler::parse::TemplateParam& param, const compiler::parse::Type& arg,
     std::unordered_map<std::string, compiler::parse::Type>& typeBindings,
     std::unordered_map<std::string, int64_t>& valBindings)
@@ -259,6 +280,7 @@ inline bool bindVariadicTemplateParams(const std::vector<compiler::parse::Templa
         return false;
     }
     for (size_t i = 0u; i < fixedCount; ++i) {
+        bindWideInteger(params[i], typeBindings, packBindings);
         bindSingleTemplateArg(params[i], args[i], typeBindings, valBindings);
     }
     std::vector<compiler::parse::Type> tPack;
@@ -367,10 +389,12 @@ bool bindTemplateParams(const std::vector<compiler::parse::TemplateParam>& param
         return false;
     }
     for (size_t i = 0u; i < args.size(); ++i) {
+        bindWideInteger(params[i], typeBindings, packBindings);
         bindSingleTemplateArg(params[i], args[i], typeBindings, valBindings);
     }
     BindDefaultCtx ctx { args, typeBindings, valBindings, packBindings, owner };
     for (size_t i = args.size(); i < params.size(); ++i) {
+        bindWideInteger(params[i], typeBindings, packBindings);
         if (!bindDefaultTemplateArg(params[i], ctx, defaultResolver, valResolver)) {
             return false;
         }

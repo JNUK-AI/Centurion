@@ -511,7 +511,9 @@ std::unique_ptr<HIRExpr> lowerExprBinary(ExprCtx& ctx, const compiler::parse::Bi
     }
     lhsExpr = ctx.self->derefScalarOrPtrRef(std::move(lhsExpr));
     rhsExpr = ctx.self->derefScalarOrPtrRef(std::move(rhsExpr));
-    if (binary->lhs->richType.isFloatingPoint() || binary->rhs->richType.isFloatingPoint()) {
+    // [expr.arith.conv] Inspect the operands after lvalue conversion [conv.lval].
+    if ((lhsExpr != nullptr) && (rhsExpr != nullptr)
+        && (lhsExpr->richType.isFloatingPoint() || rhsExpr->richType.isFloatingPoint())) {
         promoteFloatBinaryOperands(ctx, binary, lhsExpr, rhsExpr);
     }
     std::unique_ptr<HIRBinaryExpr> node

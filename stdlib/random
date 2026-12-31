@@ -116,7 +116,10 @@ public:
     static constexpr result_type default_seed = 5489u;
 
     static constexpr result_type min() noexcept { return 0; }
-    static constexpr result_type max() noexcept { return (w >= 64) ? ~UIntType(0) : ((UIntType(1) << w) - 1); }
+    /** @brief Return the largest engine word without shifting by the word width.
+     * @satisfies REQ-CPP23-27-02-L08
+     */
+    static constexpr result_type max() noexcept { return static_cast<result_type>(~0ULL >> (64u - w)); }
 
     explicit mersenne_twister_engine(result_type sd = default_seed) noexcept { seed(sd); }
     void seed(result_type sd = default_seed) noexcept
@@ -353,7 +356,10 @@ class independent_bits_engine {
 public:
     using result_type = UIntType;
     static constexpr result_type min() noexcept { return 0; }
-    static constexpr result_type max() noexcept { return (w >= 64) ? ~UIntType(0) : ((UIntType(1) << w) - 1); }
+    /** @brief Return the largest engine word without shifting by the word width.
+     * @satisfies REQ-CPP23-27-02-L08
+     */
+    static constexpr result_type max() noexcept { return static_cast<result_type>(~0ULL >> (64u - w)); }
 
     independent_bits_engine() = default;
     explicit independent_bits_engine(const Engine& e)

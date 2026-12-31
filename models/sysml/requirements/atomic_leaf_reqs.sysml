@@ -759,7 +759,7 @@ package CenturionAtomicLeafRequirements {
             clause = "11.4 / 9.4";
             normType = "shall";
         }
-        doc /* Sema.cpp shall satisfy REQ-CPP23-11-03 contract requirements. */
+        doc /* Default initialisation shall supply each omitted argument of the selected constructor. */
     }
 
     requirement def <'REQ-CPP23-11-03-L03'> REQCPP231103L03 {
@@ -979,7 +979,7 @@ package CenturionAtomicLeafRequirements {
             clause = "13.7 / 13.10";
             normType = "shall";
         }
-        doc /* SemaTemplateInternal.hpp shall satisfy REQ-CPP23-13-03 contract requirements. */
+        doc /* Template binding shall retain the signedness and width of each declared 64-bit integer template argument. */
     }
 
     requirement def <'REQ-CPP23-13-03-L02'> REQCPP231303L02 {
@@ -989,7 +989,7 @@ package CenturionAtomicLeafRequirements {
             clause = "13.7 / 13.10";
             normType = "shall";
         }
-        doc /* SemaTemplateDeduct.cpp slice 2 shall satisfy REQ-CPP23-13-03 contract requirements. */
+        doc /* Template substitution shall retain all bits of a 64-bit integer argument in cloned expressions. */
     }
 
     requirement def <'REQ-CPP23-13-03-L03'> REQCPP231303L03 {
@@ -3059,7 +3059,7 @@ package CenturionAtomicLeafRequirements {
             clause = "27 / 28";
             normType = "shall";
         }
-        doc /* stdlib random shall satisfy REQ-CPP23-27-02 contract requirements. */
+        doc /* Predefined random engines shall produce the specified reference sequences for their default seed. */
     }
 
     requirement def <'REQ-CPP23-27-02-L09'> REQCPP232702L09 {
@@ -4919,7 +4919,7 @@ package CenturionAtomicLeafRequirements {
             clause = "7-9";
             normType = "shall";
         }
-        doc /* HIRExpr.cpp shall satisfy REQ-CPP23-7-02 contract requirements. */
+        doc /* The compiler shall convert arithmetic values for floating-point reference binding and binary expressions. */
     }
 
     requirement def <'REQ-CPP23-7-02-L13'> REQCPP23702L13 {
@@ -6329,7 +6329,7 @@ package CenturionAtomicLeafRequirements {
             clause = "27-33";
             normType = "shall";
         }
-        doc /* stdlib random shall satisfy REQ-CPP23-STDLIB-17C contract requirements. */
+        doc /* Distribution constructors shall preserve each explicit parameter and supply the specified defaults for omitted arguments. */
     }
 
     requirement def <'REQ-CPP23-STDLIB-17C-L03'> REQCPP23STDLIB17CL03 {

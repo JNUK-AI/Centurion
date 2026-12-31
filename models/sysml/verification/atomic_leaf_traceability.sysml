@@ -1591,8 +1591,8 @@ package CenturionAtomicLeafTraceability {
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_sema_class_model.cpp";
-            testCategories = "unit";
-            testTargets = "unit_ctest";
+            testCategories = "unit, system";
+            testTargets = "unit_ctest, system_conformance_runner";
         }
         objective {
             verify requirement req : REQCPP231103L02;
@@ -2053,8 +2053,8 @@ package CenturionAtomicLeafTraceability {
             bmcProof = "";
             tlaModel = "verification/tla/TemplateDepth.tla";
             runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
-            testCategories = "unit";
-            testTargets = "unit_ctest";
+            testCategories = "unit, system";
+            testTargets = "unit_ctest, system_conformance_runner";
         }
         objective {
             verify requirement req : REQCPP231303L01;
@@ -2074,8 +2074,8 @@ package CenturionAtomicLeafTraceability {
             bmcProof = "";
             tlaModel = "verification/tla/TemplateDepth.tla";
             runtimeTest = "tests/unit/test_sema_templates_concepts.cpp";
-            testCategories = "unit";
-            testTargets = "unit_ctest";
+            testCategories = "unit, system";
+            testTargets = "unit_ctest, system_conformance_runner";
         }
         objective {
             verify requirement req : REQCPP231303L02;
@@ -6421,8 +6421,8 @@ package CenturionAtomicLeafTraceability {
             bmcProof = "verification/bmc/stdlib_algorithms_bmc.cpp";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase8_ranges_generator_numerics.cpp";
-            testCategories = "unit, fuzz";
-            testTargets = "unit_ctest, fuzz_and_sanitisers";
+            testCategories = "unit, fuzz, system";
+            testTargets = "unit_ctest, fuzz_and_sanitisers, system_conformance_runner";
         }
         objective {
             verify requirement req : REQCPP232702L08;
@@ -13288,8 +13288,8 @@ package CenturionAtomicLeafTraceability {
             bmcProof = "";
             tlaModel = "";
             runtimeTest = "tests/unit/test_phase17_stdlib_conformance.cpp";
-            testCategories = "unit, fuzz";
-            testTargets = "unit_ctest, fuzz_and_sanitisers";
+            testCategories = "unit, fuzz, system";
+            testTargets = "unit_ctest, fuzz_and_sanitisers, system_conformance_runner";
         }
         objective {
             verify requirement req : REQCPP23STDLIB17CL02;

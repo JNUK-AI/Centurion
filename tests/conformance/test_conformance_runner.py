@@ -326,6 +326,21 @@ class FutureRuntimeTests(unittest.TestCase):
                 self.assertEqual(result.status, "PASS", result.detail)
 
 
+class RandomRuntimeTests(unittest.TestCase):
+    """Run engine and distribution tests. @verifies REQ-CPP23-27-02-L08"""
+
+    def test_random_runtime(self) -> None:
+        rc = import_runner()
+        for name in ("random_defaults", "random_engines", "random_parameters", "random_width"):
+            with self.subTest(name=name):
+                path = pathlib.Path(__file__).resolve().with_name(name + ".cpp")
+                spec = rc.TestSpec(test_id=name, suite="centurion", bucket="random", path=path,
+                                   kind="positive_run", mode="ccc")
+                result = rc.execute_single_test(spec, CCC_BIN, pathlib.Path("/usr/bin/clang++"),
+                                               ROOT_DIR / "stdlib", ROOT_DIR, 15.0)
+                self.assertEqual(result.status, "PASS", result.detail)
+
+
 class CrashClassificationTests(unittest.TestCase):
     """Verify negative tests never pass when the compiler crashes or times out."""
 
