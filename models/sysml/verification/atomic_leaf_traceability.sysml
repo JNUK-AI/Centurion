@@ -381,6 +381,90 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQARCHGATES01L01 {
+        doc /* Traces REQ-ARCH-GATES-01-L01 to tools/check_gates.sh evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-GATES-01-L01";
+            parentRequirementId = "REQ-ARCH-GATES-01";
+            subsystem = "Architecture";
+            status = "runtime";
+            targetPhase = "Phase 0";
+            component = "tools/check_gates.sh";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/verification/test_gate_schedule.py";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQARCHGATES01L01;
+        }
+    }
+
+    verification def TraceREQARCHGATES01L02 {
+        doc /* Traces REQ-ARCH-GATES-01-L02 to tools/check_gates.sh evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-GATES-01-L02";
+            parentRequirementId = "REQ-ARCH-GATES-01";
+            subsystem = "Architecture";
+            status = "runtime";
+            targetPhase = "Phase 0";
+            component = "tools/check_gates.sh";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/verification/test_gate_schedule.py";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQARCHGATES01L02;
+        }
+    }
+
+    verification def TraceREQARCHGATES01L03 {
+        doc /* Traces REQ-ARCH-GATES-01-L03 to tools/select_gate_tests.py evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-GATES-01-L03";
+            parentRequirementId = "REQ-ARCH-GATES-01";
+            subsystem = "Architecture";
+            status = "runtime";
+            targetPhase = "Phase 0";
+            component = "tools/select_gate_tests.py";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/verification/test_gate_schedule.py";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQARCHGATES01L03;
+        }
+    }
+
+    verification def TraceREQARCHGATES01L04 {
+        doc /* Traces REQ-ARCH-GATES-01-L04 to tools/select_gate_tests.py evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-GATES-01-L04";
+            parentRequirementId = "REQ-ARCH-GATES-01";
+            subsystem = "Architecture";
+            status = "runtime";
+            targetPhase = "Phase 0";
+            component = "tools/select_gate_tests.py";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/verification/test_gate_schedule.py";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQARCHGATES01L04;
+        }
+    }
+
     verification def TraceREQARCHDIAG01L01 {
         doc /* Traces REQ-ARCH-DIAG-01-L01 to include/compiler/diag/Diagnostics.hpp evidence. */
         @VerificationTrace {

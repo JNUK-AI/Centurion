@@ -608,6 +608,8 @@ add_test(
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_victorios_kernel.py --ccc $<TARGET_FILE:ccc>
 )
 
+set_tests_properties(smoke.victorios_live_kernel PROPERTIES RUN_SERIAL TRUE)
+
 add_test(
     NAME smoke.victorios_live_ring3
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_victorios_ring3.py
@@ -646,7 +648,12 @@ add_test(
     NAME selfhost.three_stage_bootstrap
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/selfhost/test_three_stage_bootstrap.py --stage1 $<TARGET_FILE:ccc> --jobs 8
 )
-set_tests_properties(selfhost.three_stage_bootstrap PROPERTIES TIMEOUT 1800)
+# Each stage already runs eight compiler workers and consumes the previous stage.
+set_tests_properties(selfhost.three_stage_bootstrap PROPERTIES RUN_SERIAL TRUE TIMEOUT 1800)
+
+add_test(NAME verification.gate_schedule
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/verification/test_gate_schedule.py)
+set_tests_properties(verification.gate_schedule PROPERTIES LABELS "unit")
 
 set_tests_properties(unit.target_and_diag PROPERTIES LABELS "unit")
 set_tests_properties(unit.lexer_parser PROPERTIES LABELS "unit")

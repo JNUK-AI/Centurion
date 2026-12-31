@@ -36,6 +36,16 @@ package CenturionTargetDiagRequirements {
         subject target : TargetModule;
     }
 
+    requirement def <'REQ-ARCH-GATES-01'> VerificationTiers {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Pipeline";
+            clause = "1";
+            normType = "shall";
+        }
+        doc /* The verification runner shall separate focused development checks from mandatory merge checks. */
+    }
+
     requirement def <'REQ-ARCH-DAG-01'> StrictModuleDependencyDag {
         @NormativeRef {
             'standard' = "CENTURION-ARCH";

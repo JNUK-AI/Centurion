@@ -52,7 +52,34 @@ cmake -S . -B build -G Ninja -DCMAKE_CXX_COMPILER=/usr/bin/clang++ -DCOMPILER_EN
 cmake --build build
 ```
 
-Run all Vanguard quality gates, dual builds, coverage, and formal verification:
+### Local verification
+
+Each tier builds the Clang targets incrementally and reports elapsed time in milliseconds.
+
+| Command | Checks |
+| --- | --- |
+| `tools/check_gates.sh quick` | Unit tests affected by local changes |
+| `tools/check_gates.sh dev` | All unit, ISO, resilience, oracle, runner and source smoke tests |
+| `tools/check_gates.sh integration` | Development checks, formatting, dependency checks, coding standards and all live VictoriOS tests |
+
+Use `dev --changed` to focus the unit tests. Both `quick` and `dev` accept `--module sema` or another compiler module.
+Module selection follows transitive library dependencies. It ignores other local changes.
+
+The change filter reads tracked edits against `HEAD` and new files that Git reports.
+Ninja supplies the source, header and link dependencies.
+A clean tree, unknown inputs or missing dependency data retain the whole tier.
+Script tests and other test categories stay in their selected tier.
+Use `dev` for changes to runtime data and the standard library.
+
+Use `integration --header random` to add the matching external library tests.
+Fetch the external suites first. The filter matches bucket substrings.
+Find the results in `build/local-conformance.json`, `build/local-conformance.md` and `build/local-failures.json`.
+
+### Mandatory merge verification
+
+Run `tools/check_gates.sh merge` before every merge. Require all 14 gates to pass on the candidate revision.
+Local checks cannot supply merge evidence. The merge command rejects test filters.
+The default command and `full` run the same complete schedule.
 
 ```bash
 bash tools/check_gates.sh
@@ -69,6 +96,19 @@ It selects the Fedora lock and resolves Doxygen on `PATH`.
 ```bash
 CENTURION_TOOLCHAIN=fedora bash tools/check_gates.sh
 ```
+
+The gate script runs up to four independent CTest cases concurrently.
+Set `CTEST_PARALLEL_LEVEL` from 1 to 8 to change this limit.
+Each live VictoriOS test and the compiler bootstrap run alone.
+Each bootstrap stage compiles up to eight translation units concurrently.
+The [manifest](vanguard.toml) sets separate limits for proofs, coverage, sanitisers and Doxygen.
+
+Each full run updates the tracked dashboard before it executes the test matrix.
+Keep the VictoriOS checkout unchanged throughout verification.
+The SysML gate always runs the formal proofs and checks test coverage of requirements.
+It reuses the matrix only when Vanguard validates the gate results, run manifest and evidence hashes.
+Look for `Reused provenance-verified test matrix report` in the log.
+If validation fails, Vanguard runs the matrix again.
 
 ### Live kernel smoke test
 

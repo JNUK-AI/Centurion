@@ -72,6 +72,26 @@ package CenturionTraceability {
         }
     }
 
+    verification def TraceVerificationTiers {
+        doc /* Traces REQ-ARCH-GATES-01 to tools/check_gates.sh evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-GATES-01";
+            subsystem = "Architecture";
+            status = "runtime";
+            targetPhase = "Phase 0";
+            component = "tools/check_gates.sh, tools/select_gate_tests.py";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/verification/test_gate_schedule.py";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : VerificationTiers;
+        }
+    }
+
     verification def TraceArchDag01 {
         doc /* Traces REQ-ARCH-DAG-01 to pipeline.sysml, TLC DAG model check, and Vanguard dag_check.py. */
         @VerificationTrace {

@@ -230,6 +230,7 @@ cpp_enum = "X64Mnemonic"
 ordinal_fallback = true
 
 [proofs]
+workers = 2
 smt_dirs = ["verification/smt"]
 tla_dirs = ["verification/tla"]
 bmc_dirs = ["verification/bmc"]
@@ -298,6 +299,7 @@ python_roots = [
     "tools/fetch_conformance_suites.py",
     "tools/generate_dashboard.py",
     "tools/run_conformance.py",
+    "tools/select_gate_tests.py",
     "tools/verify_victorios_kernel.py",
     "tools/verify_victorios_libc.py",
     "tools/verify_victorios_native_ccc.py",
@@ -315,6 +317,7 @@ python_roots = [
     "tools/fetch_conformance_suites.py",
     "tools/generate_dashboard.py",
     "tools/run_conformance.py",
+    "tools/select_gate_tests.py",
     "tools/verify_victorios_kernel.py",
     "tools/verify_victorios_libc.py",
     "tools/verify_victorios_native_ccc.py",
@@ -347,6 +350,7 @@ forbid_inclusive_span_overflow = true
 max_clean_allow_per_rule = { "CC-002" = 43, "CC-008" = 4, "CC-004" = 2, "MISRA-M23-039" = 0, "MISRA-M23-040" = 0, "MISRA-M23-041" = 0, "MISRA-M23-042" = 0 }
 
 [sanitisers]
+workers = 4
 compiler = "/usr/bin/clang++"
 include_dirs = ["include"]
 timeout_s = 360.0
@@ -589,6 +593,7 @@ sources = ["tests/unit/test_phase17_stdlib_conformance.cpp"]
 libs = ["-lpthread"]
 
 [doxygen]
+workers = 4
 doxyfile = "Doxyfile"
 doxygen_bin = "/usr/bin/doxygen"
 compiler = "/usr/bin/clang++"
@@ -598,6 +603,7 @@ ast_profiles = [
 ]
 
 [coverage]
+workers = 4
 test_glob = "tests/host/*.cpp"
 scope_dir = "src/compiler"
 compiler = "/usr/bin/g++"

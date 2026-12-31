@@ -182,6 +182,46 @@ package CenturionAtomicLeafRequirements {
         doc /* dag_check.py shall satisfy REQ-ARCH-DAG-01 contract requirements. */
     }
 
+    requirement def <'REQ-ARCH-GATES-01-L01'> REQARCHGATES01L01 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Pipeline";
+            clause = "1";
+            normType = "shall";
+        }
+        doc /* The merge command shall execute all fourteen engineering gates before it reports success. */
+    }
+
+    requirement def <'REQ-ARCH-GATES-01-L02'> REQARCHGATES01L02 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Pipeline";
+            clause = "1";
+            normType = "shall";
+        }
+        doc /* Development tiers shall report their elapsed time separately from merge verification. */
+    }
+
+    requirement def <'REQ-ARCH-GATES-01-L03'> REQARCHGATES01L03 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Pipeline";
+            clause = "1";
+            normType = "shall";
+        }
+        doc /* Focused verification shall select unit tests that depend on changed compiler inputs. */
+    }
+
+    requirement def <'REQ-ARCH-GATES-01-L04'> REQARCHGATES01L04 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Pipeline";
+            clause = "1";
+            normType = "shall";
+        }
+        doc /* Unmapped changes shall retain all tests in the requested tier. */
+    }
+
     requirement def <'REQ-ARCH-DIAG-01-L01'> REQARCHDIAG01L01 {
         @NormativeRef {
             'standard' = "CENTURION-ARCH";

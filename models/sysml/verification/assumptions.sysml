@@ -1,5 +1,8 @@
 package CenturionTcbAssumptions {
-    doc /* Explicit Trusted Computing Base (TCB) assumptions outside automated proofs. */
+    doc /* Explicit Trusted Computing Base (TCB) assumptions outside automated proofs.
+       Only full verification supplies merge evidence. Focused runs use local Ninja dependencies for development.
+       Host verification bounds independent workers and isolates live boots and bootstrap stages.
+       SysML verification accepts prior matrix results only after Vanguard validates their provenance. */
     private import VanguardNormative::*;
 
     requirement def <'CENTURION-TCB-001'> HostBootstrapToolchainTcb {

@@ -59,3 +59,4 @@ Use one module scope: `driver`, `diag`, `lex`, `parse`, `ast`, `sema`, `hir`, `s
 1. Commit in workflow order: `sysml` changes first, `test` cases before or with `feat`.
 2. Do not commit code that fails `format`, `dag`, `ste100`, `code-standards`, `test-matrix`, or `sysml-verify`.
 3. Keep `style` reformatting commits separate from functional commits.
+4. Run `tools/check_gates.sh merge` before merging. Require all 14 gates to pass on the candidate revision.
