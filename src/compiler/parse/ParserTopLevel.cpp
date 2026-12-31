@@ -2,6 +2,7 @@
  * @file ParserTopLevel.cpp
  * @brief Top-level extern linkage, tag definitions, global initialisers, and out-of-line ctor/dtor parsing.
  */
+#include "ParserDeclInternal.hpp"
 #include "ParserInternal.hpp"
 
 #include <array>
@@ -682,8 +683,13 @@ template <> struct ParserAccess<ParserTopLevelLocalTag> {
     {
         const size_t prevGlobals = tu->globals.size();
         const size_t prevFuncs   = tu->functions.size();
-        if (!p.parseFunctionOrGlobal(tu, specs.linkage, specs.isStatic, specs.isInline, specs.isConstexpr,
-                specs.isExtern, specs.isConsteval)) {
+        TemplateDeclSpecs declSpecs;
+        declSpecs.isStatic    = specs.isStatic;
+        declSpecs.isInline    = specs.isInline;
+        declSpecs.isConstexpr = specs.isConstexpr;
+        declSpecs.isConsteval = specs.isConsteval;
+        declSpecs.isConstinit = specs.isConstinit;
+        if (!p.parseFunctionOrGlobal(tu, specs.linkage, declSpecs, specs.isExtern)) {
             return false;
         }
         if (tu->globals.size() > prevGlobals) {

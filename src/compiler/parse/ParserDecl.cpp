@@ -422,28 +422,52 @@ StaticAssertDecl* Parser::parseStaticAssert()
     return sa;
 }
 
-// clean-allow: CC-002 (header signature fixed in Parser.hpp/TypeSystem.hpp)
-bool Parser::parseFunctionOrGlobal(TranslationUnit* tu, LinkageKind linkage, bool isStatic, bool isInline,
-    bool isConstexpr, bool isExtern, bool isConsteval, std::vector<Type>* outVarSpecArgs)
+bool Parser::parseDeclarationType(Type& type, bool& isConstexpr, bool& isConsteval, bool isConstinit)
+{
+    // ISO/IEC 14882:2024 [dcl.spec.general], [dcl.constexpr].
+    if (!parseType(type)) {
+        return false;
+    }
+    const std::array evaluationSpecs { isConstexpr, isConsteval, isConstinit };
+    const std::ptrdiff_t count = std::count(evaluationSpecs.begin(), evaluationSpecs.end(), true);
+    if (count > 1) {
+        reportError(compiler::diag::DiagnosticId::ExpectedToken, current().location, "one evaluation specifier");
+        return false;
+    }
+    const bool constexprToken = check(compiler::lex::TokenKind::KwConstexpr);
+    if (!constexprToken && !check(compiler::lex::TokenKind::KwConsteval)) {
+        return true;
+    }
+    if ((count != 0) || type.isPointer() || type.isReference) {
+        reportError(compiler::diag::DiagnosticId::ExpectedToken, current().location, "declarator");
+        return false;
+    }
+    isConstexpr = constexprToken;
+    isConsteval = !constexprToken;
+    advance();
+    return true;
+}
+
+bool Parser::parseFunctionOrGlobal(
+    TranslationUnit* tu, LinkageKind linkage, TemplateDeclSpecs specs, bool isExtern, std::vector<Type>* outVarSpecArgs)
 {
     const compiler::diag::SourceLocation startLoc = current().location;
     Type declType;
     std::string declName;
     std::vector<DeclaratorChunk> chunks;
-    if (!parseType(declType) || !parseDeclarator(declName, chunks, true, false, true)) {
+    if (!parseDeclarationType(declType, specs.isConstexpr, specs.isConsteval, specs.isConstinit)
+        || !parseDeclarator(declName, chunks, true, false, true)) {
         return false;
     }
-    if (chunks.empty() && (outVarSpecArgs != nullptr) && match(compiler::lex::TokenKind::Less)
-        && !detail::parseVarSpecArgs(*this, outVarSpecArgs)) {
+    if (chunks.empty() && !detail::parseVarSpecArgs(*this, outVarSpecArgs)) {
         return false;
     }
-    TemplateDeclSpecs specs;
-    specs.isStatic    = isStatic;
-    specs.isInline    = isInline;
-    specs.isConstexpr = isConstexpr;
-    specs.isConsteval = isConsteval;
     if (!chunks.empty() && (chunks.back().kind == DeclaratorChunkKind::Function)) {
         return detail::parseTopLevelFunctionDecl(*this, tu, startLoc, linkage, specs, declType, declName, chunks);
+    }
+    if (specs.isConsteval) {
+        reportError(compiler::diag::DiagnosticId::ExpectedToken, startLoc, "function declarator");
+        return false;
     }
     applyDeclaratorChunks(declType, chunks);
     auto* gv              = context_.create<GlobalVarDecl>();
@@ -451,9 +475,9 @@ bool Parser::parseFunctionOrGlobal(TranslationUnit* tu, LinkageKind linkage, boo
     gv->name              = std::move(declName);
     gv->qualifiedName     = (linkage == LinkageKind::ExternC) ? gv->name : qualifyName(gv->name);
     gv->type              = declType;
-    gv->isStatic          = isStatic;
-    gv->isInline          = isInline;
-    gv->isConstexpr       = isConstexpr;
+    gv->isStatic          = specs.isStatic;
+    gv->isInline          = specs.isInline;
+    gv->isConstexpr       = specs.isConstexpr;
     gv->isExtern          = isExtern;
     gv->hasExplicitExtern = isExtern;
     gv->isExported        = parsingExport_;

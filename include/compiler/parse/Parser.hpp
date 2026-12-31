@@ -18,6 +18,8 @@
 
 namespace compiler::parse {
 
+struct TemplateDeclSpecs;
+
 /**
  * @brief Parses a token vector into an AST TranslationUnit.
  * @satisfies REQ-CPP23-7-01-L16
@@ -179,17 +181,25 @@ private:
      * @brief Parse a function or variable declaration at top-level or namespace scope.
      * @param tu Output translation unit.
      * @param linkage Linkage specification.
-     * @param isStatic True if static specifier appeared.
-     * @param isInline True if inline specifier appeared.
-     * @param isConstexpr True if constexpr specifier appeared.
+     * @param specs Leading declaration specifiers.
      * @param isExtern True if extern specifier appeared.
-     * @param isConsteval True if consteval specifier appeared.
      * @param outVarSpecArgs Optional output vector for variable template specialisation arguments.
      * @return True on success.
      * @satisfies REQ-CPP23-7-01-L18
      */
-    bool parseFunctionOrGlobal(TranslationUnit* tu, LinkageKind linkage, bool isStatic, bool isInline, bool isConstexpr,
-        bool isExtern, bool isConsteval = false, std::vector<Type>* outVarSpecArgs = nullptr);
+    bool parseFunctionOrGlobal(TranslationUnit* tu, LinkageKind linkage, TemplateDeclSpecs specs, bool isExtern,
+        std::vector<Type>* outVarSpecArgs = nullptr);
+
+    /**
+     * @brief Parse a declaration type and its constant evaluation specifier.
+     * @param type Output type.
+     * @param isConstexpr Tracks the constexpr specifier.
+     * @param isConsteval Tracks the consteval specifier.
+     * @param isConstinit True if the declaration uses constinit.
+     * @return True for a valid combination.
+     * @satisfies REQ-CPP23-9-03-L04
+     */
+    bool parseDeclarationType(Type& type, bool& isConstexpr, bool& isConsteval, bool isConstinit);
 
     /**
      * @brief Parse a parenthesized function or method parameter list.

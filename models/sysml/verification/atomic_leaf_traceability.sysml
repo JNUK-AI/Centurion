@@ -11890,7 +11890,7 @@ package CenturionAtomicLeafTraceability {
     }
 
     verification def TraceREQCPP23903L03 {
-        doc /* Traces REQ-CPP23-9-03-L03 to src/compiler/parse/ParserDecl.cpp evidence. */
+        doc /* Traces REQ-CPP23-9-03-L03 to the declaration order tests in tests/unit/test_parser_cpp23.cpp. */
         @VerificationTrace {
             requirementId = "REQ-CPP23-9-03-L03";
             parentRequirementId = "REQ-CPP23-9-03";

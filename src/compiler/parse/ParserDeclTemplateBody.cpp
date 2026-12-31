@@ -647,8 +647,7 @@ template <> struct ParserAccess<ParserDeclTplBodyLocalTag> {
             return parseTemplateCtor(p, tu, tmpl, specs);
         }
         TranslationUnit scratch;
-        if (!p.parseFunctionOrGlobal(&scratch, LinkageKind::CPlusPlus, specs.isStatic, specs.isInline,
-                specs.isConstexpr, false, specs.isConsteval, &tmpl->specializationArgs)) {
+        if (!p.parseFunctionOrGlobal(&scratch, LinkageKind::CPlusPlus, specs, false, &tmpl->specializationArgs)) {
             return false;
         }
         return finalizeTemplateScratch(p, tu, tmpl, specs, implicitConstraint, scratch);

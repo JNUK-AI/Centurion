@@ -102,6 +102,30 @@ compiler::driver::CompileResult compileHosted(const std::string& src)
 
 int main()
 {
+    // ISO/IEC 14882:2024 [dcl.spec.general], [dcl.constexpr].
+    {
+        const auto ordered = compileHosted(R"(
+struct Count {
+    int n;
+    bool constexpr operator==(int i) const { return n == i; }
+    static int constexpr twice(int i) { return i + i; }
+};
+int consteval one() { return 1; }
+int constexpr add(int x) { return x + 1; }
+template<class T> T constexpr keep(T t) { return t; }
+static_assert(Count::twice(add(one())) == 4);
+static_assert(keep(7) == 7);
+int main() { Count c{4}; return c == 4 ? 0 : 1; }
+)");
+        COMPILER_EXPECT_TRUE(ordered.success);
+        COMPILER_EXPECT_EQ(runElf(ordered.elfBytes, "declaration_order"), 0);
+        COMPILER_EXPECT_TRUE(parseSnippet("constexpr consteval int f();")->diag.hasErrors());
+        COMPILER_EXPECT_TRUE(parseSnippet("constexpr int consteval f();")->diag.hasErrors());
+        COMPILER_EXPECT_TRUE(parseSnippet("struct C { int constexpr constexpr f(); };")->diag.hasErrors());
+        COMPILER_EXPECT_TRUE(parseSnippet("int * constexpr ptr;")->diag.hasErrors());
+        COMPILER_EXPECT_TRUE(parseSnippet("constinit int constexpr x = 0;")->diag.hasErrors());
+    }
+
     // 1. Recursive declarators and abstract declarators canonicalized in TypeSystem.
     {
         const std::string src = R"(

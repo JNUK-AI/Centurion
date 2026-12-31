@@ -5669,7 +5669,7 @@ package CenturionAtomicLeafRequirements {
             clause = "9";
             normType = "shall";
         }
-        doc /* ParserDecl.cpp shall satisfy REQ-CPP23-9-03 contract requirements. */
+        doc /* The parser shall preserve constant evaluation specifiers before or after a declaration type. */
     }
 
     requirement def <'REQ-CPP23-9-03-L04'> REQCPP23903L04 {

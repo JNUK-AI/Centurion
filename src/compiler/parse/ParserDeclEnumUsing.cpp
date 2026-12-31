@@ -267,8 +267,27 @@ template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
         return true;
     }
 
+    /** @brief Parse the width and record an unnamed bit-field.
+     * @satisfies REQ-CPP23-9-03-L03
+     */
+    static bool parseUnnamedBitField(
+        Parser& p, StructDecl* sd, AccessSpecifier currentAccess, const MemberSpecs& specs, const Type& memberType)
+    {
+        Expr* bw = p.parseTernary();
+        if ((bw == nullptr) || !p.expect(compiler::lex::TokenKind::Semicolon, ";")) {
+            return false;
+        }
+        StructField bf;
+        bf.type          = memberType;
+        bf.bitfieldWidth = bw;
+        bf.alignAsBytes  = specs.alignBytes;
+        bf.access        = currentAccess;
+        sd->fields.push_back(std::move(bf));
+        return true;
+    }
+
     static bool parseMemberSpecialOrTyped(Parser& p, StructDecl* sd, const std::string& baseName,
-        AccessSpecifier currentAccess, const MemberSpecs& specs, MemberAttrs& attrs,
+        AccessSpecifier currentAccess, MemberSpecs specs, MemberAttrs& attrs,
         const compiler::diag::SourceLocation& startLoc)
     {
         bool handled      = false;
@@ -285,22 +304,12 @@ template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
         }
         const compiler::diag::SourceLocation memberLoc = p.current().location;
         Type memberType;
-        if (!p.parseType(memberType)) {
+        if (!p.parseDeclarationType(memberType, specs.isConstexpr, specs.isConsteval, specs.isConstinit)) {
             return false;
         }
         p.parseAttributes(attrs.ignoredPacked, &attrs.noUnique);
         if (p.match(compiler::lex::TokenKind::Colon)) {
-            Expr* bw = p.parseTernary();
-            if ((bw == nullptr) || !p.expect(compiler::lex::TokenKind::Semicolon, ";")) {
-                return false;
-            }
-            StructField bf;
-            bf.type          = memberType;
-            bf.bitfieldWidth = bw;
-            bf.alignAsBytes  = specs.alignBytes;
-            bf.access        = currentAccess;
-            sd->fields.push_back(std::move(bf));
-            return true;
+            return parseUnnamedBitField(p, sd, currentAccess, specs, memberType);
         }
         std::string memberName;
         std::vector<Parser::DeclaratorChunk> chunks;
@@ -313,6 +322,10 @@ template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
         if (!chunks.empty() && (chunks.back().kind == Parser::DeclaratorChunkKind::Function)) {
             return detail::finishMemberMethodDecl(
                 p, sd, currentAccess, specs, attrs, memberLoc, memberName, memberType, chunks);
+        }
+        if (specs.isConsteval) {
+            p.reportError(compiler::diag::DiagnosticId::ExpectedToken, memberLoc, "function declarator");
+            return false;
         }
         return detail::parseMemberVarList(
             p, sd, currentAccess, specs, attrs, memberLoc, memberType, memberName, chunks);
@@ -494,6 +507,9 @@ template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
 
     static bool parseVarSpecArgs(Parser& p, std::vector<Type>* outVarSpecArgs)
     {
+        if ((outVarSpecArgs == nullptr) || !p.match(compiler::lex::TokenKind::Less)) {
+            return true;
+        }
         // [ISO/IEC 14882:2024 §13.7.6] Parse variable template specialisation arguments: tag<T*>.
         while (!p.check(compiler::lex::TokenKind::Greater) && !p.check(compiler::lex::TokenKind::ShiftRight)
             && !p.check(compiler::lex::TokenKind::EndOfFile)) {
