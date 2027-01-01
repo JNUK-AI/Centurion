@@ -140,7 +140,8 @@ struct Phase1WorkItem {
     const compiler::parse::Expr* expr { nullptr };
 };
 
-std::string buildInstKey(const std::string& baseName, const std::vector<compiler::parse::Type>& args);
+std::string buildInstKey(const std::string& baseName, const std::vector<compiler::parse::Type>& args,
+    const compiler::parse::TypeSystem* ts = nullptr);
 void appendNamespacePrefixes(
     const std::string& baseName, const std::vector<std::string>& scopeNamespaces, std::vector<std::string>& out);
 bool isDecimalIntString(const std::string& s);

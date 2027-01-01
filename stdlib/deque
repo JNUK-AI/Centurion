@@ -175,6 +175,22 @@ public:
     }
 
     bool operator==(const deque& rhs) const { return __buf == rhs.__buf; }
+
+    /**
+     * @brief Replace contents with elements from an iterator range.
+     * @tparam InIt Input iterator type.
+     * @param first Range start.
+     * @param last Range end.
+     */
+    template <typename InIt>
+        requires(!is_integral_v<InIt>)
+    void assign(InIt first, InIt last)
+    {
+        this->clear();
+        for (; first != last; ++first) {
+            this->push_back(*first);
+        }
+    }
     auto operator<=>(const deque& rhs) const
     {
         const size_type n = size() < rhs.size() ? size() : rhs.size();

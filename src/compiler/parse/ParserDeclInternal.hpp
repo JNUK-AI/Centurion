@@ -524,6 +524,8 @@ bool parseOneParam(
     Parser& p, std::vector<ParamDecl>& outParams, bool allowExplicitObject, bool allowUnnamed, bool& stopList);
 /// @brief Forwarded internal parser helper probeAlignasType.
 bool probeAlignasType(Parser& p, uint64_t& outAlign, std::vector<Type>* outAlignTypes, bool& matched);
+/// @brief Check whether two constructor declarations have compatible parameter types.
+bool ctorParamTypesRoughlyMatch(const FunctionDecl* existing, const FunctionDecl* fn);
 
 } // namespace detail
 

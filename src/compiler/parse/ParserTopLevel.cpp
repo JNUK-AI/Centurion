@@ -60,12 +60,19 @@ bool matchesOwnerStruct(const StructDecl* cand, const std::string& qCls, const s
 
 StructDecl* findOwnerStruct(const TranslationUnit* tu, const std::string& qCls, const std::string& clsPart)
 {
+    StructDecl* fwdMatch = nullptr;
     for (StructDecl* cand : tu->structs) {
-        if (matchesOwnerStruct(cand, qCls, clsPart)) {
+        if (!matchesOwnerStruct(cand, qCls, clsPart)) {
+            continue;
+        }
+        if (!cand->isForwardDecl) {
             return cand;
         }
+        if (fwdMatch == nullptr) {
+            fwdMatch = cand;
+        }
     }
-    return nullptr;
+    return fwdMatch;
 }
 
 std::string joinClassParts(const std::vector<std::string>& parts)
@@ -108,7 +115,8 @@ void attachOutOfLineCtorDtor(TranslationUnit* tu, StructDecl* owner, FunctionDec
     }
     for (FunctionDecl* existing : owner->methods) {
         if ((existing != nullptr) && (existing->isConstructor == fn->isConstructor)
-            && (existing->isDestructor == fn->isDestructor) && (existing->params.size() == fn->params.size())) {
+            && (existing->isDestructor == fn->isDestructor) && existing->isDeclarationOnly
+            && (fn->isDestructor || detail::ctorParamTypesRoughlyMatch(existing, fn))) {
             mergeCtorDtorIntoExisting(existing, fn);
             return;
         }
@@ -348,6 +356,44 @@ template <> struct ParserAccess<ParserTopLevelLocalTag> {
         return p.expect(compiler::lex::TokenKind::Semicolon, ";");
     }
 
+    static bool isQualifiedTagDefHeader(Parser& p)
+    {
+        if (p.check(compiler::lex::TokenKind::LBrace)) {
+            return true;
+        }
+        size_t idx = p.cursor_;
+        if ((idx < p.tokens_.size()) && (p.tokens_[idx].kind == compiler::lex::TokenKind::ColonColon)) {
+            ++idx;
+        }
+        bool sawName = false;
+        while ((idx < p.tokens_.size()) && (p.tokens_[idx].kind == compiler::lex::TokenKind::Identifier)) {
+            sawName = true;
+            ++idx;
+            if ((idx < p.tokens_.size()) && (p.tokens_[idx].kind == compiler::lex::TokenKind::Less)) {
+                int depth = 1;
+                ++idx;
+                while ((idx < p.tokens_.size()) && (depth > 0)) {
+                    if (p.tokens_[idx].kind == compiler::lex::TokenKind::Less) {
+                        ++depth;
+                    } else if (p.tokens_[idx].kind == compiler::lex::TokenKind::Greater) {
+                        --depth;
+                    } else if (p.tokens_[idx].kind == compiler::lex::TokenKind::ShiftRight) {
+                        depth -= 2;
+                    } else {
+                        // Other template argument token.
+                    }
+                    ++idx;
+                }
+            }
+            if ((idx < p.tokens_.size()) && (p.tokens_[idx].kind == compiler::lex::TokenKind::ColonColon)) {
+                ++idx;
+                continue;
+            }
+            break;
+        }
+        return sawName && (idx < p.tokens_.size()) && isTagBodyFollowToken(p.tokens_[idx].kind);
+    }
+
     static bool tryParseTagDef(Parser& p, TranslationUnit* tu, const LeadingDeclSpecs& specs, bool& handled)
     {
         const bool isTag = p.check(compiler::lex::TokenKind::KwStruct) || p.check(compiler::lex::TokenKind::KwClass)
@@ -366,9 +412,8 @@ template <> struct ParserAccess<ParserTopLevelLocalTag> {
             handled = true;
             return false;
         }
-        const bool isDef = p.check(compiler::lex::TokenKind::LBrace)
-            || (p.check(compiler::lex::TokenKind::Identifier) && isTagBodyFollowToken(p.peekToken(1).kind));
-        p.cursor_ = saved;
+        const bool isDef = isQualifiedTagDefHeader(p);
+        p.cursor_        = saved;
         if (!isDef) {
             return true;
         }

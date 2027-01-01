@@ -233,6 +233,23 @@ public:
     }
 
     /**
+     * @brief Construct an engaged optional by converting from value.
+     * @tparam U Source value type.
+     * @param val Initial value convertible to T.
+     */
+    template <typename U = T>
+        requires(!is_same_v<remove_cvref_t<U>, optional>
+            && !is_same_v<remove_cvref_t<U>, in_place_t>
+            && !is_same_v<remove_cvref_t<U>, nullopt_t>
+            && is_constructible_v<T, U>)
+    constexpr explicit(!is_convertible_v<U, T>) optional(U&& val)
+        : base()
+    {
+        this->has_value_ = true;
+        construct_at(&this->base::storage_.value_, static_cast<U&&>(val));
+    }
+
+    /**
      * @brief Construct an engaged optional by in-place construction.
      * @tparam Args Constructor argument types.
      * @param ip In-place tag.

@@ -13,8 +13,8 @@
 #include <type_traits>
 #include <version>
 
-extern "C" int snprintf(char* str, size_t size, const char* format, ...) noexcept;
-extern "C" long double strtold(const char* nptr, char** endptr) noexcept;
+extern "C" int snprintf(char* str, size_t size, const char* format, ...);
+extern "C" long double strtold(const char* nptr, char** endptr);
 
 // [ISO/IEC 14882:2024 §22.13] Elementary string conversions.
 

@@ -58,6 +58,21 @@ public:
             insert(v);
         }
     }
+    /**
+     * @brief Construct a map from an iterator range.
+     * @tparam InIt Input iterator type.
+     * @param first Range start.
+     * @param last Range end.
+     * @param comp Key comparator.
+     */
+    template <typename InIt>
+    map(InIt first, InIt last, const Compare& comp = Compare())
+        : __tree(comp)
+    {
+        for (; first != last; ++first) {
+            insert(*first);
+        }
+    }
     template <typename R>
     map(from_range_t, R&& rg, const Compare& comp = Compare())
         : __tree(comp)
@@ -111,6 +126,16 @@ public:
 
     pair<iterator, bool> insert(const value_type& v) { return __tree.insert(v); }
     pair<iterator, bool> insert(value_type&& v) { return __tree.insert(static_cast<value_type&&>(v)); }
+    iterator insert(const_iterator hint, const value_type& v)
+    {
+        (void)hint;
+        return __tree.insert(v).first;
+    }
+    iterator insert(const_iterator hint, value_type&& v)
+    {
+        (void)hint;
+        return __tree.insert(static_cast<value_type&&>(v)).first;
+    }
     template <typename... Args>
     pair<iterator, bool> emplace(Args&&... args)
     {
@@ -148,6 +173,12 @@ public:
 
     iterator find(const Key& k) { return __tree.find(k); }
     const_iterator find(const Key& k) const { return __tree.find(k); }
+    template <typename K>
+        requires requires { typename Compare::is_transparent; }
+    iterator find(const K& k) { return __tree.find_het(k); }
+    template <typename K>
+        requires requires { typename Compare::is_transparent; }
+    const_iterator find(const K& k) const { return __tree.find_het(k); }
     size_type count(const Key& k) const { return __tree.count(k); }
     bool contains(const Key& k) const { return __tree.contains(k); }
     iterator lower_bound(const Key& k) { return __tree.lower_bound(k); }
@@ -157,6 +188,34 @@ public:
     pair<iterator, iterator> equal_range(const Key& k) { return __tree.equal_range(k); }
     pair<const_iterator, const_iterator> equal_range(const Key& k) const { return __tree.equal_range(k); }
 };
+
+/**
+ * @brief Equality comparison for two maps [ISO/IEC 14882:2024 §24.4.4.1].
+ * @tparam Key Key type.
+ * @tparam T Mapped value type.
+ * @tparam Compare Key comparator type.
+ * @tparam Allocator Allocator type.
+ * @param lhs Left-hand map.
+ * @param rhs Right-hand map.
+ * @return True when both maps have the same size and pairwise-equal elements.
+ */
+template <typename Key, typename T, typename Compare, typename Allocator>
+bool operator==(const map<Key, T, Compare, Allocator>& lhs, const map<Key, T, Compare, Allocator>& rhs)
+{
+    if (lhs.size() != rhs.size()) {
+        return false;
+    }
+    auto it1 = lhs.begin();
+    auto it2 = rhs.begin();
+    while (it1 != lhs.end()) {
+        if (!(*it1 == *it2)) {
+            return false;
+        }
+        ++it1;
+        ++it2;
+    }
+    return true;
+}
 
 template <typename Key, typename T, typename Compare = less<Key>, typename Allocator = allocator<pair<const Key, T>>>
 class multimap {
@@ -195,6 +254,12 @@ public:
     size_type erase(const Key& k) { return __tree.erase(k); }
     iterator find(const Key& k) { return __tree.find(k); }
     const_iterator find(const Key& k) const { return __tree.find(k); }
+    template <typename K>
+        requires requires { typename Compare::is_transparent; }
+    iterator find(const K& k) { return __tree.find_het(k); }
+    template <typename K>
+        requires requires { typename Compare::is_transparent; }
+    const_iterator find(const K& k) const { return __tree.find_het(k); }
     size_type count(const Key& k) const { return __tree.count(k); }
     bool contains(const Key& k) const { return __tree.contains(k); }
     pair<iterator, iterator> equal_range(const Key& k) { return __tree.equal_range(k); }

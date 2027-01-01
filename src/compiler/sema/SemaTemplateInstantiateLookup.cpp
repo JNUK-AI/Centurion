@@ -589,8 +589,8 @@ template <> struct SemaAccess<detail::InstLookupLocalTag> {
         PartialSpecCandidate cand;
         cand.td = td;
         for (size_t i = 0u; i < packPos; ++i) {
-            if (!matchPatternType(
-                    td->specializationArgs[i], args[i], td->params, cand.bindings.types, &self.structs_, ts)) {
+            if (!matchPatternType(td->specializationArgs[i], args[i], td->params, cand.bindings.types, &self.structs_,
+                    ts, &cand.bindings.packs)) {
                 return false;
             }
         }
@@ -608,6 +608,16 @@ template <> struct SemaAccess<detail::InstLookupLocalTag> {
             packItems.push_back((eit != elemBind.end()) ? eit->second : args[i]);
         }
         cand.bindings.packs.typePacks[packName] = std::move(packItems);
+        for (const compiler::parse::TemplateParam& tp : td->params) {
+            if (tp.isTypeParam || tp.isParameterPack) {
+                continue;
+            }
+            const decltype((cand.bindings.types).end()) tit = cand.bindings.types.find(tp.name);
+            if (tit == cand.bindings.types.end()) {
+                continue;
+            }
+            cand.bindings.vals[tp.name] = parseNonTypeInt(tit->second);
+        }
         if ((td->requiresClause != nullptr) && !checkRequiresSfinae(self, td->requiresClause, cand.bindings)) {
             return false;
         }
@@ -630,7 +640,7 @@ template <> struct SemaAccess<detail::InstLookupLocalTag> {
         SFINAEGuard sfinae(self.diagnostics_);
         const size_t beforeErrs = self.diagnostics_.snapshot();
         const compiler::parse::Type subSpec
-            = substituteType(specArg, bindings.types, nullptr, &bindings.vals, self.tu_);
+            = substituteType(specArg, bindings.types, &bindings.packs, &bindings.vals, self.tu_);
         if (hasDependentFailure(subSpec)) {
             return false;
         }
@@ -654,7 +664,8 @@ template <> struct SemaAccess<detail::InstLookupLocalTag> {
         PartialSpecCandidate cand;
         cand.td = td;
         for (size_t i = 0u; i < args.size(); ++i) {
-            if (matchPatternType(specArgs[i], args[i], td->params, cand.bindings.types, &self.structs_, ts)) {
+            if (matchPatternType(
+                    specArgs[i], args[i], td->params, cand.bindings.types, &self.structs_, ts, &cand.bindings.packs)) {
                 continue;
             }
             if (!tryMatchDependentSpecArg(self, td, specArgs[i], args[i], cand.bindings)) {

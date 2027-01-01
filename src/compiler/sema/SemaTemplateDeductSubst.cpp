@@ -54,7 +54,41 @@ const char* scalarBaseTypeName(compiler::parse::BaseTypeKind kind, bool isLongLo
 
 } // namespace
 
-void appendBaseTypeKey(const compiler::parse::Type& t, std::string& s)
+void appendFunctionBaseKey(const compiler::parse::Type& t, std::string& s, const compiler::parse::TypeSystem* ts)
+{
+    if ((ts != nullptr) && t.canonicalType.isValid()) {
+        const compiler::parse::QualType baseQt = unwrapToCanonicalBase(*ts, t.canonicalType);
+        if (baseQt.isValid() && (ts->nodeOf(baseQt.id).kind == compiler::parse::TypeNodeKind::Function)) {
+            appendCanonicalFunctionKey(*ts, ts->nodeOf(baseQt.id), s);
+            return;
+        }
+    }
+    s.append("fn");
+    if (t.canonicalType.isValid()) {
+        s.push_back('#');
+        s.append(std::to_string(t.canonicalType.id));
+    }
+}
+
+void appendMemberPtrBaseKey(const compiler::parse::Type& t, std::string& s, const compiler::parse::TypeSystem* ts)
+{
+    if ((ts != nullptr) && t.canonicalType.isValid()) {
+        const compiler::parse::QualType baseQt = unwrapToCanonicalBase(*ts, t.canonicalType);
+        if (baseQt.isValid() && (ts->nodeOf(baseQt.id).kind == compiler::parse::TypeNodeKind::MemberPointer)) {
+            appendCanonicalMemberPtrKey(*ts, t, ts->nodeOf(baseQt.id), s);
+            return;
+        }
+    }
+    s.append("memptr<");
+    s.append(t.structName);
+    if (t.canonicalType.isValid()) {
+        s.push_back('#');
+        s.append(std::to_string(t.canonicalType.id));
+    }
+    s.push_back('>');
+}
+
+void appendBaseTypeKey(const compiler::parse::Type& t, std::string& s, const compiler::parse::TypeSystem* ts)
 {
     const char* scalar = scalarBaseTypeName(t.base, t.isLongLong);
     if (scalar != nullptr) {
@@ -67,24 +101,12 @@ void appendBaseTypeKey(const compiler::parse::Type& t, std::string& s)
         return;
     }
     if (t.base == compiler::parse::BaseTypeKind::Function) {
-        s.append("fn");
-        if (t.canonicalType.isValid()) {
-            s.push_back('#');
-            s.append(std::to_string(t.canonicalType.id));
-        }
+        appendFunctionBaseKey(t, s, ts);
         return;
     }
     if (t.base == compiler::parse::BaseTypeKind::MemberPointer) {
-        s.append("memptr<");
-        s.append(t.structName);
-        if (t.canonicalType.isValid()) {
-            s.push_back('#');
-            s.append(std::to_string(t.canonicalType.id));
-        }
-        s.push_back('>');
-        return;
+        appendMemberPtrBaseKey(t, s, ts);
     }
-    // No action required for remaining cases.
 }
 
 void appendTypeSuffixKey(const compiler::parse::Type& t, std::string& s)
@@ -255,13 +277,57 @@ bool rewriteDependentMemberName(compiler::parse::Type& out, const TypeMap& typeB
     return true;
 }
 
+static bool preservesCanonicalFnOrMemPtr(const compiler::parse::TypeSystem& ts, compiler::parse::QualType qt)
+{
+    if (!qt.isValid()) {
+        return false;
+    }
+    compiler::parse::QualType cur = qt;
+    for (int depth = 0; (depth < 16) && cur.isValid(); ++depth) {
+        const compiler::parse::TypeNode& node = ts.nodeOf(cur.id);
+        if ((node.kind == compiler::parse::TypeNodeKind::Function)
+            || (node.kind == compiler::parse::TypeNodeKind::MemberPointer)) {
+            return true;
+        }
+        if ((node.kind == compiler::parse::TypeNodeKind::Pointer)
+            || (node.kind == compiler::parse::TypeNodeKind::LValueRef)
+            || (node.kind == compiler::parse::TypeNodeKind::RValueRef)) {
+            cur = node.pointee;
+            continue;
+        }
+        break;
+    }
+    return false;
+}
+
+static compiler::parse::QualType wrapCanonicalPointers(
+    compiler::parse::TypeSystem& ts, compiler::parse::QualType baseQt, const compiler::parse::Type& t)
+{
+    compiler::parse::QualType cur = baseQt;
+    for (int i = 0; i < t.pointerDepth; ++i) {
+        const bool isOuter = (i + 1 == t.pointerDepth) && !t.isReference;
+        const compiler::parse::CVQualifiers ptrQuals
+            = isOuter ? compiler::parse::CVQualifiers { t.isConst, t.isVolatile } : compiler::parse::CVQualifiers {};
+        cur = ts.getPointerTo(cur, ptrQuals);
+    }
+    return cur;
+}
+
 compiler::parse::Type substituteBoundSimpleType(
     const compiler::parse::Type& t, const compiler::parse::Type& bound, const SubstEnv& env)
 {
     compiler::parse::Type out = bound;
     out.isPackExpansion       = false;
     mergeSubstitutedQualifiers(t, out);
-    out.canonicalType = compiler::parse::QualType {};
+    const bool keepCanonical = (t.arrayLength == 0u) && t.arrayLengthParam.empty() && (env.owner != nullptr)
+        && (env.owner->typeSystem != nullptr)
+        && preservesCanonicalFnOrMemPtr(*env.owner->typeSystem, bound.canonicalType);
+    if (keepCanonical) {
+        out.canonicalType = (t.pointerDepth > 0) ? wrapCanonicalPointers(*env.owner->typeSystem, bound.canonicalType, t)
+                                                 : bound.canonicalType;
+    } else {
+        out.canonicalType = compiler::parse::QualType {};
+    }
     detail::applyReferenceCollapsing(bound, t, out);
     if (!t.memberTypeName.empty()) {
         out.memberTypeName = t.memberTypeName;
@@ -672,6 +738,12 @@ void stepTypeFrame(std::vector<TypeSubstFrame>& stack, compiler::parse::Type& ro
         }
     }
     compiler::parse::Type done = std::move(f.out);
+    if ((done.base == compiler::parse::BaseTypeKind::MemberPointer) && !done.structName.empty()) {
+        const TypeMap::const_iterator mIt = f.env.typeBindings->find(done.structName);
+        if ((mIt != f.env.typeBindings->end()) && !mIt->second.structName.empty()) {
+            done.structName = mIt->second.structName;
+        }
+    }
     stack.pop_back();
     deliverTypeResult(stack, std::move(done), rootOut);
 }

@@ -384,8 +384,8 @@ void cloneVarDeclStmt(CloneState& state, const CloneWork& item, const compiler::
 {
     const CloneEnv& env = *item.env;
     auto n              = std::make_unique<compiler::parse::VarDeclStmt>(*vd);
-    n->richType         = detail::substituteType(vd->richType, env.typeBindings, env.packPtr());
-    n->type             = n->richType.toTypeKind();
+    n->richType = detail::substituteType(vd->richType, env.typeBindings, env.packPtr(), &env.valBindings, state.owner);
+    n->type     = n->richType.toTypeKind();
     enqueueExpr(state, item.env, vd->initializer, n->initializer);
     enqueueExpandedExprList(state, item.env, vd->initValues, n->initValues);
     if (n->initDesignators.size() < n->initValues.size()) {

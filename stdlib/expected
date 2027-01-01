@@ -98,6 +98,9 @@ private:
 };
 
 template <typename E>
+unexpected(E) -> unexpected<E>;
+
+template <typename E>
 class bad_expected_access;
 
 /**
@@ -307,6 +310,34 @@ public:
     }
 
     /**
+     * @brief Construct an error-state expected from a convertible unexpected wrapper.
+     * @tparam G Source error type.
+     * @param u Unexpected error wrapper.
+     */
+    template <typename G>
+        requires(is_constructible_v<E, const G&>)
+    constexpr explicit(!is_convertible_v<const G&, E>) expected(const unexpected<G>& u)
+        : storage_()
+        , has_value_(false)
+    {
+        construct_at(&this->storage_.error_, u.error());
+    }
+
+    /**
+     * @brief Construct an error-state expected from a moved convertible unexpected wrapper.
+     * @tparam G Source error type.
+     * @param u Unexpected error wrapper.
+     */
+    template <typename G>
+        requires(is_constructible_v<E, G>)
+    constexpr explicit(!is_convertible_v<G, E>) expected(unexpected<G>&& u)
+        : storage_()
+        , has_value_(false)
+    {
+        construct_at(&this->storage_.error_, static_cast<G&&>(u.error()));
+    }
+
+    /**
      * @brief Construct an engaged expected by in-place construction.
      * @tparam Args Constructor argument types.
      * @param ip In-place tag.
@@ -496,6 +527,26 @@ public:
         return this->storage_.error_;
     }
 
+#if !defined(__CENTURION__)
+    /**
+     * @brief Access rvalue reference to the error.
+     * @return Rvalue reference to the error.
+     */
+    constexpr E&& error() &&
+    {
+        return static_cast<E&&>(this->storage_.error_);
+    }
+
+    /**
+     * @brief Access const rvalue reference to the error.
+     * @return Const rvalue reference to the error.
+     */
+    constexpr const E&& error() const&&
+    {
+        return static_cast<const E&&>(this->storage_.error_);
+    }
+#endif
+
     /**
      * @brief Dereference the value.
      * @return Mutable reference to the value.
@@ -512,6 +563,50 @@ public:
     constexpr const T& operator*() const& noexcept
     {
         return this->storage_.value_;
+    }
+
+#if !defined(__CENTURION__)
+    /**
+     * @brief Dereference the rvalue value.
+     * @return Rvalue reference to the value.
+     */
+    constexpr T&& operator*() && noexcept
+    {
+        return static_cast<T&&>(this->storage_.value_);
+    }
+
+    /**
+     * @brief Dereference the const rvalue value.
+     * @return Const rvalue reference to the value.
+     */
+    constexpr const T&& operator*() const&& noexcept
+    {
+        return static_cast<const T&&>(this->storage_.value_);
+    }
+#endif
+
+    /**
+     * @brief Return the value when engaged, or defaultValue otherwise.
+     * @tparam U Fallback value type.
+     * @param defaultValue Fallback value.
+     * @return Engaged value or converted defaultValue.
+     */
+    template <typename U = remove_cv_t<T>>
+    constexpr T value_or(U&& defaultValue) const&
+    {
+        return this->has_value_ ? this->storage_.value_ : static_cast<T>(static_cast<U&&>(defaultValue));
+    }
+
+    /**
+     * @brief Return the moved value when engaged, or defaultValue otherwise.
+     * @tparam U Fallback value type.
+     * @param defaultValue Fallback value.
+     * @return Engaged value or converted defaultValue.
+     */
+    template <typename U = remove_cv_t<T>>
+    constexpr T value_or(U&& defaultValue) &&
+    {
+        return this->has_value_ ? static_cast<T&&>(this->storage_.value_) : static_cast<T>(static_cast<U&&>(defaultValue));
     }
 
     /**
@@ -831,6 +926,34 @@ public:
         , has_value_(false)
     {
         construct_at(&this->storage_.error_, static_cast<E&&>(u.error()));
+    }
+
+    /**
+     * @brief Construct an error-state expected from a convertible unexpected wrapper.
+     * @tparam G Source error type.
+     * @param u Unexpected error wrapper.
+     */
+    template <typename G>
+        requires(is_constructible_v<E, const G&>)
+    constexpr explicit(!is_convertible_v<const G&, E>) expected(const unexpected<G>& u)
+        : storage_()
+        , has_value_(false)
+    {
+        construct_at(&this->storage_.error_, u.error());
+    }
+
+    /**
+     * @brief Construct an error-state expected from a moved convertible unexpected wrapper.
+     * @tparam G Source error type.
+     * @param u Unexpected error wrapper.
+     */
+    template <typename G>
+        requires(is_constructible_v<E, G>)
+    constexpr explicit(!is_convertible_v<G, E>) expected(unexpected<G>&& u)
+        : storage_()
+        , has_value_(false)
+    {
+        construct_at(&this->storage_.error_, static_cast<G&&>(u.error()));
     }
 
     /**

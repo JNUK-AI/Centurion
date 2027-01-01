@@ -83,9 +83,13 @@ static compiler::parse::Type decayIfArrayType(const compiler::parse::Type& t)
     out.isReference           = false;
     out.isRvalueRef           = false;
     if (out.isArray() && (out.pointerDepth == 0)) {
-        out.arrayLength   = 0;
-        out.pointerDepth  = 1;
-        out.canonicalType = compiler::parse::QualType {};
+        out.arrayLength       = 0;
+        out.pointerDepth      = 1;
+        out.isPointeeConst    = out.isPointeeConst || out.isConst;
+        out.isPointeeVolatile = out.isPointeeVolatile || out.isVolatile;
+        out.isConst           = false;
+        out.isVolatile        = false;
+        out.canonicalType     = compiler::parse::QualType {};
     }
     return out;
 }

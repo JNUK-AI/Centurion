@@ -2,6 +2,8 @@
  * @file SemaCoreCore3.cpp
  * @brief Core Sema lookup, lambda closure, goto validation, and overload address helpers (part 3 of 3).
  */
+#include "SemaCoreCallInternal.hpp"
+#include "SemaCoreExprInternal.hpp"
 #include "SemaCoreInternal.hpp"
 
 namespace compiler::sema {
@@ -297,6 +299,125 @@ template <> struct SemaAccess<SemaCoreCore3LocalTag> {
         return true;
     }
 
+    static bool findMemberInitTargetType(const Sema& self, const compiler::parse::FunctionDecl* func,
+        const compiler::parse::MemberInit& mi, compiler::parse::Type& outTarget)
+    {
+        const decltype((self.structs_).end()) ownerIt = self.structs_.find(func->ownerStruct);
+        if ((ownerIt == self.structs_.end()) || (ownerIt->second == nullptr)) {
+            return false;
+        }
+        for (const compiler::parse::StructField& f : ownerIt->second->fields) {
+            if (f.name == mi.memberName) {
+                if ((f.type.base == compiler::parse::BaseTypeKind::Struct) && !f.type.isPointer()
+                    && !f.type.isReference) {
+                    outTarget = f.type;
+                    return true;
+                }
+                return false;
+            }
+        }
+        for (const compiler::parse::BaseClassSpec& bs : ownerIt->second->bases) {
+            if ((bs.baseName == mi.memberName) || bs.baseName.ends_with("::" + mi.memberName)) {
+                outTarget.base       = compiler::parse::BaseTypeKind::Struct;
+                outTarget.structName = bs.baseName;
+                return true;
+            }
+        }
+        if (self.structs_.contains(mi.memberName)) {
+            outTarget.base       = compiler::parse::BaseTypeKind::Struct;
+            outTarget.structName = mi.memberName;
+            return true;
+        }
+        return false;
+    }
+
+    static bool finalizeMemberInitCtorArgs(Sema& self, const compiler::parse::FunctionDecl* func,
+        compiler::parse::MemberInit& mi, const compiler::parse::FunctionDecl* ctorDecl)
+    {
+        const size_t origCount = mi.args.size();
+        for (size_t ai = 0u; (ai < origCount) && (ai < ctorDecl->params.size()); ++ai) {
+            const compiler::parse::Type& pT = ctorDecl->params[ai].richType;
+            if (!self.materializeOperandConversion(mi.args[ai], pT, ctorDecl->isTemplateInstantiation)) {
+                return false;
+            }
+            auto* subIl = dynamic_cast<compiler::parse::InitListExpr*>(mi.args[ai]);
+            if ((subIl != nullptr) && subIl->typeName.empty() && (pT.base == compiler::parse::BaseTypeKind::Struct)
+                && !pT.isPointer() && (pT.structName.rfind("std::initializer_list", 0) != 0)) {
+                compiler::parse::Type st = pT;
+                st.isReference           = false;
+                st.isRvalueRef           = false;
+                st.isConst               = false;
+                st.isPointeeConst        = false;
+                st.canonicalType         = compiler::parse::QualType {};
+                if (!self.coerceAggregateElem(mi.args[ai], st)) {
+                    return false;
+                }
+            }
+        }
+        if (!self.appendCtorDefaultArgs(mi.args, ctorDecl, origCount, func->location)) {
+            return false;
+        }
+        if (mi.args.size() == 1u) {
+            mi.value = mi.args[0];
+        }
+        return true;
+    }
+
+    static bool materializeMemberInitConversions(
+        Sema& self, const compiler::parse::FunctionDecl* func, compiler::parse::MemberInit& mi)
+    {
+        mi.resolvedCtorDecl = nullptr;
+        if (mi.args.empty()) {
+            return true;
+        }
+        compiler::parse::Type targetT {};
+        if (!findMemberInitTargetType(self, func, mi, targetT)) {
+            return true;
+        }
+        const std::string ctorKey = targetT.structName + "::__ctor";
+        if (self.overloads_.contains(ctorKey) || detail::hasTemplateCtorForKey(self, ctorKey)) {
+            const size_t snap = self.diagnostics_.snapshot();
+            std::vector<compiler::parse::FunctionDecl*> ctorDecls;
+            compiler::parse::CallExpr tmpCall {};
+            tmpCall.location = func->location;
+            tmpCall.args     = mi.args;
+            if (detail::collectCtorDecls(self, ctorKey, &tmpCall, ctorDecls) && !ctorDecls.empty()) {
+                std::vector<compiler::parse::Type> argTypes;
+                argTypes.reserve(mi.args.size());
+                for (const compiler::parse::Expr* arg : mi.args) {
+                    compiler::parse::Type at = arg->richType;
+                    if (!arg->isLValue) {
+                        at.isRvalueRef = true;
+                    }
+                    argTypes.push_back(std::move(at));
+                }
+                detail::CallResolveResult res;
+                detail::CallCtx callCtx { self, &tmpCall, argTypes };
+                const bool matched = detail::resolveCallAgainstDecls(callCtx, ctorDecls, true, res);
+                if (res.ambiguous) {
+                    return false;
+                }
+                if (matched && (res.winner.decl != nullptr)) {
+                    if (res.winner.decl->isDeleted) {
+                        self.diagnostics_.emitError(
+                            compiler::diag::DiagnosticId::DeletedFunctionCall, func->location, ctorKey);
+                        return false;
+                    }
+                    mi.resolvedCtorDecl = res.winner.decl;
+                    return finalizeMemberInitCtorArgs(self, func, mi, res.winner.decl);
+                }
+            }
+            self.diagnostics_.restore(snap);
+        }
+        if (mi.args.size() == 1u) {
+            if (!self.materializeOperandConversion(mi.args[0], targetT, false, true)) {
+                return false;
+            }
+            mi.value = mi.args[0];
+        }
+        return true;
+    }
+
     static bool analyzeMemberInits(Sema& self, compiler::parse::FunctionDecl* func)
     {
         for (compiler::parse::MemberInit& mi : func->memberInits) {
@@ -312,6 +433,9 @@ template <> struct SemaAccess<SemaCoreCore3LocalTag> {
                 }
             }
             if ((mi.value != nullptr) && mi.args.empty() && !self.analyzeExpr(mi.value)) {
+                return false;
+            }
+            if (!materializeMemberInitConversions(self, func, mi)) {
                 return false;
             }
         }

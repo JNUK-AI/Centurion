@@ -564,17 +564,51 @@ void rewriteLocalStructsInBody(Sema& sema, compiler::parse::Stmt* root, const Bo
     }
 }
 
-std::string buildInstKey(const ViableTmpl& win)
+std::string buildInstKey(const ViableTmpl& win, const compiler::parse::TypeSystem* ts)
 {
     std::string instKey = win.td->qualifiedName + "<";
     for (size_t i = 0u; i < win.args.size(); ++i) {
         if (i > 0u) {
             instKey.push_back(',');
         }
-        instKey.append(detail::formatTypeKey(win.args[i]));
+        instKey.append(detail::formatTypeKey(win.args[i], ts));
     }
     instKey.push_back('>');
     return instKey;
+}
+
+void evalInstantiatedConditionalSpecs(
+    Sema& sema, compiler::parse::FunctionDecl* cf, const std::vector<std::string>& candNs)
+{
+    if ((cf == nullptr) || ((cf->noexceptExpr == nullptr) && (!cf->isExplicit || (cf->explicitCond == nullptr)))) {
+        return;
+    }
+    const std::vector<std::string> savedNs            = SemaAccess<SemaDeductTag>::activeNamespaces(sema);
+    const std::string savedStruct                     = SemaAccess<SemaDeductTag>::activeStruct(sema);
+    SemaAccess<SemaDeductTag>::activeNamespaces(sema) = candNs;
+    SemaAccess<SemaDeductTag>::activeStruct(sema)     = cf->ownerStruct;
+    if (cf->noexceptExpr != nullptr) {
+        const size_t savedDiags = SemaAccess<SemaDeductTag>::diagnostics(sema).snapshot();
+        int64_t val             = 0;
+        if (SemaAccess<SemaDeductTag>::analyzeExpr(sema, cf->noexceptExpr)
+            && SemaAccess<SemaDeductTag>::evalConstExpr(sema, cf->noexceptExpr, val, nullptr)) {
+            cf->isNoexcept = (val != 0);
+        }
+        SemaAccess<SemaDeductTag>::diagnostics(sema).restore(savedDiags);
+        cf->noexceptExpr = nullptr;
+    }
+    if (cf->isExplicit && (cf->explicitCond != nullptr)) {
+        const size_t savedDiags = SemaAccess<SemaDeductTag>::diagnostics(sema).snapshot();
+        int64_t val             = 1;
+        if (SemaAccess<SemaDeductTag>::analyzeExpr(sema, cf->explicitCond)
+            && SemaAccess<SemaDeductTag>::evalConstExpr(sema, cf->explicitCond, val, nullptr)) {
+            cf->isExplicit = (val != 0);
+        }
+        SemaAccess<SemaDeductTag>::diagnostics(sema).restore(savedDiags);
+        cf->explicitCond = nullptr;
+    }
+    SemaAccess<SemaDeductTag>::activeNamespaces(sema) = savedNs;
+    SemaAccess<SemaDeductTag>::activeStruct(sema)     = savedStruct;
 }
 
 void cloneMemberInitializers(const compiler::parse::FunctionDecl* tmplFn, const BoundTmplEnv& env,
@@ -583,6 +617,7 @@ void cloneMemberInitializers(const compiler::parse::FunctionDecl* tmplFn, const 
     const std::shared_ptr<const CloneEnv> cloneEnv = makeCloneEnv(env.cTypes, env.cVals, &env.cPacks);
     for (const compiler::parse::MemberInit& origMi : tmplFn->memberInits) {
         compiler::parse::MemberInit mi = origMi;
+        mi.resolvedCtorDecl            = nullptr;
         if (!origMi.args.empty()) {
             CloneState st;
             st.owner = tu;
@@ -631,7 +666,9 @@ void registerInstantiatedFunction(Sema& sema, const std::string& instKey,
 
 compiler::parse::FunctionDecl* instantiateSurvivingCandidate(Sema& sema, const ViableTmpl& win)
 {
-    const std::string instKey = buildInstKey(win);
+    compiler::parse::TranslationUnit* tu  = SemaAccess<SemaDeductTag>::tu(sema);
+    const compiler::parse::TypeSystem* ts = (tu != nullptr) ? tu->typeSystem : nullptr;
+    const std::string instKey             = buildInstKey(win, ts);
     BoundTmplEnv env;
     env.candNs                              = buildCandidateLookupNamespaces(win.td);
     std::vector<compiler::parse::Type> args = win.args;
@@ -657,9 +694,8 @@ compiler::parse::FunctionDecl* instantiateSurvivingCandidate(Sema& sema, const V
     if (cached != nullptr) {
         return cached;
     }
-    compiler::parse::TranslationUnit* tu = SemaAccess<SemaDeductTag>::tu(sema);
-    auto fnOwned                         = std::make_unique<compiler::parse::FunctionDecl>();
-    compiler::parse::FunctionDecl* cf    = fnOwned.get();
+    auto fnOwned                      = std::make_unique<compiler::parse::FunctionDecl>();
+    compiler::parse::FunctionDecl* cf = fnOwned.get();
     tu->synthesizedNodes.push_back(std::move(fnOwned));
     cf->location       = tmplFn->location;
     cf->name           = instKey;
@@ -668,6 +704,7 @@ compiler::parse::FunctionDecl* instantiateSurvivingCandidate(Sema& sema, const V
         sema, detail::substituteType(tmplFn->returnRichType, env.cTypes, &env.cPacks, &env.cVals, tu), env.candNs);
     cf->returnType = cf->returnRichType.toTypeKind();
     copyInstantiatedFunctionFlags(win, env, tu, cf);
+    evalInstantiatedConditionalSpecs(sema, cf, env.candNs);
     populateInstantiatedTemplateArgs(win, env, cf);
     cf->params = std::move(expandedParams);
     cloneMemberInitializers(tmplFn, env, tu, cf);

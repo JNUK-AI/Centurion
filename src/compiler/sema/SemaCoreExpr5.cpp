@@ -242,6 +242,78 @@ template <> struct SemaAccess<SemaCoreExpr5LocalTag> {
             && ((isStructNonPtr(tT) && isStructNonPtr(eT)) || (isEnumNonPtr(tT) && isEnumNonPtr(eT)));
     }
 
+    static compiler::parse::Type stripTernaryQuals(compiler::parse::Type t)
+    {
+        t.isReference    = false;
+        t.isRvalueRef    = false;
+        t.isConst        = false;
+        t.isPointeeConst = false;
+        t.canonicalType  = compiler::parse::QualType {};
+        return t;
+    }
+
+    static bool hasAnyConversionOp(const Sema& self, const compiler::parse::Type& st)
+    {
+        const decltype((self.structs_).end()) sit = self.structs_.find(st.structName);
+        if ((sit == self.structs_.end()) || (sit->second == nullptr)) {
+            return false;
+        }
+        for (const compiler::parse::FunctionDecl* m : sit->second->methods) {
+            if ((m != nullptr) && (m->name.rfind("operator ", 0) == 0) && m->params.empty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static bool tryConvertTernaryTwoStructs(Sema& self, compiler::parse::TernaryExpr* tern)
+    {
+        // [ISO/IEC 14882:2024 §7.6.16/4] Handle lvalue derived/base and unambiguous class conversions.
+        const compiler::parse::Type tObj = stripTernaryQuals(tern->thenExpr->richType);
+        const compiler::parse::Type eObj = stripTernaryQuals(tern->elseExpr->richType);
+        if (tern->thenExpr->isLValue && tern->elseExpr->isLValue) {
+            const bool eDer = self.isDerivedFrom(eObj.structName, tObj.structName);
+            const bool tDer = self.isDerivedFrom(tObj.structName, eObj.structName);
+            if (eDer != tDer) {
+                tern->richType         = eDer ? tObj : eObj;
+                tern->richType.isConst = tern->thenExpr->richType.isConst || tern->elseExpr->richType.isConst
+                    || tern->thenExpr->richType.isPointeeConst || tern->elseExpr->richType.isPointeeConst;
+                tern->isLValue = true;
+                return true;
+            }
+        }
+        const bool elseToThen
+            = self.buildICS(tern->elseExpr, tern->elseExpr->richType, tObj, true, false, false).isValid();
+        const bool thenToElse
+            = self.buildICS(tern->thenExpr, tern->thenExpr->richType, eObj, true, false, false).isValid();
+        if (elseToThen && !thenToElse) {
+            if (!self.materializeOperandConversion(tern->elseExpr, tObj, false)) {
+                return false;
+            }
+            tern->richType = tObj;
+            return true;
+        }
+        if (thenToElse && !elseToThen) {
+            if (!self.materializeOperandConversion(tern->thenExpr, eObj, false)) {
+                return false;
+            }
+            tern->richType = eObj;
+            return true;
+        }
+        if (elseToThen && thenToElse) {
+            self.diagnostics_.emitError(
+                compiler::diag::DiagnosticId::TypeMismatch, tern->location, "ambiguous ternary operands");
+            return false;
+        }
+        if (!hasAnyConversionOp(self, tObj) && !hasAnyConversionOp(self, eObj)) {
+            self.diagnostics_.emitError(
+                compiler::diag::DiagnosticId::TypeMismatch, tern->location, "incompatible ternary operands");
+            return false;
+        }
+        tern->richType = promoteScalarTypes(tern->thenExpr->richType, tern->elseExpr->richType);
+        return true;
+    }
+
     static bool resolveTernaryMixedType(Sema& self, compiler::parse::TernaryExpr* tern)
     {
         const compiler::parse::Type& tT = tern->thenExpr->richType;
@@ -251,6 +323,9 @@ template <> struct SemaAccess<SemaCoreExpr5LocalTag> {
         }
         if (isStructNonPtr(eT) && !isStructNonPtr(tT)) {
             return tryConvertTernaryStructBranch(self, tern, tern->elseExpr, tern->thenExpr);
+        }
+        if (isStructNonPtr(tT) && isStructNonPtr(eT) && (tT.structName != eT.structName)) {
+            return tryConvertTernaryTwoStructs(self, tern);
         }
         if (tT.isPointer()) {
             tern->richType = tT;

@@ -92,10 +92,11 @@ bool isSymbolicNonTypeArg(const compiler::parse::Type& t);
 /**
  * @brief Format a Type deterministically for instantiated template cache keys.
  * @param t Resolved Type descriptor.
+ * @param ts Optional TypeSystem used to expand canonical function and member-pointer signatures.
  * @return Unique readable type string.
  * @satisfies REQ-CPP23-13-03-L12
  */
-std::string formatTypeKey(const compiler::parse::Type& t);
+std::string formatTypeKey(const compiler::parse::Type& t, const compiler::parse::TypeSystem* ts = nullptr);
 
 /**
  * @brief Strip template argument suffix from an instantiated class or function name.
@@ -231,14 +232,16 @@ size_t findTemplateParamIndex(const std::vector<compiler::parse::TemplateParam>&
  * @param outBindings Accumulated bindings from template parameter name to concrete Type.
  * @param structs Optional struct table for matching nested template specialisation arguments.
  * @param typeSystem Optional TypeSystem for canonical equality checks.
+ * @param outPacks Optional output pack bindings for nested pack patterns.
  * @return True if pattern matches concrete cleanly.
  * @satisfies REQ-CPP23-13-03-L02
  */
+// clean-allow: CC-002 (shared internal template helper signature)
 bool matchPatternType(const compiler::parse::Type& pattern, const compiler::parse::Type& concrete,
     const std::vector<compiler::parse::TemplateParam>& params,
     std::unordered_map<std::string, compiler::parse::Type>& outBindings,
     const std::unordered_map<std::string, compiler::parse::StructDecl*>* structs = nullptr,
-    const compiler::parse::TypeSystem* typeSystem                                = nullptr);
+    const compiler::parse::TypeSystem* typeSystem = nullptr, PackBindings* outPacks = nullptr);
 
 /// @cond INTERNAL
 /**
@@ -628,6 +631,15 @@ bool hasDependentFailure(const compiler::parse::Type& t);
  * @satisfies REQ-CPP23-13-03-L16
  */
 bool isExprDependent(const compiler::parse::Expr* expr, const std::unordered_set<std::string>& tparams);
+
+/**
+ * @brief Register a resolved struct method signature and constructor alias without duplicating overloads.
+ * @param sema Active semantic analyser.
+ * @param method Resolved method declaration.
+ * @param expected Resolved parameter types.
+ */
+void registerStructMethodOverload(
+    Sema& sema, compiler::parse::FunctionDecl* method, std::vector<compiler::parse::Type> expected);
 
 } // namespace detail
 } // namespace compiler::sema

@@ -492,12 +492,6 @@ template <> struct SemaAccess<SemaConceptsTag> {
                 continue;
             }
             // @satisfies REQ-CPP23-13.8-02-L02
-            const std::vector<Sema::FunctionSignature>& prevOv = sema.overloads_[method->qualifiedName];
-            const bool exists                                  = std::any_of(prevOv.begin(), prevOv.end(),
-                                                 [method](const Sema::FunctionSignature& sig) { return sig.decl == method; });
-            if (exists) {
-                continue;
-            }
             const std::vector<std::string>& mNs
                 = method->scopeNamespaces.empty() ? sema.activeNamespaces_ : method->scopeNamespaces;
             std::vector<compiler::parse::Type> expected;
@@ -514,15 +508,7 @@ template <> struct SemaAccess<SemaConceptsTag> {
                 mp.type = mp.richType.toTypeKind();
                 expected.push_back(mp.richType);
             }
-            method->returnRichType = sema.resolveType(method->returnRichType, mNs);
-            method->returnType     = method->returnRichType.toTypeKind();
-            Sema::FunctionSignature sig { method->returnRichType, std::move(expected), method->linkage,
-                !method->isDeclarationOnly, method->isConstexpr || method->isConsteval, method->isMemberMethod,
-                method->ownerStruct, method, method->isConstMethod };
-            if (!sema.functions_.contains(method->qualifiedName)) {
-                sema.functions_[method->qualifiedName] = sig;
-            }
-            sema.overloads_[method->qualifiedName].push_back(std::move(sig));
+            detail::registerStructMethodOverload(sema, method, std::move(expected));
         }
     }
 

@@ -226,16 +226,41 @@ template <> struct SemaAccess<SemaOverloadIcsTag> {
         const bool foundTmpl = sema.resolveFunctionTemplateCall(
             tmplKey, {}, { ctx.argExpr }, tmplDecls, tmplAmbig, ctx.argExpr->location, true);
         sema.diagnostics_.restore(savedDiags);
-        if (!foundTmpl || tmplAmbig || (tmplDecls.size() != 1u) || (tmplDecls[0] == nullptr)) {
+        if (!foundTmpl || tmplAmbig || tmplDecls.empty()) {
             return false;
         }
-        if (!ctx.allowExplicit && sema.isExplicitConstructorOrOp(tmplDecls[0])) {
+        compiler::parse::FunctionDecl* bestDecl = nullptr;
+        ImplicitConversionSequence bestInner;
+        int matches = 0;
+        for (compiler::parse::FunctionDecl* decl : tmplDecls) {
+            if ((decl == nullptr) || decl->params.empty()) {
+                continue;
+            }
+            if (!ctx.allowExplicit && sema.isExplicitConstructorOrOp(decl)) {
+                continue;
+            }
+            const ImplicitConversionSequence inner
+                = sema.buildICS(ctx.argExpr, ctx.argType, decl->params[0].richType, false, false, true);
+            if (!inner.isValid()) {
+                continue;
+            }
+            if ((bestDecl == nullptr) || (compareICS(inner, bestInner) < 0)) {
+                bestDecl  = decl;
+                bestInner = inner;
+                matches   = 1;
+            } else if (compareICS(inner, bestInner) == 0) {
+                ++matches;
+            } else {
+                // Worse candidate ignored.
+            }
+        }
+        if ((bestDecl == nullptr) || (matches != 1)) {
             return false;
         }
         ctx.ics.rank           = ConversionRank::UserDefined;
         ctx.ics.primaryKind    = ConversionKind::UserDefinedCtor;
-        ctx.ics.secondKind     = ConversionKind::Identity;
-        ctx.ics.userConvDecl   = tmplDecls[0];
+        ctx.ics.secondKind     = bestInner.primaryKind;
+        ctx.ics.userConvDecl   = bestDecl;
         ctx.ics.isUserConvCtor = true;
         applyTempRefBindingFlags(ctx.ics, ctx.paramType, ctx.paramIsRValueRef);
         return true;
@@ -506,7 +531,7 @@ template <> struct SemaAccess<SemaOverloadIcsTag> {
                 return true;
             }
         }
-        return ctx.paramIsRValueRef && sameBaseObj && !ctx.argIsRValue && !ctx.isTemplateInst;
+        return ctx.paramIsRValueRef && sameBaseObj && !ctx.argIsRValue;
     }
 
     static ImplicitConversionSequence buildStructICS(Sema& sema, BuildIcsCtx& ctx)
@@ -534,6 +559,16 @@ template <> struct SemaAccess<SemaOverloadIcsTag> {
                 ctx.ics.primaryKind      = ConversionKind::DerivedToBase;
                 ctx.ics.isDerivedToBase  = true;
                 ctx.ics.inheritanceDepth = depth;
+                if (ctx.paramType.isReference) {
+                    if (ctx.argIsRValue) {
+                        ctx.ics.bindsRvalueToRvalueRef = ctx.paramIsRValueRef;
+                        ctx.ics.addsConst              = ctx.paramType.isPointeeConst;
+                    } else {
+                        ctx.ics.bindsLvalueToLvalueRef = ctx.paramIsLValueRef && !ctx.paramType.isPointeeConst;
+                        ctx.ics.addsConst
+                            = (!ctx.argType.isConst && !ctx.argType.isPointeeConst && ctx.paramType.isPointeeConst);
+                    }
+                }
                 return ctx.ics;
             }
         }

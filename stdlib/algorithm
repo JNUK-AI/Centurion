@@ -2158,6 +2158,37 @@ constexpr void partial_sort(It first, It middle, It last)
 }
 
 /**
+ * @brief Partially sort so [first, middle) holds the smallest sorted elements using comp.
+ * @tparam It Random-access iterator type.
+ * @tparam Compare Strict weak ordering comparator type.
+ * @param first Range start.
+ * @param middle Sort boundary.
+ * @param last Range end.
+ * @param comp Comparison predicate.
+ */
+template <typename It, typename Compare>
+constexpr void partial_sort(It first, It middle, It last, Compare comp)
+{
+    const ptrdiff_t k = middle - first;
+    if (k <= 0L) {
+        return;
+    }
+    for (ptrdiff_t i = k / 2L - 1L; i >= 0L; --i) {
+        std::__heap_sift_down_cmp(first, i, k, comp);
+    }
+    for (It it = middle; it != last; ++it) {
+        if (comp(*it, *first)) {
+            std::swap(*it, *first);
+            std::__heap_sift_down_cmp(first, 0L, k, comp);
+        }
+    }
+    for (ptrdiff_t endIdx = k - 1L; endIdx > 0L; --endIdx) {
+        std::swap(*first, *(first + endIdx));
+        std::__heap_sift_down_cmp(first, 0L, endIdx, comp);
+    }
+}
+
+/**
  * @brief Copy the smallest sorted elements of [first1, last1) into [d_first, d_last).
  * @tparam It Random-access iterator type.
  * @tparam OutIt Random-access output iterator type.
@@ -2540,6 +2571,38 @@ constexpr OutIt set_intersection(InIt1 first1, InIt1 last1, InIt2 first2, InIt2 
         if (*first1 < *first2) {
             ++first1;
         } else if (*first2 < *first1) {
+            ++first2;
+        } else {
+            *d_first = *first1;
+            ++d_first;
+            ++first1;
+            ++first2;
+        }
+    }
+    return d_first;
+}
+
+/**
+ * @brief Intersection of two sorted ranges written to d_first using comp.
+ * @tparam InIt1 First input iterator type.
+ * @tparam InIt2 Second input iterator type.
+ * @tparam OutIt Output iterator type.
+ * @tparam Compare Strict weak ordering comparator type.
+ * @param first1 First range start.
+ * @param last1 First range end.
+ * @param first2 Second range start.
+ * @param last2 Second range end.
+ * @param d_first Destination start.
+ * @param comp Comparison predicate.
+ * @return Iterator past last written element.
+ */
+template <typename InIt1, typename InIt2, typename OutIt, typename Compare>
+constexpr OutIt set_intersection(InIt1 first1, InIt1 last1, InIt2 first2, InIt2 last2, OutIt d_first, Compare comp)
+{
+    while (first1 != last1 && first2 != last2) {
+        if (comp(*first1, *first2)) {
+            ++first1;
+        } else if (comp(*first2, *first1)) {
             ++first2;
         } else {
             *d_first = *first1;

@@ -77,7 +77,11 @@ template <> struct SemaAccess<detail::InstFuncLocalTag> {
         clonedFn->scopeNamespaces = target.dstScopeNs;
         clonedFn->returnRichType
             = substituteType(srcFn->returnRichType, outer.types, &outer.packs, &outer.vals, self.tu_);
-        clonedFn->returnType = clonedFn->returnRichType.toTypeKind();
+        clonedFn->returnType   = clonedFn->returnRichType.toTypeKind();
+        clonedFn->noexceptExpr = cloneExpr(srcFn->noexceptExpr, outer.types, outer.vals, self.tu_, &outer.packs);
+        clonedFn->explicitCond = cloneExpr(srcFn->explicitCond, outer.types, outer.vals, self.tu_, &outer.packs);
+        clonedFn->noexceptExpr = cloneExpr(srcFn->noexceptExpr, outer.types, outer.vals, self.tu_, &outer.packs);
+        clonedFn->explicitCond = cloneExpr(srcFn->explicitCond, outer.types, outer.vals, self.tu_, &outer.packs);
         for (compiler::parse::ParamDecl& p : clonedFn->params) {
             p.richType     = substituteType(p.richType, outer.types, &outer.packs, &outer.vals, self.tu_);
             p.type         = p.richType.toTypeKind();

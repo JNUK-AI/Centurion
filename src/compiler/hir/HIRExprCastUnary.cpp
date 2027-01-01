@@ -77,7 +77,7 @@ std::unique_ptr<HIRExpr> lowerExprCastAggregate(ExprCtx& ctx, const compiler::pa
         if (!ctor->params.empty()) {
             const compiler::parse::Type& pT = ctor->params[0].richType;
             ccall->args.push_back(ctx.self->lowerArgForParam(cast->expr, pT));
-            ccall->callArgABIs.push_back(ctx.abi->classifySysVType(pT, ctx.tu));
+            ccall->callArgABIs.push_back(ctx.self->classifyCallArgABI(pT));
         }
         seq->stmts.push_back(exprStmt(std::move(ccall)));
     } else if ((cSd != nullptr) && !cSd->hasUserDeclaredCtor && !cSd->isPolymorphic) {
@@ -357,6 +357,26 @@ std::unique_ptr<HIRExpr> lowerExprOverloadedSubscript(ExprCtx& ctx, const compil
     return res;
 }
 
+struct TernaryArmSpec {
+    const compiler::parse::StructDecl* targetStruct;
+    uint32_t tmpSlot;
+    const compiler::parse::Expr* arm;
+    const compiler::parse::Type& targetType;
+};
+
+void emitNonTrivialTernaryArm(ExprCtx& ctx, const TernaryArmSpec& spec, std::vector<std::unique_ptr<HIRStmt>>& outStmts)
+{
+    if (dynamic_cast<const compiler::parse::ThrowExpr*>(spec.arm) != nullptr) {
+        outStmts.push_back(exprStmt(ctx.self->lowerExpr(spec.arm)));
+        return;
+    }
+    const bool useMove = !spec.arm->isLValue || spec.arm->richType.isRvalueRef;
+    ctx.self->emitStructCopyOrMove(spec.targetStruct, exprAddrOfLocal(spec.tmpSlot),
+        ctx.self->adjustStructPtrConversion(
+            ctx.self->lowerStructAddr(spec.arm), spec.arm->richType, spec.targetType, false),
+        useMove, outStmts);
+}
+
 std::unique_ptr<HIRExpr> lowerExprNonTrivialTernary(
     ExprCtx& ctx, const compiler::parse::TernaryExpr* tern, const compiler::parse::StructDecl* tSd)
 {
@@ -372,17 +392,11 @@ std::unique_ptr<HIRExpr> lowerExprNonTrivialTernary(
     seq->richType                   = tmpT;
     seq->stmts.push_back(exprVarDecl(tmpSlot, tmpT));
     std::unique_ptr<HIRIfStmt> ifStmt = std::make_unique<HIRIfStmt>();
-    ifStmt->condition   = ctx.self->wrapImplicitCast(ctx.self->lowerExpr(tern->condition), exprBoolType());
-    const bool thenMove = !tern->thenExpr->isLValue || tern->thenExpr->richType.isRvalueRef;
-    ctx.self->emitStructCopyOrMove(tSd, exprAddrOfLocal(tmpSlot),
-        ctx.self->adjustStructPtrConversion(
-            ctx.self->lowerStructAddr(tern->thenExpr), tern->thenExpr->richType, tern->richType, false),
-        thenMove, ifStmt->thenStmts);
-    const bool elseMove = !tern->elseExpr->isLValue || tern->elseExpr->richType.isRvalueRef;
-    ctx.self->emitStructCopyOrMove(tSd, exprAddrOfLocal(tmpSlot),
-        ctx.self->adjustStructPtrConversion(
-            ctx.self->lowerStructAddr(tern->elseExpr), tern->elseExpr->richType, tern->richType, false),
-        elseMove, ifStmt->elseStmts);
+    ifStmt->condition = ctx.self->wrapImplicitCast(ctx.self->lowerExpr(tern->condition), exprBoolType());
+    const TernaryArmSpec thenSpec { tSd, tmpSlot, tern->thenExpr, tern->richType };
+    const TernaryArmSpec elseSpec { tSd, tmpSlot, tern->elseExpr, tern->richType };
+    emitNonTrivialTernaryArm(ctx, thenSpec, ifStmt->thenStmts);
+    emitNonTrivialTernaryArm(ctx, elseSpec, ifStmt->elseStmts);
     seq->stmts.push_back(std::move(ifStmt));
     std::unique_ptr<HIRAddrOfLocalExpr> outAddr = exprAddrOfLocal(tmpSlot);
     outAddr->richType                           = tmpT;
@@ -570,10 +584,14 @@ std::unique_ptr<HIRExpr> lowerExprTernary(ExprCtx& ctx, const compiler::parse::T
     node->richType                       = valType;
     node->condition = ctx.self->wrapImplicitCast(ctx.self->lowerExpr(tern->condition), exprBoolType());
     if (isStructVal) {
-        node->thenExpr = ctx.self->adjustStructPtrConversion(
-            ctx.self->lowerStructAddr(tern->thenExpr), tern->thenExpr->richType, valType, false);
-        node->elseExpr = ctx.self->adjustStructPtrConversion(
-            ctx.self->lowerStructAddr(tern->elseExpr), tern->elseExpr->richType, valType, false);
+        node->thenExpr = (dynamic_cast<const compiler::parse::ThrowExpr*>(tern->thenExpr) != nullptr)
+            ? ctx.self->lowerExpr(tern->thenExpr)
+            : ctx.self->adjustStructPtrConversion(
+                  ctx.self->lowerStructAddr(tern->thenExpr), tern->thenExpr->richType, valType, false);
+        node->elseExpr = (dynamic_cast<const compiler::parse::ThrowExpr*>(tern->elseExpr) != nullptr)
+            ? ctx.self->lowerExpr(tern->elseExpr)
+            : ctx.self->adjustStructPtrConversion(
+                  ctx.self->lowerStructAddr(tern->elseExpr), tern->elseExpr->richType, valType, false);
     } else {
         node->thenExpr = ctx.self->wrapImplicitCast(ctx.self->lowerExpr(tern->thenExpr), valType);
         node->elseExpr = ctx.self->wrapImplicitCast(ctx.self->lowerExpr(tern->elseExpr), valType);

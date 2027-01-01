@@ -460,7 +460,7 @@ void emitCtorSingleArgCall(AggCtx& ctx, const compiler::parse::FunctionDecl* cto
     if (!ctor->params.empty()) {
         const compiler::parse::Type& paramT = ctor->params[0].richType;
         call->args.push_back(ctx.state->lowerArgForParam(arg, paramT));
-        call->callArgABIs.push_back(ctx.abi->classifySysVType(paramT, ctx.tu));
+        call->callArgABIs.push_back(ctx.state->classifyCallArgABI(paramT));
     } else {
         call->args.push_back(ctx.state->lowerExpr(arg));
         call->callArgABIs.push_back(SysVParamABI {});
@@ -687,46 +687,6 @@ const compiler::parse::FunctionDecl* findMethodOrFriendInStruct(
     return nullptr;
 }
 
-bool isStructNonPtrField(const compiler::parse::StructField& field)
-{
-    return (field.type.base == compiler::parse::BaseTypeKind::Struct) && (!field.type.isPointer())
-        && (!field.type.isReference);
-}
-
-bool LoweringState::structHasAnyNsdmi(const compiler::parse::StructDecl* sd) const
-{
-    if (sd == nullptr) {
-        return false;
-    }
-    std::vector<const compiler::parse::StructDecl*> work;
-    std::unordered_set<const compiler::parse::StructDecl*> visited;
-    work.push_back(sd);
-    visited.insert(sd);
-    while (!work.empty()) {
-        const compiler::parse::StructDecl* cur = work.back();
-        work.pop_back();
-        for (const compiler::parse::StructField& field : cur->fields) {
-            if (field.defaultInit != nullptr) {
-                return true;
-            }
-            if (!isStructNonPtrField(field)) {
-                continue;
-            }
-            const compiler::parse::StructDecl* mSd = findStructDecl(tu_, field.type.structName);
-            if ((mSd == nullptr) || (mSd == cur)) {
-                continue;
-            }
-            if (symbols_.find(mSd->qualifiedName + "::__ctor#0") != symbols_.end()) {
-                return true;
-            }
-            if (visited.insert(mSd).second) {
-                work.push_back(mSd);
-            }
-        }
-    }
-    return false;
-}
-
 // clean-allow: CC-002
 void LoweringState::emitStructDefaultMemberInits(const compiler::parse::StructDecl* sd, uint32_t baseSlot,
     uint64_t baseOffset, const std::unordered_set<size_t>& skippedFields, bool alreadyZeroed,
@@ -747,6 +707,19 @@ void LoweringState::emitStructDefaultMemberInits(const compiler::parse::StructDe
     dCtx.directDest     = &directStructDest_;
     dCtx.directConsumed = &directStructConsumed_;
     dCtx.outStmts       = &outStmts;
+    if (sd->isUnion) {
+        // [ISO/IEC 14882:2024 §11.9.3/9] A union initializes at most one variant member (explicit or NSDMI).
+        if (!skippedFields.empty()) {
+            return;
+        }
+        for (size_t fi = 0u; fi < sd->fields.size(); ++fi) {
+            if (sd->fields[fi].defaultInit != nullptr) {
+                emitOneDefaultMemberInit(dCtx, sd, sd->fields[fi]);
+                return;
+            }
+        }
+        return;
+    }
     for (size_t fi = 0u; fi < sd->fields.size(); ++fi) {
         if (!skippedFields.contains(fi)) {
             if (sd->fields[fi].defaultInit == nullptr) {

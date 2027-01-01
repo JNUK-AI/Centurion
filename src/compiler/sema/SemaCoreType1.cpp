@@ -98,12 +98,24 @@ template <> struct SemaAccess<SemaCoreType1LocalTag> {
             failT.structName = "__dependent_failure::decltype";
             return failT;
         }
-        compiler::parse::Type dt = type.decltypeExpr->richType;
-        adjustDecltypeValueCategory(self, type, dt);
-        applyDecltypeQuals(dt, type);
+        compiler::parse::Type dt   = type.decltypeExpr->richType;
         dt.decltypeExpr            = nullptr;
         dt.isDecltypeParenthesized = false;
         dt.canonicalType           = compiler::parse::QualType {};
+        if (!type.memberTypeName.empty()) {
+            dt.isReference                   = false;
+            dt.isRvalueRef                   = false;
+            dt.isConst                       = false;
+            dt.isVolatile                    = false;
+            dt.isPointeeConst                = false;
+            dt.isPointeeVolatile             = false;
+            dt.pointerDepth                  = 0;
+            dt.memberTypeName                = type.memberTypeName;
+            const compiler::parse::Type memT = self.resolveType(dt, scopeNamespaces);
+            return detail::applyQualifiers(self, memT, type);
+        }
+        adjustDecltypeValueCategory(self, type, dt);
+        applyDecltypeQuals(dt, type);
         return self.resolveType(dt, scopeNamespaces);
     }
 

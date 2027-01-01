@@ -110,9 +110,10 @@ template <> struct SemaAccess<detail::InstCoreLocalTag> {
         if (!matchesFunctionType(self, primary, spec, bindings)) {
             return false;
         }
-        compiler::parse::FunctionDecl* fn = spec.templatedFunction;
-        fn->qualifiedName                 = buildInstKey(primary.qualifiedName, args);
-        fn->name                          = fn->qualifiedName;
+        compiler::parse::FunctionDecl* fn     = spec.templatedFunction;
+        const compiler::parse::TypeSystem* ts = (self.tu_ != nullptr) ? self.tu_->typeSystem : nullptr;
+        fn->qualifiedName                     = buildInstKey(primary.qualifiedName, args, ts);
+        fn->name                              = fn->qualifiedName;
         copyInstantiationMetadata(&primary, primary.templatedFunction, fn);
         populateInstTemplateArgs(&primary, bindings, fn, true);
         self.tu_->functions.push_back(fn);
@@ -251,7 +252,8 @@ template <> struct SemaAccess<detail::InstCoreLocalTag> {
                 return "";
             }
         }
-        const std::string instKey = buildInstKey(sel.chosen->qualifiedName, sel.args);
+        const compiler::parse::TypeSystem* ts = (self.tu_ != nullptr) ? self.tu_->typeSystem : nullptr;
+        const std::string instKey             = buildInstKey(sel.chosen->qualifiedName, sel.args, ts);
         if (self.aliases_.contains(instKey)) {
             return instKey;
         }
@@ -335,6 +337,19 @@ bool Sema::isClassTemplateName(const std::string& name, const std::vector<std::s
     return detail::isClassTemplateNameIter(*this, name, scopeNamespaces);
 }
 
+compiler::parse::TemplateDecl* selectVarTemplateSpec(Sema& self, compiler::parse::TemplateDecl* primary,
+    const std::vector<compiler::parse::Type>& resolvedArgs,
+    std::unordered_map<std::string, compiler::parse::Type>& specBindings, bool& usedSpecBindings)
+{
+    compiler::parse::TemplateDecl* chosen = detail::matchVarExplicitSpec(self, primary, resolvedArgs);
+    usedSpecBindings                      = (chosen != nullptr);
+    if (!usedSpecBindings) {
+        chosen           = detail::matchVarPartialSpec(self, primary, resolvedArgs, specBindings);
+        usedSpecBindings = (chosen != nullptr);
+    }
+    return (chosen != nullptr) ? chosen : primary;
+}
+
 bool Sema::instantiateVarTemplate(compiler::parse::QualifiedRefExpr* qref, const std::string& fullName)
 {
     if ((qref == nullptr) || (!qref->hasTemplateArgs && qref->templateArgs.empty())) {
@@ -355,18 +370,13 @@ bool Sema::instantiateVarTemplate(compiler::parse::QualifiedRefExpr* qref, const
     detail::padVarTemplateDefaults(*this, matchedVarTmpl, resolvedArgs);
 
     // [ISO/IEC 14882:2024 §13.7.6] Select matching explicit or partial variable template specialisation.
-    compiler::parse::TemplateDecl* chosenVarTmpl = detail::matchVarExplicitSpec(*this, matchedVarTmpl, resolvedArgs);
     std::unordered_map<std::string, compiler::parse::Type> specTypeBindings;
-    bool usedSpecBindings = (chosenVarTmpl != nullptr);
-    if (!usedSpecBindings) {
-        chosenVarTmpl    = detail::matchVarPartialSpec(*this, matchedVarTmpl, resolvedArgs, specTypeBindings);
-        usedSpecBindings = (chosenVarTmpl != nullptr);
-    }
-    if (chosenVarTmpl == nullptr) {
-        chosenVarTmpl = matchedVarTmpl;
-    }
+    bool usedSpecBindings = false;
+    compiler::parse::TemplateDecl* chosenVarTmpl
+        = selectVarTemplateSpec(*this, matchedVarTmpl, resolvedArgs, specTypeBindings, usedSpecBindings);
 
-    const std::string instKey = buildInstKey(matchedVarTmpl->qualifiedName, resolvedArgs);
+    const compiler::parse::TypeSystem* ts = (tu_ != nullptr) ? tu_->typeSystem : nullptr;
+    const std::string instKey             = buildInstKey(matchedVarTmpl->qualifiedName, resolvedArgs, ts);
     if (!constants_.contains(instKey)) {
         detail::evaluateVarTemplateConstant(
             *this, chosenVarTmpl, resolvedArgs, instKey, std::move(specTypeBindings), usedSpecBindings);
@@ -452,7 +462,8 @@ std::string Sema::instantiateFunctionTemplate(const std::string& tmplName,
     if (chosen == nullptr) {
         return "";
     }
-    const std::string instKey = buildInstKey(chosen->qualifiedName, args);
+    const compiler::parse::TypeSystem* ts = (tu_ != nullptr) ? tu_->typeSystem : nullptr;
+    const std::string instKey             = buildInstKey(chosen->qualifiedName, args, ts);
     return SemaAccess<detail::InstCoreLocalTag>::buildConcreteFuncInst(*this, chosen, args, instKey);
 }
 
@@ -545,7 +556,8 @@ std::string Sema::instantiateMemberTemplate(compiler::parse::TemplateDecl* td,
         diagnostics_.emitError(compiler::diag::DiagnosticId::ConstraintNotSatisfied, td->location, td->qualifiedName);
         return "";
     }
-    const std::string instKey = buildInstKey(td->qualifiedName, args);
+    const compiler::parse::TypeSystem* ts = (tu_ != nullptr) ? tu_->typeSystem : nullptr;
+    const std::string instKey             = buildInstKey(td->qualifiedName, args, ts);
     if (functions_.contains(instKey)) {
         return instKey;
     }

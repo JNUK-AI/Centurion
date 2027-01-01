@@ -353,7 +353,7 @@ public:
         : storage_()
         , index_(other.index_)
     {
-        copy_from(other, make_index_sequence<variant_size_v<variant>> { });
+        copy_from(other, make_index_sequence<__size> { });
     }
 
     /**
@@ -364,7 +364,7 @@ public:
         : storage_()
         , index_(other.index_)
     {
-        move_from(static_cast<variant&&>(other), make_index_sequence<variant_size_v<variant>> { });
+        move_from(static_cast<variant&&>(other), make_index_sequence<__size> { });
     }
 
     /**
@@ -420,7 +420,7 @@ public:
      */
     constexpr ~variant()
     {
-        destroy_active(make_index_sequence<variant_size_v<variant>> { });
+        destroy_active(make_index_sequence<__size> { });
     }
 
     /**
@@ -449,7 +449,7 @@ public:
     constexpr variant& operator=(const variant& other)
     {
         if (this != &other) {
-            assign_copy(other, make_index_sequence<variant_size_v<variant>> { });
+            assign_copy(other, make_index_sequence<__size> { });
         }
         return *this;
     }
@@ -462,7 +462,7 @@ public:
     constexpr variant& operator=(variant&& other) noexcept((is_nothrow_move_assignable_v<Types> && ...) && (is_nothrow_move_constructible_v<Types> && ...))
     {
         if (this != &other) {
-            assign_move(static_cast<variant&&>(other), make_index_sequence<variant_size_v<variant>> { });
+            assign_move(static_cast<variant&&>(other), make_index_sequence<__size> { });
         }
         return *this;
     }
@@ -481,7 +481,7 @@ public:
         if (this->index_ == I) {
             __detail::storage_at<I>(this->storage_) = static_cast<T&&>(val);
         } else {
-            destroy_active(make_index_sequence<variant_size_v<variant>> { });
+            destroy_active(make_index_sequence<__size> { });
             __detail::activate<I>(this->storage_);
             construct_at(&__detail::storage_at<I>(this->storage_), static_cast<T&&>(val));
             this->index_ = I;
@@ -499,8 +499,8 @@ public:
     template <size_t I, typename... Args>
     constexpr variant_alternative_t<I, variant>& emplace(Args&&... args)
     {
-        static_assert(I < variant_size_v<variant>, "emplace index out of range");
-        destroy_active(make_index_sequence<variant_size_v<variant>> { });
+        static_assert(I < __size, "emplace index out of range");
+        destroy_active(make_index_sequence<__size> { });
         __detail::activate<I>(this->storage_);
         construct_at(&__detail::storage_at<I>(this->storage_), static_cast<Args&&>(args)...);
         this->index_ = I;
@@ -529,7 +529,7 @@ public:
     constexpr void swap(variant& other)
     {
         if (this->index_ == other.index_ && !this->valueless_by_exception()) {
-            swap_active(other, make_index_sequence<variant_size_v<variant>> { });
+            swap_active(other, make_index_sequence<__size> { });
         } else {
             variant tmp = static_cast<variant&&>(other);
             other = static_cast<variant&&>(*this);
@@ -550,7 +550,7 @@ public:
         if (this->valueless_by_exception()) {
             return true;
         }
-        return equal_active(rhs, make_index_sequence<variant_size_v<variant>> { });
+        return equal_active(rhs, make_index_sequence<__size> { });
     }
 
 #if !defined(__CENTURION__)
@@ -567,7 +567,7 @@ public:
         if (this->valueless_by_exception()) {
             return strong_ordering::equal;
         }
-        return compare_active(rhs, make_index_sequence<variant_size_v<variant>> { });
+        return compare_active(rhs, make_index_sequence<__size> { });
     }
 #endif
 
@@ -622,7 +622,7 @@ private:
     {
         if (I == other.index_) {
             __detail::activate<I>(this->storage_);
-            construct_at(&__detail::storage_at<I>(this->storage_), static_cast<__detail::type_at<I, Types...>&&>(__detail::storage_at<I>(other.storage_)));
+            construct_at(&__detail::storage_at<I>(this->storage_), static_cast<typename __detail::type_at<I, Types...>::type&&>(__detail::storage_at<I>(other.storage_)));
             return true;
         }
         return false;
@@ -679,7 +679,7 @@ private:
             if (this->index_ == I) {
                 __detail::storage_at<I>(this->storage_) = __detail::storage_at<I>(other.storage_);
             } else {
-                destroy_active(make_index_sequence<variant_size_v<variant>> { });
+                destroy_active(make_index_sequence<__size> { });
                 __detail::activate<I>(this->storage_);
                 construct_at(&__detail::storage_at<I>(this->storage_), __detail::storage_at<I>(other.storage_));
                 this->index_ = I;
@@ -711,11 +711,11 @@ private:
     {
         if (I == other.index_) {
             if (this->index_ == I) {
-                __detail::storage_at<I>(this->storage_) = static_cast<__detail::type_at<I, Types...>&&>(__detail::storage_at<I>(other.storage_));
+                __detail::storage_at<I>(this->storage_) = static_cast<typename __detail::type_at<I, Types...>::type&&>(__detail::storage_at<I>(other.storage_));
             } else {
-                destroy_active(make_index_sequence<variant_size_v<variant>> { });
+                destroy_active(make_index_sequence<__size> { });
                 __detail::activate<I>(this->storage_);
-                construct_at(&__detail::storage_at<I>(this->storage_), static_cast<__detail::type_at<I, Types...>&&>(__detail::storage_at<I>(other.storage_)));
+                construct_at(&__detail::storage_at<I>(this->storage_), static_cast<typename __detail::type_at<I, Types...>::type&&>(__detail::storage_at<I>(other.storage_)));
                 this->index_ = I;
             }
             return true;

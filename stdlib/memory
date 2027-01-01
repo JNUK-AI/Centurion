@@ -2041,7 +2041,7 @@ inline shared_ptr<T> make_shared(Args&&... args)
     auto* block = new __detail::__inline_owner<T, sizeof(T) + alignof(T) - 1>();
     T* ptr = nullptr;
     try {
-        ptr = ::new (block->object()) T(static_cast<Args&&>(args)...);
+        ptr = ::new (const_cast<void*>(static_cast<const void*>(block->object()))) T(static_cast<Args&&>(args)...);
     } catch (...) {
         delete block;
         throw;

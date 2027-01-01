@@ -225,11 +225,12 @@ bool tryEmitStaticArrayConst(StmtCtx& ctx, const compiler::parse::VarDeclStmt* v
     return true;
 }
 
-bool tryEmitStaticConstScalar(StmtCtx& ctx, const compiler::parse::VarDeclStmt* varDecl, const StaticGlobalMeta& meta)
+bool tryEmitStaticConstScalar(StmtCtx& ctx, const compiler::parse::VarDeclStmt* varDecl,
+    const compiler::parse::Expr* initExpr, const StaticGlobalMeta& meta)
 {
     std::vector<uint8_t> initBytes;
     const uint64_t width = std::max<uint64_t>(1u, std::min<uint64_t>(8u, meta.objSz));
-    if (!appendStaticScalar(initBytes, varDecl->initializer, width)) {
+    if (!appendStaticScalar(initBytes, initExpr, width)) {
         return false;
     }
     bool allZero = true;
@@ -266,9 +267,9 @@ bool tryEmitStaticConstInit(StmtCtx& ctx, const compiler::parse::VarDeclStmt* va
         pushStaticGlobal(*ctx.module, meta, meta.bssSec, {});
         return true;
     }
-    if (varDecl->initializer == nullptr) {
-        return tryEmitStaticArrayConst(ctx, varDecl, meta, varDecl->initValues);
-    }
+    if (varDecl->initializer == nullptr)
+        return isSingleScalarBraceInit(varDecl) ? tryEmitStaticConstScalar(ctx, varDecl, varDecl->initValues[0], meta)
+                                                : tryEmitStaticArrayConst(ctx, varDecl, meta, varDecl->initValues);
     const auto* il = dynamic_cast<const compiler::parse::InitListExpr*>(varDecl->initializer);
     if (il != nullptr) {
         if (il->elements.empty()) {
@@ -279,7 +280,7 @@ bool tryEmitStaticConstInit(StmtCtx& ctx, const compiler::parse::VarDeclStmt* va
     }
     const bool scalarCandidate = varDecl->initValues.empty() && !varDecl->richType.isArray()
         && (varDecl->richType.base != compiler::parse::BaseTypeKind::Struct);
-    return scalarCandidate ? tryEmitStaticConstScalar(ctx, varDecl, meta) : false;
+    return scalarCandidate ? tryEmitStaticConstScalar(ctx, varDecl, varDecl->initializer, meta) : false;
 }
 
 std::unique_ptr<HIRExpr> buildStaticGuardCondition(
@@ -569,18 +570,18 @@ void emitStaticDynamicAggregateInit(StmtCtx& ctx, const compiler::parse::VarDecl
     }
 }
 
-void emitStaticDynamicInitExpr(StmtCtx& ctx, const compiler::parse::VarDeclStmt* varDecl, const StaticGlobalMeta& meta,
+void emitStaticDynamicInitExpr(StmtCtx& ctx, const compiler::parse::VarDeclStmt* varDecl,
+    const compiler::parse::Expr* initExpr, const StaticGlobalMeta& meta,
     std::vector<std::unique_ptr<HIRStmt>>& outStmts)
 {
     if (isStructValueType(varDecl->richType)) {
         StructDestPair dsts { makeGlobalAddr(meta.varSym, meta.isTls), makeGlobalAddr(meta.varSym, meta.isTls),
             meta.objSz, false };
-        emitStructInitToDest(ctx, meta.staticSd, varDecl->initializer, std::move(dsts), outStmts);
+        emitStructInitToDest(ctx, meta.staticSd, initExpr, std::move(dsts), outStmts);
         return;
     }
-    const uint8_t storeSz = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, meta.objSz)));
-    std::unique_ptr<HIRExpr> val
-        = ctx.self->wrapImplicitCast(ctx.self->lowerExpr(varDecl->initializer), varDecl->richType);
+    const uint8_t storeSz        = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, meta.objSz)));
+    std::unique_ptr<HIRExpr> val = ctx.self->wrapImplicitCast(ctx.self->lowerExpr(initExpr), varDecl->richType);
     outStmts.push_back(makeStmtExprStmt(
         makeStoreMem(makeGlobalAddr(meta.varSym, meta.isTls), std::move(val), varDecl->richType, storeSz)));
 }
@@ -592,8 +593,7 @@ void emitStaticDynamicInitBody(StmtCtx& ctx, const compiler::parse::VarDeclStmt*
         emitStaticDynamicCtorCall(ctx, varDecl, meta, outStmts);
         return;
     }
-    const auto* initList = dynamic_cast<const compiler::parse::InitListExpr*>(varDecl->initializer);
-    const bool emptyInit = (varDecl->initializer == nullptr) || ((initList != nullptr) && initList->elements.empty());
+    const bool emptyInit = isEmptyStaticVarInit(varDecl);
     if (emptyInit && varDecl->initValues.empty() && meta.hasDefaultCtor) {
         std::unique_ptr<HIRCallExpr> ccall
             = makeCall(ctx.symbols->at(meta.staticSd->qualifiedName + "::__ctor#0"), makeVoidType());
@@ -602,8 +602,10 @@ void emitStaticDynamicInitBody(StmtCtx& ctx, const compiler::parse::VarDeclStmt*
         outStmts.push_back(makeStmtExprStmt(std::move(ccall)));
         return;
     }
-    if ((varDecl->initializer != nullptr) && !(emptyInit && meta.needsVptrInit)) {
-        emitStaticDynamicInitExpr(ctx, varDecl, meta, outStmts);
+    if (isDirectStaticInitExpr(varDecl, emptyInit, meta.needsVptrInit)) {
+        const bool hasBrace = isSingleSameStructBraceInit(varDecl) || isSingleScalarBraceInit(varDecl);
+        emitStaticDynamicInitExpr(
+            ctx, varDecl, hasBrace ? varDecl->initValues[0] : varDecl->initializer, meta, outStmts);
         return;
     }
     emitStaticDynamicAggregateInit(ctx, varDecl, meta, outStmts);
@@ -781,8 +783,7 @@ std::unique_ptr<HIRStmt> lowerStaticLocalVarDecl(StmtCtx& ctx, const compiler::p
     std::unique_ptr<HIRIfStmt> outerIf  = std::make_unique<HIRIfStmt>();
 
     std::unique_ptr<HIRExpr> gByte = makeLoadMem(makeGlobalAddr(meta.guardSym, meta.isTls), makeU8Type(), 1u, false);
-
-    outerIf->condition = makeBinary(
+    outerIf->condition             = makeBinary(
         compiler::parse::BinaryOp::Eq, std::move(gByte), makeStmtTypedIntConst(0, makeU8Type()), makeBoolType());
     std::unique_ptr<HIRIfStmt> innerIf = std::make_unique<HIRIfStmt>();
     innerIf->condition                 = buildStaticGuardCondition(ctx, meta, outerIf->thenStmts);

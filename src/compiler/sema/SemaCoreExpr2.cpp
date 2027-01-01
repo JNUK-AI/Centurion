@@ -257,6 +257,10 @@ template <> struct SemaAccess<SemaCoreExpr2LocalTag> {
                 return constT;
             }
         }
+        const decltype((self.globals_).end()) git = self.globals_.find(full);
+        if (git != self.globals_.end()) {
+            return git->second;
+        }
         detail::applyOwnerEnumType(self, full, constT);
         return constT;
     }
@@ -276,14 +280,14 @@ template <> struct SemaAccess<SemaCoreExpr2LocalTag> {
         }
         const decltype((self.overloads_).end()) ovIt = self.overloads_.find(full);
         if ((ovIt != self.overloads_.end()) && !ovIt->second.empty()) {
-            setQRefFuncPtr(qref, full);
+            setQRefFuncPtr(self, qref, full);
             return true;
         }
         if (!qref->templateArgs.empty()) {
             const std::string fnInst
                 = self.instantiateFunctionTemplate(full, qref->templateArgs, self.activeNamespaces_, 0);
             if (!fnInst.empty()) {
-                setQRefFuncPtr(qref, fnInst);
+                setQRefFuncPtr(self, qref, fnInst);
                 return true;
             }
         }
@@ -291,11 +295,29 @@ template <> struct SemaAccess<SemaCoreExpr2LocalTag> {
         return false;
     }
 
-    static void setQRefFuncPtr(compiler::parse::QualifiedRefExpr* qref, const std::string& resolvedName)
+    static void setQRefFuncPtr(
+        const Sema& self, compiler::parse::QualifiedRefExpr* qref, const std::string& resolvedName)
     {
         compiler::parse::Type fnPtrT;
-        fnPtrT.base                 = compiler::parse::BaseTypeKind::Void;
-        fnPtrT.pointerDepth         = 1;
+        fnPtrT.base                                  = compiler::parse::BaseTypeKind::Void;
+        fnPtrT.pointerDepth                          = 1;
+        const decltype((self.overloads_).end()) ovIt = self.overloads_.find(resolvedName);
+        if ((ovIt != self.overloads_.end()) && (ovIt->second.size() == 1u) && (self.tu_ != nullptr)
+            && (self.tu_->typeSystem != nullptr)) {
+            compiler::parse::TypeSystem& ts  = *self.tu_->typeSystem;
+            const Sema::FunctionSignature& s = ovIt->second[0];
+            const compiler::parse::QualType retQt
+                = s.returnType.canonicalType.isValid() ? s.returnType.canonicalType : ts.internLegacyType(s.returnType);
+            std::vector<compiler::parse::QualType> paramQts;
+            paramQts.reserve(s.paramTypes.size());
+            for (const compiler::parse::Type& pt : s.paramTypes) {
+                paramQts.push_back(pt.canonicalType.isValid() ? pt.canonicalType : ts.internLegacyType(pt));
+            }
+            const bool isVariadic = (s.decl != nullptr) && s.decl->isVariadic;
+            const bool isNoexcept = (s.decl != nullptr) && s.decl->isNoexcept;
+            fnPtrT.canonicalType
+                = ts.getPointerTo(ts.getFunctionType(retQt, std::move(paramQts), isVariadic, isNoexcept));
+        }
         qref->resolvedQualifiedName = resolvedName;
         qref->richType              = fnPtrT;
         qref->inferredType          = compiler::parse::TypeKind::Int64;

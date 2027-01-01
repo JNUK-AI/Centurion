@@ -724,9 +724,39 @@ void emitDynamicGlobalArrayElems(DynInitCtx& dCtx, const DynArrayInitSpec& spec)
     }
 }
 
+bool tryEmitGlobalSingleSameStructBrace(
+    DynInitCtx& dCtx, const compiler::parse::GlobalVarDecl* gv, const compiler::parse::StructDecl* gvSd)
+{
+    if ((gv->initValues.size() != 1u) || (gv->initValues[0] == nullptr)) {
+        return false;
+    }
+    if (!gv->initDesignators.empty() && !gv->initDesignators[0].empty()) {
+        return false;
+    }
+    const compiler::parse::Expr* initExpr = gv->initValues[0];
+    const compiler::parse::Type& initT    = initExpr->richType;
+    if ((initT.base != compiler::parse::BaseTypeKind::Struct) || initT.isPointer() || initT.isArray()
+        || (initT.structName != gv->type.structName)) {
+        return false;
+    }
+    std::unique_ptr<HIRExpr> dst = makeGlobalAddrExpr(gv->qualifiedName, gv->isThreadLocal);
+    if (dCtx.modCtx->abi->isNonTrivialForCalls(gvSd, dCtx.modCtx->tu)) {
+        const bool preferMove = !initExpr->isLValue || initExpr->richType.isRvalueRef;
+        dCtx.state->emitStructCopyOrMove(
+            gvSd, std::move(dst), dCtx.state->lowerStructAddr(initExpr), preferMove, dCtx.initFn->body);
+    } else {
+        dCtx.state->emitCopyBytes(
+            std::move(dst), dCtx.state->lowerStructAddr(initExpr), gvSd->sizeBytes, dCtx.initFn->body);
+    }
+    return true;
+}
+
 void emitDynamicGlobalStructBrace(
     DynInitCtx& dCtx, const compiler::parse::GlobalVarDecl* gv, const compiler::parse::StructDecl* gvSd)
 {
+    if (tryEmitGlobalSingleSameStructBrace(dCtx, gv, gvSd)) {
+        return;
+    }
     const compiler::parse::Type ptrT = compiler::hir::detail::makeDeclU64Type();
     const uint32_t gDstSlot
         = dCtx.state->declareLocal("__ginit_dst_" + std::to_string(dCtx.initFn->localTypes.size()), ptrT);

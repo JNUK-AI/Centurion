@@ -99,6 +99,7 @@ template <> struct SemaAccess<SemaCoreExpr1LocalTag> {
 
     static bool analyzeInitListExpr(Sema& self, compiler::parse::InitListExpr* init)
     {
+        init->resolvedCtorDecl = nullptr;
         if (init->richType.base == compiler::parse::BaseTypeKind::Auto) {
             self.diagnostics_.emitError(
                 compiler::diag::DiagnosticId::TypeMismatch, init->location, "decltype(auto) initializer");
@@ -130,8 +131,13 @@ template <> struct SemaAccess<SemaCoreExpr1LocalTag> {
                 t.structName = deducedClass;
             }
         }
-        init->richType     = t;
-        init->inferredType = t.toTypeKind();
+        init->richType            = t;
+        init->inferredType        = t.toTypeKind();
+        const std::string ctorKey = t.structName + "::__ctor";
+        if ((t.base == compiler::parse::BaseTypeKind::Struct) && !t.isPointer() && !t.isReference && !t.isArray()
+            && (self.overloads_.contains(ctorKey) || detail::hasTemplateCtorForKey(self, ctorKey))) {
+            return detail::resolveNamedInitListCtor(self, init, t);
+        }
         return coerceInitListStructFields(self, init, t);
     }
 
@@ -335,6 +341,12 @@ template <> struct SemaAccess<SemaCoreExpr1LocalTag> {
             || (!self.activeStruct_.empty() && applyOwnerEnumType(self, self.activeStruct_ + "::" + name, constT))) {
             return constT;
         }
+        if (!sgKey.empty()) {
+            const decltype((self.globals_).end()) sgit = self.globals_.find(sgKey);
+            if (sgit != self.globals_.end()) {
+                return sgit->second;
+            }
+        }
         for (size_t n = self.activeNamespaces_.size(); n > 0; --n) {
             std::string prefix;
             for (size_t i = 0; i < n; ++i) {
@@ -376,6 +388,27 @@ template <> struct SemaAccess<SemaCoreExpr1LocalTag> {
             self.diagnostics_.emitError(compiler::diag::DiagnosticId::AmbiguousMember, ref->location, ref->name);
             return false;
         }
+        compiler::parse::Type encThisT {};
+        if (self.activeStruct_.starts_with("__lambda_") && self.lookupVar("__enclosing_this", encThisT)
+            && encThisT.isPointer() && (encThisT.base == compiler::parse::BaseTypeKind::Struct)) {
+            const decltype((self.structs_).end()) esit = self.structs_.find(encThisT.structName);
+            if ((esit != self.structs_.end()) && (esit->second != nullptr)
+                && self.resolveFieldLookup(esit->second, ref->name, fld, ambig)) {
+                outResolved = true;
+                if (!self.checkMemberAccess(fld.ownerStruct, fld.access, ref->location, ref->name)) {
+                    return false;
+                }
+                ref->richType     = fld.type;
+                ref->inferredType = fld.type.toTypeKind();
+                ref->isLValue     = !fld.type.isArray();
+                return true;
+            }
+            if (ambig) {
+                outResolved = true;
+                self.diagnostics_.emitError(compiler::diag::DiagnosticId::AmbiguousMember, ref->location, ref->name);
+                return false;
+            }
+        }
         const std::string staticKey                = self.activeStruct_ + "::" + ref->name;
         const decltype((self.globals_).end()) sgit = self.globals_.find(staticKey);
         if (sgit != self.globals_.end()) {
@@ -397,9 +430,24 @@ template <> struct SemaAccess<SemaCoreExpr1LocalTag> {
         compiler::parse::Type fnPtrT;
         fnPtrT.base         = compiler::parse::BaseTypeKind::Void;
         fnPtrT.pointerDepth = 1;
-        ref->richType       = fnPtrT;
-        ref->inferredType   = compiler::parse::TypeKind::Int64;
-        ref->isLValue       = false;
+        if ((ovIt->second.size() == 1u) && (self.tu_ != nullptr) && (self.tu_->typeSystem != nullptr)) {
+            compiler::parse::TypeSystem& ts  = *self.tu_->typeSystem;
+            const Sema::FunctionSignature& s = ovIt->second[0];
+            const compiler::parse::QualType retQt
+                = s.returnType.canonicalType.isValid() ? s.returnType.canonicalType : ts.internLegacyType(s.returnType);
+            std::vector<compiler::parse::QualType> paramQts;
+            paramQts.reserve(s.paramTypes.size());
+            for (const compiler::parse::Type& pt : s.paramTypes) {
+                paramQts.push_back(pt.canonicalType.isValid() ? pt.canonicalType : ts.internLegacyType(pt));
+            }
+            const bool isVariadic = (s.decl != nullptr) && s.decl->isVariadic;
+            const bool isNoexcept = (s.decl != nullptr) && s.decl->isNoexcept;
+            fnPtrT.canonicalType
+                = ts.getPointerTo(ts.getFunctionType(retQt, std::move(paramQts), isVariadic, isNoexcept));
+        }
+        ref->richType     = fnPtrT;
+        ref->inferredType = compiler::parse::TypeKind::Int64;
+        ref->isLValue     = false;
         return true;
     }
 

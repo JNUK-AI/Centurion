@@ -395,8 +395,29 @@ public:
         return nullptr;
     }
 
+    template <typename K>
+    node* __find_node_het(const K& k) const
+    {
+        node* cur = __root;
+        while (cur) {
+            const Key& ck = __key(cur->value);
+            if (__comp(k, ck)) {
+                cur = cur->left;
+            } else if (__comp(ck, k)) {
+                cur = cur->right;
+            } else {
+                return cur;
+            }
+        }
+        return nullptr;
+    }
+
     iterator find(const Key& k) { return iterator(this, __find_node(k)); }
     const_iterator find(const Key& k) const { return const_iterator(this, __find_node(k)); }
+    template <typename K>
+    iterator find_het(const K& k) { return iterator(this, __find_node_het(k)); }
+    template <typename K>
+    const_iterator find_het(const K& k) const { return const_iterator(this, __find_node_het(k)); }
 
     iterator lower_bound(const Key& k)
     {

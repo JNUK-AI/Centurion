@@ -564,9 +564,15 @@ template <> struct ParserAccess<ParserDeclEnumUsingLocalTag> {
         const std::string qCls    = p.qualifyName(clsPart);
         StructDecl* owner         = nullptr;
         for (StructDecl* cand : tu->structs) {
-            if (structMatchesKey(cand, qCls, clsPart)) {
+            if (!structMatchesKey(cand, qCls, clsPart)) {
+                continue;
+            }
+            if (!cand->isForwardDecl) {
                 owner = cand;
                 break;
+            }
+            if (owner == nullptr) {
+                owner = cand;
             }
         }
         if (owner == nullptr) {

@@ -250,6 +250,20 @@ bool Parser::parseExplicitInstantiation(TranslationUnit* tu, bool isExtern)
     return true;
 }
 
+std::string resolveStructQualifiedName(const std::string& name, const std::string& qualPrefix, bool hasLeadingColons,
+    const std::vector<std::string>& namespaceStack, const std::string& nsQual)
+{
+    if (hasLeadingColons) {
+        return qualPrefix + name;
+    }
+    if (!qualPrefix.empty()) {
+        const std::string rawQual  = qualPrefix + name;
+        const bool alreadyPrefixed = !namespaceStack.empty() && rawQual.starts_with(namespaceStack[0] + "::");
+        return alreadyPrefixed ? rawQual : nsQual;
+    }
+    return nsQual;
+}
+
 StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrailingSemicolon)
 {
     const compiler::diag::SourceLocation startLoc = current().location;
@@ -281,8 +295,9 @@ StructDecl* Parser::parseStructDecl(bool isClass, bool isUnion, bool expectTrail
         && !parseAlignas(sd->alignAsBytes, &sd->alignAsExpr, &sd->alignAsTypes)) {
         return nullptr;
     }
-    sd->isFinal       = match(compiler::lex::TokenKind::KwFinal);
-    sd->qualifiedName = (hasLeadingColons || !qualPrefix.empty()) ? (qualPrefix + sd->name) : qualifyName(sd->name);
+    sd->isFinal          = match(compiler::lex::TokenKind::KwFinal);
+    const std::string ns = qualifyName(qualPrefix.empty() ? sd->name : (qualPrefix + sd->name));
+    sd->qualifiedName    = resolveStructQualifiedName(sd->name, qualPrefix, hasLeadingColons, namespaceStack_, ns);
     pushKnownTypeName(sd->name);
     pushKnownTypeName(sd->qualifiedName);
     if (match(compiler::lex::TokenKind::Semicolon)) {
@@ -669,5 +684,45 @@ void Parser::parseAttributes(bool& outPacked, bool* outNoUniqueAddress, bool* ou
         break;
     }
 }
+
+namespace detail {
+
+bool ctorStructNamesMatch(const std::string& a, const std::string& b)
+{
+    if (a == b) {
+        return true;
+    }
+    return !a.empty() && !b.empty() && (a.ends_with("::" + b) || b.ends_with("::" + a));
+}
+
+bool ctorParamTypeCoreMatches(const Type& a, const Type& b)
+{
+    return (a.base == b.base) && (a.pointerDepth == b.pointerDepth) && (a.isReference == b.isReference)
+        && (a.isRvalueRef == b.isRvalueRef) && (a.arrayLength == b.arrayLength);
+}
+
+bool ctorParamTypeQualsMatch(const Type& a, const Type& b)
+{
+    return (a.isConst == b.isConst) && (a.isPointeeConst == b.isPointeeConst) && (a.isVolatile == b.isVolatile)
+        && (a.isPointeeVolatile == b.isPointeeVolatile);
+}
+
+bool ctorParamTypesRoughlyMatch(const FunctionDecl* existing, const FunctionDecl* fn)
+{
+    if (existing->params.size() != fn->params.size()) {
+        return false;
+    }
+    for (size_t i = 0u; i < existing->params.size(); ++i) {
+        const Type& a = existing->params[i].richType;
+        const Type& b = fn->params[i].richType;
+        if (!ctorParamTypeCoreMatches(a, b) || !ctorParamTypeQualsMatch(a, b)
+            || !ctorStructNamesMatch(a.structName, b.structName)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace detail
 
 } // namespace compiler::parse

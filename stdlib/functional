@@ -457,7 +457,11 @@ struct less<void> {
      * @return True when lhs < rhs.
      */
     template <typename T, typename U>
+#if defined(__CENTURION__)
+    constexpr bool operator()(T&& lhs, U&& rhs) const
+#else
     constexpr auto operator()(T&& lhs, U&& rhs) const -> decltype(static_cast<T&&>(lhs) < static_cast<U&&>(rhs))
+#endif
     {
         return static_cast<T&&>(lhs) < static_cast<U&&>(rhs);
     }
@@ -710,10 +714,7 @@ constexpr decltype(auto) invoke(F&& f, Args&&... args)
     } else if constexpr (is_member_function_pointer_v<D>) {
         return __detail::__invoke_mfp(static_cast<F&&>(f), static_cast<Args&&>(args)...);
     } else {
-        // [gap G5-026] Centurion: calling a static_cast expression directly is
-        // rejected; bind to a local reference first.
-        F&& g = static_cast<F&&>(f);
-        return g(static_cast<Args&&>(args)...);
+        return static_cast<F&&>(f)(static_cast<Args&&>(args)...);
     }
 }
 
@@ -1743,6 +1744,24 @@ public:
     }
 
     /**
+     * @brief Compare whether the stored callable is empty.
+     * @return True when no target is stored.
+     */
+    bool operator==(nullptr_t) const noexcept
+    {
+        return this->invoker_ == nullptr;
+    }
+
+    /**
+     * @brief Compare whether the stored callable is non-empty.
+     * @return True when a target is stored.
+     */
+    bool operator!=(nullptr_t) const noexcept
+    {
+        return this->invoker_ != nullptr;
+    }
+
+    /**
      * @brief Call the stored callable.
      * @param args Call arguments.
      * @return Result of the call.
@@ -1849,6 +1868,24 @@ public:
      * @return True when non-empty.
      */
     explicit operator bool() const noexcept
+    {
+        return this->invoker_ != nullptr;
+    }
+
+    /**
+     * @brief Compare whether the stored callable is empty.
+     * @return True when no target is stored.
+     */
+    bool operator==(nullptr_t) const noexcept
+    {
+        return this->invoker_ == nullptr;
+    }
+
+    /**
+     * @brief Compare whether the stored callable is non-empty.
+     * @return True when a target is stored.
+     */
+    bool operator!=(nullptr_t) const noexcept
     {
         return this->invoker_ != nullptr;
     }

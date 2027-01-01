@@ -29,6 +29,13 @@ inline constexpr size_t dynamic_extent = 18446744073709551615UL;
  * @tparam T Element type.
  * @tparam Extent Element count, or dynamic_extent for runtime size.
  */
+namespace __detail {
+    template <typename T>
+    struct __is_std_array : false_type { };
+    template <typename T, size_t N>
+    struct __is_std_array<array<T, N>> : true_type { };
+} // namespace __detail
+
 // [gap G5-037] Centurion cannot use the `dynamic_extent` variable as a default NTTP; use the cast literal.
 template <typename T, size_t Extent = static_cast<size_t>(-1)>
 class span {
@@ -107,6 +114,24 @@ public:
     constexpr span(const span<U, E>& other) CENTURION_SPAN_NOEXCEPT
         : data_(other.data()),
           size_(other.size())
+    {
+    }
+
+    /**
+     * @brief Construct a span from a contiguous container exposing data() and size().
+     * @tparam R Contiguous range type.
+     * @param r Source container.
+     */
+    template <typename R>
+        requires((Extent == static_cast<size_t>(-1))
+            && !is_same_v<remove_cvref_t<R>, span>
+            && !__detail::__is_std_array<remove_cvref_t<R>>::value
+            && (is_lvalue_reference_v<R> || is_const_v<T>)
+            && requires(R& range) { range.data(); range.size(); }
+            && is_convertible_v<remove_pointer_t<decltype(declval<R&>().data())> (*)[], T (*)[]>)
+    constexpr span(R&& r) CENTURION_SPAN_NOEXCEPT
+        : data_(r.data()),
+          size_(r.size())
     {
     }
 

@@ -180,7 +180,8 @@ template <> struct SemaAccess<SemaClassTraitsConvTag> {
                 return !toSd->copyCtorDeleted || !toSd->moveCtorDeleted;
             }
             for (const compiler::parse::FunctionDecl* c : toSd->methods) {
-                if ((c == nullptr) || !c->isConstructor || c->isExplicit || c->isDeleted || (c->params.size() != 1u)) {
+                if ((c == nullptr) || !c->isConstructor || self.isExplicitConstructorOrOp(c) || c->isDeleted
+                    || (c->params.size() != 1u)) {
                     continue;
                 }
                 if (!(stripCvRefType(c->params[0].richType) == toPlain)
@@ -197,7 +198,7 @@ template <> struct SemaAccess<SemaClassTraitsConvTag> {
             return false;
         }
         for (const compiler::parse::FunctionDecl* m : fromSd->methods) {
-            if ((m != nullptr) && !m->isExplicit && !m->isDeleted && m->params.empty()
+            if ((m != nullptr) && !self.isExplicitConstructorOrOp(m) && !m->isDeleted && m->params.empty()
                 && m->name.starts_with("operator ") && self.evaluateTypeTrait(kind, m->returnRichType, rhs, {})) {
                 return satisfiesNothrow(m, needNothrow);
             }
@@ -381,6 +382,37 @@ template <> struct SemaAccess<SemaClassTraitsConvTag> {
     }
 
     /**
+     * @brief Probe a constructor template for direct-initialization traits without emitting diagnostics.
+     */
+    static bool constructsByTemplate(
+        Sema& self, const TraitQuery& q, const compiler::parse::StructDecl& record, bool needNothrow)
+    {
+        std::vector<compiler::parse::DeclRefExpr> args(q.extraArgs.size());
+        std::vector<compiler::parse::Expr*> argPtrs;
+        argPtrs.reserve(q.extraArgs.size());
+        for (size_t i = 0u; i < q.extraArgs.size(); ++i) {
+            args[i].richType               = q.extraArgs[i];
+            args[i].richType.isReference   = false;
+            args[i].richType.isRvalueRef   = false;
+            args[i].richType.canonicalType = {};
+            args[i].isLValue               = q.extraArgs[i].isReference && !q.extraArgs[i].isRvalueRef;
+            argPtrs.push_back(&args[i]);
+        }
+        std::string key = record.qualifiedName + "::__ctor";
+        std::vector<compiler::parse::FunctionDecl*> matches;
+        bool ambiguous     = false;
+        const size_t start = self.diagnostics_.snapshot();
+        const bool found   = self.resolveFunctionTemplateCall(key, {}, argPtrs, matches, ambiguous, {}, true);
+        self.diagnostics_.restore(start);
+        if (!found || ambiguous || (matches.size() != 1u) || (matches.front() == nullptr)) {
+            return false;
+        }
+        const compiler::parse::FunctionDecl* ctor = matches.front();
+        return !ctor->isDeleted && (ctor->access == compiler::parse::AccessSpecifier::Public)
+            && satisfiesNothrow(ctor, needNothrow);
+    }
+
+    /**
      * @brief Check explicit or implicit constructors matching extraArgs.
      */
     static bool matchStructConstructor(
@@ -405,6 +437,9 @@ template <> struct SemaAccess<SemaClassTraitsConvTag> {
                     || (c->params[q.extraArgs.size()].defaultValue != nullptr))) {
                 return satisfiesNothrow(c, needNothrow);
             }
+        }
+        if (constructsByTemplate(self, q, *sd, needNothrow)) {
+            return true;
         }
         return evalAggregateConstruct(self, q, sd, needNothrow);
     }

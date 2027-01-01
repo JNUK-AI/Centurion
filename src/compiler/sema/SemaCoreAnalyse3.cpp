@@ -205,21 +205,33 @@ template <> struct SemaAccess<SemaCoreAnalyse3LocalTag> {
         return false;
     }
 
+    static size_t countAggregateSlots(const compiler::parse::StructDecl* sd, bool allowBraceElision)
+    {
+        size_t slots = 0;
+        for (const compiler::parse::StructField& f : sd->fields) {
+            if (f.isBitfield && f.name.empty()) {
+                continue;
+            }
+            if (allowBraceElision && f.type.isArray() && !f.type.isPointer() && !f.type.isReference
+                && (f.type.arrayLength > 0)) {
+                slots += static_cast<size_t>(f.type.arrayLength);
+            } else {
+                ++slots;
+            }
+        }
+        return slots;
+    }
+
     static bool checkExcessAggregateInit(
         Sema& self, const compiler::parse::GlobalVarDecl* gv, const compiler::parse::StructDecl* sd)
     {
         if (isTemplateBlueprintStruct(self, sd) || sd->isUnion || !sd->bases.empty()) {
             return true;
         }
-        size_t initableFields = 0;
-        for (const compiler::parse::StructField& f : sd->fields) {
-            if (!(f.isBitfield && f.name.empty())) {
-                ++initableFields;
-            }
-        }
         const bool hasAnyDesig = std::any_of(
             gv->initDesignators.begin(), gv->initDesignators.end(), [](const std::string& d) { return !d.empty(); });
-        if (!hasAnyDesig && (gv->initValues.size() > initableFields)) {
+        const size_t initableSlots = countAggregateSlots(sd, !hasAnyDesig);
+        if (!hasAnyDesig && (gv->initValues.size() > initableSlots)) {
             self.diagnostics_.emitError(
                 compiler::diag::DiagnosticId::TypeMismatch, gv->location, "excess aggregate initializer");
             return false;
@@ -233,22 +245,51 @@ template <> struct SemaAccess<SemaCoreAnalyse3LocalTag> {
         if (!checkExcessAggregateInit(self, gv, sd)) {
             return false;
         }
-        for (size_t i = 0; i < gv->initValues.size(); ++i) {
-            const compiler::parse::StructField* fPtr = nullptr;
-            if ((i < gv->initDesignators.size()) && !gv->initDesignators[i].empty()) {
+        const bool hasAnyDesig = std::any_of(
+            gv->initDesignators.begin(), gv->initDesignators.end(), [](const std::string& d) { return !d.empty(); });
+        if (hasAnyDesig) {
+            for (size_t i = 0; i < gv->initValues.size(); ++i) {
                 for (const compiler::parse::StructField& f : sd->fields) {
-                    if (f.name == gv->initDesignators[i]) {
-                        fPtr = &f;
-                        break;
+                    if ((f.name == gv->initDesignators[i]) && (gv->initValues[i] != nullptr)
+                        && !self.coerceAggregateElem(gv->initValues[i], f.type)) {
+                        return false;
                     }
                 }
-            } else if (i < sd->fields.size()) {
-                fPtr = &sd->fields[i];
             }
-            // No action required for remaining cases.
-            if ((fPtr != nullptr) && (gv->initValues[i] != nullptr)
-                && !self.coerceAggregateElem(gv->initValues[i], fPtr->type)) {
-                return false;
+            return true;
+        }
+        size_t elemIdx = 0;
+        for (size_t fi = 0; (fi < sd->fields.size()) && (elemIdx < gv->initValues.size()); ++fi) {
+            const compiler::parse::StructField& f = sd->fields[fi];
+            if (f.type.isArray() && !f.type.isPointer() && !f.type.isReference && (f.type.arrayLength > 0)) {
+                if (dynamic_cast<compiler::parse::InitListExpr*>(gv->initValues[elemIdx]) != nullptr) {
+                    if (!self.coerceAggregateElem(gv->initValues[elemIdx], f.type)) {
+                        return false;
+                    }
+                    ++elemIdx;
+                    continue;
+                }
+                // [ISO/IEC 14882:2024 §9.4.2/14] Brace-elided elements for array subobjects.
+                compiler::parse::Type elemT = f.type;
+                elemT.arrayLength           = 0;
+                elemT.isConst               = false;
+                elemT.canonicalType         = compiler::parse::QualType {};
+                const size_t maxElems       = static_cast<size_t>(f.type.arrayLength);
+                size_t ai                   = 0u;
+                while ((ai < maxElems) && (elemIdx < gv->initValues.size())) {
+                    if ((gv->initValues[elemIdx] != nullptr)
+                        && !self.coerceAggregateElem(gv->initValues[elemIdx], elemT)) {
+                        return false;
+                    }
+                    ++elemIdx;
+                    ++ai;
+                }
+            } else {
+                if ((gv->initValues[elemIdx] != nullptr)
+                    && !self.coerceAggregateElem(gv->initValues[elemIdx], f.type)) {
+                    return false;
+                }
+                ++elemIdx;
             }
         }
         return true;

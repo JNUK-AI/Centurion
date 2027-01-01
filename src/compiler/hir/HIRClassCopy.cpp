@@ -491,6 +491,46 @@ void LoweringState::emitStructCopyOrMoveAssign(const compiler::parse::StructDecl
     emitMemberwiseAssignFields(ctx, sd);
 }
 
+bool isStructNonPtrField(const compiler::parse::StructField& field)
+{
+    return (field.type.base == compiler::parse::BaseTypeKind::Struct) && (!field.type.isPointer())
+        && (!field.type.isReference);
+}
+
+bool LoweringState::structHasAnyNsdmi(const compiler::parse::StructDecl* sd) const
+{
+    if (sd == nullptr) {
+        return false;
+    }
+    std::vector<const compiler::parse::StructDecl*> work;
+    std::unordered_set<const compiler::parse::StructDecl*> visited;
+    work.push_back(sd);
+    visited.insert(sd);
+    while (!work.empty()) {
+        const compiler::parse::StructDecl* cur = work.back();
+        work.pop_back();
+        for (const compiler::parse::StructField& field : cur->fields) {
+            if (field.defaultInit != nullptr) {
+                return true;
+            }
+            if (cur->isUnion || !isStructNonPtrField(field)) {
+                continue;
+            }
+            const compiler::parse::StructDecl* mSd = findStructDecl(tu_, field.type.structName);
+            if ((mSd == nullptr) || (mSd == cur)) {
+                continue;
+            }
+            if (symbols_.find(mSd->qualifiedName + "::__ctor#0") != symbols_.end()) {
+                return true;
+            }
+            if (visited.insert(mSd).second) {
+                work.push_back(mSd);
+            }
+        }
+    }
+    return false;
+}
+
 } // namespace detail
 
 } // namespace compiler::hir

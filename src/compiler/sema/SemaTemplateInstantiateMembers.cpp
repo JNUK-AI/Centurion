@@ -239,7 +239,10 @@ template <> struct SemaAccess<detail::InstMembersLocalTag> {
         bool satisfied                = false;
         {
             SFINAEGuard sfinae(self.diagnostics_);
-            satisfied = self.satisfiesConstraint(m->requiresClause, ctx.bindings.types, ctx.bindings.vals);
+            compiler::parse::Expr* reqExpr
+                = cloneExpr(m->requiresClause, ctx.bindings.types, ctx.bindings.vals, self.tu_, &ctx.bindings.packs);
+            satisfied
+                = (reqExpr != nullptr) && self.satisfiesConstraint(reqExpr, ctx.bindings.types, ctx.bindings.vals);
         }
         self.activeNamespaces_ = savedNs;
         self.activeStruct_     = savedStruct;

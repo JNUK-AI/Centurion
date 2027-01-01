@@ -270,6 +270,14 @@ bool isGuaranteedCopyElisionInit(const compiler::parse::VarDeclStmt* varDecl);
 
 bool isStructValueType(const compiler::parse::Type& type);
 
+bool isSingleSameStructBraceInit(const compiler::parse::VarDeclStmt* varDecl);
+
+bool isSingleScalarBraceInit(const compiler::parse::VarDeclStmt* varDecl);
+
+bool isEmptyStaticVarInit(const compiler::parse::VarDeclStmt* varDecl);
+
+bool isDirectStaticInitExpr(const compiler::parse::VarDeclStmt* varDecl, bool emptyInit, bool needsVptrInit);
+
 std::string lookupSymbolWithBase(const std::unordered_map<std::string, std::string>& symbols, const std::string& key);
 
 void trackStructDestructor(StmtCtx& ctx, uint32_t slotIdx, const compiler::parse::Type& type, bool allowArray);

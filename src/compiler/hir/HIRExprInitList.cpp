@@ -139,6 +139,31 @@ void emitInitListArrayField(ExprCtx& ctx, const InitListArrayArg& arg, std::vect
     }
 }
 
+struct FieldCopySpec {
+    const compiler::parse::StructDecl* fSd;
+    const compiler::parse::Type& fieldType;
+    std::unique_ptr<HIRExpr> dst;
+    std::unique_ptr<HIRExpr> src;
+    bool preferMove;
+};
+
+void emitStructFieldCopy(ExprCtx& ctx, FieldCopySpec spec, std::vector<std::unique_ptr<HIRStmt>>& stmts)
+{
+    if (ctx.abi->isNonTrivialForCalls(spec.fSd, ctx.tu)) {
+        ctx.self->emitStructCopyOrMove(spec.fSd, std::move(spec.dst), std::move(spec.src), spec.preferMove, stmts);
+    } else {
+        ctx.self->emitCopyBytes(std::move(spec.dst), std::move(spec.src), ctx.self->sizeOfType(spec.fieldType), stmts);
+    }
+}
+
+bool isInitListPrvalueDirectInit(const compiler::parse::Expr* elemExpr)
+{
+    const auto* elemInit = dynamic_cast<const compiler::parse::InitListExpr*>(elemExpr);
+    return !elemExpr->isLValue && !elemExpr->richType.isReference
+        && ((dynamic_cast<const compiler::parse::CallExpr*>(elemExpr) != nullptr)
+            || ((elemInit != nullptr) && (elemInit->resolvedCtorDecl != nullptr)));
+}
+
 bool emitInitListStructField(ExprCtx& ctx, uint32_t tmpSlot, const compiler::parse::StructField& field,
     const compiler::parse::Expr* elemExpr, std::vector<std::unique_ptr<HIRStmt>>& stmts)
 {
@@ -158,9 +183,7 @@ bool emitInitListStructField(ExprCtx& ctx, uint32_t tmpSlot, const compiler::par
             makeFieldDst(), ctx.self->wrapImplicitCast(ctx.self->lowerExpr(elemExpr), field.type), field.type, stSz)));
         return true;
     }
-    const bool isPrvalueCall = !elemExpr->isLValue && !elemExpr->richType.isReference
-        && (dynamic_cast<const compiler::parse::CallExpr*>(elemExpr) != nullptr);
-    if (isPrvalueCall) {
+    if (isInitListPrvalueDirectInit(elemExpr)) {
         std::unique_ptr<HIRExpr> savedDest = std::move(*ctx.directStructDest);
         const bool savedConsumed           = *ctx.directStructConsumed;
         *ctx.directStructDest              = makeFieldDst();
@@ -171,20 +194,15 @@ bool emitInitListStructField(ExprCtx& ctx, uint32_t tmpSlot, const compiler::par
         *ctx.directStructConsumed          = savedConsumed;
         if (consumed) {
             stmts.push_back(exprStmt(std::move(lowered)));
-        } else if (ctx.abi->isNonTrivialForCalls(fSd, ctx.tu)) {
-            ctx.self->emitStructCopyOrMove(fSd, makeFieldDst(), std::move(lowered), true, stmts);
         } else {
-            ctx.self->emitCopyBytes(makeFieldDst(), std::move(lowered), ctx.self->sizeOfType(field.type), stmts);
+            emitStructFieldCopy(
+                ctx, FieldCopySpec { fSd, field.type, makeFieldDst(), std::move(lowered), true }, stmts);
         }
         return true;
     }
-    if (ctx.abi->isNonTrivialForCalls(fSd, ctx.tu)) {
-        const bool preferMove = !elemExpr->isLValue || elemExpr->richType.isRvalueRef;
-        ctx.self->emitStructCopyOrMove(fSd, makeFieldDst(), ctx.self->lowerStructAddr(elemExpr), preferMove, stmts);
-    } else {
-        ctx.self->emitCopyBytes(
-            makeFieldDst(), ctx.self->lowerStructAddr(elemExpr), ctx.self->sizeOfType(field.type), stmts);
-    }
+    const bool preferMove = !elemExpr->isLValue || elemExpr->richType.isRvalueRef;
+    emitStructFieldCopy(
+        ctx, FieldCopySpec { fSd, field.type, makeFieldDst(), ctx.self->lowerStructAddr(elemExpr), preferMove }, stmts);
     return true;
 }
 
@@ -231,8 +249,76 @@ void emitInitListStructFields(ExprCtx& ctx, const compiler::parse::StructDecl* s
     ctx.self->emitStructDefaultMemberInits(sd, tmpSlot, 0u, initializedFields, true, stmts);
 }
 
+std::unique_ptr<HIRExpr> lowerExprInitListCtor(ExprCtx& ctx, const compiler::parse::InitListExpr* init)
+{
+    std::unique_ptr<HIRExpr> outerDest = std::move(*ctx.directStructDest);
+    const std::string mangledCtor      = ctx.abi->mangleItaniumSymbol(*init->resolvedCtorDecl);
+    if (outerDest != nullptr) {
+        std::unique_ptr<HIRCallExpr> ctorCall = exprCall(mangledCtor, exprVoidType());
+        ctorCall->args.push_back(std::move(outerDest));
+        ctorCall->callArgABIs.push_back(SysVParamABI {});
+        for (size_t idx = 0u; idx < init->elements.size(); ++idx) {
+            ctx.self->appendCallArgWithABI(*ctorCall, init->elements[idx], init->resolvedCtorDecl, idx);
+        }
+        *ctx.directStructConsumed = true;
+        return ctorCall;
+    }
+    const uint32_t tmpSlot = declareExprTemp(ctx, "__init_struct_", init->richType);
+    ctx.self->registerTempDestructorIfExtended(tmpSlot, init->richType);
+    std::unique_ptr<HIRSeqExpr> seq = std::make_unique<HIRSeqExpr>();
+    seq->type                       = compiler::parse::TypeKind::Int64;
+    seq->richType                   = exprU64Type();
+    seq->stmts.push_back(exprVarDecl(tmpSlot, init->richType));
+    std::unique_ptr<HIRCallExpr> ctorCall = exprCall(mangledCtor, exprVoidType());
+    ctorCall->args.push_back(exprAddrOfLocal(tmpSlot));
+    ctorCall->callArgABIs.push_back(SysVParamABI {});
+    for (size_t idx = 0u; idx < init->elements.size(); ++idx) {
+        ctx.self->appendCallArgWithABI(*ctorCall, init->elements[idx], init->resolvedCtorDecl, idx);
+    }
+    seq->stmts.push_back(exprStmt(std::move(ctorCall)));
+    seq->result = exprAddrOfLocal(tmpSlot);
+    return seq;
+}
+
+bool isSameStructSingleInit(const compiler::parse::StructDecl* sd, const compiler::parse::InitListExpr* init)
+{
+    return (init->elements.size() == 1u) && (init->elements[0] != nullptr)
+        && (init->elements[0]->richType.base == compiler::parse::BaseTypeKind::Struct)
+        && !init->elements[0]->richType.isPointer() && (init->elements[0]->richType.structName == sd->qualifiedName);
+}
+
+void emitInitListStructBody(ExprCtx& ctx, const compiler::parse::StructDecl* sd,
+    const compiler::parse::InitListExpr* init, uint32_t tmpSlot, std::vector<std::unique_ptr<HIRStmt>>& stmts)
+{
+    const std::unordered_map<std::string, std::string>::const_iterator ctorIt
+        = init->elements.empty() ? ctx.symbols->find(sd->qualifiedName + "::__ctor#0") : ctx.symbols->end();
+    if (ctorIt != ctx.symbols->end()) {
+        std::unique_ptr<HIRCallExpr> ctorCall = exprCall(ctorIt->second, exprVoidType());
+        ctorCall->args.push_back(exprAddrOfLocal(tmpSlot));
+        ctorCall->callArgABIs.push_back(SysVParamABI {});
+        stmts.push_back(exprStmt(std::move(ctorCall)));
+        return;
+    }
+    if (isSameStructSingleInit(sd, init)) {
+        const bool preferMove = !init->elements[0]->isLValue || init->elements[0]->richType.isRvalueRef;
+        emitStructFieldCopy(ctx,
+            FieldCopySpec { sd, init->richType, exprAddrOfLocal(tmpSlot), ctx.self->lowerStructAddr(init->elements[0]),
+                preferMove },
+            stmts);
+        return;
+    }
+    ctx.self->emitZeroBytes(exprAddrOfLocal(tmpSlot), ctx.self->sizeOfType(init->richType), stmts);
+    emitInitListStructFields(ctx, sd, init, tmpSlot, stmts);
+}
+
 std::unique_ptr<HIRExpr> lowerExprInitListStruct(ExprCtx& ctx, const compiler::parse::InitListExpr* init)
 {
+    if (init->resolvedCtorDecl != nullptr) {
+        return lowerExprInitListCtor(ctx, init);
+    }
+    std::unique_ptr<HIRExpr> savedDest    = std::move(*ctx.directStructDest);
+    const bool savedConsumed              = *ctx.directStructConsumed;
+    *ctx.directStructConsumed             = false;
     const compiler::parse::StructDecl* sd = findStructDecl(*ctx.tu, init->richType.structName);
     const uint32_t tmpSlot                = declareExprTemp(ctx, "__init_struct_", init->richType);
     ctx.self->registerTempDestructorIfExtended(tmpSlot, init->richType);
@@ -241,20 +327,11 @@ std::unique_ptr<HIRExpr> lowerExprInitListStruct(ExprCtx& ctx, const compiler::p
     seq->richType                   = exprU64Type();
     seq->stmts.push_back(exprVarDecl(tmpSlot, init->richType));
     if (sd != nullptr) {
-        const std::unordered_map<std::string, std::string>::const_iterator ctorIt
-            = init->elements.empty() ? ctx.symbols->find(sd->qualifiedName + "::__ctor#0") : ctx.symbols->end();
-        if (ctorIt != ctx.symbols->end()) {
-            std::unique_ptr<HIRCallExpr> ctorCall = exprCall(ctorIt->second, exprVoidType());
-            ctorCall->args.push_back(exprAddrOfLocal(tmpSlot));
-            ctorCall->callArgABIs.push_back(SysVParamABI {});
-            seq->stmts.push_back(exprStmt(std::move(ctorCall)));
-            seq->result = exprAddrOfLocal(tmpSlot);
-            return seq;
-        }
-        ctx.self->emitZeroBytes(exprAddrOfLocal(tmpSlot), ctx.self->sizeOfType(init->richType), seq->stmts);
-        emitInitListStructFields(ctx, sd, init, tmpSlot, seq->stmts);
+        emitInitListStructBody(ctx, sd, init, tmpSlot, seq->stmts);
     }
-    seq->result = exprAddrOfLocal(tmpSlot);
+    *ctx.directStructDest     = std::move(savedDest);
+    *ctx.directStructConsumed = savedConsumed;
+    seq->result               = exprAddrOfLocal(tmpSlot);
     return seq;
 }
 

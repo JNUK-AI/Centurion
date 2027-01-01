@@ -87,6 +87,18 @@ int compareExactMatchICS(const ImplicitConversionSequence& lhs, const ImplicitCo
  * @param rhs Second standard-conversion ICS.
  * @return Negative when lhs is better, positive when rhs is better, zero when tied.
  */
+int compareDerivedAndRefICS(const ImplicitConversionSequence& lhs, const ImplicitConversionSequence& rhs)
+{
+    // [ISO/IEC 14882:2024 §12.2.4.3.3] Prefer T&& over const T& when binding a materialized conversion result.
+    if (lhs.bindsRvalueToRvalueRef != rhs.bindsRvalueToRvalueRef) {
+        return lhs.bindsRvalueToRvalueRef ? -1 : 1;
+    }
+    if (lhs.isDerivedToBase && rhs.isDerivedToBase) {
+        return compareExactRefTieBreak(lhs, rhs);
+    }
+    return 0;
+}
+
 int compareStandardConversionICS(const ImplicitConversionSequence& lhs, const ImplicitConversionSequence& rhs)
 {
     if (lhs.isPointerToBool != rhs.isPointerToBool) {
@@ -103,11 +115,7 @@ int compareStandardConversionICS(const ImplicitConversionSequence& lhs, const Im
     if (aIsBool != bIsBool) {
         return aIsBool ? 1 : -1;
     }
-    // [ISO/IEC 14882:2024 §12.2.4.3.3] Prefer T&& over const T& when binding a materialized conversion result.
-    if (lhs.bindsRvalueToRvalueRef != rhs.bindsRvalueToRvalueRef) {
-        return lhs.bindsRvalueToRvalueRef ? -1 : 1;
-    }
-    return 0;
+    return compareDerivedAndRefICS(lhs, rhs);
 }
 
 /**
@@ -283,8 +291,9 @@ template <> struct SemaAccess<SemaOverloadRankTag> {
         for (size_t i = 0; i < checkArgs; ++i) {
             // [over.ics.list] Retain braced operands for list conversions.
             // @satisfies REQ-CPP23-12-01-L11
-            compiler::parse::Expr* expr = args.expressions == nullptr ? nullptr : (*args.expressions)[i];
-            if (!sig.paramTypes[i + offset].isPointer()
+            compiler::parse::Expr* expr        = args.expressions == nullptr ? nullptr : (*args.expressions)[i];
+            const compiler::parse::Type& pType = sig.paramTypes[i + offset];
+            if (!pType.isPointer() && (pType.base != compiler::parse::BaseTypeKind::Struct)
                 && (dynamic_cast<compiler::parse::InitListExpr*>(expr) == nullptr)) {
                 expr = nullptr;
             }

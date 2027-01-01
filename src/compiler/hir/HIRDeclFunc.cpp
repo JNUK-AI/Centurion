@@ -10,11 +10,16 @@ namespace compiler::hir {
 namespace detail {
 namespace {
 
+bool hasInlineLikeKind(const compiler::parse::FunctionDecl& fn)
+{
+    return fn.isInline || fn.isConstexpr || fn.isConsteval || fn.isTemplateInstantiation || fn.isFriend;
+}
+
 bool isComdatInlineFunction(const compiler::parse::FunctionDecl& fn)
 {
-    const bool specialDefault = (fn.isConstructor || fn.isDestructor) && (fn.isDefaulted || fn.isInline);
-    const bool inlineLike = fn.isInline || fn.isConstexpr || fn.isConsteval || fn.isTemplateInstantiation || fn.isFriend
-        || fn.isDefaulted || specialDefault;
+    const bool inClassDefault = fn.isDefaulted && (!fn.isOutOfLineDefaulted);
+    const bool specialDefault = (fn.isConstructor || fn.isDestructor) && (inClassDefault || fn.isInline);
+    const bool inlineLike     = hasInlineLikeKind(fn) || inClassDefault || specialDefault;
     return inlineLike && (fn.name != "main") && (fn.linkage != compiler::parse::LinkageKind::ExternC);
 }
 
@@ -308,7 +313,9 @@ void emitOneStructMemberInit(MemberInitCtx& mCtx, const compiler::parse::StructF
     if ((fSd != nullptr) && (fSd->destructor != nullptr)) {
         res.dtorSym = mCtx.fnCtx->abi->mangleItaniumSymbol(*fSd->destructor);
     }
-    const compiler::parse::FunctionDecl* mCtor = (fSd != nullptr) ? findMatchingBaseCtorDecl(fSd, &mi) : nullptr;
+    const compiler::parse::FunctionDecl* mCtor = (mi.resolvedCtorDecl != nullptr)
+        ? mi.resolvedCtorDecl
+        : ((fSd != nullptr) ? findMatchingBaseCtorDecl(fSd, &mi) : nullptr);
     if (mCtor == nullptr) {
         const MemberStructFallbackSpec fSpec { &field, fSd, &mi };
         emitMemberStructFallback(mCtx, fSpec, std::move(dstAddr), res.stmts);
@@ -386,7 +393,7 @@ void appendCallArgWithDeclABI(HIRCallExpr& call, const CallABICtx& aCtx, const c
     if ((callee != nullptr) && (argIdx < callee->params.size())) {
         const compiler::parse::Type& paramT = callee->params[argIdx].richType;
         call.args.push_back(aCtx.state->lowerArgForParam(arg, paramT));
-        call.callArgABIs.push_back(aCtx.abi->classifySysVType(paramT, aCtx.tu));
+        call.callArgABIs.push_back(aCtx.state->classifyCallArgABI(paramT));
     } else {
         call.args.push_back(aCtx.state->lowerExpr(arg));
         call.callArgABIs.push_back(SysVParamABI {});
@@ -545,7 +552,9 @@ void emitBaseCtorCall(const FuncLowerCtx& ctx, LoweringState& state, const BaseC
         return;
     }
     const compiler::parse::MemberInit* baseInit   = findBaseMemberInit(*ctx.fn, spec.bSd);
-    const compiler::parse::FunctionDecl* ctorDecl = findMatchingBaseCtorDecl(spec.bSd, baseInit);
+    const compiler::parse::FunctionDecl* ctorDecl = ((baseInit != nullptr) && (baseInit->resolvedCtorDecl != nullptr))
+        ? baseInit->resolvedCtorDecl
+        : findMatchingBaseCtorDecl(spec.bSd, baseInit);
     if (ctorDecl == nullptr) {
         emitBaseOwnNsdmis(state, spec.bSd, spec.bOff, hirFn.body);
         return;
@@ -659,6 +668,19 @@ void emitOmittedMemberNsdmis(
     }
     const size_t ownStart = std::min(ownerSd->ownFieldStartIndex, ownerSd->fields.size());
     const size_t ownEnd   = std::min(ownerSd->ownFieldEndIndex, ownerSd->fields.size());
+    if (ownerSd->isUnion) {
+        // [ISO/IEC 14882:2024 §11.9.3/9] A union initializes at most one variant member (explicit or NSDMI).
+        if (!explicitMembers.empty()) {
+            return;
+        }
+        for (size_t fi = ownStart; fi < ownEnd; ++fi) {
+            if (ownerSd->fields[fi].defaultInit != nullptr) {
+                emitOneOmittedFieldNsdmi(ctx, state, ownerSd, ownerSd->fields[fi], hirFn);
+                return;
+            }
+        }
+        return;
+    }
     for (size_t fi = ownStart; fi < ownEnd; ++fi) {
         const compiler::parse::StructField& field = ownerSd->fields[fi];
         if (!explicitMembers.contains(field.name)) {

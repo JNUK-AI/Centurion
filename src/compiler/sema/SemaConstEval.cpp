@@ -160,6 +160,14 @@ bool ConstEvalVM::evalStructVarDefaultInit(const compiler::parse::Type& varType,
     return true;
 }
 
+bool isSingleSameStructInit(
+    const std::vector<compiler::parse::Expr*>& initValues, const compiler::parse::Type& targetType)
+{
+    return (initValues.size() == 1u) && (initValues[0] != nullptr)
+        && (initValues[0]->richType.base == compiler::parse::BaseTypeKind::Struct)
+        && (initValues[0]->richType.structName == targetType.structName) && !initValues[0]->richType.isPointer();
+}
+
 bool ConstEvalVM::evalStructVarInitBody(
     const VarInitRequest& req, const compiler::parse::Type& varType, uint64_t oid, EvalFrame& frame, APValue& outValue)
 {
@@ -174,6 +182,21 @@ bool ConstEvalVM::evalStructVarInitBody(
         }
         outValue = objects_[oid].value;
         return true;
+    }
+    if (isSingleSameStructInit(*req.initValues, varType)) {
+        APValue rhs;
+        if (!evalExpr((*req.initValues)[0], frame, rhs)) {
+            return false;
+        }
+        if (rhs.kind == APValueKind::Struct) {
+            const uint64_t srcId = rhs.objectId;
+            outValue             = std::move(rhs);
+            if (srcId != 0) {
+                rebindPrvalueSelfPointers(outValue, srcId, oid);
+                outValue.objectId = 0;
+            }
+            return true;
+        }
     }
     if (!req.initValues->empty()) {
         APValue objVal = objects_[oid].value;

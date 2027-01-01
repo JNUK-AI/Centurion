@@ -15,6 +15,7 @@ struct MemberInit {
     Expr* value { nullptr }; ///< Initialiser expression for single-argument forms.
     std::vector<Expr*> args; ///< Argument expressions for base or delegating initializers.
     bool isPackExpansion { false }; ///< True when mem-initialiser ends with ellipsis.
+    FunctionDecl* resolvedCtorDecl { nullptr }; ///< Resolved base or member constructor selected by Sema.
 };
 
 /**

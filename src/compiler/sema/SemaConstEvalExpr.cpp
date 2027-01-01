@@ -686,6 +686,14 @@ bool ConstEvalVM::evalInitListExpr(const compiler::parse::InitListExpr* il, Eval
         return true;
     }
     if (targetT.base == compiler::parse::BaseTypeKind::Struct) {
+        if (il->resolvedCtorDecl != nullptr) {
+            compiler::parse::CallExpr synthCall {};
+            synthCall.location     = il->location;
+            synthCall.args         = il->elements;
+            synthCall.richType     = targetT;
+            synthCall.resolvedDecl = il->resolvedCtorDecl;
+            return evalCtorCallExpr(&synthCall, il->resolvedCtorDecl, frame, outValue);
+        }
         return applyAggregateInit(findStruct(targetT.structName), targetT, il->elements, frame, outValue);
     }
     if (!il->elements.empty()) {

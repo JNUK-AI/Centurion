@@ -41,6 +41,15 @@ void recordDeclRefGlobalName(const Sema& self, compiler::parse::DeclRefExpr* ref
 compiler::parse::Type resolveDeclRefConstantType(const Sema& self, const std::string& name);
 bool tryResolveDeclRefFunc(const Sema& self, compiler::parse::DeclRefExpr* ref);
 bool tryResolveDeclRefMember(Sema& self, compiler::parse::DeclRefExpr* ref, bool& outResolved);
+struct StdInitListCtorResult {
+    compiler::parse::FunctionDecl* decl { nullptr };
+    std::unique_ptr<compiler::parse::InitListExpr> initList;
+};
+
+bool hasTemplateCtorForKey(const Sema& self, const std::string& ctorKey);
+bool resolveNamedInitListCtor(Sema& self, compiler::parse::InitListExpr* init, const compiler::parse::Type& t);
+bool pickBestStdInitListCtor(Sema& self, const std::string& ctorKey, const std::vector<compiler::parse::Expr*>& elems,
+    compiler::diag::SourceLocation loc, StdInitListCtorResult& outResult);
 bool tryResolveMemberPointerAddrOf(Sema& self, compiler::parse::UnaryExpr* unary, bool& outHandled);
 
 } // namespace detail

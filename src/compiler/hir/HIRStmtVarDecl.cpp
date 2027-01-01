@@ -66,11 +66,8 @@ std::unique_ptr<HIRStmt> lowerLocalDirectInit(
             return block;
         }
     }
-    const bool isRefNonCall = varDecl->richType.isReference
-        && (dynamic_cast<const compiler::parse::CallExpr*>(varDecl->initializer) == nullptr);
-    node->initializer = isRefNonCall
-        ? ctx.self->adjustStructPtrConversion(
-              ctx.self->lowerLValueAddr(varDecl->initializer), varDecl->initializer->richType, varDecl->richType, false)
+    node->initializer = varDecl->richType.isReference
+        ? ctx.self->lowerArgForParam(varDecl->initializer, varDecl->richType)
         : ctx.self->wrapImplicitCast(ctx.self->lowerExpr(varDecl->initializer), varDecl->richType);
     trackStructDestructor(ctx, slotIdx, varDecl->richType, true);
     return node;
@@ -357,10 +354,57 @@ bool emitLocalStructFieldValue(
     return true;
 }
 
+struct LocalCtorCallSpec {
+    uint32_t slotIdx;
+    const compiler::parse::FunctionDecl* ctorDecl;
+    const std::string& sym;
+};
+
+void emitLocalStructCtorCall(StmtCtx& ctx, const compiler::parse::VarDeclStmt* varDecl, const LocalCtorCallSpec& spec,
+    std::vector<std::unique_ptr<HIRStmt>>& outStmts)
+{
+    std::unique_ptr<HIRCallExpr> call = makeCall(spec.sym, makeVoidType());
+    call->args.push_back(makeAddrOfLocal(spec.slotIdx));
+    call->callArgABIs.push_back(SysVParamABI {});
+    for (size_t idx = 0u; idx < varDecl->initValues.size(); ++idx) {
+        ctx.self->appendCallArgWithABI(*call, varDecl->initValues[idx], spec.ctorDecl, idx);
+    }
+    outStmts.push_back(makeStmtExprStmt(std::move(call)));
+}
+
+void emitLocalStructFieldInits(StmtCtx& ctx, const compiler::parse::StructDecl* sd,
+    const compiler::parse::VarDeclStmt* varDecl, uint32_t slotIdx, std::vector<std::unique_ptr<HIRStmt>>& outStmts)
+{
+    ctx.self->emitZeroBytes(makeAddrOfLocal(slotIdx), ctx.self->sizeOfType(varDecl->richType), outStmts);
+    std::unordered_set<size_t> initializedFields;
+    size_t fieldCursor = 0u;
+    for (size_t idx = 0u; idx < varDecl->initValues.size(); ++idx) {
+        const compiler::parse::StructField* field = findStaticFieldByDesignator(sd, varDecl, idx, fieldCursor);
+        if (field == nullptr) {
+            continue;
+        }
+        const size_t fi = static_cast<size_t>(field - sd->fields.data());
+        initializedFields.insert(fi);
+        const LocalFieldInitArgs fArgs { varDecl, slotIdx, field, &idx };
+        if (!emitLocalStructFieldValue(ctx, fArgs, outStmts)) {
+            initializedFields.erase(fi);
+        }
+    }
+    ctx.self->emitStructDefaultMemberInits(sd, slotIdx, 0u, initializedFields, true, outStmts);
+}
+
 std::unique_ptr<HIRStmt> lowerLocalStructInitValues(
     StmtCtx& ctx, const compiler::parse::VarDeclStmt* varDecl, uint32_t slotIdx, std::unique_ptr<HIRBlockStmt> block)
 {
     const bool useResolved = (varDecl->resolvedDecl != nullptr) && !isGuaranteedCopyElisionInit(varDecl);
+    if (!useResolved && isSingleSameStructBraceInit(varDecl)) {
+        const compiler::parse::StructDecl* sd = findStructDecl(*ctx.tu, varDecl->richType.structName);
+        StructDestPair dsts { makeAddrOfLocal(slotIdx), makeAddrOfLocal(slotIdx),
+            ctx.self->sizeOfType(varDecl->richType), false };
+        emitStructInitToDest(ctx, sd, varDecl->initValues[0], std::move(dsts), block->stmts);
+        trackStructDestructor(ctx, slotIdx, varDecl->richType, true);
+        return block;
+    }
     const std::pair<std::string, std::string> matched = useResolved
         ? std::pair<std::string, std::string> {}
         : findStructCtorCandidate(*ctx.symbols, varDecl->richType.structName, varDecl->initValues.size());
@@ -368,37 +412,31 @@ std::unique_ptr<HIRStmt> lowerLocalStructInitValues(
         const compiler::parse::FunctionDecl* ctorDecl
             = useResolved ? varDecl->resolvedDecl : findFunctionDecl(*ctx.tu, matched.first);
         const std::string sym = useResolved ? ctx.abi->mangleItaniumSymbol(*varDecl->resolvedDecl) : matched.second;
-        std::unique_ptr<HIRCallExpr> call = makeCall(sym, makeVoidType());
-        call->args.push_back(makeAddrOfLocal(slotIdx));
-        call->callArgABIs.push_back(SysVParamABI {});
-        for (size_t idx = 0u; idx < varDecl->initValues.size(); ++idx) {
-            ctx.self->appendCallArgWithABI(*call, varDecl->initValues[idx], ctorDecl, idx);
-        }
-        block->stmts.push_back(makeStmtExprStmt(std::move(call)));
+        emitLocalStructCtorCall(ctx, varDecl, LocalCtorCallSpec { slotIdx, ctorDecl, sym }, block->stmts);
         trackStructDestructor(ctx, slotIdx, varDecl->richType, true);
         return block;
     }
     const compiler::parse::StructDecl* sd = findStructDecl(*ctx.tu, varDecl->richType.structName);
     if (sd != nullptr) {
-        ctx.self->emitZeroBytes(makeAddrOfLocal(slotIdx), ctx.self->sizeOfType(varDecl->richType), block->stmts);
-        std::unordered_set<size_t> initializedFields;
-        size_t fieldCursor = 0u;
-        for (size_t idx = 0u; idx < varDecl->initValues.size(); ++idx) {
-            const compiler::parse::StructField* field = findStaticFieldByDesignator(sd, varDecl, idx, fieldCursor);
-            if (field == nullptr) {
-                continue;
-            }
-            const size_t fi = static_cast<size_t>(field - sd->fields.data());
-            initializedFields.insert(fi);
-            const LocalFieldInitArgs fArgs { varDecl, slotIdx, field, &idx };
-            if (!emitLocalStructFieldValue(ctx, fArgs, block->stmts)) {
-                initializedFields.erase(fi);
-            }
-        }
-        ctx.self->emitStructDefaultMemberInits(sd, slotIdx, 0u, initializedFields, true, block->stmts);
+        emitLocalStructFieldInits(ctx, sd, varDecl, slotIdx, block->stmts);
     }
     trackStructDestructor(ctx, slotIdx, varDecl->richType, true);
     return block;
+}
+
+} // namespace
+
+bool isEmptyStaticVarInit(const compiler::parse::VarDeclStmt* varDecl)
+{
+    const auto* initList = dynamic_cast<const compiler::parse::InitListExpr*>(varDecl->initializer);
+    return (varDecl->initializer == nullptr) || ((initList != nullptr) && initList->elements.empty());
+}
+
+bool isDirectStaticInitExpr(const compiler::parse::VarDeclStmt* varDecl, bool emptyInit, bool needsVptrInit)
+{
+    const bool hasSingleBrace               = isSingleSameStructBraceInit(varDecl) || isSingleScalarBraceInit(varDecl);
+    const compiler::parse::Expr* directExpr = hasSingleBrace ? varDecl->initValues[0] : varDecl->initializer;
+    return (directExpr != nullptr) && (hasSingleBrace || !emptyInit || !needsVptrInit);
 }
 
 bool isSingleScalarBraceInit(const compiler::parse::VarDeclStmt* varDecl)
@@ -409,7 +447,19 @@ bool isSingleScalarBraceInit(const compiler::parse::VarDeclStmt* varDecl)
     return notArrOrRef && scalarOrPtr && (varDecl->initValues.size() == 1u) && (varDecl->initValues[0] != nullptr);
 }
 
-} // namespace
+bool isSingleSameStructBraceInit(const compiler::parse::VarDeclStmt* varDecl)
+{
+    if (!isStructValueType(varDecl->richType) || (varDecl->initValues.size() != 1u)
+        || (varDecl->initValues[0] == nullptr)) {
+        return false;
+    }
+    if (!varDecl->initDesignators.empty() && !varDecl->initDesignators[0].empty()) {
+        return false;
+    }
+    const compiler::parse::Type& initT = varDecl->initValues[0]->richType;
+    return (initT.base == compiler::parse::BaseTypeKind::Struct) && !initT.isPointer() && !initT.isArray()
+        && (initT.structName == varDecl->richType.structName);
+}
 
 HIRGlobal makeHIRGlobal(GlobalEmitSpec spec)
 {
@@ -431,6 +481,11 @@ void pushStaticGlobal(HIRModule& module, const StaticGlobalMeta& meta, SectionKi
         std::move(initBytes), meta.varComdat, meta.fnIsWeak, meta.fnIsLocal }));
 }
 
+bool isSingleRefBraceInit(const compiler::parse::VarDeclStmt* varDecl)
+{
+    return varDecl->richType.isReference && (varDecl->initValues.size() == 1u) && (varDecl->initValues[0] != nullptr);
+}
+
 std::unique_ptr<HIRStmt> lowerVarDeclStmt(StmtCtx& ctx, const compiler::parse::VarDeclStmt* varDecl)
 {
     if ((varDecl->isStatic || varDecl->isThreadLocal) && (ctx.activeFuncDecl != nullptr)) {
@@ -449,6 +504,11 @@ std::unique_ptr<HIRStmt> lowerVarDeclStmt(StmtCtx& ctx, const compiler::parse::V
     }
     if (varDecl->initValues.empty()) {
         return lowerLocalEmptyInitValues(ctx, varDecl, slotIdx, std::move(node));
+    }
+    if (isSingleRefBraceInit(varDecl)) {
+        node->initializer = ctx.self->lowerArgForParam(varDecl->initValues[0], varDecl->richType);
+        trackStructDestructor(ctx, slotIdx, varDecl->richType, true);
+        return node;
     }
     if (isSingleScalarBraceInit(varDecl)) {
         node->initializer = ctx.self->wrapImplicitCast(ctx.self->lowerExpr(varDecl->initValues[0]), varDecl->richType);

@@ -555,7 +555,7 @@ template <> struct ParserAccess<ParserDeclTplBodyLocalTag> {
         nested->isExported = p.parsingExport_;
         p.pendingStructs_.push_back(nested);
         // [ISO/IEC 14882:2024 §11.5.2] Anonymous/inline union or struct contributes a field.
-        if (p.check(compiler::lex::TokenKind::Identifier)) {
+        if (!nested->isForwardDecl && p.check(compiler::lex::TokenKind::Identifier)) {
             StructField namedInline;
             namedInline.name               = p.advance().lexeme;
             namedInline.type.base          = BaseTypeKind::Struct;

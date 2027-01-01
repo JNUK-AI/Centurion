@@ -36,6 +36,8 @@ public:
     using const_pointer = const T*; ///< Const element pointer.
     using iterator = T*; ///< Contiguous mutable iterator.
     using const_iterator = const T*; ///< Contiguous const iterator.
+    using reverse_iterator = std::reverse_iterator<iterator>; ///< Mutable reverse iterator.
+    using const_reverse_iterator = std::reverse_iterator<const_iterator>; ///< Const reverse iterator.
 
     /**
      * @brief Construct an empty vector.
@@ -397,32 +399,32 @@ public:
      * @brief Reverse begin iterator.
      * @return Reverse iterator pointing to last element.
      */
-    constexpr reverse_iterator<T*> rbegin() noexcept { return reverse_iterator<T*>(this->data_ + this->size_); }
+    constexpr reverse_iterator rbegin() noexcept { return reverse_iterator(this->data_ + this->size_); }
     /**
      * @brief Reverse begin iterator, const.
      * @return Const reverse iterator pointing to last element.
      */
-    constexpr reverse_iterator<const T*> rbegin() const noexcept { return reverse_iterator<const T*>(this->data_ + this->size_); }
+    constexpr const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator(this->data_ + this->size_); }
     /**
      * @brief Reverse begin iterator, const.
      * @return Const reverse iterator pointing to last element.
      */
-    constexpr reverse_iterator<const T*> crbegin() const noexcept { return reverse_iterator<const T*>(this->data_ + this->size_); }
+    constexpr const_reverse_iterator crbegin() const noexcept { return const_reverse_iterator(this->data_ + this->size_); }
     /**
      * @brief Reverse end iterator.
      * @return Reverse iterator pointing before first element.
      */
-    constexpr reverse_iterator<T*> rend() noexcept { return reverse_iterator<T*>(this->data_); }
+    constexpr reverse_iterator rend() noexcept { return reverse_iterator(this->data_); }
     /**
      * @brief Reverse end iterator, const.
      * @return Const reverse iterator pointing before first element.
      */
-    constexpr reverse_iterator<const T*> rend() const noexcept { return reverse_iterator<const T*>(this->data_); }
+    constexpr const_reverse_iterator rend() const noexcept { return const_reverse_iterator(this->data_); }
     /**
      * @brief Reverse end iterator, const.
      * @return Const reverse iterator pointing before first element.
      */
-    constexpr reverse_iterator<const T*> crend() const noexcept { return reverse_iterator<const T*>(this->data_); }
+    constexpr const_reverse_iterator crend() const noexcept { return const_reverse_iterator(this->data_); }
 
     /**
      * @brief Ensure capacity for at least new_cap elements.

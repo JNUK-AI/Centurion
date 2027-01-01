@@ -250,6 +250,10 @@ void pushBaseSubobjectDestructors(const compiler::parse::StructDecl* sd, const c
 void emitDestroyOwnFields(LoweringState& state, const compiler::parse::TranslationUnit& tu, const ABIInfo& abi,
     const compiler::parse::StructDecl* sd, std::vector<std::unique_ptr<HIRStmt>>& outStmts)
 {
+    // [ISO/IEC 14882:2024 §11.4.7/14] A union destructor never implicitly destroys variant members.
+    if (sd->isUnion) {
+        return;
+    }
     const size_t ownEnd   = std::min(sd->ownFieldEndIndex, sd->fields.size());
     const size_t ownStart = std::min(sd->ownFieldStartIndex, ownEnd);
     for (size_t idx = ownEnd; idx > ownStart; --idx) {

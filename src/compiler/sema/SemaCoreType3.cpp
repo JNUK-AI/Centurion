@@ -154,6 +154,13 @@ template <> struct SemaAccess<SemaCoreType3LocalTag> {
     static compiler::parse::Type resolveInstantiatedMemberType(
         Sema& self, compiler::parse::Type type, const std::string& instName)
     {
+        compiler::parse::Type targetAlias;
+        if (detail::tryLookupAlias(self, instName, targetAlias)) {
+            compiler::parse::Type resolvedMem;
+            if (resolveMemberOnAlias(self, targetAlias, type.memberTypeName, type, resolvedMem)) {
+                return resolvedMem;
+            }
+        }
         compiler::parse::Type aliased;
         if (detail::tryLookupAlias(self, instName + "::" + type.memberTypeName, aliased)) {
             return detail::applyQualifiers(self, aliased, type);
@@ -273,6 +280,13 @@ template <> struct SemaAccess<SemaCoreType3LocalTag> {
             return true;
         }
         if (self.structs_.contains(cand)) {
+            if (!type.memberTypeName.empty()) {
+                compiler::parse::Type resolvedMem;
+                if (resolveMemberInStruct(self, self.structs_.at(cand), type.memberTypeName, type, resolvedMem)) {
+                    type = resolvedMem;
+                    return true;
+                }
+            }
             type.structName    = cand;
             type.elaboratedTag = 0;
             return true;
@@ -361,6 +375,16 @@ template <> struct SemaAccess<SemaCoreType3LocalTag> {
         if (type.base != compiler::parse::BaseTypeKind::Struct) {
             if (type.base == compiler::parse::BaseTypeKind::Enum) {
                 return detail::resolveEnumType(self, type, scopeNamespaces);
+            }
+            if ((type.base == compiler::parse::BaseTypeKind::MemberPointer) && !type.structName.empty()) {
+                const std::vector<std::string> candidates
+                    = detail::buildScopeCandidates(self, type.structName, scopeNamespaces);
+                for (const std::string& cand : candidates) {
+                    if (self.structs_.contains(cand)) {
+                        type.structName = cand;
+                        break;
+                    }
+                }
             }
             type.elaboratedTag = 0;
             return type;

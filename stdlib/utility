@@ -629,6 +629,28 @@ struct pair {
     }
 };
 
+#if defined(__CENTURION__)
+/**
+ * @brief Lexicographic less-than comparison for two pairs (Centurion fallback lacking <=>).
+ * @tparam T1 First member type.
+ * @tparam T2 Second member type.
+ * @param lhs Left-hand pair.
+ * @param rhs Right-hand pair.
+ * @return True when lhs orders lexicographically before rhs.
+ */
+template <typename T1, typename T2>
+constexpr bool operator<(const pair<T1, T2>& lhs, const pair<T1, T2>& rhs)
+{
+    if (lhs.first < rhs.first) {
+        return true;
+    }
+    if (rhs.first < lhs.first) {
+        return false;
+    }
+    return lhs.second < rhs.second;
+}
+#endif
+
 /**
  * @brief Specialization of tuple_size for std::pair.
  * @tparam T1 First member type.

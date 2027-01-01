@@ -259,6 +259,9 @@ template <> struct SemaAccess<SemaCoreType2LocalTag> {
         if (self.scopeGraph_.resolveTypeName(name, scopeNamespaces, self.blockUsings_, sgName)) {
             cands.push_back(sgName);
         }
+        if (!self.activeStruct_.empty() && (name.find("::") == std::string::npos)) {
+            cands.push_back(self.activeStruct_ + "::" + name);
+        }
         std::string prefix;
         for (size_t n = scopeNamespaces.size(); n > 0; --n) {
             prefix.clear();

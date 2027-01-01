@@ -194,6 +194,28 @@ namespace filesystem {
             return *this;
         }
 
+        /**
+         * @brief Append path components with a separator when needed.
+         * @param p Path to append.
+         * @return Reference to this path.
+         */
+        path& append(const path& p)
+        {
+            return (*this /= p);
+        }
+
+        /**
+         * @brief Append path components from a string source.
+         * @tparam Source Convertible path source type.
+         * @param src Source value.
+         * @return Reference to this path.
+         */
+        template <typename Source>
+        path& append(const Source& src)
+        {
+            return (*this /= path(src));
+        }
+
         path& operator+=(const path& p)
         {
             __p += p.__p;

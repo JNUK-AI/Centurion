@@ -48,6 +48,10 @@ using ::frexp;
 using ::frexpf;
 using ::ldexp;
 using ::ldexpf;
+using ::llround;
+using ::llroundf;
+using ::lround;
+using ::lroundf;
 using ::tgamma;
 using ::lgamma;
 using ::log1p;
@@ -129,6 +133,76 @@ inline bool signbit(double x) noexcept
 {
     return ::copysign(1.0, x) < 0.0;
 }
+
+#if defined(FP_NAN) && defined(FP_INFINITE) && defined(FP_ZERO) && defined(FP_SUBNORMAL) && defined(FP_NORMAL)
+/**
+ * @brief Classify float value x into FP_NAN, FP_INFINITE, FP_ZERO, FP_SUBNORMAL, or FP_NORMAL.
+ * @param x Input value.
+ * @return Classification constant.
+ */
+inline int fpclassify(float x) noexcept
+{
+    if (x != x) {
+        return FP_NAN;
+    }
+    const float ax = (x < 0.0f) ? -x : x;
+    if (ax > 3.402823466e+38f) {
+        return FP_INFINITE;
+    }
+    if (ax == 0.0f) {
+        return FP_ZERO;
+    }
+    if (ax < 1.17549435e-38f) {
+        return FP_SUBNORMAL;
+    }
+    return FP_NORMAL;
+}
+
+/**
+ * @brief Classify double value x into FP_NAN, FP_INFINITE, FP_ZERO, FP_SUBNORMAL, or FP_NORMAL.
+ * @param x Input value.
+ * @return Classification constant.
+ */
+inline int fpclassify(double x) noexcept
+{
+    if (std::isnan(x)) {
+        return FP_NAN;
+    }
+    if (std::isinf(x)) {
+        return FP_INFINITE;
+    }
+    if (x == 0.0) {
+        return FP_ZERO;
+    }
+    if (::fabs(x) < 2.2250738585072014e-308) {
+        return FP_SUBNORMAL;
+    }
+    return FP_NORMAL;
+}
+
+/**
+ * @brief Classify long double value x into FP_NAN, FP_INFINITE, FP_ZERO, FP_SUBNORMAL, or FP_NORMAL.
+ * @param x Input value.
+ * @return Classification constant.
+ */
+inline int fpclassify(long double x) noexcept
+{
+    if (x != x) {
+        return FP_NAN;
+    }
+    const long double ax = (x < 0.0L) ? -x : x;
+    if (ax > 1.18973149535723176502e+4932L) {
+        return FP_INFINITE;
+    }
+    if (ax == 0.0L) {
+        return FP_ZERO;
+    }
+    if (ax < 3.36210314311209350626e-4932L) {
+        return FP_SUBNORMAL;
+    }
+    return FP_NORMAL;
+}
+#endif
 
 /**
  * @brief Return smaller of two double values with NaN propagation.

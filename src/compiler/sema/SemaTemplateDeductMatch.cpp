@@ -170,10 +170,12 @@ bool stepMatchTemplateParam(const PatternPair& item, const MatchCtx& ctx)
         return false;
     }
     if (pat.isReference) {
-        stripped.isReference    = false;
-        stripped.isRvalueRef    = false;
-        stripped.isConst        = con.isPointeeConst || con.isConst;
-        stripped.isPointeeConst = false;
+        stripped.isReference = false;
+        stripped.isRvalueRef = false;
+        if (stripped.pointerDepth == 0) {
+            stripped.isConst        = con.isPointeeConst || con.isConst;
+            stripped.isPointeeConst = false;
+        }
     }
     if (!stripMatchedCvQualifiers(pat, stripped)) {
         return false;
@@ -205,13 +207,74 @@ bool bindOrCheckTemplateTemplateMatch(
     return true;
 }
 
+bool recordOrVerifySpecPack(const std::string& packName, bool isTypeParam,
+    std::vector<compiler::parse::Type>& typeItems, std::vector<int64_t>& valItems, detail::PackBindings& outPacks)
+{
+    const std::unordered_map<std::string, std::vector<compiler::parse::Type>>::const_iterator existing
+        = outPacks.typePacks.find(packName);
+    if (existing == outPacks.typePacks.end()) {
+        outPacks.typePacks[packName] = std::move(typeItems);
+        if (!isTypeParam) {
+            outPacks.valPacks[packName] = std::move(valItems);
+        }
+        return true;
+    }
+    if (!isTypeParam) {
+        const std::unordered_map<std::string, std::vector<int64_t>>::const_iterator vIt
+            = outPacks.valPacks.find(packName);
+        return (vIt != outPacks.valPacks.end()) && (vIt->second == valItems);
+    }
+    return existing->second == typeItems;
+}
+
+bool matchTemplateSpecPackTail(const compiler::parse::Type& pat, const compiler::parse::StructDecl* cSd,
+    const MatchCtx& ctx, std::vector<PatternPair>& work)
+{
+    const size_t fixed = pat.templateArgs.size() - 1u;
+    if (cSd->templateSpecArgs.size() < fixed) {
+        return false;
+    }
+    const compiler::parse::Type& packPat = pat.templateArgs.back();
+    if (!isStructOrTemplateParam(packPat) || packPat.hasTemplateArgs || !packPat.templateArgs.empty()) {
+        return false;
+    }
+    const size_t packIdx = detail::findTemplateParamIndex(ctx.params, packPat.structName);
+    if ((packIdx >= ctx.params.size()) || !ctx.params[packIdx].isParameterPack) {
+        return false;
+    }
+    std::vector<compiler::parse::Type> typeItems;
+    std::vector<int64_t> valItems;
+    for (size_t i = fixed; i < cSd->templateSpecArgs.size(); ++i) {
+        typeItems.push_back(cSd->templateSpecArgs[i]);
+        if (!ctx.params[packIdx].isTypeParam) {
+            valItems.push_back(detail::parseNonTypeInt(cSd->templateSpecArgs[i]));
+        }
+    }
+    if (!recordOrVerifySpecPack(
+            packPat.structName, ctx.params[packIdx].isTypeParam, typeItems, valItems, *ctx.outPacks)) {
+        return false;
+    }
+    for (size_t i = fixed; i > 0u; --i) {
+        work.emplace_back(pat.templateArgs[i - 1u], cSd->templateSpecArgs[i - 1u]);
+    }
+    return true;
+}
+
+bool matchSpecQualifiers(const compiler::parse::Type& pat, const compiler::parse::Type& con)
+{
+    if ((pat.pointerDepth != con.pointerDepth) || (pat.isReference != con.isReference)) {
+        return false;
+    }
+    return (pat.pointerDepth != 0u) || pat.isReference || (pat.isConst == con.isConst);
+}
+
 } // namespace
 
 bool stepMatchTemplateSpec(const PatternPair& item, size_t tpIdx, const MatchCtx& ctx, std::vector<PatternPair>& work)
 {
     const compiler::parse::Type& pat = item.first;
     const compiler::parse::Type& con = item.second;
-    if ((pat.pointerDepth != con.pointerDepth) || (pat.isReference != con.isReference)) {
+    if (!matchSpecQualifiers(pat, con)) {
         return false;
     }
     const std::unordered_map<std::string, compiler::parse::StructDecl*>::const_iterator sit
@@ -224,6 +287,9 @@ bool stepMatchTemplateSpec(const PatternPair& item, size_t tpIdx, const MatchCtx
     const bool isTTParam                   = (tpIdx < ctx.params.size()) && ctx.params[tpIdx].isTemplateTemplate;
     if (!bindOrCheckTemplateTemplateMatch(pat, cBase, isTTParam, ctx)) {
         return false;
+    }
+    if (!pat.templateArgs.empty() && pat.templateArgs.back().isPackExpansion && (ctx.outPacks != nullptr)) {
+        return matchTemplateSpecPackTail(pat, cSd, ctx, work);
     }
     if (cSd->templateSpecArgs.size() != pat.templateArgs.size()) {
         return false;
@@ -319,6 +385,46 @@ bool checkPackLengthOnNodeDirect(
     return checkRequirementPack(expr, packs, outPackLen);
 }
 
+bool checkPackLengthCallOrMember(const compiler::parse::Expr* expr, const detail::PackBindings& packs,
+    size_t& outPackLen, std::vector<const compiler::parse::Expr*>& work, bool& outHandled)
+{
+    const auto* call = dynamic_cast<const compiler::parse::CallExpr*>(expr);
+    if (call != nullptr) {
+        outHandled = true;
+        if (checkPackLengthInTypeList(call->templateArgs, packs, outPackLen)) {
+            return true;
+        }
+        for (size_t i = call->args.size(); i > 0u; --i) {
+            work.push_back(call->args[i - 1u]);
+        }
+        work.push_back(call->calleeExpr);
+        return false;
+    }
+    const auto* mem = dynamic_cast<const compiler::parse::MemberExpr*>(expr);
+    if (mem != nullptr) {
+        outHandled = true;
+        if (checkPackLengthInTypeList(mem->templateArgs, packs, outPackLen)) {
+            return true;
+        }
+        work.push_back(mem->base);
+        return false;
+    }
+    const auto* ne = dynamic_cast<const compiler::parse::NewExpr*>(expr);
+    if (ne != nullptr) {
+        outHandled = true;
+        if (lookupTypeOrValPackLen(ne->allocType, packs, outPackLen)) {
+            return true;
+        }
+        for (size_t i = ne->args.size(); i > 0u; --i) {
+            work.push_back(ne->args[i - 1u]);
+        }
+        if (ne->placementAddr != nullptr) {
+            work.push_back(ne->placementAddr);
+        }
+    }
+    return false;
+}
+
 bool checkPackLengthTypeExprChildren(const compiler::parse::Expr* expr, const detail::PackBindings& packs,
     size_t& outPackLen, std::vector<const compiler::parse::Expr*>& work, bool& outHandled)
 {
@@ -341,33 +447,7 @@ bool checkPackLengthTypeExprChildren(const compiler::parse::Expr* expr, const de
         work.push_back(sz->queryExpr);
         return false;
     }
-    const auto* call = dynamic_cast<const compiler::parse::CallExpr*>(expr);
-    if (call != nullptr) {
-        outHandled = true;
-        if (checkPackLengthInTypeList(call->templateArgs, packs, outPackLen)) {
-            return true;
-        }
-        for (size_t i = call->args.size(); i > 0u; --i) {
-            work.push_back(call->args[i - 1u]);
-        }
-        work.push_back(call->calleeExpr);
-        return false;
-    }
-    const auto* ne = dynamic_cast<const compiler::parse::NewExpr*>(expr);
-    if (ne != nullptr) {
-        outHandled = true;
-        if (lookupTypeOrValPackLen(ne->allocType, packs, outPackLen)) {
-            return true;
-        }
-        for (size_t i = ne->args.size(); i > 0u; --i) {
-            work.push_back(ne->args[i - 1u]);
-        }
-        if (ne->placementAddr != nullptr) {
-            work.push_back(ne->placementAddr);
-        }
-        return false;
-    }
-    return false;
+    return checkPackLengthCallOrMember(expr, packs, outPackLen, work, outHandled);
 }
 
 void pushPackExprChildren(const compiler::parse::Expr* expr, std::vector<const compiler::parse::Expr*>& work)
@@ -376,7 +456,6 @@ void pushPackExprChildren(const compiler::parse::Expr* expr, std::vector<const c
     const auto* inc  = dynamic_cast<const compiler::parse::IncDecExpr*>(expr);
     const auto* bin  = dynamic_cast<const compiler::parse::BinaryExpr*>(expr);
     const auto* tern = dynamic_cast<const compiler::parse::TernaryExpr*>(expr);
-    const auto* mem  = dynamic_cast<const compiler::parse::MemberExpr*>(expr);
     const auto* sub  = dynamic_cast<const compiler::parse::SubscriptExpr*>(expr);
     const auto* il   = dynamic_cast<const compiler::parse::InitListExpr*>(expr);
     const auto* nx   = dynamic_cast<const compiler::parse::NoexceptExpr*>(expr);
@@ -392,8 +471,6 @@ void pushPackExprChildren(const compiler::parse::Expr* expr, std::vector<const c
         work.push_back(tern->elseExpr);
         work.push_back(tern->thenExpr);
         work.push_back(tern->condition);
-    } else if (mem != nullptr) {
-        work.push_back(mem->base);
     } else if (sub != nullptr) {
         work.push_back(sub->index);
         work.push_back(sub->base);

@@ -81,7 +81,7 @@ bool isSymbolicNonTypeArg(const compiler::parse::Type& t)
 }
 
 /** @satisfies REQ-CPP23-13-03-L02 */
-std::string formatTypeKey(const compiler::parse::Type& t)
+std::string formatTypeKey(const compiler::parse::Type& t, const compiler::parse::TypeSystem* ts)
 {
     if (t.base == compiler::parse::BaseTypeKind::TemplateParam) {
         return t.structName;
@@ -95,7 +95,7 @@ std::string formatTypeKey(const compiler::parse::Type& t)
     if (t.isPointeeConst || ((t.pointerDepth == 0u) && t.isConst)) {
         s.append("const ");
     }
-    appendBaseTypeKey(t, s);
+    appendBaseTypeKey(t, s, ts);
     appendTypeSuffixKey(t, s);
     return s;
 }
@@ -249,9 +249,9 @@ bool matchPatternType(const compiler::parse::Type& pattern, const compiler::pars
     const std::vector<compiler::parse::TemplateParam>& params,
     std::unordered_map<std::string, compiler::parse::Type>& outBindings,
     const std::unordered_map<std::string, compiler::parse::StructDecl*>* structs,
-    const compiler::parse::TypeSystem* typeSystem)
+    const compiler::parse::TypeSystem* typeSystem, PackBindings* outPacks)
 {
-    const MatchCtx ctx(params, outBindings, structs, typeSystem);
+    const MatchCtx ctx(params, outBindings, structs, typeSystem, outPacks);
     std::vector<PatternPair> work;
     work.emplace_back(pattern, concrete);
     while (!work.empty()) {
@@ -311,6 +311,10 @@ void bindPackElement(size_t k, size_t packLen,
     for (const auto& [name, vec] : packBindings.valPacks) {
         if (vec.size() == packLen) {
             outVals[name] = vec[k];
+            compiler::parse::Type vt;
+            vt.base        = compiler::parse::BaseTypeKind::TemplateParam;
+            vt.structName  = std::to_string(vec[k]);
+            outTypes[name] = std::move(vt);
         }
     }
     for (const auto& [name, vec] : packBindings.exprParamPacks) {
@@ -409,6 +413,90 @@ bool deducePatternAgainstArgType(const compiler::parse::Type& pt, compiler::pars
     return true;
 }
 
+namespace {
+
+bool isNumericNonTypeTemplateArg(const compiler::parse::Type& arg)
+{
+    int64_t parsed = 0;
+    return (arg.base == compiler::parse::BaseTypeKind::TemplateParam) && !arg.isPointer() && !arg.isReference
+        && !arg.isArray() && !arg.hasTemplateArgs && arg.templateArgs.empty()
+        && tryParseNonTypeInt(arg.structName, parsed);
+}
+
+bool explicitArgMatchesParamKind(const compiler::parse::TemplateParam& tp, const compiler::parse::Type& arg)
+{
+    if (tp.isTemplateTemplate) {
+        return true;
+    }
+    const bool isNumericNtt = isNumericNonTypeTemplateArg(arg);
+    const bool isNonTypeArg = (arg.nonTypeExpr != nullptr) || isNumericNtt;
+    if (tp.isTypeParam) {
+        return !isNonTypeArg;
+    }
+    return isNonTypeArg || (arg.base == compiler::parse::BaseTypeKind::TemplateParam);
+}
+
+bool explicitArgsMatchParamKinds(
+    const compiler::parse::TemplateDecl* td, const std::vector<compiler::parse::Type>& explicitArgs)
+{
+    for (size_t i = 0u; i < explicitArgs.size(); ++i) {
+        size_t paramIdx = i;
+        if (i >= td->params.size()) {
+            if (td->params.empty() || !td->params.back().isParameterPack) {
+                return false;
+            }
+            paramIdx = td->params.size() - 1u;
+        }
+        if (!explicitArgMatchesParamKind(td->params[paramIdx], explicitArgs[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool isParamReferencedInFnParams(const std::string& name, const compiler::parse::FunctionDecl* fn)
+{
+    std::vector<const compiler::parse::Type*> work;
+    for (const compiler::parse::ParamDecl& p : fn->params) {
+        work.push_back(&p.richType);
+    }
+    while (!work.empty()) {
+        const compiler::parse::Type* t = work.back();
+        work.pop_back();
+        if ((t->structName == name) || t->structName.starts_with(name + "::") || (t->arrayLengthParam == name)
+            || (t->nonTypeExpr != nullptr) || (t->decltypeExpr != nullptr)) {
+            return true;
+        }
+        for (const compiler::parse::Type& arg : t->templateArgs) {
+            work.push_back(&arg);
+        }
+    }
+    return false;
+}
+
+std::vector<compiler::parse::Type> buildSynthExplicitPrefix(const compiler::parse::TemplateDecl* targetTemplate)
+{
+    std::vector<compiler::parse::Type> prefix;
+    for (size_t i = 0u; i < targetTemplate->params.size(); ++i) {
+        const compiler::parse::TemplateParam& tp = targetTemplate->params[i];
+        if (tp.isParameterPack || isParamReferencedInFnParams(tp.name, targetTemplate->templatedFunction)) {
+            break;
+        }
+        compiler::parse::Type synth;
+        if (!tp.isTypeParam) {
+            synth.base       = compiler::parse::BaseTypeKind::TemplateParam;
+            synth.structName = std::to_string(1000u + i);
+        } else {
+            synth.base       = compiler::parse::BaseTypeKind::Struct;
+            synth.structName = "__po_synth_t_" + std::to_string(i);
+        }
+        prefix.push_back(std::move(synth));
+    }
+    return prefix;
+}
+
+} // namespace
+
 /** @satisfies REQ-CPP23-13-03-L08 */
 // clean-allow: CC-002 (header signature fixed in SemaTemplateInternal.hpp)
 bool deduceFunctionTemplateFromTypes(const compiler::parse::TemplateDecl* td,
@@ -417,7 +505,7 @@ bool deduceFunctionTemplateFromTypes(const compiler::parse::TemplateDecl* td,
     const std::unordered_map<std::string, compiler::parse::StructDecl*>* structs,
     const std::vector<compiler::parse::TemplateDecl*>* allTemplates)
 {
-    if ((td == nullptr) || (td->templatedFunction == nullptr)) {
+    if ((td == nullptr) || (td->templatedFunction == nullptr) || !explicitArgsMatchParamKinds(td, explicitArgs)) {
         return false;
     }
     const CallArgPack callPack(explicitArgs, argTypes, argLValues);
@@ -445,6 +533,9 @@ bool deduceFunctionTemplateArgs(const compiler::parse::TemplateDecl* td,
     const std::unordered_map<std::string, compiler::parse::StructDecl*>* structs,
     const std::vector<compiler::parse::TemplateDecl*>* allTemplates)
 {
+    if ((td == nullptr) || (td->templatedFunction == nullptr) || !explicitArgsMatchParamKinds(td, explicitArgs)) {
+        return false;
+    }
     std::vector<compiler::parse::Type> argTypes;
     std::vector<bool> argLVals;
     collectArgTypesAndValueCategories(callArgs, argTypes, argLVals);
@@ -505,7 +596,8 @@ bool canDeduceTemplateFromTemplate(const compiler::parse::TemplateDecl* srcTempl
         synthLVals.push_back(isLVal);
     }
     std::vector<compiler::parse::Type> dummyOut;
-    return deduceFunctionTemplateFromTypes(targetTemplate, {}, synthArgTypes, synthLVals, dummyOut, structs);
+    const std::vector<compiler::parse::Type> synthPrefix = buildSynthExplicitPrefix(targetTemplate);
+    return deduceFunctionTemplateFromTypes(targetTemplate, synthPrefix, synthArgTypes, synthLVals, dummyOut, structs);
 }
 
 /** @satisfies REQ-CPP23-13-03-L09 */

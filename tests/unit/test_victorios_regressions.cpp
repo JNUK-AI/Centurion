@@ -61,6 +61,392 @@ int runElf(const std::vector<uint8_t>& elfBytes, const std::string& tag)
     return WEXITSTATUS(status);
 }
 
+/**
+ * @brief Verify same-struct and scalar brace-init across static local, local, and global storage.
+ * @return Zero on success.
+ */
+int testBraceInitAndScalars()
+{
+    const std::string src = R"cpp(
+        struct Arr { int v[4]; };
+        constexpr Arr makeArr() { return Arr { { 3, 7, 11, 13 } }; }
+        Arr gCopy { makeArr() };
+        int compute(int x) { return x * 4 + 2; }
+        int readStatic(int x) {
+            static constexpr unsigned long kLimit { 16UL * 1024UL };
+            static int sDyn { compute(x) };
+            static Arr sCopy { makeArr() };
+            Arr localCopy { makeArr() };
+            if (kLimit != 16384UL || sDyn != 14) return 1;
+            if (sCopy.v[0] != 3 || sCopy.v[3] != 13) return 2;
+            if (localCopy.v[1] != 7 || localCopy.v[2] != 11) return 3;
+            return 0;
+        }
+        int main() {
+            if (gCopy.v[0] != 3 || gCopy.v[3] != 13) return 4;
+            return readStatic(3);
+        }
+    )cpp";
+    const auto res        = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
+    COMPILER_EXPECT_TRUE(res.success);
+    COMPILER_EXPECT_EQ(runElf(res.elfBytes, "brace_init_scalars"), 0);
+    return 0;
+}
+
+/**
+ * @brief Verify union member lifecycle skips inactive non-trivial members.
+ * @return Zero on success.
+ */
+int testUnionMemberLifecycle()
+{
+    const std::string src = R"cpp(
+        int gCtor = 0;
+        int gDtor = 0;
+        struct Tracked {
+            int val;
+            Tracked(int v) : val(v) { ++gCtor; }
+            ~Tracked() { ++gDtor; }
+        };
+        union Box {
+            int plain;
+            Tracked tracked;
+            Box(int x) : plain(x) { }
+            ~Box() { }
+        };
+        int main() {
+            {
+                Box b(42);
+                if (b.plain != 42) return 1;
+            }
+            if (gCtor != 0 || gDtor != 0) return 2;
+            return 0;
+        }
+    )cpp";
+    const auto res        = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
+    COMPILER_EXPECT_TRUE(res.success);
+    COMPILER_EXPECT_EQ(runElf(res.elfBytes, "union_lifecycle"), 0);
+    return 0;
+}
+
+/**
+ * @brief Verify member-init, lambdas, ref list-init, init-list conversion, and conversion op return.
+ * @return Zero on success.
+ */
+int testConversionAndInitList()
+{
+    const std::string src = R"cpp(
+        struct View {
+            const char* p;
+            View(const char* s) : p(s) { }
+        };
+        struct NonTrivial {
+            int x;
+            NonTrivial(const char* s) : x(static_cast<int>(s[0])) { }
+            NonTrivial(int v = 5) : x(v) { }
+            NonTrivial(const NonTrivial& o) : x(o.x) { }
+            ~NonTrivial() { }
+            operator View() const { return View(x == 65 ? "A" : "B"); }
+        };
+        struct ListBox {
+            int sum { 0 };
+            ListBox(const NonTrivial* p, unsigned long n) {
+                for (unsigned long i = 0; i < n; ++i) sum += p[i].x;
+            }
+            template <typename T>
+            ListBox(T&& v) : sum(v.x + 1) { }
+        };
+        struct Holder {
+            NonTrivial m;
+            explicit Holder(NonTrivial a) : m(a) { }
+            View view() const { return m; }
+            int bump() {
+                auto outer = [this]() {
+                    auto inner = [this]() { m.x += 2; };
+                    inner();
+                };
+                outer();
+                return m.x;
+            }
+        };
+        struct Target { int a; int b; };
+        int useRef(const Target& t) { return t.a + t.b; }
+        int main() {
+            Holder h(NonTrivial(65));
+            if (h.view().p[0] != 'A') return 1;
+            if (h.bump() != 67) return 2;
+            NonTrivial nt(10);
+            ListBox lb(nt);
+            if (lb.sum != 11) return 3;
+            if (useRef(Target { 4, 9 }) != 13) return 4;
+            return 0;
+        }
+    )cpp";
+    const auto res        = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
+    COMPILER_EXPECT_TRUE(res.success);
+    COMPILER_EXPECT_EQ(runElf(res.elfBytes, "conv_and_initlist"), 0);
+    return 0;
+}
+
+/**
+ * @brief Verify nested named InitListExpr constructors and mixed-struct ternary conversions.
+ * @return Zero on success.
+ */
+int testNamedInitListAndTernary()
+{
+    const std::string src = R"cpp(
+        struct NullTag { };
+        struct Inner {
+            int v;
+            Inner() : v(7) { }
+            Inner(const Inner& o) : v(o.v) { }
+            ~Inner() { }
+        };
+        struct Pair {
+            int a;
+            Inner b;
+            Pair(int x, const Inner& y) : a(x), b(y) { }
+            Pair(const Pair& o) : a(o.a), b(o.b) { }
+            ~Pair() { }
+        };
+        struct Wrapper {
+            Pair p;
+            explicit Wrapper(Pair x) : p(x) { }
+            Wrapper(NullTag) : p(0, Inner()) { }
+            Wrapper(const Wrapper& o) : p(o.p) { }
+            ~Wrapper() { }
+        };
+        Wrapper pick(bool cond, int v) {
+            return cond ? Wrapper { Pair { v, {} } } : NullTag {};
+        }
+        int main() {
+            Wrapper a = pick(true, 19);
+            Wrapper b = pick(false, 99);
+            if (a.p.a != 19 || a.p.b.v != 7) return 1;
+            if (b.p.a != 0 || b.p.b.v != 7) return 2;
+            return 0;
+        }
+    )cpp";
+    const auto res        = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
+    COMPILER_EXPECT_TRUE(res.success);
+    COMPILER_EXPECT_EQ(runElf(res.elfBytes, "named_initlist_ternary"), 0);
+    return 0;
+}
+
+/**
+ * @brief Verify nested pack partial spec, NTTP overload dispatch, partial ordering, and folds.
+ * @return Zero on success.
+ */
+int testTemplatePackAndOrdering()
+{
+    const std::string src = R"cpp(
+        template <typename... Ts> struct Box { };
+        template <unsigned long I, typename... Ts> struct TypeAt;
+        template <typename T, typename... Rest>
+        struct TypeAt<0, T, Rest...> { using type = T; };
+        template <unsigned long I, typename T, typename... Rest>
+        struct TypeAt<I, T, Rest...> { using type = typename TypeAt<I - 1, Rest...>::type; };
+        template <unsigned long I, typename T> struct Alt;
+        template <unsigned long I, typename... Ts>
+        struct Alt<I, Box<Ts...>> { using type = typename TypeAt<I, Ts...>::type; };
+
+        template <int N> int pick() { return N + 100; }
+        template <typename T> int pick() { return static_cast<int>(sizeof(T)); }
+
+        template <unsigned long I, typename... Ts> int getKind(const Box<Ts...>&) { return 1; }
+        template <unsigned long I, typename... Ts> int getKind(Box<Ts...>&) { return 2; }
+
+        template <int... Is> struct IdxSeq { };
+        template <int N> struct Folder {
+            int acc { 0 };
+            template <int... Is> void run(IdxSeq<Is...>) { ((acc += Is + N), ...); }
+        };
+        int main() {
+            Alt<1, Box<char, long>>::type x = 0;
+            if (sizeof(x) != sizeof(long)) return 1;
+            if (pick<1>() != 101 || pick<long>() != static_cast<int>(sizeof(long))) return 2;
+            Box<int> m;
+            const Box<int> c;
+            if (getKind<0>(m) != 2 || getKind<0>(c) != 1) return 3;
+            Folder<2> f;
+            f.run(IdxSeq<1, 2, 3> {});
+            if (f.acc != 12) return 4;
+            return 0;
+        }
+    )cpp";
+    const auto res        = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
+    COMPILER_EXPECT_TRUE(res.success);
+    COMPILER_EXPECT_EQ(runElf(res.elfBytes, "template_pack_ordering"), 0);
+    return 0;
+}
+
+/**
+ * @brief Verify ternary throw arms, out-of-line defaulted dtor, and deterministic mangling.
+ * @return Zero on success.
+ */
+int testThrowTernaryAndMangling()
+{
+    const std::string src = R"cpp(
+        struct Item { int v; Item(int x) : v(x) { } ~Item() { } };
+        double dOrThrow(bool ok) { return ok ? 2.5 : throw 1; }
+        Item iOrThrow(bool ok) { return ok ? Item(9) : throw 1; }
+        class Fwd;
+        class Fwd {
+        public:
+            struct Nested { int k; };
+            explicit Fwd(Nested n);
+            ~Fwd();
+            int get() const { return n_.k; }
+        private:
+            Nested n_;
+        };
+        Fwd::Fwd(Nested n) : n_(n) { }
+        Fwd::~Fwd() = default;
+        template <typename F> struct Holder { F* fn; };
+        int sampleFn(double) { return 5; }
+        int main() {
+            if (dOrThrow(true) < 2.4 || iOrThrow(true).v != 9) return 1;
+            Fwd f(Fwd::Nested { 13 });
+            if (f.get() != 13) return 2;
+            Holder<int(double)> h { &sampleFn };
+            return h.fn(1.0) == 5 ? 0 : 3;
+        }
+    )cpp";
+    const auto objRes     = compileHosted(src, compiler::x64::ELFOutputKind::RelocatableObject);
+    COMPILER_EXPECT_TRUE(objRes.success);
+    const std::string bytes(reinterpret_cast<const char*>(objRes.elfBytes.data()), objRes.elfBytes.size());
+    COMPILER_EXPECT_EQ(bytes.find("fn#"), std::string::npos);
+    const auto exeRes = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
+    COMPILER_EXPECT_TRUE(exeRes.success);
+    COMPILER_EXPECT_EQ(runElf(exeRes.elfBytes, "throw_ternary_mangle"), 0);
+    return 0;
+}
+
+/**
+ * @brief Verify nested InitListExpr ctors, ref list-init, lvalue derived/base ternary, and deleted ctors.
+ * @return Zero on success.
+ */
+int testReviewRegressions()
+{
+    const std::string src = R"cpp(
+        struct Inner {
+            int v;
+            explicit Inner(int x) : v(x) { }
+            Inner(const Inner& o) : v(o.v) { }
+            ~Inner() { }
+        };
+        struct Outer { Inner a; Inner b; };
+        struct Base {
+            int b;
+            explicit Base(int x) : b(x) { }
+            Base(const Base&) = delete;
+        };
+        struct Derived : Base {
+            int d;
+            explicit Derived(int x, int y) : Base(x), d(y) { }
+        };
+        int getInt() { return 11; }
+        Derived getDerived() { return Derived(5, 6); }
+        Base& pickBase(bool c, Derived& d, Base& b) { return c ? d : b; }
+        int main() {
+            Outer o = Outer { Inner { 3 }, Inner { 9 } };
+            if (o.a.v != 3 || o.b.v != 9) return 1;
+            const int& r1 { 42 };
+            const long& r2 { 7 };
+            const int& r3 { getInt() };
+            const Base& r4 { getDerived() };
+            if (r1 != 42 || r2 != 7L || r3 != 11 || r4.b != 5) return 2;
+            Derived dv(10, 20);
+            Base bv(30);
+            Base& chosen = pickBase(true, dv, bv);
+            chosen.b = 99;
+            if (dv.b != 99) return 3;
+            return 0;
+        }
+    )cpp";
+    const auto res        = compileHosted(src, compiler::x64::ELFOutputKind::StaticExecutable);
+    COMPILER_EXPECT_TRUE(res.success);
+    COMPILER_EXPECT_EQ(runElf(res.elfBytes, "review_regressions"), 0);
+    const std::string delSrc = R"cpp(
+        struct NoCtor {
+            int x;
+            NoCtor(int) = delete;
+        };
+        int main() {
+            NoCtor n { 1 };
+            return n.x;
+        }
+    )cpp";
+    COMPILER_EXPECT_TRUE(!compileHosted(delSrc, compiler::x64::ELFOutputKind::StaticExecutable).success);
+    const std::string memberInitCondExpSrc = R"cpp(
+        struct StrPayload {
+            const char* ptr;
+            explicit StrPayload(const char* p) : ptr(p) { }
+            StrPayload(const StrPayload& o) : ptr(o.ptr) { }
+            StrPayload(StrPayload&& o) : ptr(o.ptr) { o.ptr = nullptr; }
+            ~StrPayload() { }
+        };
+        struct VarLike {
+            int tag;
+            int iv;
+            StrPayload sv;
+            VarLike() : tag(0), iv(0), sv("") { }
+            VarLike(const VarLike& o) : tag(o.tag), iv(o.iv), sv(o.sv) { }
+            ~VarLike() { }
+            template <typename T>
+            VarLike(T&& v) : tag(1), iv(0), sv(v) { }
+        };
+        struct ValueBox {
+            VarLike data;
+            explicit ValueBox(StrPayload s) : data(static_cast<StrPayload&&>(s)) { }
+        };
+        template <typename E> struct Unexp {
+            E err;
+            constexpr explicit Unexp(const E& e) : err(e) { }
+            constexpr explicit Unexp(E&& e) : err(static_cast<E&&>(e)) { }
+            const E& error() const& { return err; }
+        };
+        template <typename T, typename E> struct ExpLike {
+            bool hasVal;
+            T val;
+            E err;
+            ExpLike(T v) : hasVal(true), val(v), err(0) { }
+            template <typename G>
+                requires __is_constructible(E, G)
+            explicit(!__is_convertible(G, E)) ExpLike(Unexp<G>&& u) : hasVal(false), val(0), err(u.error()) { }
+            bool has_value() const { return hasVal; }
+            const E& error() const& { return err; }
+        };
+        ExpLike<int, int> makeErr() { return Unexp<int>(7); }
+        ExpLike<int, int> forwardErr(const ExpLike<int, int>& other) { return Unexp<const int>(other.error()); }
+        struct Expl {
+            int v;
+            explicit Expl(int x) : v(x) { }
+        };
+        template <typename T> struct OptLike {
+            bool engaged;
+            T val;
+            template <typename U = T>
+                requires __is_constructible(T, U)
+            explicit(!__is_convertible(U, T)) OptLike(U&& u) : engaged(true), val(static_cast<U&&>(u)) { }
+        };
+        static_assert(__is_constructible(OptLike<Expl>, int), "OptLike<Expl> must be constructible from int");
+        static_assert(!__is_convertible(int, OptLike<Expl>), "int must not implicitly convert to OptLike<Expl>");
+        int main() {
+            ValueBox vb(StrPayload("ok"));
+            if (vb.data.tag != 1 || vb.data.sv.ptr == nullptr || vb.data.sv.ptr[0] != 'o') return 1;
+            ExpLike<int, int> e1 = makeErr();
+            ExpLike<int, int> e2 = forwardErr(e1);
+            if (e2.has_value() || e2.error() != 7) return 2;
+            OptLike<Expl> o(42);
+            return (o.engaged && o.val.v == 42) ? 0 : 3;
+        }
+    )cpp";
+    const auto miRes = compileHosted(memberInitCondExpSrc, compiler::x64::ELFOutputKind::StaticExecutable);
+    COMPILER_EXPECT_TRUE(miRes.success);
+    COMPILER_EXPECT_EQ(runElf(miRes.elfBytes, "review_memberinit_cond_explicit"), 0);
+    return 0;
+}
+
 } // namespace
 
 /**
@@ -311,5 +697,12 @@ int main()
         COMPILER_EXPECT_EQ(runElf(res.elfBytes, "fp_ld_weak_qref"), 0);
     }
 
+    COMPILER_EXPECT_EQ(testBraceInitAndScalars(), 0);
+    COMPILER_EXPECT_EQ(testUnionMemberLifecycle(), 0);
+    COMPILER_EXPECT_EQ(testConversionAndInitList(), 0);
+    COMPILER_EXPECT_EQ(testNamedInitListAndTernary(), 0);
+    COMPILER_EXPECT_EQ(testTemplatePackAndOrdering(), 0);
+    COMPILER_EXPECT_EQ(testThrowTernaryAndMangling(), 0);
+    COMPILER_EXPECT_EQ(testReviewRegressions(), 0);
     return 0;
 }

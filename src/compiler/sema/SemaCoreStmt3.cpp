@@ -132,6 +132,10 @@ template <> struct SemaAccess<SemaCoreStmt3LocalTag> {
         if (!self.analyzeExpr(exprStmt->expr)) {
             return false;
         }
+        if (dynamic_cast<const compiler::parse::ThrowExpr*>(exprStmt->expr) != nullptr) {
+            outAlwaysReturns = true;
+            return true;
+        }
         const auto* call = dynamic_cast<const compiler::parse::CallExpr*>(exprStmt->expr);
         if (call == nullptr) {
             return true;

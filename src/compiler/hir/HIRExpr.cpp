@@ -141,6 +141,26 @@ void emitSingleLambdaCapture(ExprCtx& ctx, const LambdaCapInfo& cap, std::vector
     stmtsOut.push_back(exprStmt(exprStoreMem(std::move(dstAddr), ctx.self->lowerExpr(&capRef), storeT, storeSz)));
 }
 
+bool shouldConvertRefArg(const compiler::parse::Type& target, const compiler::parse::Type& source)
+{
+    const bool bothNonPtrArr = !target.isPointer() && !source.isPointer() && !target.isArray() && !source.isArray();
+    const bool srcScalar     = source.isArithmetic() || (source.base == compiler::parse::BaseTypeKind::Enum);
+    return bothNonPtrArr && target.isArithmetic() && srcScalar && (source.base != target.base);
+}
+
+std::unique_ptr<HIRExpr> tryLowerDirectRefArg(
+    ExprCtx& ctx, const compiler::parse::Expr* argExpr, const compiler::parse::Type& paramType)
+{
+    if (returnsRefAddressExpr(argExpr)) {
+        return ctx.self->adjustStructPtrConversion(ctx.self->lowerExpr(argExpr), argExpr->richType, paramType, false);
+    }
+    if (argExpr->isLValue || argExpr->richType.isArray()) {
+        return ctx.self->adjustStructPtrConversion(
+            ctx.self->lowerLValueAddr(argExpr), argExpr->richType, paramType, false);
+    }
+    return nullptr;
+}
+
 std::unique_ptr<HIRExpr> lowerRefArgForParam(
     ExprCtx& ctx, const compiler::parse::Expr* argExpr, const compiler::parse::Type& paramType)
 {
@@ -150,15 +170,11 @@ std::unique_ptr<HIRExpr> lowerRefArgForParam(
     target.isRvalueRef           = false;
     compiler::parse::Type source = argExpr->richType;
     source.isReference           = false;
-    const bool convert           = target.isFloatingPoint() && source.isArithmetic() && (source.base != target.base);
+    const bool convert           = shouldConvertRefArg(target, source);
     if (!convert) {
-        if (returnsRefAddressExpr(argExpr)) {
-            return ctx.self->adjustStructPtrConversion(
-                ctx.self->lowerExpr(argExpr), argExpr->richType, paramType, false);
-        }
-        if (argExpr->isLValue || argExpr->richType.isArray()) {
-            return ctx.self->adjustStructPtrConversion(
-                ctx.self->lowerLValueAddr(argExpr), argExpr->richType, paramType, false);
+        std::unique_ptr<HIRExpr> direct = tryLowerDirectRefArg(ctx, argExpr, paramType);
+        if (direct != nullptr) {
+            return direct;
         }
     }
     const bool isStructVal = (argExpr->richType.base == compiler::parse::BaseTypeKind::Struct)
@@ -539,8 +555,8 @@ std::unique_ptr<HIRExpr> LoweringState::lowerLValueAddr(const compiler::parse::E
 std::unique_ptr<HIRExpr> LoweringState::wrapImplicitCast(
     std::unique_ptr<HIRExpr> expr, const compiler::parse::Type& targetType)
 {
-    if (expr == nullptr) {
-        return nullptr;
+    if ((expr == nullptr) || (expr->type == compiler::parse::TypeKind::Void)) {
+        return expr;
     }
     if (expr->richType.isReference && !targetType.isReference && !expr->richType.isArray()) {
         ExprCtx ctx;

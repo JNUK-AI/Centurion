@@ -461,6 +461,68 @@ bool passesPhase1Visibility(const Sema& sema, const compiler::parse::TemplateDec
     return adlNamespaces.contains(joinNamespacePrefix(td->scopeNamespaces));
 }
 
+/** @brief Strip outer pointer, reference, and array nodes from a canonical QualType. */
+compiler::parse::QualType unwrapToCanonicalBase(const compiler::parse::TypeSystem& ts, compiler::parse::QualType qt)
+{
+    compiler::parse::QualType cur = qt;
+    while (cur.isValid()) {
+        const compiler::parse::TypeNode& node = ts.nodeOf(cur.id);
+        if ((node.kind == compiler::parse::TypeNodeKind::Pointer)
+            || (node.kind == compiler::parse::TypeNodeKind::LValueRef)
+            || (node.kind == compiler::parse::TypeNodeKind::RValueRef)) {
+            cur = node.pointee;
+        } else if (node.kind == compiler::parse::TypeNodeKind::Array) {
+            cur = node.elementType;
+        } else {
+            break;
+        }
+    }
+    return cur;
+}
+
+/** @brief Append a deterministic canonical signature key for a Function TypeNode. */
+void appendCanonicalFunctionKey(
+    const compiler::parse::TypeSystem& ts, const compiler::parse::TypeNode& fn, std::string& s)
+{
+    s.append("fn<");
+    s.append(formatTypeKey(ts.toLegacyType(fn.returnType), &ts));
+    for (const compiler::parse::QualType paramQt : fn.paramTypes) {
+        s.push_back(',');
+        s.append(formatTypeKey(ts.toLegacyType(paramQt), &ts));
+    }
+    if (fn.isVariadic) {
+        s.append(",variadic");
+    }
+    if (fn.isNoexcept) {
+        s.append(",noexcept");
+    }
+    if (fn.methodQuals.isConst) {
+        s.append(",const");
+    }
+    if (fn.methodQuals.isVolatile) {
+        s.append(",volatile");
+    }
+    if (fn.refQual == compiler::parse::RefQualifier::LValue) {
+        s.append(",lref");
+    } else if (fn.refQual == compiler::parse::RefQualifier::RValue) {
+        s.append(",rref");
+    } else {
+        // No ref-qualifier suffix required.
+    }
+    s.push_back('>');
+}
+
+/** @brief Append a deterministic canonical key for a MemberPointer TypeNode. */
+void appendCanonicalMemberPtrKey(const compiler::parse::TypeSystem& ts, const compiler::parse::Type& t,
+    const compiler::parse::TypeNode& mp, std::string& s)
+{
+    s.append("memptr<");
+    s.append(t.structName.empty() ? formatTypeKey(ts.toLegacyType(mp.classType), &ts) : t.structName);
+    s.push_back(',');
+    s.append(formatTypeKey(ts.toLegacyType(mp.memberType), &ts));
+    s.push_back('>');
+}
+
 /// @endcond
 
 } // namespace detail

@@ -90,7 +90,10 @@ std::optional<uint32_t> FunctionSSABuilder::tryLowerRefExpr(const compiler::hir:
 uint32_t FunctionSSABuilder::lowerCastExpr(const compiler::hir::HIRCastExpr* castExpr)
 {
     const uint32_t srcId = lowerExpr(castExpr->value.get());
-    const uint32_t id    = nextId();
+    if (srcId == 0u) {
+        return 0u;
+    }
+    const uint32_t id = nextId();
     SSAInstruction inst { id, SSAOpcode::Cast, castExpr->type, 0, {}, {}, { srcId }, "", 0, 0, true };
     inst.sizeBytes  = sizeOfRich(castExpr->richType);
     inst.isUnsigned = isUnsignedRich(castExpr->richType);

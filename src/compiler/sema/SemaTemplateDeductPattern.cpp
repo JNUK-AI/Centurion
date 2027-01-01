@@ -54,6 +54,8 @@ const compiler::parse::TemplateDecl* findMatchingAliasTemplate(
     return nullptr;
 }
 
+} // namespace
+
 bool tryExpandAliasPattern(DeductionItem& item, const DeductionCtx& ctx)
 {
     if ((ctx.allTemplates == nullptr) || ctx.tpNames.contains(item.pt.structName)) {
@@ -79,6 +81,8 @@ bool tryExpandAliasPattern(DeductionItem& item, const DeductionCtx& ctx)
     item.pt = std::move(expanded);
     return true;
 }
+
+namespace {
 
 const compiler::parse::TemplateDecl* findPrimaryStructTemplate(
     const std::string& baseName, const std::vector<compiler::parse::TemplateDecl*>* allTemplates)
@@ -383,7 +387,7 @@ bool acceptsNonDeducedArg(const DeductionItem& item, const DeductionCtx& ctx)
 
 void stripTopLevelCvForValueParam(const DeductionItem& item, compiler::parse::Type& argType)
 {
-    if (!item.inTemplateArgList && !item.pt.isReference && (item.pt.pointerDepth == 0u)) {
+    if (!item.inTemplateArgList && !item.pt.isReference && (item.pt.pointerDepth == 0u) && !argType.isArray()) {
         argType.isConst    = false;
         argType.isVolatile = false;
     }
@@ -564,6 +568,112 @@ bool deduceVariadicFixedPrefix(const FnDeductionArgs& req, size_t fixedT, size_t
 
 } // namespace
 
+const compiler::parse::StructDecl* findMatchingBaseStructSpec(const compiler::parse::StructDecl* startSd,
+    const std::string& patName, const std::unordered_map<std::string, compiler::parse::StructDecl*>& structs)
+{
+    std::vector<const compiler::parse::StructDecl*> queue { startSd };
+    std::unordered_set<const compiler::parse::StructDecl*> visited { startSd };
+    for (size_t qi = 0u; qi < queue.size(); ++qi) {
+        const compiler::parse::StructDecl* cur = queue[qi];
+        const std::string curBase              = detail::stripTemplateSpecializationSuffix(cur->qualifiedName);
+        if ((curBase == patName) || curBase.ends_with("::" + patName)) {
+            return cur;
+        }
+        auto enqueueBase = [&](const std::string& baseName) {
+            if (baseName.empty()) {
+                return;
+            }
+            const std::unordered_map<std::string, compiler::parse::StructDecl*>::const_iterator bit
+                = structs.find(baseName);
+            if ((bit != structs.end()) && (bit->second != nullptr) && visited.insert(bit->second).second) {
+                queue.push_back(bit->second);
+            }
+        };
+        enqueueBase(cur->baseStructName);
+        for (const compiler::parse::BaseClassSpec& bs : cur->bases) {
+            enqueueBase(bs.baseName);
+        }
+    }
+    return nullptr;
+}
+
+namespace {
+
+void seedFixedTemplateDeduction(
+    const FnDeductionArgs& req, size_t fixedT, NameSet& fixedNames, NameSet& fixedTypes, TypeMap& deducedMap)
+{
+    for (size_t i = 0u; i < fixedT; ++i) {
+        fixedNames.insert(req.td->params[i].name);
+        if (req.td->params[i].isTypeParam) {
+            fixedTypes.insert(req.td->params[i].name);
+        }
+        if (i < req.explicitArgs.size()) {
+            deducedMap.emplace(req.td->params[i].name, req.explicitArgs[i]);
+        }
+    }
+}
+
+bool collectDeducedClassPackOut(const FnDeductionArgs& req, size_t fixedT, const TypeMap& deducedMap,
+    const std::vector<compiler::parse::Type>& packArgs)
+{
+    req.outTemplateArgs.clear();
+    for (size_t i = 0u; i < fixedT; ++i) {
+        const TypeMap::const_iterator dit = deducedMap.find(req.td->params[i].name);
+        if (dit == deducedMap.end()) {
+            return false;
+        }
+        req.outTemplateArgs.push_back(dit->second);
+    }
+    req.outTemplateArgs.insert(req.outTemplateArgs.end(), packArgs.begin(), packArgs.end());
+    return true;
+}
+
+bool deduceVariadicClassTemplateArgs(const FnDeductionArgs& req, size_t fixedT)
+{
+    const compiler::parse::TemplateDecl* td = req.td;
+    const compiler::parse::FunctionDecl* fn = td->templatedFunction;
+    if ((req.argTypes.size() > fn->params.size()) || !hasDefaultedTrailingFnParams(fn, req.argTypes.size())) {
+        return false;
+    }
+    const std::string packName = td->params.back().name;
+    TypeMap deducedMap;
+    NameSet fixedNames;
+    NameSet fixedTypes;
+    seedFixedTemplateDeduction(req, fixedT, fixedNames, fixedTypes, deducedMap);
+    std::vector<compiler::parse::Type> packArgs;
+    bool matchedPack = false;
+    if (req.explicitArgs.size() > fixedT) {
+        matchedPack = true;
+        packArgs.assign(req.explicitArgs.begin() + static_cast<ptrdiff_t>(fixedT), req.explicitArgs.end());
+    }
+    ClassTemplatePackState packState { packName, deducedMap, packArgs, matchedPack };
+    for (size_t k = 0u; k < req.argTypes.size(); ++k) {
+        const bool isLVal = (k < req.argLValues.size()) && (req.argLValues[k]);
+        if (matchClassTemplatePackParam(req, fn->params[k].richType, req.argTypes[k], packState)) {
+            continue;
+        }
+        if (!detail::deducePatternAgainstArgType(fn->params[k].richType, req.argTypes[k], isLVal, td->params,
+                fixedTypes, fixedNames, deducedMap, req.structs, req.allTemplates)) {
+            return false;
+        }
+    }
+    return matchedPack && collectDeducedClassPackOut(req, fixedT, deducedMap, packArgs);
+}
+
+bool fnHasClassTemplatePack(const compiler::parse::FunctionDecl* fn, const std::string& packName)
+{
+    for (const compiler::parse::ParamDecl& p : fn->params) {
+        const compiler::parse::Type& t = p.richType;
+        if (!t.templateArgs.empty() && t.templateArgs.back().isPackExpansion
+            && (t.templateArgs.back().structName == packName)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 bool deduceVariadicFnTemplate(const FnDeductionArgs& req)
 {
     const compiler::parse::TemplateDecl* td = req.td;
@@ -571,8 +681,12 @@ bool deduceVariadicFnTemplate(const FnDeductionArgs& req)
     const size_t fixedT                     = td->params.size() - 1u;
     const size_t fnPackIdx                  = findFnPackParamIndex(fn);
     if (fnPackIdx == fn->params.size()) {
+        if (deduceVariadicClassTemplateArgs(req, fixedT)) {
+            return true;
+        }
         if ((req.argTypes.size() > fn->params.size()) || (req.explicitArgs.size() < fixedT)
-            || !hasDefaultedTrailingFnParams(fn, req.argTypes.size())) {
+            || !hasDefaultedTrailingFnParams(fn, req.argTypes.size())
+            || fnHasClassTemplatePack(fn, td->params.back().name)) {
             return false;
         }
         req.outTemplateArgs = req.explicitArgs;

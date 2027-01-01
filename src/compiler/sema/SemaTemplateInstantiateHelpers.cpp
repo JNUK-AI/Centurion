@@ -10,14 +10,15 @@ namespace detail {
 /// @cond INTERNAL
 
 /** @brief Format a canonical template instantiation key using angle-bracketed argument keys. */
-std::string buildInstKey(const std::string& baseName, const std::vector<compiler::parse::Type>& args)
+std::string buildInstKey(
+    const std::string& baseName, const std::vector<compiler::parse::Type>& args, const compiler::parse::TypeSystem* ts)
 {
     std::string key = baseName + "<";
     for (size_t i = 0u; i < args.size(); ++i) {
         if (i > 0u) {
             key.push_back(',');
         }
-        key.append(formatTypeKey(args[i]));
+        key.append(formatTypeKey(args[i], ts));
     }
     key.push_back('>');
     return key;
@@ -536,16 +537,40 @@ void copyFriendFuncMetadata(
 }
 
 /** @brief Push a cloned MemberInit with non-pack argument substitution. */
+static void appendExpandedMemberInitArg(const compiler::parse::Expr* arg, const TemplateBindings& bindings,
+    compiler::parse::TranslationUnit* tu, std::vector<compiler::parse::Expr*>& outArgs)
+{
+    const auto* pe = dynamic_cast<const compiler::parse::PackExpansionExpr*>(arg);
+    if (pe != nullptr) {
+        size_t packLen = 0u;
+        if (!findPackLengthInExpr(pe->pattern, bindings.packs, packLen)) {
+            return;
+        }
+        for (size_t idx = 0u; idx < packLen; ++idx) {
+            TemplateBindings local;
+            bindPackElement(
+                idx, packLen, bindings.types, bindings.vals, bindings.packs, local.types, local.vals, local.packs);
+            outArgs.push_back(cloneExpr(pe->pattern, local.types, local.vals, tu, &local.packs));
+        }
+        return;
+    }
+    outArgs.push_back(cloneExpr(arg, bindings.types, bindings.vals, tu, &bindings.packs));
+}
+
 void cloneSimpleMemberInit(const compiler::parse::MemberInit& mi, const std::string& memberName,
     const TemplateBindings& bindings, compiler::parse::TranslationUnit* tu, compiler::parse::FunctionDecl* dstFn)
 {
     compiler::parse::MemberInit cmi;
-    cmi.memberName = memberName;
+    cmi.memberName       = memberName;
+    cmi.resolvedCtorDecl = nullptr;
     if (!mi.args.empty()) {
         for (const compiler::parse::Expr* a : mi.args) {
-            cmi.args.push_back(cloneExpr(a, bindings.types, bindings.vals, tu, &bindings.packs));
+            appendExpandedMemberInitArg(a, bindings, tu, cmi.args);
         }
-        cmi.value = cmi.args[0];
+        cmi.value = cmi.args.empty() ? nullptr : cmi.args[0];
+    } else if (dynamic_cast<const compiler::parse::PackExpansionExpr*>(mi.value) != nullptr) {
+        appendExpandedMemberInitArg(mi.value, bindings, tu, cmi.args);
+        cmi.value = cmi.args.empty() ? nullptr : cmi.args[0];
     } else {
         cmi.value = cloneExpr(mi.value, bindings.types, bindings.vals, tu, &bindings.packs);
     }

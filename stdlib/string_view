@@ -508,6 +508,71 @@ public:
     }
 
     /**
+     * @brief Find the first character equal to any character in a C string.
+     * @param s Null-terminated character set.
+     * @param pos Start position.
+     * @return Match position, or npos.
+     */
+    constexpr size_type find_first_of(const CharT* s, size_type pos = 0UL) const noexcept
+    {
+        return find_first_of(basic_string_view(s), pos);
+    }
+
+    /**
+     * @brief Find the last character equal to any character in a set.
+     * @param v Character set.
+     * @param pos Start position.
+     * @return Match position, or npos.
+     */
+    constexpr size_type find_last_of(basic_string_view v, size_type pos = npos) const noexcept
+    {
+        if (size_ == 0UL) {
+            return npos;
+        }
+        size_type start = pos < size_ ? pos : size_ - 1UL;
+        for (size_type i = start + 1UL; i > 0UL; --i) {
+            if (v.find(data_[i - 1UL]) != npos) {
+                return i - 1UL;
+            }
+        }
+        return npos;
+    }
+
+    /**
+     * @brief Find the last character equal to a given character.
+     * @param ch Character to find.
+     * @param pos Start position.
+     * @return Match position, or npos.
+     */
+    constexpr size_type find_last_of(CharT ch, size_type pos = npos) const noexcept
+    {
+        return rfind(ch, pos);
+    }
+
+    /**
+     * @brief Find the last character equal to any character in a counted string.
+     * @param s Character set pointer.
+     * @param pos Start position.
+     * @param count Character set length.
+     * @return Match position, or npos.
+     */
+    constexpr size_type find_last_of(const CharT* s, size_type pos, size_type count) const noexcept
+    {
+        return find_last_of(basic_string_view(s, count), pos);
+    }
+
+    /**
+     * @brief Find the last character equal to any character in a C string.
+     * @param s Null-terminated character set.
+     * @param pos Start position.
+     * @return Match position, or npos.
+     */
+    constexpr size_type find_last_of(const CharT* s, size_type pos = npos) const noexcept
+    {
+        return find_last_of(basic_string_view(s), pos);
+    }
+
+    /**
      * @brief Find the first character not equal to any character in a set.
      * @param v Character set.
      * @param pos Start position.
@@ -532,7 +597,7 @@ public:
     constexpr size_type find_first_not_of(CharT ch, size_type pos = 0UL) const noexcept
     {
         for (size_type i = pos; i < size_; ++i) {
-            if (!data_[i] == ch) {
+            if (data_[i] != ch) {
                 return i;
             }
         }

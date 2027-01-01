@@ -2,6 +2,7 @@
  * @file SemaCoreStmt2.cpp
  * @brief Statement analysis helpers for statement analysis (part 2 of 4).
  */
+#include "SemaCoreExprInternal.hpp"
 #include "SemaCoreStmtInternal.hpp"
 
 namespace compiler::sema {
@@ -82,11 +83,48 @@ template <> struct SemaAccess<SemaCoreStmt2LocalTag> {
             return true;
         }
         const compiler::parse::StructDecl* sd = sit->second;
-        for (size_t i = 0; i < varDecl->initValues.size(); ++i) {
-            const compiler::parse::StructField* fPtr = findStructFieldForInit(varDecl, sd, i);
-            if ((fPtr != nullptr) && (varDecl->initValues[i] != nullptr)
-                && !self.coerceAggregateElem(varDecl->initValues[i], fPtr->type)) {
-                return false;
+        const bool hasAnyDesig = std::any_of(varDecl->initDesignators.begin(), varDecl->initDesignators.end(),
+            [](const std::string& d) { return !d.empty(); });
+        if (hasAnyDesig) {
+            for (size_t i = 0; i < varDecl->initValues.size(); ++i) {
+                const compiler::parse::StructField* fPtr = findStructFieldForInit(varDecl, sd, i);
+                if ((fPtr != nullptr) && (varDecl->initValues[i] != nullptr)
+                    && !self.coerceAggregateElem(varDecl->initValues[i], fPtr->type)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        size_t elemIdx = 0;
+        for (size_t fi = 0; (fi < sd->fields.size()) && (elemIdx < varDecl->initValues.size()); ++fi) {
+            const compiler::parse::StructField& f = sd->fields[fi];
+            if (f.type.isArray() && !f.type.isPointer() && !f.type.isReference && (f.type.arrayLength > 0)) {
+                if (dynamic_cast<compiler::parse::InitListExpr*>(varDecl->initValues[elemIdx]) != nullptr) {
+                    if (!self.coerceAggregateElem(varDecl->initValues[elemIdx], f.type)) {
+                        return false;
+                    }
+                    ++elemIdx;
+                    continue;
+                }
+                // [ISO/IEC 14882:2024 §9.4.2/14] Brace-elided elements for array subobjects.
+                compiler::parse::Type elemT = f.type;
+                elemT.arrayLength           = 0;
+                elemT.isConst               = false;
+                elemT.canonicalType         = compiler::parse::QualType {};
+                for (size_t ai = 0;
+                    (ai < static_cast<size_t>(f.type.arrayLength)) && (elemIdx < varDecl->initValues.size()); ++ai) {
+                    if ((varDecl->initValues[elemIdx] != nullptr)
+                        && !self.coerceAggregateElem(varDecl->initValues[elemIdx], elemT)) {
+                        return false;
+                    }
+                    ++elemIdx;
+                }
+            } else {
+                if ((varDecl->initValues[elemIdx] != nullptr)
+                    && !self.coerceAggregateElem(varDecl->initValues[elemIdx], f.type)) {
+                    return false;
+                }
+                ++elemIdx;
             }
         }
         return true;
@@ -112,33 +150,19 @@ template <> struct SemaAccess<SemaCoreStmt2LocalTag> {
         if (!varDecl->hasBraceInit) {
             return true;
         }
-        const decltype((self.overloads_).end()) ovIt = self.overloads_.find(ctorKey);
-        for (const Sema::FunctionSignature& sig : ovIt->second) {
-            if ((sig.decl == nullptr) || (sig.paramTypes.size() != 1u)) {
-                continue;
-            }
-            const compiler::parse::Type& p0 = sig.paramTypes[0];
-            if ((p0.base != compiler::parse::BaseTypeKind::Struct) || p0.isPointer()
-                || (p0.structName.rfind("std::initializer_list", 0) != 0)) {
-                continue;
-            }
-            auto ilOwned                           = std::make_unique<compiler::parse::InitListExpr>();
-            ilOwned->location                      = varDecl->location;
-            ilOwned->elements                      = varDecl->initValues;
-            compiler::parse::InitListExpr* ilRaw   = ilOwned.get();
-            const ImplicitConversionSequence ilIcs = self.buildICS(ilRaw, ilRaw->richType, p0, false, false, false);
-            if (ilIcs.isValid() && ilIcs.isInitListParam) {
-                ilRaw->richType       = p0;
-                ilRaw->inferredType   = p0.toTypeKind();
-                varDecl->resolvedDecl = sig.decl;
-                varDecl->initValues.clear();
-                varDecl->initValues.push_back(ilRaw);
-                self.tu_->synthesizedNodes.push_back(std::move(ilOwned));
-                outHandled = true;
-                return self.appendCtorDefaultArgs(varDecl->initValues, sig.decl, 1u, varDecl->location);
-            }
+        detail::StdInitListCtorResult ilRes;
+        if (!detail::pickBestStdInitListCtor(self, ctorKey, varDecl->initValues, varDecl->location, ilRes)) {
+            return false;
         }
-        return true;
+        if (ilRes.decl == nullptr) {
+            return true;
+        }
+        varDecl->resolvedDecl = ilRes.decl;
+        varDecl->initValues.clear();
+        varDecl->initValues.push_back(ilRes.initList.get());
+        self.tu_->synthesizedNodes.push_back(std::move(ilRes.initList));
+        outHandled = true;
+        return self.appendCtorDefaultArgs(varDecl->initValues, ilRes.decl, 1u, varDecl->location);
     }
 
     /**
@@ -165,11 +189,13 @@ template <> struct SemaAccess<SemaCoreStmt2LocalTag> {
             return true;
         }
         const std::string ctorKey = varDecl->richType.structName + "::__ctor";
-        if (!self.overloads_.contains(ctorKey)) {
+        const bool hasTmplCtor    = detail::hasTemplateCtorForKey(self, ctorKey);
+        if (!self.overloads_.contains(ctorKey) && !hasTmplCtor) {
             return true;
         }
         if (varDecl->initValues.empty()) {
-            if ((varDecl->initializer != nullptr) || !needsDefaultArguments(self.overloads_.at(ctorKey))) {
+            if (!self.overloads_.contains(ctorKey) || (varDecl->initializer != nullptr)
+                || !needsDefaultArguments(self.overloads_.at(ctorKey))) {
                 return true;
             }
             return resolveDirectVarCtorOverload(self, varDecl, ctorKey);
@@ -460,11 +486,16 @@ template <> struct SemaAccess<SemaCoreStmt2LocalTag> {
         Sema& self, compiler::parse::ReturnStmt* ret, const compiler::parse::Type& expectedReturn)
     {
         if (!needsReturnStructConv(ret->value, expectedReturn)) {
+            if (!expectedReturn.isReference && (ret->value->richType.base == compiler::parse::BaseTypeKind::Struct)
+                && !ret->value->richType.isPointer()
+                && (expectedReturn.base != compiler::parse::BaseTypeKind::Struct)) {
+                return self.materializeOperandConversion(ret->value, expectedReturn, false, false);
+            }
             return true;
         }
         const std::string ctorKey = expectedReturn.structName + "::__ctor";
         if (!self.overloads_.contains(ctorKey)) {
-            return true;
+            return self.materializeOperandConversion(ret->value, expectedReturn, false, false);
         }
         compiler::parse::Type retArgT = ret->value->richType;
         const bool isLocalId          = (dynamic_cast<const compiler::parse::DeclRefExpr*>(ret->value) != nullptr)
@@ -477,7 +508,7 @@ template <> struct SemaAccess<SemaCoreStmt2LocalTag> {
             return false;
         }
         if (ctorSig == nullptr) {
-            return true;
+            return self.materializeOperandConversion(ret->value, expectedReturn, false, false);
         }
         if ((ctorSig->decl != nullptr) && self.isExplicitConstructorOrOp(ctorSig->decl)) {
             self.diagnostics_.emitError(
@@ -488,6 +519,9 @@ template <> struct SemaAccess<SemaCoreStmt2LocalTag> {
         convOwned->location = ret->value->location;
         convOwned->callee   = expectedReturn.structName;
         convOwned->args.push_back(ret->value);
+        if (!self.appendCtorDefaultArgs(convOwned->args, ctorSig->decl, 1u, ret->location)) {
+            return false;
+        }
         convOwned->resolvedDecl   = ctorSig->decl;
         convOwned->resolvedCallee = ctorKey;
         convOwned->richType       = expectedReturn;

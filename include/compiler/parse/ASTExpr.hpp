@@ -213,6 +213,7 @@ struct InitListExpr : Expr {
     std::vector<Type> templateArgs; ///< Optional explicit template arguments.
     std::vector<Expr*> elements; ///< Ordered element initialiser expressions.
     std::vector<std::string> designators; ///< Optional per-element designated field names.
+    FunctionDecl* resolvedCtorDecl { nullptr }; ///< Resolved constructor for non-aggregate direct-list-init.
 };
 
 /**

@@ -32,11 +32,22 @@ namespace __detail {
         }
 
         /**
+         * @brief Copy-construct the leaf element.
+         */
+        constexpr __tuple_leaf(const __tuple_leaf&) = default;
+
+        /**
+         * @brief Move-construct the leaf element.
+         */
+        constexpr __tuple_leaf(__tuple_leaf&&) = default;
+
+        /**
          * @brief Construct the element from a forwarded value.
          * @tparam U Source type.
          * @param u Source value.
          */
         template <typename U>
+            requires(!is_same_v<remove_cvref_t<U>, __tuple_leaf>)
         constexpr explicit __tuple_leaf(U&& u)
             : __value(static_cast<U&&>(u))
         {
@@ -105,16 +116,38 @@ namespace __detail {
         }
 
         /**
+         * @brief Copy-construct the storage chain.
+         */
+        constexpr __tuple_data(const __tuple_data&) = default;
+
+        /**
+         * @brief Move-construct the storage chain.
+         */
+        constexpr __tuple_data(__tuple_data&&) = default;
+
+        /**
+         * @brief Construct the chain from const element references.
+         * @param head First element value.
+         * @param rest Remaining element values.
+         */
+        constexpr __tuple_data(const T& head, const Rest&... rest)
+            : __head(head)
+            , __tail(rest...)
+        {
+        }
+
+#if !defined(__CENTURION__)
+        // [gap G5-021] Centurion cannot parse a pack expansion in a ctor init list;
+        // the element-wise constructor exists only on the host path.
+        /**
          * @brief Construct the chain from forwarded element values.
          * @tparam U First source type.
          * @tparam Us Remaining source types.
          * @param u First element value.
          * @param us Remaining element values.
          */
-#if !defined(__CENTURION__)
-        // [gap G5-021] Centurion cannot parse a pack expansion in a ctor init list;
-        // the element-wise constructor exists only on the host path.
         template <typename U, typename... Us>
+            requires(sizeof...(Us) > 0 || !is_same_v<remove_cvref_t<U>, __tuple_data>)
         constexpr __tuple_data(U&& u, Us&&... us)
             : __head(static_cast<U&&>(u))
             , __tail(static_cast<Us&&>(us)...)
@@ -283,6 +316,7 @@ constexpr const __detail::__leaf_at_t<I, Ts...>& get(const tuple<Ts...>& t) noex
 template <size_t I, typename... Ts>
 constexpr __detail::__leaf_at_t<I, Ts...>&& get(tuple<Ts...>&& t) noexcept;
 
+#if !defined(__CENTURION__)
 /**
  * @brief Access element I of a const rvalue tuple (forward declaration).
  * @tparam I Element index.
@@ -292,6 +326,7 @@ constexpr __detail::__leaf_at_t<I, Ts...>&& get(tuple<Ts...>&& t) noexcept;
  */
 template <size_t I, typename... Ts>
 constexpr const __detail::__leaf_at_t<I, Ts...>&& get(const tuple<Ts...>&& t) noexcept;
+#endif
 
 /**
  * @brief Fixed-size heterogeneous value sequence [ISO/IEC 14882:2024 §22.4.3].
@@ -363,12 +398,22 @@ public:
      * @tparam Us Source element types.
      * @param us Element values.
      */
+    /**
+     * @brief Construct each element from const references (supports braced {} elements).
+     * @param ts Element values.
+     */
+    constexpr explicit(false) tuple(const Ts&... ts)
+        requires(sizeof...(Ts) > 0)
+        : __base(ts...)
+    {
+    }
+
 #if !defined(__CENTURION__)
     // [gap G5-021] Centurion cannot parse explicit(sizeof...) or a pack expansion
     // in a base-class initializer; element-wise constructors are host-only.
     template <typename... Us>
         requires(sizeof...(Us) == sizeof...(Ts) && (is_constructible_v<Ts, Us &&> && ...))
-    constexpr explicit(sizeof...(Us) != 1) tuple(Us&&... us)
+    constexpr explicit(!(is_convertible_v<Us &&, Ts> && ...)) tuple(Us&&... us)
         : __base(static_cast<Us&&>(us)...)
     {
     }
@@ -573,6 +618,7 @@ constexpr __detail::__leaf_at_t<I, Ts...>&& get(tuple<Ts...>&& t) noexcept
     return std::move(get<I>(t));
 }
 
+#if !defined(__CENTURION__)
 /**
  * @brief Access element I of a const rvalue tuple.
  * @tparam I Element index.
@@ -585,6 +631,7 @@ constexpr const __detail::__leaf_at_t<I, Ts...>&& get(const tuple<Ts...>&& t) no
 {
     return std::move(get<I>(t));
 }
+#endif
 
 /**
  * @brief Construct a tuple of references to the given values (std::tie).

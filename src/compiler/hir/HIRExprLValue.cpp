@@ -10,26 +10,48 @@ namespace compiler::hir {
 namespace detail {
 namespace {
 
+const compiler::parse::StructField* findFieldInStruct(
+    const compiler::parse::TranslationUnit& tu, const std::string& structName, const std::string& fieldName)
+{
+    for (const compiler::parse::StructDecl* sd : tu.structs) {
+        if ((sd == nullptr) || sd->isForwardDecl || (sd->qualifiedName != structName)) {
+            continue;
+        }
+        for (const compiler::parse::StructField& f : sd->fields) {
+            if (f.name == fieldName) {
+                return &f;
+            }
+        }
+    }
+    return nullptr;
+}
+
 std::unique_ptr<HIRExpr> resolveImplicitThisFieldAddr(ExprCtx& ctx, const std::string& name)
 {
     uint32_t thisIdx = 0u;
     if (!ctx.self->findLocal("this", thisIdx)) {
         return nullptr;
     }
-    for (const compiler::parse::StructDecl* sd : ctx.tu->structs) {
-        if (sd->isForwardDecl || (sd->qualifiedName != *ctx.currentOwnerStruct)) {
-            continue;
-        }
-        for (const compiler::parse::StructField& f : sd->fields) {
-            if (f.name != name) {
-                continue;
-            }
-            std::unique_ptr<HIRExpr> fieldAddr = exprPtrPlusOff(exprLocalRef(thisIdx, exprU64Type()), f.offsetBytes);
-            if (f.type.isReference) {
+    std::string curStruct           = *ctx.currentOwnerStruct;
+    std::unique_ptr<HIRExpr> curPtr = exprLocalRef(thisIdx, exprU64Type());
+    for (uint32_t depth = 0u; depth < 16u; ++depth) {
+        const compiler::parse::StructField* f = findFieldInStruct(*ctx.tu, curStruct, name);
+        if (f != nullptr) {
+            std::unique_ptr<HIRExpr> fieldAddr = exprPtrPlusOff(std::move(curPtr), f->offsetBytes);
+            if (f->type.isReference) {
                 return exprLoadMem(std::move(fieldAddr), exprU64Type(), 8u, false);
             }
             return fieldAddr;
         }
+        if (!curStruct.starts_with("__lambda_")) {
+            break;
+        }
+        const compiler::parse::StructField* enc = findFieldInStruct(*ctx.tu, curStruct, "__enclosing_this");
+        if ((enc == nullptr) || !enc->type.isPointer() || enc->type.structName.empty()) {
+            break;
+        }
+        curPtr    = exprLoadMem(exprPtrPlusOff(std::move(curPtr), enc->offsetBytes), exprU64Type(), 8u, false);
+        curStruct = enc->type.structName;
     }
     return nullptr;
 }

@@ -2,6 +2,7 @@
  * @file SemaCoreExpr6.cpp
  * @brief Expression analysis helpers for expression analysis (part 6 of 6).
  */
+#include "SemaCoreCallInternal.hpp"
 #include "SemaCoreExprInternal.hpp"
 
 namespace compiler::sema {
@@ -365,6 +366,228 @@ template <> struct SemaAccess<SemaCoreExpr6LocalTag> {
         return false;
     }
 
+    static bool hasTemplateCtorForKey(const Sema& self, const std::string& ctorKey)
+    {
+        for (const compiler::parse::TemplateDecl* td : self.templates_) {
+            if ((td != nullptr) && (td->templatedFunction != nullptr) && td->templatedFunction->isConstructor
+                && (td->qualifiedName == ctorKey)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static bool hasAnyDesignator(const compiler::parse::InitListExpr* init)
+    {
+        for (const std::string& d : init->designators) {
+            if (!d.empty()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static bool hasTrailingDefaults(const compiler::parse::FunctionDecl* decl, size_t paramCount, size_t startIdx)
+    {
+        for (size_t k = startIdx; k < paramCount; ++k) {
+            if ((k >= decl->params.size()) || (decl->params[k].defaultValue == nullptr)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static bool pickBestStdInitListCtor(Sema& self, const std::string& ctorKey,
+        const std::vector<compiler::parse::Expr*>& elems, compiler::diag::SourceLocation loc,
+        detail::StdInitListCtorResult& outResult)
+    {
+        outResult.decl = nullptr;
+        outResult.initList.reset();
+        const decltype((self.overloads_).end()) ovIt = self.overloads_.find(ctorKey);
+        if (elems.empty() || (ovIt == self.overloads_.end())) {
+            return true;
+        }
+        std::vector<compiler::parse::FunctionDecl*> matches;
+        std::vector<compiler::parse::Type> matchParams;
+        auto ilOwned      = std::make_unique<compiler::parse::InitListExpr>();
+        ilOwned->location = loc;
+        ilOwned->elements = elems;
+        for (const Sema::FunctionSignature& sig : ovIt->second) {
+            if ((sig.decl == nullptr) || sig.paramTypes.empty()
+                || !hasTrailingDefaults(sig.decl, sig.paramTypes.size(), 1u)) {
+                continue;
+            }
+            const compiler::parse::Type& p0 = sig.paramTypes[0];
+            if ((p0.base != compiler::parse::BaseTypeKind::Struct) || p0.isPointer()
+                || (p0.structName.rfind("std::initializer_list", 0) != 0)) {
+                continue;
+            }
+            const ImplicitConversionSequence ilIcs
+                = self.buildICS(ilOwned.get(), ilOwned->richType, p0, false, false, false);
+            if (ilIcs.isValid() && ilIcs.isInitListParam) {
+                matches.push_back(sig.decl);
+                matchParams.push_back(p0);
+            }
+        }
+        if (matches.empty()) {
+            return true;
+        }
+        size_t bestIdx = 0u;
+        if (matches.size() > 1u) {
+            compiler::parse::CallExpr tmpCall {};
+            tmpCall.location = loc;
+            tmpCall.args.push_back(ilOwned.get());
+            const std::vector<compiler::parse::Type> argTs { ilOwned->richType };
+            detail::CallResolveResult res;
+            detail::CallCtx callCtx { self, &tmpCall, argTs };
+            if (!detail::resolveCallAgainstDecls(callCtx, matches, true, res)) {
+                return !res.ambiguous;
+            }
+            for (size_t i = 0u; i < matches.size(); ++i) {
+                if (matches[i] == res.winner.decl) {
+                    bestIdx = i;
+                    break;
+                }
+            }
+        }
+        if (matches[bestIdx]->isDeleted) {
+            self.diagnostics_.emitError(compiler::diag::DiagnosticId::DeletedFunctionCall, loc, ctorKey);
+            return false;
+        }
+        ilOwned->richType            = matchParams[bestIdx];
+        ilOwned->inferredType        = matchParams[bestIdx].toTypeKind();
+        compiler::parse::Expr* ilPtr = ilOwned.get();
+        if (!self.materializeOperandConversion(ilPtr, matchParams[bestIdx], false)) {
+            return false;
+        }
+        outResult.decl     = matches[bestIdx];
+        outResult.initList = std::move(ilOwned);
+        return true;
+    }
+
+    static bool finalizeNamedInitListCtorArgs(
+        Sema& self, compiler::parse::InitListExpr* init, const compiler::parse::FunctionDecl* ctorDecl)
+    {
+        const size_t origCount = init->elements.size();
+        for (size_t ai = 0; (ai < origCount) && (ai < ctorDecl->params.size()); ++ai) {
+            const compiler::parse::Type& pT = ctorDecl->params[ai].richType;
+            if (!self.materializeOperandConversion(init->elements[ai], pT, ctorDecl->isTemplateInstantiation)) {
+                return false;
+            }
+            auto* subIl = dynamic_cast<compiler::parse::InitListExpr*>(init->elements[ai]);
+            if ((subIl != nullptr) && subIl->typeName.empty() && (pT.base == compiler::parse::BaseTypeKind::Struct)
+                && !pT.isPointer() && (pT.structName.rfind("std::initializer_list", 0) != 0)) {
+                compiler::parse::Type st = pT;
+                st.isReference           = false;
+                st.isRvalueRef           = false;
+                st.isConst               = false;
+                st.isPointeeConst        = false;
+                st.canonicalType         = compiler::parse::QualType {};
+                if (!self.coerceAggregateElem(init->elements[ai], st)) {
+                    return false;
+                }
+            }
+        }
+        return self.appendCtorDefaultArgs(init->elements, ctorDecl, origCount, init->location);
+    }
+
+    static bool resolveNamedInitListCtor(
+        Sema& self, compiler::parse::InitListExpr* init, const compiler::parse::Type& t)
+    {
+        if (hasAnyDesignator(init)) {
+            return true;
+        }
+        const std::string ctorKey = t.structName + "::__ctor";
+        detail::StdInitListCtorResult ilRes;
+        if (!pickBestStdInitListCtor(self, ctorKey, init->elements, init->location, ilRes)) {
+            return false;
+        }
+        if (ilRes.decl != nullptr) {
+            if (!self.checkMemberAccess(ilRes.decl->ownerStruct, ilRes.decl->access, init->location, ctorKey)) {
+                return false;
+            }
+            init->resolvedCtorDecl = ilRes.decl;
+            init->elements.clear();
+            init->elements.push_back(ilRes.initList.get());
+            self.tu_->synthesizedNodes.push_back(std::move(ilRes.initList));
+            return self.appendCtorDefaultArgs(init->elements, ilRes.decl, 1u, init->location);
+        }
+        std::vector<compiler::parse::FunctionDecl*> ctorDecls;
+        compiler::parse::CallExpr tmpCall {};
+        tmpCall.location = init->location;
+        tmpCall.args     = init->elements;
+        if (!detail::collectCtorDecls(self, ctorKey, &tmpCall, ctorDecls) || ctorDecls.empty()) {
+            return ctorDecls.empty();
+        }
+        std::vector<compiler::parse::Type> ctorArgs;
+        ctorArgs.reserve(init->elements.size());
+        for (const compiler::parse::Expr* elem : init->elements) {
+            compiler::parse::Type et = elem->richType;
+            et.isRvalueRef           = !elem->isLValue;
+            ctorArgs.push_back(std::move(et));
+        }
+        detail::CallResolveResult res;
+        detail::CallCtx callCtx { self, &tmpCall, ctorArgs };
+        const bool matched = detail::resolveCallAgainstDecls(callCtx, ctorDecls, true, res);
+        if (res.ambiguous) {
+            return false;
+        }
+        if (!matched || (res.winner.decl == nullptr)) {
+            return true;
+        }
+        if (res.winner.decl->isDeleted) {
+            self.diagnostics_.emitError(compiler::diag::DiagnosticId::DeletedFunctionCall, init->location, ctorKey);
+            return false;
+        }
+        if (!self.checkMemberAccess(res.winner.decl->ownerStruct, res.winner.decl->access, init->location, ctorKey)) {
+            return false;
+        }
+        init->resolvedCtorDecl = res.winner.decl;
+        return finalizeNamedInitListCtorArgs(self, init, res.winner.decl);
+    }
+
+    static bool overloadListHasMethodSig(const std::vector<Sema::FunctionSignature>& ovList,
+        const compiler::parse::FunctionDecl* method, const std::vector<compiler::parse::Type>& expected)
+    {
+        return std::any_of(ovList.begin(), ovList.end(), [method, &expected](const Sema::FunctionSignature& sig) {
+            if (sig.decl == method) {
+                return true;
+            }
+            return (sig.paramTypes == expected) && (sig.isConstMethod == method->isConstMethod)
+                && ((sig.decl == nullptr)
+                    || ((sig.decl->isVolatileMethod == method->isVolatileMethod)
+                        && (sig.decl->refQualifier == method->refQualifier)));
+        });
+    }
+
+    static void registerStructMethodOverload(
+        Sema& sema, compiler::parse::FunctionDecl* method, std::vector<compiler::parse::Type> expected)
+    {
+        const std::vector<std::string>& mNs
+            = method->scopeNamespaces.empty() ? sema.activeNamespaces_ : method->scopeNamespaces;
+        method->returnRichType = sema.resolveType(method->returnRichType, mNs);
+        method->returnType     = method->returnRichType.toTypeKind();
+        Sema::FunctionSignature sig { method->returnRichType, expected, method->linkage, !method->isDeclarationOnly,
+            method->isConstexpr || method->isConsteval, method->isMemberMethod, method->ownerStruct, method,
+            method->isConstMethod };
+        if (!sema.functions_.contains(method->qualifiedName)) {
+            sema.functions_[method->qualifiedName] = sig;
+        }
+        std::vector<Sema::FunctionSignature>& ovList = sema.overloads_[method->qualifiedName];
+        if (!overloadListHasMethodSig(ovList, method, expected)) {
+            ovList.push_back(sig);
+        }
+        if (method->isConstructor && !method->ownerStruct.empty()) {
+            const std::string ctorAlias = method->ownerStruct + "::__ctor";
+            if (method->qualifiedName != ctorAlias) {
+                std::vector<Sema::FunctionSignature>& ctorOv = sema.overloads_[ctorAlias];
+                if (!overloadListHasMethodSig(ctorOv, method, expected)) {
+                    ctorOv.push_back(sig);
+                }
+            }
+        }
+    }
+
     static bool dispatchExprHead(Sema& self, compiler::parse::Expr* expr, bool& outHandled)
     {
         if (expr == nullptr) {
@@ -392,6 +615,28 @@ namespace detail {
 bool dispatchExprHead(Sema& self, compiler::parse::Expr* expr, bool& outHandled)
 {
     return SemaAccess<SemaCoreExpr6LocalTag>::dispatchExprHead(self, expr, outHandled);
+}
+
+bool hasTemplateCtorForKey(const Sema& self, const std::string& ctorKey)
+{
+    return SemaAccess<SemaCoreExpr6LocalTag>::hasTemplateCtorForKey(self, ctorKey);
+}
+
+bool pickBestStdInitListCtor(Sema& self, const std::string& ctorKey, const std::vector<compiler::parse::Expr*>& elems,
+    compiler::diag::SourceLocation loc, StdInitListCtorResult& outResult)
+{
+    return SemaAccess<SemaCoreExpr6LocalTag>::pickBestStdInitListCtor(self, ctorKey, elems, loc, outResult);
+}
+
+bool resolveNamedInitListCtor(Sema& self, compiler::parse::InitListExpr* init, const compiler::parse::Type& t)
+{
+    return SemaAccess<SemaCoreExpr6LocalTag>::resolveNamedInitListCtor(self, init, t);
+}
+
+void registerStructMethodOverload(
+    Sema& sema, compiler::parse::FunctionDecl* method, std::vector<compiler::parse::Type> expected)
+{
+    SemaAccess<SemaCoreExpr6LocalTag>::registerStructMethodOverload(sema, method, std::move(expected));
 }
 
 } // namespace detail

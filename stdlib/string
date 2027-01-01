@@ -471,6 +471,26 @@ public:
     }
 
     /**
+     * @brief Assign a substring of another string.
+     * @param str Source string.
+     * @param pos Starting offset in str.
+     * @param count Maximum character count.
+     * @return Reference to *this.
+     */
+    constexpr basic_string& assign(const basic_string& str, size_type pos, size_type count = npos)
+    {
+        if (pos > str.size_) {
+            throw out_of_range("basic_string::assign");
+        }
+        const size_type avail = str.size_ - pos;
+        const size_type len = (count < avail) ? count : avail;
+        this->reserve_storage(len);
+        this->put_copy(0, str.buf() + pos, len);
+        this->set_size(len);
+        return *this;
+    }
+
+    /**
      * @brief Assign count copies of a character.
      * @param count Character count.
      * @param ch Fill character.
@@ -803,6 +823,21 @@ public:
      * @return This string.
      */
     constexpr basic_string& append(basic_string_view<CharT, Traits> v) { return append(v.data(), v.size()); }
+
+    /**
+     * @brief Append characters from an iterator range.
+     * @tparam InIt Input iterator type.
+     * @param first Range start.
+     * @param last Range end.
+     * @return This string.
+     */
+    template <typename InIt>
+        requires(!is_integral_v<InIt>)
+    constexpr basic_string& append(InIt first, InIt last)
+    {
+        basic_string tmp(first, last);
+        return this->append(tmp);
+    }
 
     /**
      * @brief Append a range (C++23 append_range).
@@ -1500,6 +1535,31 @@ public:
      */
     constexpr bool operator>=(const basic_string& other) const noexcept { return this->compare(other) >= 0; }
 
+    /**
+     * @brief Compare string against string_view for less-than ordering.
+     * @param sv View operand.
+     * @return True when *this precedes sv.
+     */
+    constexpr bool operator<(basic_string_view<CharT, Traits> sv) const noexcept
+    {
+        const size_type n = (this->size_ < sv.size()) ? this->size_ : sv.size();
+        const int c = (n > 0UL) ? Traits::compare(this->buf(), sv.data(), n) : 0;
+        return (c != 0) ? (c < 0) : (this->size_ < sv.size());
+    }
+
+    /**
+     * @brief Compare string_view against string for less-than ordering.
+     * @param sv Left view operand.
+     * @param s Right string operand.
+     * @return True when sv precedes s.
+     */
+    friend constexpr bool operator<(basic_string_view<CharT, Traits> sv, const basic_string& s) noexcept
+    {
+        const size_type n = (sv.size() < s.size_) ? sv.size() : s.size_;
+        const int c = (n > 0UL) ? Traits::compare(sv.data(), s.buf(), n) : 0;
+        return (c != 0) ? (c < 0) : (sv.size() < s.size_);
+    }
+
 #if !defined(__CENTURION__)
     /**
      * @brief Three-way compare two strings lexicographically.
@@ -1547,13 +1607,18 @@ inline const CharT* __string_c_str(const basic_string<CharT, Traits, Alloc>& s)
 
 /**
  * @brief Concatenate two strings.
+ * @tparam CharT Character type.
+ * @tparam Traits Character traits type.
+ * @tparam Alloc Allocator type.
  * @param a First string.
  * @param b Second string.
  * @return The concatenation.
  */
-constexpr string operator+(const string& a, const string& b)
+template <typename CharT, typename Traits, typename Alloc>
+constexpr basic_string<CharT, Traits, Alloc> operator+(
+    const basic_string<CharT, Traits, Alloc>& a, const basic_string<CharT, Traits, Alloc>& b)
 {
-    string r(a);
+    basic_string<CharT, Traits, Alloc> r(a);
     r.append(b);
     return r;
 }

@@ -143,6 +143,17 @@ template <> struct SemaAccess<SemaCoreExpr3LocalTag> {
         --valT.pointerDepth;
         valT.isReference = false;
         valT.isRvalueRef = false;
+        if (valT.canonicalType.isValid() && (self.tu_ != nullptr) && (self.tu_->typeSystem != nullptr)) {
+            const compiler::parse::TypeSystem& ts = *self.tu_->typeSystem;
+            compiler::parse::QualType curQt       = valT.canonicalType;
+            if ((ts.kindOf(curQt) == compiler::parse::TypeNodeKind::LValueRef)
+                || (ts.kindOf(curQt) == compiler::parse::TypeNodeKind::RValueRef)) {
+                curQt = ts.nodeOf(curQt.id).pointee;
+            }
+            if ((ts.kindOf(curQt) == compiler::parse::TypeNodeKind::Pointer) && ts.nodeOf(curQt.id).pointee.isValid()) {
+                valT.canonicalType = ts.nodeOf(curQt.id).pointee;
+            }
+        }
         if (valT.pointerDepth == 0) {
             valT.isConst           = opT.isPointeeConst;
             valT.isVolatile        = opT.isPointeeVolatile;

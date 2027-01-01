@@ -97,6 +97,10 @@ template <> struct SemaAccess<SemaDeductTag> {
     {
         return s.evalConstExpr(expr, out, vals);
     }
+    static bool analyzeExpr(Sema& s, compiler::parse::Expr* expr)
+    {
+        return s.analyzeExpr(expr);
+    }
     static ImplicitConversionSequence buildICS(Sema& s, compiler::parse::Expr* argExpr,
         const compiler::parse::Type& argType, const compiler::parse::Type& paramType)
     {
@@ -187,13 +191,16 @@ struct MatchCtx {
     TypeMap& outBindings;
     const std::unordered_map<std::string, compiler::parse::StructDecl*>* structs { nullptr };
     const compiler::parse::TypeSystem* typeSystem { nullptr };
+    detail::PackBindings* outPacks { nullptr };
 
     MatchCtx(const std::vector<compiler::parse::TemplateParam>& p, TypeMap& bindings,
-        const std::unordered_map<std::string, compiler::parse::StructDecl*>* s, const compiler::parse::TypeSystem* ts)
+        const std::unordered_map<std::string, compiler::parse::StructDecl*>* s, const compiler::parse::TypeSystem* ts,
+        detail::PackBindings* packs = nullptr)
         : params(p)
         , outBindings(bindings)
         , structs(s)
         , typeSystem(ts)
+        , outPacks(packs)
     {
     }
 };
@@ -334,7 +341,12 @@ struct ResolvedCallOut {
     }
 };
 
-void appendBaseTypeKey(const compiler::parse::Type& t, std::string& s);
+void appendBaseTypeKey(const compiler::parse::Type& t, std::string& s, const compiler::parse::TypeSystem* ts = nullptr);
+compiler::parse::QualType unwrapToCanonicalBase(const compiler::parse::TypeSystem& ts, compiler::parse::QualType qt);
+void appendCanonicalFunctionKey(
+    const compiler::parse::TypeSystem& ts, const compiler::parse::TypeNode& fn, std::string& s);
+void appendCanonicalMemberPtrKey(const compiler::parse::TypeSystem& ts, const compiler::parse::Type& t,
+    const compiler::parse::TypeNode& mp, std::string& s);
 void appendTypeSuffixKey(const compiler::parse::Type& t, std::string& s);
 bool parseU64Exact(std::string_view sv, uint64_t& out);
 bool parseI64Exact(std::string_view sv, int64_t& out);
@@ -428,6 +440,18 @@ void collectArgTypesAndValueCategories(const std::vector<compiler::parse::Expr*>
 bool stepOnePatternPair(const PatternPair& item, const MatchCtx& ctx, std::vector<PatternPair>& work);
 bool isFixedMoreSpecializedThanPack(const compiler::parse::TemplateDecl* lhs, const compiler::parse::TemplateDecl* rhs,
     const std::unordered_map<std::string, compiler::parse::StructDecl*>* structs);
+struct ClassTemplatePackState {
+    const std::string& packName;
+    TypeMap& deducedMap;
+    std::vector<compiler::parse::Type>& packArgs;
+    bool& matchedPack;
+};
+
+bool tryExpandAliasPattern(DeductionItem& item, const DeductionCtx& ctx);
+bool matchClassTemplatePackParam(const FnDeductionArgs& req, const compiler::parse::Type& rawPat,
+    const compiler::parse::Type& arg, ClassTemplatePackState& state);
+const compiler::parse::StructDecl* findMatchingBaseStructSpec(const compiler::parse::StructDecl* start,
+    const std::string& patName, const std::unordered_map<std::string, compiler::parse::StructDecl*>& structs);
 bool finalizeResolvedTemplateCall(Sema& sema, const std::vector<ViableTmpl>& viable,
     const std::vector<compiler::parse::Expr*>& callArgs, const ResolvedCallOut& out);
 

@@ -406,6 +406,87 @@ bool finalizeResolvedTemplateCall(Sema& sema, const std::vector<ViableTmpl>& via
     return !out.outInstDecls.empty();
 }
 
+namespace {
+
+bool expandPackAliasPattern(const FnDeductionArgs& req, const compiler::parse::Type& rawPat,
+    const compiler::parse::Type& arg, ClassTemplatePackState& state, compiler::parse::Type& outPat)
+{
+    DeductionItem patItem;
+    patItem.pt      = rawPat;
+    patItem.argType = arg;
+    const NameSet emptyNames;
+    const TemplateLookupTables tables { req.structs, req.allTemplates };
+    const DeductionCtx dctx { req.td->params, emptyNames, emptyNames, state.deducedMap, tables };
+    for (int depth = 0; (depth < 4) && tryExpandAliasPattern(patItem, dctx); ++depth) { }
+    outPat = std::move(patItem.pt);
+    return !outPat.templateArgs.empty() && outPat.templateArgs.back().isPackExpansion
+        && (outPat.templateArgs.back().structName == state.packName);
+}
+
+bool matchClassPackPrefix(const FnDeductionArgs& req, const compiler::parse::Type& pat,
+    const compiler::parse::StructDecl* argSd, TypeMap& deducedMap)
+{
+    const size_t prefixLen = pat.templateArgs.size() - 1u;
+    if (argSd->templateSpecArgs.size() < prefixLen) {
+        return false;
+    }
+    NameSet fixedNames;
+    NameSet fixedTypes;
+    for (size_t i = 0u; i + 1u < req.td->params.size(); ++i) {
+        fixedNames.insert(req.td->params[i].name);
+        if (req.td->params[i].isTypeParam) {
+            fixedTypes.insert(req.td->params[i].name);
+        }
+    }
+    for (size_t i = 0u; i < prefixLen; ++i) {
+        if (!detail::deducePatternAgainstArgType(pat.templateArgs[i], argSd->templateSpecArgs[i], false, req.td->params,
+                fixedTypes, fixedNames, deducedMap, req.structs, req.allTemplates)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool hasPackTailMatch(
+    const compiler::parse::Type& rawPat, const compiler::parse::Type& arg, const std::string& packName)
+{
+    const bool bothStruct = (rawPat.base == compiler::parse::BaseTypeKind::Struct)
+        && (arg.base == compiler::parse::BaseTypeKind::Struct) && (rawPat.pointerDepth == arg.pointerDepth);
+    return bothStruct && !rawPat.templateArgs.empty() && rawPat.templateArgs.back().isPackExpansion
+        && (rawPat.templateArgs.back().structName == packName);
+}
+
+} // namespace
+
+bool matchClassTemplatePackParam(const FnDeductionArgs& req, const compiler::parse::Type& rawPat,
+    const compiler::parse::Type& arg, ClassTemplatePackState& state)
+{
+    if ((req.structs == nullptr) || !hasPackTailMatch(rawPat, arg, state.packName)) {
+        return false;
+    }
+    compiler::parse::Type pat;
+    if (!expandPackAliasPattern(req, rawPat, arg, state, pat)) {
+        return false;
+    }
+    const std::unordered_map<std::string, compiler::parse::StructDecl*>::const_iterator sit
+        = req.structs->find(arg.structName);
+    if ((sit == req.structs->end()) || (sit->second == nullptr)) {
+        return false;
+    }
+    // [ISO/IEC 14882:2024 §13.10.3.2/4.3] Also deduce from matching base class template specializations.
+    const compiler::parse::StructDecl* argSd = findMatchingBaseStructSpec(sit->second, pat.structName, *req.structs);
+    if ((argSd == nullptr) || !matchClassPackPrefix(req, pat, argSd, state.deducedMap)) {
+        return false;
+    }
+    if (!state.matchedPack) {
+        const size_t prefixLen = pat.templateArgs.size() - 1u;
+        state.matchedPack      = true;
+        state.packArgs.assign(
+            argSd->templateSpecArgs.begin() + static_cast<ptrdiff_t>(prefixLen), argSd->templateSpecArgs.end());
+    }
+    return true;
+}
+
 /// @endcond
 
 } // namespace detail

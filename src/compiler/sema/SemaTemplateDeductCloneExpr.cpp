@@ -225,7 +225,16 @@ void enqueueFoldExpr(CloneState& state, const std::shared_ptr<const CloneEnv>& e
         isLeftAssoc = false;
         foundPack   = true;
     }
-    if (!foundPack || (packLen == 0u)) {
+    if (!foundPack) {
+        auto n = std::make_unique<compiler::parse::FoldExpr>(*fe);
+        enqueueExpr(state, env, fe->pattern, n->pattern);
+        if (fe->init != nullptr) {
+            enqueueExpr(state, env, fe->init, n->init);
+        }
+        dst = keepExpr(state.owner, std::move(n));
+        return;
+    }
+    if (packLen == 0u) {
         if (initExpr != nullptr) {
             enqueueExpr(state, env, initExpr, dst);
             return;

@@ -434,6 +434,20 @@ template <> struct ParserAccess<ParserDeclAttrLocalTag> {
                 || (dynamic_cast<const QualifiedRefExpr*>(expr) != nullptr)
                 || (dynamic_cast<const MemberExpr*>(expr) != nullptr));
         qt = p.context_.types().getDecltypeType("expr", p.context_.types().getBuiltin(BuiltinTypeKind::Long));
+        const bool hasMemberType = p.check(compiler::lex::TokenKind::ColonColon)
+            && ((p.cursor_ + 1u) < p.tokens_.size())
+            && (((p.tokens_[p.cursor_ + 1u].kind == compiler::lex::TokenKind::Identifier)
+                    && (p.tokens_[p.cursor_ + 1u].lexeme != "operator"))
+                || (p.tokens_[p.cursor_ + 1u].kind == compiler::lex::TokenKind::KwTemplate));
+        if (hasMemberType) {
+            p.advance();
+            p.match(compiler::lex::TokenKind::KwTemplate);
+            if (!p.check(compiler::lex::TokenKind::Identifier)) {
+                p.reportError(compiler::diag::DiagnosticId::ExpectedToken, p.current().location, "member type name");
+                return false;
+            }
+            outType.memberTypeName = p.advance().lexeme;
+        }
         return true;
     }
 

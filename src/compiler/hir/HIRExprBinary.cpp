@@ -81,7 +81,7 @@ std::unique_ptr<HIRExpr> lowerOverloadedBinArg(ExprCtx& ctx, const compiler::par
         outAbi                          = ctx.self->classifyCallArgABI(pT);
         return ctx.self->lowerArgForParam(argExpr, pT);
     }
-    outAbi = ctx.abi->classifySysVType(argExpr->richType, ctx.tu);
+    outAbi = ctx.self->classifyCallArgABI(argExpr->richType);
     return ctx.self->lowerExpr(argExpr);
 }
 

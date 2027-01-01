@@ -110,8 +110,9 @@ template <> struct SemaAccess<SemaOverloadConvertTag> {
             elemParam.isPointeeConst = false;
         }
         for (compiler::parse::Expr* elem : il->elements) {
+            // [ISO/IEC 14882:2024 §12.2.4.1.5] Elements of std::initializer_list allow one user-defined conversion.
             const ImplicitConversionSequence elemIcs
-                = sema.buildICS(elem, elem->richType, elemParam, false, false, false);
+                = sema.buildICS(elem, elem->richType, elemParam, true, false, false);
             if (!elemIcs.isValid()) {
                 return ctx.ics;
             }
@@ -164,7 +165,7 @@ template <> struct SemaAccess<SemaOverloadConvertTag> {
             bool ok = true;
             for (size_t k = 0; k < il->elements.size(); ++k) {
                 const ImplicitConversionSequence eIcs
-                    = sema.buildICS(il->elements[k], il->elements[k]->richType, sig.paramTypes[k], false, false, false);
+                    = sema.buildICS(il->elements[k], il->elements[k]->richType, sig.paramTypes[k], true, false, false);
                 if (!eIcs.isValid()) {
                     ok = false;
                     break;
@@ -198,7 +199,7 @@ template <> struct SemaAccess<SemaOverloadConvertTag> {
                 continue;
             }
             const ImplicitConversionSequence eIcs
-                = sema.buildICS(il->elements[k], il->elements[k]->richType, ft, false, false, false);
+                = sema.buildICS(il->elements[k], il->elements[k]->richType, ft, true, false, false);
             if (!eIcs.isValid()) {
                 return false;
             }
@@ -305,6 +306,30 @@ template <> struct SemaAccess<SemaOverloadConvertTag> {
         return true;
     }
 
+    static bool materializeStdInitListElements(
+        Sema& sema, compiler::parse::InitListExpr* il, const compiler::parse::Type& initListType)
+    {
+        if ((il == nullptr) || !isStdInitializerListType(initListType)) {
+            return true;
+        }
+        const decltype((sema.structs_).end()) sit = sema.structs_.find(initListType.structName);
+        if ((sit == sema.structs_.end()) || (sit->second == nullptr) || sit->second->fields.empty()) {
+            return true;
+        }
+        compiler::parse::Type elemParam = sit->second->fields[0].type;
+        if (elemParam.pointerDepth > 0) {
+            --elemParam.pointerDepth;
+        }
+        elemParam.isPointeeConst = false;
+        elemParam.isConst        = false;
+        for (size_t i = 0u; i < il->elements.size(); ++i) {
+            if ((il->elements[i] != nullptr) && !sema.coerceAggregateElem(il->elements[i], elemParam)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     static bool wrapWithConvertingCtor(Sema& sema, compiler::parse::Expr*& arg, const compiler::parse::Type& paramT,
         const ImplicitConversionSequence& ics, bool checkAbstractAndEmpty)
     {
@@ -321,7 +346,7 @@ template <> struct SemaAccess<SemaOverloadConvertTag> {
         ctorCall->location = arg->location;
         ctorCall->callee   = targetT.structName;
         size_t filledArgs  = 1u;
-        const auto* ilArg  = dynamic_cast<const compiler::parse::InitListExpr*>(arg);
+        auto* ilArg        = dynamic_cast<compiler::parse::InitListExpr*>(arg);
         const bool unpack  = (ilArg != nullptr) && (ics.secondKind != ConversionKind::InitializerList)
             && (!checkAbstractAndEmpty || ilArg->typeName.empty());
         if (unpack) {
@@ -329,7 +354,18 @@ template <> struct SemaAccess<SemaOverloadConvertTag> {
                 ctorCall->args.push_back(el);
             }
             filledArgs = ilArg->elements.size();
+            for (size_t ai = 0; (ai < filledArgs) && (ai < ics.userConvDecl->params.size()); ++ai) {
+                if (!sema.materializeOperandConversion(ctorCall->args[ai], ics.userConvDecl->params[ai].richType,
+                        ics.userConvDecl->isTemplateInstantiation)) {
+                    return false;
+                }
+            }
         } else {
+            if ((ics.secondKind == ConversionKind::InitializerList) && (ilArg != nullptr)
+                && !ics.userConvDecl->params.empty()
+                && !materializeStdInitListElements(sema, ilArg, ics.userConvDecl->params[0].richType)) {
+                return false;
+            }
             ctorCall->args.push_back(arg);
         }
         if (!sema.appendCtorDefaultArgs(ctorCall->args, ics.userConvDecl, filledArgs, arg->location)) {
@@ -416,6 +452,10 @@ template <> struct SemaAccess<SemaOverloadConvertTag> {
             const ImplicitConversionSequence ilIcs = sema.buildICS(il, il->richType, tgt, true, false, false);
             if (ilIcs.isValid() && (ilIcs.rank == ConversionRank::UserDefined) && (ilIcs.userConvDecl != nullptr)
                 && ilIcs.isUserConvCtor && (ilIcs.secondKind == ConversionKind::InitializerList)) {
+                if (!ilIcs.userConvDecl->params.empty()
+                    && !materializeStdInitListElements(sema, il, ilIcs.userConvDecl->params[0].richType)) {
+                    return false;
+                }
                 auto ctorCall      = std::make_unique<compiler::parse::CallExpr>();
                 ctorCall->location = il->location;
                 ctorCall->callee   = tgt.structName;
@@ -543,6 +583,11 @@ template <> struct SemaAccess<SemaOverloadConvertTag> {
         }
         if ((ics.rank != ConversionRank::UserDefined) || (ics.userConvDecl == nullptr)) {
             if ((paramT != nullptr) && (arg != nullptr)) {
+                auto* il = dynamic_cast<compiler::parse::InitListExpr*>(arg);
+                if ((il != nullptr) && isStdInitializerListType(*paramT)
+                    && !materializeStdInitListElements(sema, il, *paramT)) {
+                    return false;
+                }
                 sema.resolveOverloadedFunctionAddress(arg, *paramT);
             }
             return true;
@@ -684,6 +729,10 @@ bool Sema::materializeOperandConversion(compiler::parse::Expr*& operand, const c
 {
     if (operand == nullptr) {
         return true;
+    }
+    auto* il = dynamic_cast<compiler::parse::InitListExpr*>(operand);
+    if ((il != nullptr) && isStdInitializerListType(paramType)) {
+        return SemaAccess<SemaOverloadConvertTag>::materializeStdInitListElements(*this, il, paramType);
     }
     // [ISO/IEC 14882:2024 §12.2.2] Wrap operand with converting constructor or conversion function when required.
     const ImplicitConversionSequence ics

@@ -401,6 +401,15 @@ template <> struct ParserAccess<ParserExprPostfixLocalTag> {
         if (!p.parseType(dt)) {
             return nullptr;
         }
+        if (!dt.memberTypeName.empty() && !p.check(compiler::lex::TokenKind::LParen)
+            && !p.check(compiler::lex::TokenKind::LBrace)) {
+            auto* qref              = p.context_.create<QualifiedRefExpr>();
+            qref->location          = loc;
+            qref->scopeDecltypeExpr = dt.decltypeExpr;
+            qref->name              = dt.memberTypeName;
+            probeDecltypeTemplateArgs(p, qref);
+            return qref;
+        }
         if (p.match(compiler::lex::TokenKind::ColonColon)) {
             return parseDecltypeQualifiedRef(p, loc, dt);
         }
