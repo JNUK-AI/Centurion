@@ -11,11 +11,18 @@
 #include <ctime>
 #include <cwchar>
 #include <cwctype>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <typeinfo>
 
 // [ISO/IEC 14882:2024 §30] Localization library.
+
+#if defined(__CENTURION_LINUX_HOST__)
+extern "C" void* newlocale(int mask, const char* name, void* base);
+extern "C" void freelocale(void* handle);
+#endif
 
 namespace std {
 
@@ -41,8 +48,10 @@ public:
 
     class facet {
     protected:
-        explicit facet(size_t refs = 0) noexcept
-            : __refs(refs)
+        /** @brief Accept ownership when no external references exist. */
+        facet() noexcept : __external(false) {}
+        explicit facet(size_t refs) noexcept
+            : __external(refs != 0)
         {
         }
         virtual ~facet() = default;
@@ -50,17 +59,96 @@ public:
         facet& operator=(const facet&) = delete;
 
     private:
-        size_t __refs = 0;
+        bool __external = false; ///< Caller retains ownership.
+        size_t __refs = 0; ///< References held by facet entries.
         friend class locale;
     };
+
+private:
+    /** @brief Share an immutable facet list between locale copies. */
+    struct __entry {
+        const id* key; ///< Facet identifier.
+        facet* value; ///< Installed facet.
+        __entry* next; ///< Prior facet list.
+        size_t refs; ///< Live links to this entry.
+        /** @brief Create one owned link to a facet. */
+        __entry(const id* k, facet* f, __entry* n) : key(k), value(f), next(n), refs(1) {}
+    };
+
+    /** @brief Retain a list before sharing it with another locale. */
+    static __entry* __retain(__entry* item) noexcept
+    {
+        if (item != nullptr) {
+            __atomic_fetch_add(&item->refs, 1UL, 0);
+        }
+        return item;
+    }
+
+    /** @brief Release unshared entries and their owned facets. */
+    static void __release(__entry* item) noexcept
+    {
+        while (item != nullptr && __atomic_fetch_sub(&item->refs, 1UL, 4) == 1UL) {
+            __entry* next = item->next;
+            facet* f = item->value;
+            if (__atomic_fetch_sub(&f->__refs, 1UL, 4) == 1UL && !f->__external) {
+                delete f;
+            }
+            delete item;
+            item = next;
+        }
+    }
+
+    /** @brief Check a name without changing the process locale. */
+    static const char* __check(const char* name)
+    {
+        if (name == nullptr) {
+            throw runtime_error("Missing locale name.");
+        }
+#if defined(__CENTURION_LINUX_HOST__) || defined(__linux__)
+        auto handle = ::newlocale(1 << LC_CTYPE, name, nullptr);
+        if (handle == nullptr) {
+            throw runtime_error("Unknown locale name.");
+        }
+        ::freelocale(handle);
+#endif
+        return name;
+    }
+
+public:
+    /** @brief Identify an installed facet across copies. */
+    template <typename Facet>
+    static const id* __key() noexcept
+    {
+        if constexpr (requires { typename Facet::__standard_facet; }) {
+            static id key {};
+            return &key;
+        } else {
+            return &Facet::id;
+        }
+    }
+
+    /** @brief Find the most recently installed facet with this identifier. */
+    facet* __find(const id* key) const noexcept
+    {
+        for (__entry* item = __entries; item != nullptr; item = item->next) {
+            if (item->key == key) {
+                return item->value;
+            }
+        }
+        return nullptr;
+    }
 
     locale() noexcept
         : __name(global_name())
     {
     }
-    locale(const locale& other) noexcept = default;
+    locale(const locale& other) noexcept
+        : __name(other.__name)
+        , __entries(__retain(other.__entries))
+    {
+    }
     explicit locale(const char* std_name)
-        : __name(std_name ? std_name : "C")
+        : __name(__check(std_name))
     {
     }
     explicit locale(const string& std_name)
@@ -80,24 +168,58 @@ public:
     {
     }
     template <typename Facet>
-    locale(const locale& other, Facet*)
+    locale(const locale& other, Facet* value)
         : __name(other.__name)
     {
+        if (value == nullptr) {
+            __entries = __retain(other.__entries);
+            return;
+        }
+        __name = "*";
+        facet* base = static_cast<facet*>(value);
+        try {
+            __entries = new __entry(__key<Facet>(), base, other.__entries);
+        } catch (...) {
+            if (!base->__external && base->__refs == 0) {
+                delete base;
+            }
+            throw;
+        }
+        __atomic_fetch_add(&base->__refs, 1UL, 0);
+        __retain(other.__entries);
     }
 
-    ~locale() = default;
+    ~locale() { __release(__entries); }
 
-    locale& operator=(const locale& other) noexcept = default;
+    locale& operator=(const locale& other) noexcept
+    {
+        if (this != &other) {
+            __name = other.__name;
+            __release(__entries);
+            __entries = __retain(other.__entries);
+        }
+        return *this;
+    }
 
     template <typename Facet>
-    locale combine(const locale&) const
+    locale combine(const locale& other) const
     {
-        return *this;
+        facet* value = other.__find(__key<Facet>());
+        if (value == nullptr) {
+            if constexpr (requires { typename Facet::__standard_facet; }) {
+                return locale(*this, new Facet());
+            }
+            throw runtime_error("Missing locale facet.");
+        }
+        return locale(*this, static_cast<Facet*>(value));
     }
 
     string name() const { return __name; }
 
-    bool operator==(const locale& other) const noexcept { return __name == other.__name; }
+    bool operator==(const locale& other) const noexcept
+    {
+        return __entries == other.__entries && __name == other.__name;
+    }
 
     template <typename CharT, typename Traits, typename Allocator>
     bool operator()(const basic_string<CharT, Traits, Allocator>& s1,
@@ -129,6 +251,7 @@ private:
     }
 
     string __name { "C" };
+    __entry* __entries = nullptr;
 };
 
 // ---- ctype facets ----
@@ -153,6 +276,7 @@ template <typename CharT>
 class ctype : public locale::facet, public ctype_base {
 public:
     using char_type = CharT;
+    using __standard_facet = void;
     static inline locale::id id {};
 
     explicit ctype(size_t refs = 0)
@@ -319,6 +443,7 @@ public:
     using intern_type = InternT;
     using extern_type = ExternT;
     using state_type = StateT;
+    using __standard_facet = void;
     static inline locale::id id {};
 
     explicit codecvt(size_t refs = 0)
@@ -391,6 +516,7 @@ public:
     using intern_type = char16_t;
     using extern_type = char;
     using state_type = mbstate_t;
+    using __standard_facet = void;
     static inline locale::id id {};
 
     [[deprecated("codecvt<char16_t, char, mbstate_t> is deprecated")]] explicit codecvt(size_t refs = 0)
@@ -443,6 +569,7 @@ public:
     using intern_type = char32_t;
     using extern_type = char;
     using state_type = mbstate_t;
+    using __standard_facet = void;
     static inline locale::id id {};
 
     [[deprecated("codecvt<char32_t, char, mbstate_t> is deprecated")]] explicit codecvt(size_t refs = 0)
@@ -523,6 +650,7 @@ class numpunct : public locale::facet {
 public:
     using char_type = CharT;
     using string_type = basic_string<CharT>;
+    using __standard_facet = void;
     static inline locale::id id {};
 
     explicit numpunct(size_t refs = 0)
@@ -571,6 +699,7 @@ class collate : public locale::facet {
 public:
     using char_type = CharT;
     using string_type = basic_string<CharT>;
+    using __standard_facet = void;
     static inline locale::id id {};
 
     explicit collate(size_t refs = 0)
@@ -632,6 +761,7 @@ class num_get : public locale::facet {
 public:
     using char_type = CharT;
     using iter_type = InputIt;
+    using __standard_facet = void;
     static inline locale::id id {};
 
     explicit num_get(size_t refs = 0)
@@ -645,6 +775,7 @@ class num_put : public locale::facet {
 public:
     using char_type = CharT;
     using iter_type = OutputIt;
+    using __standard_facet = void;
     static inline locale::id id {};
 
     explicit num_put(size_t refs = 0)
@@ -664,6 +795,7 @@ class time_get : public locale::facet, public time_base {
 public:
     using char_type = CharT;
     using iter_type = InputIt;
+    using __standard_facet = void;
     static inline locale::id id {};
 
     explicit time_get(size_t refs = 0)
@@ -691,6 +823,7 @@ class time_put : public locale::facet {
 public:
     using char_type = CharT;
     using iter_type = OutputIt;
+    using __standard_facet = void;
     static inline locale::id id {};
 
     explicit time_put(size_t refs = 0)
@@ -738,6 +871,7 @@ public:
     using char_type = CharT;
     using string_type = basic_string<CharT>;
     static constexpr bool intl = Intl;
+    using __standard_facet = void;
     static inline locale::id id {};
 
     explicit moneypunct(size_t refs = 0)
@@ -774,6 +908,7 @@ class money_get : public locale::facet {
 public:
     using char_type = CharT;
     using iter_type = InputIt;
+    using __standard_facet = void;
     static inline locale::id id {};
 
     explicit money_get(size_t refs = 0)
@@ -787,6 +922,7 @@ class money_put : public locale::facet {
 public:
     using char_type = CharT;
     using iter_type = OutputIt;
+    using __standard_facet = void;
     static inline locale::id id {};
 
     explicit money_put(size_t refs = 0)
@@ -806,6 +942,7 @@ class messages : public locale::facet, public messages_base {
 public:
     using char_type = CharT;
     using string_type = basic_string<CharT>;
+    using __standard_facet = void;
     static inline locale::id id {};
 
     explicit messages(size_t refs = 0)
@@ -834,16 +971,28 @@ public:
 // ---- has_facet / use_facet ----
 
 template <typename Facet>
-bool has_facet(const locale&) noexcept
+bool has_facet(const locale& loc) noexcept
 {
-    return true;
+    if constexpr (requires { typename Facet::__standard_facet; }) {
+        return true;
+    } else {
+        return loc.__find(locale::__key<Facet>()) != nullptr;
+    }
 }
 
 template <typename Facet>
-const Facet& use_facet(const locale&)
+const Facet& use_facet(const locale& loc)
 {
-    static const Facet f {};
-    return f;
+    auto* value = loc.__find(locale::__key<Facet>());
+    if (value != nullptr) {
+        return *static_cast<Facet*>(value);
+    }
+    if constexpr (requires { typename Facet::__standard_facet; }) {
+        static const Facet f {};
+        return f;
+    } else {
+        throw bad_cast {};
+    }
 }
 
 // ---- Convenience character classification functions ----

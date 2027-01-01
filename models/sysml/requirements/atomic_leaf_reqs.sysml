@@ -2382,6 +2382,16 @@ package CenturionAtomicLeafRequirements {
         doc /* The allocator shall reserve storage without requiring a default constructor for the element type. */
     }
 
+    requirement def <'REQ-CPP23-20-01-L05'> REQCPP232001L05 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[util.smartptr.shared.const]";
+            normType = "shall";
+        }
+        doc /* Shared ownership shall release the managed object when control block allocation fails. */
+    }
+
     requirement def <'REQ-CPP23-20-02-L01'> REQCPP232002L01 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -2410,6 +2420,16 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* stdlib scoped_allocator shall satisfy REQ-CPP23-20-02 contract requirements. */
+    }
+
+    requirement def <'REQ-CPP23-20-02-L04'> REQCPP232002L04 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[util.smartptr.shared.create]";
+            normType = "shall";
+        }
+        doc /* The shared object factory shall allocate aligned object storage and ownership state in one block. */
     }
 
     requirement def <'REQ-CPP23-21-02-L01'> REQCPP232102L01 {
@@ -3360,6 +3380,16 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* stdlib version shall satisfy REQ-CPP23-30-01 contract requirements. */
+    }
+
+    requirement def <'REQ-CPP23-30-01-L05'> REQCPP233001L05 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[locale.cons]";
+            normType = "shall";
+        }
+        doc /* A locale shall retain each installed facet until its last owner releases it. */
     }
 
     requirement def <'REQ-CPP23-31-01-L01'> REQCPP233101L01 {
@@ -4702,6 +4732,16 @@ package CenturionAtomicLeafRequirements {
         doc /* HIRClassABI.cpp shall satisfy REQ-CPP23-6.9.3.2-01 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-6.9.3.2-01-L09'> REQCPP23693201L09 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[basic.start.dynamic]";
+            normType = "shall";
+        }
+        doc /* Dynamic initialisation of a global reference shall retain the address of the bound object. */
+    }
+
     requirement def <'REQ-CPP23-7-01-L01'> REQCPP23701L01 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";
@@ -5390,6 +5430,36 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* Explicit and implicit lambda calls through captured this shall respect the enclosing class access rights for inherited methods. */
+    }
+
+    requirement def <'REQ-CPP23-7.2-01-L13'> REQCPP237201L13 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[dcl.align]";
+            normType = "shall";
+        }
+        doc /* Semantic analysis shall evaluate constant integer alignment operands before class layout. */
+    }
+
+    requirement def <'REQ-CPP23-7.2-01-L14'> REQCPP237201L14 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[expr.delete]";
+            normType = "shall";
+        }
+        doc /* Array allocation and deallocation shall agree on the storage offset for element destruction. */
+    }
+
+    requirement def <'REQ-CPP23-7.2-01-L15'> REQCPP237201L15 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[new.delete]";
+            normType = "shall";
+        }
+        doc /* The runtime shall honour replacement storage operators for scalar and array allocation and deallocation. */
     }
 
     requirement def <'REQ-CPP23-7.7-01-L01'> REQCPP237701L01 {
@@ -6680,6 +6750,16 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* Subtract-with-carry engines shall accept extended unsigned words and retain their configured bit width. */
+    }
+
+    requirement def <'REQ-CPP23-STDLIB-17C-L33'> REQCPP23STDLIB17CL33 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Library";
+            clause = "[locale.cons]";
+            normType = "shall";
+        }
+        doc /* The locale constructor shall reject invalid locale names with a runtime error. */
     }
 
     requirement def <'REQ-CPP23-STDLIB-17C-L31'> REQCPP23STDLIB17CL31 {

@@ -326,6 +326,22 @@ class CalendarTests(unittest.TestCase):
         self.assertEqual(result.status, "PASS", result.detail)
 
 
+class StorageRuntimeTests(unittest.TestCase):
+    """Run replacement operators and reference storage. @verifies REQ-CPP23-7.2-01-L10"""
+
+    def test_storage_runtime(self) -> None:
+        rc = import_runner()
+        for name in ("reference_storage", "replace_storage", "aligned_storage",
+                     "shared_storage", "locale_storage"):
+            with self.subTest(name=name):
+                path = pathlib.Path(__file__).resolve().with_name(name + ".cpp")
+                spec = rc.TestSpec(test_id=name, suite="centurion", bucket="storage", path=path,
+                                   kind="positive_run", mode="ccc")
+                result = rc.execute_single_test(spec, CCC_BIN, pathlib.Path("/usr/bin/clang++"),
+                                               ROOT_DIR / "stdlib", ROOT_DIR, 15.0)
+                self.assertEqual(result.status, "PASS", result.detail)
+
+
 class FutureRuntimeTests(unittest.TestCase):
     """Run the sovereign futures header under Centurion. @verifies REQ-CPP23-33-01-L06"""
 

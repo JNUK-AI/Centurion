@@ -14,6 +14,19 @@ template <> struct SemaAccess<SemaCoreAnalyse2LocalTag> {
     using AnalyzeState = detail::AnalyzeState;
     using OdrState     = detail::OdrState;
 
+    /**
+     * @brief Recognise constant integer expressions before placeholder deduction for [dcl.align].
+     * @param expr Initialiser of a constant variable.
+     * @return True for arithmetic with integer literal operands.
+     * @satisfies REQ-CPP23-7.2-01-L04
+     */
+    static bool hasIntegerOperands(const compiler::parse::Expr* expr)
+    {
+        const auto* binary = dynamic_cast<const compiler::parse::BinaryExpr*>(expr);
+        return (binary != nullptr) && (dynamic_cast<const compiler::parse::IntLiteralExpr*>(binary->lhs) != nullptr)
+            && (dynamic_cast<const compiler::parse::IntLiteralExpr*>(binary->rhs) != nullptr);
+    }
+
     static void speculativeEvalConstexprGlobal(Sema& self, const compiler::parse::GlobalVarDecl* gv)
     {
         if ((gv == nullptr) || !gv->isConstexpr || (gv->initializer == nullptr)
@@ -23,7 +36,9 @@ template <> struct SemaAccess<SemaCoreAnalyse2LocalTag> {
         const std::vector<std::string> savedNs  = self.activeNamespaces_;
         self.activeNamespaces_                  = detail::extractEnclosingNs(gv->qualifiedName);
         const compiler::parse::Type resolvedGvT = self.resolveType(gv->type, self.activeNamespaces_);
-        if (resolvedGvT.isIntegral() || (resolvedGvT.base == compiler::parse::BaseTypeKind::Enum)) {
+        const bool integerAuto
+            = (resolvedGvT.base == compiler::parse::BaseTypeKind::Auto) && hasIntegerOperands(gv->initializer);
+        if (integerAuto || resolvedGvT.isIntegral() || (resolvedGvT.base == compiler::parse::BaseTypeKind::Enum)) {
             const size_t savedDiags                                          = self.diagnostics_.snapshot();
             const std::unordered_set<compiler::parse::FunctionDecl*> savedAn = self.analyzedFunctions_;
             int64_t val                                                      = 0;

@@ -951,7 +951,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 4";
-            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Type.hpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
+            component = "include/compiler/parse/AST.hpp, include/compiler/parse/Type.hpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaConstEval.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/hir/HIRDeclGlobal.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/consteval_bmc.cpp";
             tlaModel = "";
@@ -1251,7 +1251,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/parse/AST.hpp, src/compiler/parse/Parser.cpp, include/compiler/sema/Sema.hpp, src/compiler/sema/Sema.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/ssa/SSA.cpp, runtime/cxxabi_runtime.cpp, src/compiler/sema/SemaCoreCall3.cpp, src/compiler/sema/SemaCoreCall4.cpp";
+            component = "include/compiler/parse/AST.hpp, src/compiler/parse/Parser.cpp, include/compiler/sema/Sema.hpp, src/compiler/sema/Sema.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/ssa/SSA.cpp, runtime/cxxabi_runtime.cpp, src/compiler/sema/SemaCoreCall3.cpp, src/compiler/sema/SemaCoreCall4.cpp, src/compiler/sema/SemaCoreAnalyse2.cpp, src/compiler/hir/HIRExprRuntime.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/sema_core_bmc.cpp";
             tlaModel = "";

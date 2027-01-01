@@ -1,15 +1,15 @@
 {
-  "generated_utc": "2027-01-01 14:40:18 UTC",
+  "generated_utc": "2027-01-01 16:25:24 UTC",
   "ccc": "/home/jon/Documents/Code/JNUKAi/Centurion/build/ccc",
   "git_sha": "4304140",
-  "total_failures": 10172,
+  "total_failures": 10093,
   "totals_by_category": {
-    "sema_reject": 7549,
+    "sema_reject": 7550,
     "syntax_error": 1373,
     "missing_diag": 541,
-    "runtime_abort": 431,
+    "runtime_abort": 377,
     "wrong_diag_line": 211,
-    "codegen_link_fail": 66,
+    "codegen_link_fail": 40,
     "timeout": 1
   },
   "by_suite": {
@@ -30,16 +30,16 @@
     "libcxx-stdlib[ccc]": {
       "sema_reject": 3751,
       "syntax_error": 594,
-      "runtime_abort": 176,
+      "runtime_abort": 153,
       "missing_diag": 103,
-      "codegen_link_fail": 41,
+      "codegen_link_fail": 15,
       "wrong_diag_line": 10,
       "timeout": 1
     },
     "libcxx-stdlib[host-header-audit]": {
-      "sema_reject": 3379,
+      "sema_reject": 3380,
       "syntax_error": 370,
-      "runtime_abort": 237,
+      "runtime_abort": 206,
       "missing_diag": 63,
       "codegen_link_fail": 8,
       "wrong_diag_line": 7
@@ -178,8 +178,7 @@
       "algorithm": {
         "sema_reject": 204,
         "syntax_error": 89,
-        "runtime_abort": 2,
-        "codegen_link_fail": 1
+        "runtime_abort": 2
       },
       "any": {
         "syntax_error": 16,
@@ -292,7 +291,6 @@
       "filesystem": {
         "sema_reject": 114,
         "syntax_error": 7,
-        "codegen_link_fail": 1,
         "runtime_abort": 1
       },
       "flat_map": {
@@ -364,8 +362,7 @@
       },
       "locale": {
         "sema_reject": 119,
-        "runtime_abort": 58,
-        "codegen_link_fail": 10,
+        "runtime_abort": 35,
         "syntax_error": 3
       },
       "map": {
@@ -377,8 +374,8 @@
         "sema_reject": 124,
         "missing_diag": 12,
         "runtime_abort": 12,
-        "codegen_link_fail": 6,
-        "syntax_error": 5
+        "syntax_error": 5,
+        "codegen_link_fail": 4
       },
       "memory_resource": {
         "syntax_error": 2
@@ -389,7 +386,6 @@
       },
       "new": {
         "sema_reject": 34,
-        "codegen_link_fail": 12,
         "missing_diag": 6
       },
       "numbers": {
@@ -703,7 +699,7 @@
       },
       "locale": {
         "sema_reject": 122,
-        "runtime_abort": 56,
+        "runtime_abort": 27,
         "missing_diag": 2
       },
       "map": {
@@ -712,10 +708,10 @@
         "missing_diag": 2
       },
       "memory": {
-        "sema_reject": 111,
+        "sema_reject": 112,
         "syntax_error": 14,
         "missing_diag": 6,
-        "runtime_abort": 5
+        "runtime_abort": 3
       },
       "memory_resource": {
         "syntax_error": 2
@@ -939,19 +935,11 @@
         "detail": "compile failed rc=1"
       },
       {
-        "test_id": "libcxx-stdlib[ccc]::algorithms/alg.sorting/alg.sort/stable.sort/stable_sort.pass.cpp",
-        "detail": "compile failed rc=1"
-      },
-      {
         "test_id": "libcxx-stdlib[ccc]::containers/sequences/list/list.cons/initializer_list.pass.cpp",
         "detail": "compile failed rc=1"
       },
       {
         "test_id": "libcxx-stdlib[ccc]::containers/sequences/list/list.cons/op_equal_initializer_list.pass.cpp",
-        "detail": "compile failed rc=1"
-      },
-      {
-        "test_id": "libcxx-stdlib[ccc]::input.output/filesystems/class.path/path.nonmember/swap.pass.cpp",
         "detail": "compile failed rc=1"
       },
       {
@@ -967,7 +955,15 @@
         "detail": "compile failed rc=1"
       },
       {
-        "test_id": "libcxx-stdlib[ccc]::language.support/support.dynamic/new.delete/new.delete.array/delete_align_val_t_replace.pass.cpp",
+        "test_id": "libcxx-stdlib[ccc]::thread/thread.threads/thread.thread.this/sleep_until.pass.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
+        "test_id": "libcxx-stdlib[ccc]::time/time.clock/time.clock.steady/now.pass.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
+        "test_id": "libcxx-stdlib[ccc]::time/time.point/time.point.nonmember/op_-duration.pass.cpp",
         "detail": "compile failed rc=1"
       }
     ],

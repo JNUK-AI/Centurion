@@ -5001,6 +5001,27 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQCPP232001L05 {
+        doc /* Traces REQ-CPP23-20-01-L05 to stdlib/memory evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-20-01-L05";
+            parentRequirementId = "REQ-CPP23-20-01";
+            subsystem = "Stdlib";
+            status = "runtime";
+            targetPhase = "Phase 5";
+            component = "stdlib/memory";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/conformance/test_conformance_runner.py";
+            testCategories = "system";
+            testTargets = "system_conformance_runner";
+        }
+        objective {
+            verify requirement req : REQCPP232001L05;
+        }
+    }
+
     verification def TraceREQCPP232002L01 {
         doc /* Traces REQ-CPP23-20-02-L01 to stdlib/memory evidence. */
         @VerificationTrace {
@@ -5061,6 +5082,27 @@ package CenturionAtomicLeafTraceability {
         }
         objective {
             verify requirement req : REQCPP232002L03;
+        }
+    }
+
+    verification def TraceREQCPP232002L04 {
+        doc /* Traces REQ-CPP23-20-02-L04 to stdlib/memory evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-20-02-L04";
+            parentRequirementId = "REQ-CPP23-20-02";
+            subsystem = "Stdlib";
+            status = "runtime";
+            targetPhase = "Phase 8";
+            component = "stdlib/memory";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/conformance/test_conformance_runner.py";
+            testCategories = "system";
+            testTargets = "system_conformance_runner";
+        }
+        objective {
+            verify requirement req : REQCPP232002L04;
         }
     }
 
@@ -7056,6 +7098,27 @@ package CenturionAtomicLeafTraceability {
         }
         objective {
             verify requirement req : REQCPP233001L04;
+        }
+    }
+
+    verification def TraceREQCPP233001L05 {
+        doc /* Traces REQ-CPP23-30-01-L05 to stdlib/locale evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-30-01-L05";
+            parentRequirementId = "REQ-CPP23-30-01";
+            subsystem = "Stdlib";
+            status = "runtime";
+            targetPhase = "";
+            component = "stdlib/locale";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/conformance/test_conformance_runner.py";
+            testCategories = "system";
+            testTargets = "system_conformance_runner";
+        }
+        objective {
+            verify requirement req : REQCPP233001L05;
         }
     }
 
@@ -9873,6 +9936,27 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQCPP23693201L09 {
+        doc /* Traces REQ-CPP23-6.9.3.2-01-L09 to src/compiler/hir/HIRDeclGlobal.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-6.9.3.2-01-L09";
+            parentRequirementId = "REQ-CPP23-6.9.3.2-01";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 4";
+            component = "src/compiler/hir/HIRDeclGlobal.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/conformance/test_conformance_runner.py";
+            testCategories = "system";
+            testTargets = "system_conformance_runner";
+        }
+        objective {
+            verify requirement req : REQCPP23693201L09;
+        }
+    }
+
     verification def TraceREQCPP23701L01 {
         doc /* Traces REQ-CPP23-7-01-L01 to include/compiler/parse/AST.hpp evidence. */
         @VerificationTrace {
@@ -11298,6 +11382,69 @@ package CenturionAtomicLeafTraceability {
         }
         objective {
             verify requirement req : REQCPP237201L12;
+        }
+    }
+
+    verification def TraceREQCPP237201L13 {
+        doc /* Traces REQ-CPP23-7.2-01-L13 to src/compiler/sema/SemaCoreAnalyse2.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7.2-01-L13";
+            parentRequirementId = "REQ-CPP23-7.2-01";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 7";
+            component = "src/compiler/sema/SemaCoreAnalyse2.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/conformance/test_conformance_runner.py";
+            testCategories = "system";
+            testTargets = "system_conformance_runner";
+        }
+        objective {
+            verify requirement req : REQCPP237201L13;
+        }
+    }
+
+    verification def TraceREQCPP237201L14 {
+        doc /* Traces REQ-CPP23-7.2-01-L14 to src/compiler/hir/HIRExprRuntime.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7.2-01-L14";
+            parentRequirementId = "REQ-CPP23-7.2-01";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 7";
+            component = "src/compiler/hir/HIRExprRuntime.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/conformance/test_conformance_runner.py";
+            testCategories = "system";
+            testTargets = "system_conformance_runner";
+        }
+        objective {
+            verify requirement req : REQCPP237201L14;
+        }
+    }
+
+    verification def TraceREQCPP237201L15 {
+        doc /* Traces REQ-CPP23-7.2-01-L15 to runtime/cxxabi_runtime.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-7.2-01-L15";
+            parentRequirementId = "REQ-CPP23-7.2-01";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 7";
+            component = "runtime/cxxabi_runtime.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/conformance/test_conformance_runner.py";
+            testCategories = "system";
+            testTargets = "system_conformance_runner";
+        }
+        objective {
+            verify requirement req : REQCPP237201L15;
         }
     }
 
@@ -14028,6 +14175,27 @@ package CenturionAtomicLeafTraceability {
         }
         objective {
             verify requirement req : REQCPP23STDLIB17CL32;
+        }
+    }
+
+    verification def TraceREQCPP23STDLIB17CL33 {
+        doc /* Traces REQ-CPP23-STDLIB-17C-L33 to stdlib/locale evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-STDLIB-17C-L33";
+            parentRequirementId = "REQ-CPP23-STDLIB-17C";
+            subsystem = "Stdlib";
+            status = "runtime";
+            targetPhase = "Phase 5";
+            component = "stdlib/locale";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/conformance/test_conformance_runner.py";
+            testCategories = "system";
+            testTargets = "system_conformance_runner";
+        }
+        objective {
+            verify requirement req : REQCPP23STDLIB17CL33;
         }
     }
 

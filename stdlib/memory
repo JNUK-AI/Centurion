@@ -1288,7 +1288,13 @@ namespace __detail {
     template <typename T, typename D>
     __cb_base* __make_cb(T* p, D d)
     {
-        return new __cb_impl<T, D>(p, d);
+        // [util.smartptr.shared.const] Return ownership on allocation failure.
+        try {
+            return new __cb_impl<T, D>(p, d);
+        } catch (...) {
+            d(p);
+            throw;
+        }
     }
 
     /**
@@ -1993,43 +1999,55 @@ shared_ptr<T> const_pointer_cast(const shared_ptr<U>& r) noexcept
     return shared_ptr<T>(r, const_cast<T*>(r.get()));
 }
 
-/**
- * @brief Allocate and value-construct an object managed by std::shared_ptr.
- * @tparam T Constructed object type.
- * @return Owning shared_ptr<T>.
- */
-template <typename T>
-inline shared_ptr<T> make_shared()
-{
-    return shared_ptr<T>(__detail::__new_obj<T>());
+namespace __detail {
+    /**
+     * @brief Store a managed object in its control block.
+     * @tparam Size Storage size including alignment padding.
+     * @tparam T Managed object type.
+     * @satisfies REQ-CPP23-20-02-L01
+     */
+    template <typename T, size_t Size>
+    struct __inline_owner : __cb_base {
+        unsigned char storage[Size]; ///< Object storage.
+
+        /** @brief Return the managed object address. */
+        T* object() noexcept
+        {
+            const uintptr_t mask = alignof(T) - 1;
+            const uintptr_t base = reinterpret_cast<uintptr_t>(storage);
+            return reinterpret_cast<T*>((base + mask) & ~mask);
+        }
+
+        /** @brief End the managed lifetime before weak references expire. */
+        void __destroy_obj() noexcept override
+        {
+            object()->~T();
+        }
+    };
 }
 
 /**
- * @brief Allocate and one-argument construct an object managed by std::shared_ptr.
- * @tparam T Constructed object type.
- * @tparam A0 First constructor argument type.
- * @param a0 First constructor argument.
- * @return Owning shared_ptr<T>.
+ * @brief Construct an object with its control block [util.smartptr.shared.create].
+ * @tparam T Managed object type.
+ * @tparam Args Constructor parameter types.
+ * @param args Constructor arguments.
+ * @return Shared ownership of the constructed object.
+ * @satisfies REQ-CPP23-20-02-L01
  */
-template <typename T, typename A0>
-inline shared_ptr<T> make_shared(A0 a0)
+template <typename T, typename... Args>
+    requires (!is_array_v<T>)
+inline shared_ptr<T> make_shared(Args&&... args)
 {
-    return shared_ptr<T>(__detail::__new_obj<T>(static_cast<A0&&>(a0)));
-}
-
-/**
- * @brief Allocate and two-argument construct an object managed by std::shared_ptr.
- * @tparam T Constructed object type.
- * @tparam A0 First constructor argument type.
- * @tparam A1 Second constructor argument type.
- * @param a0 First constructor argument.
- * @param a1 Second constructor argument.
- * @return Owning shared_ptr<T>.
- */
-template <typename T, typename A0, typename A1>
-inline shared_ptr<T> make_shared(A0 a0, A1 a1)
-{
-    return shared_ptr<T>(__detail::__new_obj<T>(static_cast<A0&&>(a0), static_cast<A1&&>(a1)));
+    auto* block = new __detail::__inline_owner<T, sizeof(T) + alignof(T) - 1>();
+    T* ptr = nullptr;
+    try {
+        ptr = ::new (block->object()) T(static_cast<Args&&>(args)...);
+    } catch (...) {
+        delete block;
+        throw;
+    }
+    __detail::__esft_set(ptr, block);
+    return shared_ptr<T>(__detail::__cb_tag {}, block, ptr);
 }
 
 /**

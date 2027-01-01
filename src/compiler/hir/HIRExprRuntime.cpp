@@ -81,7 +81,7 @@ void emitVaRegSaveArg(uint32_t apSlot, uint32_t addrSlot, bool isFp, HIRSeqExpr&
 struct NewAllocInfo {
     uint64_t elemSz { 1u };
     uint64_t elemAlign { 1u };
-    uint64_t cookieSz { 16u };
+    uint64_t cookieSz { 0u };
     bool useAlignedAlloc { false };
 };
 
@@ -92,12 +92,15 @@ NewAllocInfo computeNewAllocInfo(ExprCtx& ctx, const compiler::parse::NewExpr* n
     info.elemAlign = ne->allocType.scalarAlignBytes();
     if ((ne->allocType.base == compiler::parse::BaseTypeKind::Struct) && !ne->allocType.isPointer()) {
         const compiler::parse::StructDecl* sd = findStructDecl(*ctx.tu, ne->allocType.structName);
+        // Itanium ABI 2.7 stores the element count immediately before the first object.
+        if ((sd != nullptr) && (sd->destructor != nullptr)) {
+            info.cookieSz = std::max<uint64_t>(8u, sd->alignBytes);
+        }
         if ((sd != nullptr) && (sd->alignBytes > info.elemAlign)) {
             info.elemAlign = sd->alignBytes;
         }
     }
     info.useAlignedAlloc = (ne->placementAddr == nullptr) && (info.elemAlign > 16u);
-    info.cookieSz        = info.useAlignedAlloc ? info.elemAlign : 16u;
     return info;
 }
 
@@ -181,7 +184,10 @@ void emitNewArrayAlloc(ExprCtx& ctx, const NewArrLoopCtx& loopCtx, std::vector<s
     }
     const uint32_t rawSlot = declareExprTemp(ctx, "__new_raw_", u64T);
     stmts.push_back(exprVarDecl(rawSlot, u64T, std::move(allocCall)));
-    stmts.push_back(exprStmt(exprStoreMem(exprLocalRef(rawSlot, u64T), exprLocalRef(loopCtx.cntSlot, u64T), u64T, 8u)));
+    if (loopCtx.info.cookieSz != 0u) {
+        std::unique_ptr<HIRExpr> countAddr = exprPtrPlusOff(exprLocalRef(rawSlot, u64T), loopCtx.info.cookieSz - 8u);
+        stmts.push_back(exprStmt(exprStoreMem(std::move(countAddr), exprLocalRef(loopCtx.cntSlot, u64T), u64T, 8u)));
+    }
     stmts.push_back(exprVarDecl(
         loopCtx.ptrSlot, loopCtx.ne->richType, exprPtrPlusOff(exprLocalRef(rawSlot, u64T), loopCtx.info.cookieSz)));
 }
@@ -372,7 +378,7 @@ void emitDeleteArrayLoop(ExprCtx& ctx, const compiler::parse::StructDecl* sd, ui
     const compiler::parse::Type u64T = exprU64Type();
     const uint64_t elemSz            = (sd->sizeBytes == 0u) ? 1u : sd->sizeBytes;
     std::unique_ptr<HIRExpr> hdrAddr
-        = exprBinary(compiler::parse::BinaryOp::Sub, exprLocalRef(ptrSlot, ptrT), exprIntConst(16, u64T), u64T);
+        = exprBinary(compiler::parse::BinaryOp::Sub, exprLocalRef(ptrSlot, ptrT), exprIntConst(8, u64T), u64T);
     const uint32_t idxSlot = declareExprTemp(ctx, "__del_i_", u64T);
     outStmts.push_back(exprVarDecl(idxSlot, u64T, exprLoadMem(std::move(hdrAddr), u64T, 8u, false)));
     std::unique_ptr<HIRWhileStmt> ws = std::make_unique<HIRWhileStmt>();
@@ -423,23 +429,30 @@ bool emitDeleteStructDtor(ExprCtx& ctx, const compiler::parse::DeleteExpr* de, c
     return false;
 }
 
+/** @brief Describe the storage layout for scalar and array deletion.
+ * @satisfies REQ-CPP23-7.2-01-L06
+ */
+struct DeleteLayout {
+    uint64_t alignment; ///< Alignment of one element.
+    uint64_t cookieSize; ///< Array prefix for elements with a destructor.
+};
+
 void emitDeleteFreeCall(const compiler::parse::DeleteExpr* de, uint32_t ptrSlot, const compiler::parse::Type& ptrT,
-    uint64_t delAlign, std::vector<std::unique_ptr<HIRStmt>>& stmts)
+    DeleteLayout layout, std::vector<std::unique_ptr<HIRStmt>>& stmts)
 {
     std::unique_ptr<HIRIfStmt> ifFree   = makeNonNullIf(ptrSlot, ptrT);
     std::unique_ptr<HIRExpr> rawFreePtr = exprLocalRef(ptrSlot, ptrT);
-    const bool useAlignedFree           = (delAlign > 16u);
-    if (de->isArray) {
-        const uint64_t delCookieSz = useAlignedFree ? delAlign : 16u;
-        rawFreePtr                 = exprBinary(compiler::parse::BinaryOp::Sub, std::move(rawFreePtr),
-                            exprIntConst(static_cast<int64_t>(delCookieSz), exprU64Type()), ptrT);
+    const bool useAlignedFree           = (layout.alignment > 16u);
+    if (de->isArray && (layout.cookieSize != 0u)) {
+        rawFreePtr = exprBinary(compiler::parse::BinaryOp::Sub, std::move(rawFreePtr),
+            exprIntConst(static_cast<int64_t>(layout.cookieSize), exprU64Type()), ptrT);
     }
     const char* const alignedSym          = de->isArray ? "_ZdaPvSt11align_val_t" : "_ZdlPvSt11align_val_t";
     const char* const plainSym            = de->isArray ? "_ZdaPv" : "_ZdlPv";
     std::unique_ptr<HIRCallExpr> freeCall = exprCall(useAlignedFree ? alignedSym : plainSym, exprVoidType());
     freeCall->args.push_back(std::move(rawFreePtr));
     if (useAlignedFree) {
-        freeCall->args.push_back(exprIntConst(static_cast<int64_t>(delAlign), exprU64Type()));
+        freeCall->args.push_back(exprIntConst(static_cast<int64_t>(layout.alignment), exprU64Type()));
     }
     ifFree->thenStmts.push_back(exprStmt(std::move(freeCall)));
     stmts.push_back(std::move(ifFree));
@@ -644,21 +657,22 @@ std::unique_ptr<HIRExpr> lowerExprDelete(ExprCtx& ctx, const compiler::parse::De
     const uint32_t ptrSlot = declareExprTemp(ctx, "__del_ptr_", ptrT);
     seq->stmts.push_back(exprVarDecl(ptrSlot, ptrT, ctx.self->lowerExpr(de->operand)));
     bool usedDeletingDtor = false;
-    uint64_t delAlign     = pointee.scalarAlignBytes();
+    DeleteLayout layout { pointee.scalarAlignBytes(), 0u };
     if ((pointee.base == compiler::parse::BaseTypeKind::Struct) && !pointee.isPointer()) {
         const compiler::parse::StructDecl* sd = findStructDecl(*ctx.tu, pointee.structName);
-        if ((sd != nullptr) && (sd->alignBytes > delAlign)) {
-            delAlign = sd->alignBytes;
+        if ((sd != nullptr) && (sd->alignBytes > layout.alignment)) {
+            layout.alignment = sd->alignBytes;
         }
         if (!de->isArray && (sd != nullptr)) {
             usedDeletingDtor = tryEmitDestroyingDelete(ctx, sd, ptrSlot, ptrT, seq->stmts);
         }
         if (!usedDeletingDtor && (sd != nullptr) && (sd->destructor != nullptr)) {
-            usedDeletingDtor = emitDeleteStructDtor(ctx, de, sd, ptrSlot, seq->stmts);
+            layout.cookieSize = std::max<uint64_t>(8u, sd->alignBytes);
+            usedDeletingDtor  = emitDeleteStructDtor(ctx, de, sd, ptrSlot, seq->stmts);
         }
     }
     if (!usedDeletingDtor) {
-        emitDeleteFreeCall(de, ptrSlot, ptrT, delAlign, seq->stmts);
+        emitDeleteFreeCall(de, ptrSlot, ptrT, layout, seq->stmts);
     }
     seq->result = exprIntConst(0, exprU64Type());
     return seq;

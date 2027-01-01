@@ -2,7 +2,7 @@
   "project": "Centurion \u2014 Sovereign C++23 x86-64 Compiler (ccc)",
   "target_triple": "x86_64-unknown-victorios",
   "git_sha": "4304140",
-  "generated_utc": "2027-01-01 15:48:21 UTC",
+  "generated_utc": "2027-01-01 17:27:49 UTC",
   "summary": {
     "doxygen": {
       "total": 2940,
@@ -52,157 +52,157 @@
     },
     "coverage": {
       "gcno_count": 202,
-      "lines_total": 124749,
-      "lines_covered": 50020,
-      "lines_pct": 40.1,
-      "functions_total": 5875,
-      "functions_covered": 4303,
-      "functions_pct": 73.24,
-      "branches_total": 110236,
-      "branches_covered": 35712,
-      "branches_pct": 32.4,
+      "lines_total": 124763,
+      "lines_covered": 50048,
+      "lines_pct": 40.11,
+      "functions_total": 5877,
+      "functions_covered": 4305,
+      "functions_pct": 73.25,
+      "branches_total": 110262,
+      "branches_covered": 35755,
+      "branches_pct": 32.43,
       "branches_eh_excluded": 0
     },
     "ctest": {
       "total": 74,
       "passed": 74,
       "failed": 0,
-      "duration_s": 2006.618,
+      "duration_s": 1940.638,
       "tests": [
         {
           "name": "unit.target_and_diag",
           "status": "PASS",
-          "time_s": 0.0024
+          "time_s": 0.0022
         },
         {
           "name": "unit.lexer_parser",
           "status": "PASS",
-          "time_s": 0.0154
+          "time_s": 0.0183
         },
         {
           "name": "unit.type_system",
           "status": "PASS",
-          "time_s": 0.0102
+          "time_s": 0.0109
         },
         {
           "name": "unit.parser_cpp23",
           "status": "PASS",
-          "time_s": 0.5006
+          "time_s": 0.5337
         },
         {
           "name": "unit.preprocessor",
           "status": "PASS",
-          "time_s": 0.0081
+          "time_s": 0.0087
         },
         {
           "name": "unit.sema_hir",
           "status": "PASS",
-          "time_s": 0.0581
+          "time_s": 0.0641
         },
         {
           "name": "unit.sema_lookup_overload",
           "status": "PASS",
-          "time_s": 6.8564
+          "time_s": 7.0264
         },
         {
           "name": "unit.sema_class_model",
           "status": "PASS",
-          "time_s": 0.9923
+          "time_s": 1.0404
         },
         {
           "name": "unit.sema_templates_concepts",
           "status": "PASS",
-          "time_s": 6.4071
+          "time_s": 6.7708
         },
         {
           "name": "unit.sema_consteval",
           "status": "PASS",
-          "time_s": 3.3031
+          "time_s": 3.3323
         },
         {
           "name": "unit.ssa_verifier",
           "status": "PASS",
-          "time_s": 0.0483
+          "time_s": 0.052
         },
         {
           "name": "unit.x64_mir_elf",
           "status": "PASS",
-          "time_s": 0.0495
+          "time_s": 0.0484
         },
         {
           "name": "unit.driver",
           "status": "PASS",
-          "time_s": 0.1319
+          "time_s": 0.1504
         },
         {
           "name": "unit.phase1_frontend",
           "status": "PASS",
-          "time_s": 0.2222
+          "time_s": 0.2734
         },
         {
           "name": "unit.phase1_backend",
           "status": "PASS",
-          "time_s": 0.0562
+          "time_s": 0.0614
         },
         {
           "name": "unit.phase2_cpp23_frontend",
           "status": "PASS",
-          "time_s": 0.3351
+          "time_s": 0.3849
         },
         {
           "name": "unit.phase2_itanium_abi",
           "status": "PASS",
-          "time_s": 0.4454
+          "time_s": 0.4565
         },
         {
           "name": "unit.phase3_ssa_optimizer",
           "status": "PASS",
-          "time_s": 0.1339
+          "time_s": 0.1497
         },
         {
           "name": "unit.phase3_modules_coroutines",
           "status": "PASS",
-          "time_s": 0.139
+          "time_s": 0.1438
         },
         {
           "name": "unit.phase3_selfhost_hosted",
           "status": "PASS",
-          "time_s": 1.3034
+          "time_s": 1.346
         },
         {
           "name": "unit.phase4_fp_sse2",
           "status": "PASS",
-          "time_s": 0.0944
+          "time_s": 0.094
         },
         {
           "name": "unit.phase4_core_cpp23",
           "status": "PASS",
-          "time_s": 5.7451
+          "time_s": 6.2149
         },
         {
           "name": "unit.phase5_stdlib",
           "status": "PASS",
-          "time_s": 4.8927
+          "time_s": 10.0577
         },
         {
           "name": "unit.stage5_foundation",
           "status": "PASS",
-          "time_s": 0.0025
+          "time_s": 0.0019
         },
         {
           "name": "unit.stage5_metaprog",
           "status": "PASS",
-          "time_s": 0.0025
+          "time_s": 0.002
         },
         {
           "name": "unit.stage5_utility_tuple",
           "status": "PASS",
-          "time_s": 0.0022
+          "time_s": 0.0019
         },
         {
           "name": "unit.stage5_iterator",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_lang_support",
@@ -217,22 +217,22 @@
         {
           "name": "unit.stage5_memory",
           "status": "PASS",
-          "time_s": 0.0022
+          "time_s": 0.0019
         },
         {
           "name": "unit.stage5_algorithms",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_ranges_p1",
           "status": "PASS",
-          "time_s": 0.0021
+          "time_s": 0.0016
         },
         {
           "name": "unit.stage5_contiguous",
           "status": "PASS",
-          "time_s": 0.0024
+          "time_s": 0.0019
         },
         {
           "name": "unit.stage5_strings",
@@ -242,47 +242,47 @@
         {
           "name": "unit.stage5_vocab",
           "status": "PASS",
-          "time_s": 0.0022
+          "time_s": 0.0019
         },
         {
           "name": "unit.phase8_support_concepts_diag",
           "status": "PASS",
-          "time_s": 0.0018
+          "time_s": 0.0026
         },
         {
           "name": "unit.phase8_memory_traits_ratio",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.0018
         },
         {
           "name": "unit.phase8_charconv_format_strings",
           "status": "PASS",
-          "time_s": 0.0019
+          "time_s": 0.0023
         },
         {
           "name": "unit.phase8_containers",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.0018
         },
         {
           "name": "unit.phase8_ranges_generator_numerics",
           "status": "PASS",
-          "time_s": 0.0018
+          "time_s": 0.0019
         },
         {
           "name": "unit.phase9_memory_model",
           "status": "PASS",
-          "time_s": 0.0774
+          "time_s": 0.0873
         },
         {
           "name": "unit.phase9_chrono_locale",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.0018
         },
         {
           "name": "unit.phase9_iostreams_print_annex_d",
           "status": "PASS",
-          "time_s": 0.0021
+          "time_s": 0.002
         },
         {
           "name": "unit.phase9_filesystem",
@@ -297,147 +297,147 @@
         {
           "name": "unit.phase9_concurrency",
           "status": "PASS",
-          "time_s": 0.0019
+          "time_s": 0.0025
         },
         {
           "name": "unit.phase17_stdlib_conformance",
           "status": "PASS",
-          "time_s": 0.0046
+          "time_s": 0.0055
         },
         {
           "name": "unit.phase10_selfhost_conformance",
           "status": "PASS",
-          "time_s": 3.7445
+          "time_s": 3.9565
         },
         {
           "name": "unit.coverage_boost",
           "status": "PASS",
-          "time_s": 0.1942
+          "time_s": 0.2257
         },
         {
           "name": "clauses.iso14882_2024",
           "status": "PASS",
-          "time_s": 0.337
+          "time_s": 0.3829
         },
         {
           "name": "unit.victorios_libc_link",
           "status": "PASS",
-          "time_s": 1.4466
+          "time_s": 1.6749
         },
         {
           "name": "unit.victorios_regressions",
           "status": "PASS",
-          "time_s": 0.216
+          "time_s": 0.2755
         },
         {
           "name": "unit.victorios_kernel_bringup",
           "status": "PASS",
-          "time_s": 0.2202
+          "time_s": 0.2362
         },
         {
           "name": "unit.victorios_ring3_servers",
           "status": "PASS",
-          "time_s": 0.4217
+          "time_s": 0.5529
         },
         {
           "name": "unit.victorios_libc_loader",
           "status": "PASS",
-          "time_s": 0.0862
+          "time_s": 0.2103
         },
         {
           "name": "unit.victorios_native_ccc",
           "status": "PASS",
-          "time_s": 0.0565
+          "time_s": 0.0877
         },
         {
           "name": "resilience.fault_injection",
           "status": "PASS",
-          "time_s": 0.1429
+          "time_s": 0.1512
         },
         {
           "name": "unit.stage4_abi",
           "status": "PASS",
-          "time_s": 0.5051
+          "time_s": 0.4894
         },
         {
           "name": "unit.stage4_exceptions",
           "status": "PASS",
-          "time_s": 0.6207
+          "time_s": 0.5515
         },
         {
           "name": "unit.stage4_coroutines_modules",
           "status": "PASS",
-          "time_s": 3.7506
+          "time_s": 10.2678
         },
         {
           "name": "unit.stage4_x64_backend",
           "status": "PASS",
-          "time_s": 0.235
+          "time_s": 0.2608
         },
         {
           "name": "differential.clang_gcc_oracle",
           "status": "PASS",
-          "time_s": 41.8092
+          "time_s": 43.5739
         },
         {
           "name": "freestanding.victorios_kernel_smoke",
           "status": "PASS",
-          "time_s": 0.4056
+          "time_s": 0.4494
         },
         {
           "name": "smoke.victorios_kernel_sources",
           "status": "PASS",
-          "time_s": 0.0763
+          "time_s": 0.079
         },
         {
           "name": "smoke.victorios_ring3_sources",
           "status": "PASS",
-          "time_s": 0.2578
+          "time_s": 0.2916
         },
         {
           "name": "smoke.victorios_libc_sources",
           "status": "PASS",
-          "time_s": 0.1819
+          "time_s": 0.185
         },
         {
           "name": "smoke.victorios_native_ccc_plan",
           "status": "PASS",
-          "time_s": 0.0688
+          "time_s": 0.0714
         },
         {
           "name": "smoke.victorios_live_kernel",
           "status": "PASS",
-          "time_s": 42.6077
+          "time_s": 42.5969
         },
         {
           "name": "smoke.victorios_live_ring3",
           "status": "PASS",
-          "time_s": 111.543
+          "time_s": 116.458
         },
         {
           "name": "smoke.victorios_live_libc",
           "status": "PASS",
-          "time_s": 197.908
+          "time_s": 205.865
         },
         {
           "name": "smoke.victorios_live_native_ccc",
           "status": "PASS",
-          "time_s": 458.595
+          "time_s": 449.984
         },
         {
           "name": "conformance.runner_unit",
           "status": "PASS",
-          "time_s": 44.6534
+          "time_s": 48.6358
         },
         {
           "name": "selfhost.three_stage_bootstrap",
           "status": "PASS",
-          "time_s": 1063.19
+          "time_s": 973.17
         },
         {
           "name": "verification.gate_schedule",
           "status": "PASS",
-          "time_s": 1.468
+          "time_s": 1.5783
         }
       ]
     }
@@ -501,43 +501,43 @@
       "functions_total": 851,
       "functions_covered": 727,
       "branches_total": 7543,
-      "branches_covered": 5140,
+      "branches_covered": 5141,
       "doxy_pct": 100.0,
       "lines_pct": 82.55,
       "functions_pct": 85.43,
-      "branches_pct": 68.14
+      "branches_pct": 68.16
     },
     {
       "module": "sema",
       "files": 91,
       "doxy_total": 420,
       "doxy_documented": 420,
-      "lines_total": 26414,
-      "lines_covered": 22893,
-      "functions_total": 2154,
-      "functions_covered": 2052,
-      "branches_total": 25278,
-      "branches_covered": 17919,
+      "lines_total": 26419,
+      "lines_covered": 22911,
+      "functions_total": 2155,
+      "functions_covered": 2053,
+      "branches_total": 25296,
+      "branches_covered": 17944,
       "doxy_pct": 100.0,
-      "lines_pct": 86.67,
-      "functions_pct": 95.26,
-      "branches_pct": 70.89
+      "lines_pct": 86.72,
+      "functions_pct": 95.27,
+      "branches_pct": 70.94
     },
     {
       "module": "hir",
       "files": 36,
       "doxy_total": 321,
       "doxy_documented": 321,
-      "lines_total": 11662,
-      "lines_covered": 10421,
-      "functions_total": 775,
-      "functions_covered": 755,
-      "branches_total": 8643,
-      "branches_covered": 6454,
+      "lines_total": 11671,
+      "lines_covered": 10431,
+      "functions_total": 776,
+      "functions_covered": 756,
+      "branches_total": 8651,
+      "branches_covered": 6470,
       "doxy_pct": 100.0,
-      "lines_pct": 89.36,
+      "lines_pct": 89.38,
       "functions_pct": 97.42,
-      "branches_pct": 74.67
+      "branches_pct": 74.79
     },
     {
       "module": "ssa",
@@ -581,11 +581,11 @@
       "functions_total": 89,
       "functions_covered": 87,
       "branches_total": 1162,
-      "branches_covered": 839,
+      "branches_covered": 840,
       "doxy_pct": 100.0,
       "lines_pct": 85.82,
       "functions_pct": 97.75,
-      "branches_pct": 72.2
+      "branches_pct": 72.29
     }
   ],
   "files": [
@@ -1250,8 +1250,8 @@
       "functions_covered": 13,
       "functions_pct": 100.0,
       "branches_total": 188,
-      "branches_covered": 120,
-      "branches_pct": 63.83,
+      "branches_covered": 121,
+      "branches_pct": 64.36,
       "uncovered_ranges": "38-40, 42, 49-51, 53, 104-105, 119, 131, 134-135, 139, 149, 153, 166, 173, 177-179, 222, 235, 272, 278, 326, 330, 335"
     },
     {
@@ -1459,8 +1459,8 @@
       "functions_covered": 32,
       "functions_pct": 100.0,
       "branches_total": 412,
-      "branches_covered": 330,
-      "branches_pct": 80.1,
+      "branches_covered": 331,
+      "branches_pct": 80.34,
       "uncovered_ranges": "159-160, 181, 199, 245-253, 272-277, 296-300, 313, 335-337, 497-498, 502-503, 678"
     },
     {
@@ -1490,16 +1490,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 496,
-      "lines_covered": 390,
-      "lines_pct": 78.63,
-      "functions_total": 35,
-      "functions_covered": 32,
-      "functions_pct": 91.43,
-      "branches_total": 508,
-      "branches_covered": 330,
-      "branches_pct": 64.96,
-      "uncovered_ranges": "27, 43, 52, 78-79, 95, 115, 118-124, 129-133, 135, 149-150, 158, 164, 171, 173-174, 176, 182, 186, 190, 194-196, 198-199, 203, 273, 339, 371-372, 379-381, 392, 396-398, 400, 402-416, 418-422, 424-425, 445, 465-468, 471-472, 491-497, 499, 501-504, 506, 585, 646, 667-669, 700-707, 729, 732"
+      "lines_total": 501,
+      "lines_covered": 395,
+      "lines_pct": 78.84,
+      "functions_total": 36,
+      "functions_covered": 33,
+      "functions_pct": 91.67,
+      "branches_total": 512,
+      "branches_covered": 335,
+      "branches_pct": 65.43,
+      "uncovered_ranges": "27, 43, 52, 78-79, 95, 115, 118-124, 129-133, 135, 149-150, 158, 164, 171, 173-174, 176, 182, 186, 190, 194-196, 198-199, 203, 273, 339, 371-372, 379-381, 392, 396-398, 400, 402-416, 418-422, 424-425, 445, 465-468, 471-472, 491-497, 499, 501-504, 506, 585, 646, 683-685, 716-723, 745, 748"
     },
     {
       "file": "src/compiler/hir/HIRDeclInternal.hpp",
@@ -1699,16 +1699,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 522,
-      "lines_covered": 493,
-      "lines_pct": 94.44,
+      "lines_total": 526,
+      "lines_covered": 498,
+      "lines_pct": 94.68,
       "functions_total": 27,
       "functions_covered": 27,
       "functions_pct": 100.0,
-      "branches_total": 272,
-      "branches_covered": 192,
-      "branches_pct": 70.59,
-      "uncovered_ranges": "131-134, 180, 222, 227-230, 232-233, 235, 240, 253, 268-270, 281-286, 315, 514-517"
+      "branches_total": 276,
+      "branches_covered": 202,
+      "branches_pct": 73.19,
+      "uncovered_ranges": "134-137, 228, 233-236, 238-239, 241, 246, 259, 274-276, 287-292, 321, 527-530"
     },
     {
       "file": "src/compiler/hir/HIRInternal.hpp",
@@ -2371,8 +2371,8 @@
       "functions_covered": 23,
       "functions_pct": 100.0,
       "branches_total": 184,
-      "branches_covered": 150,
-      "branches_pct": 81.52,
+      "branches_covered": 151,
+      "branches_pct": 82.07,
       "uncovered_ranges": "64, 324, 345, 351-356"
     },
     {
@@ -2846,8 +2846,8 @@
       "functions_covered": 19,
       "functions_pct": 100.0,
       "branches_total": 252,
-      "branches_covered": 205,
-      "branches_pct": 81.35,
+      "branches_covered": 206,
+      "branches_pct": 81.75,
       "uncovered_ranges": "58, 83, 204, 236-237, 243-244, 255-256, 318-319, 426-428, 430, 442-443, 521, 525, 540, 577"
     },
     {
@@ -3200,16 +3200,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 389,
-      "lines_covered": 369,
-      "lines_pct": 94.86,
-      "functions_total": 34,
-      "functions_covered": 33,
-      "functions_pct": 97.06,
-      "branches_total": 456,
-      "branches_covered": 391,
-      "branches_pct": 85.75,
-      "uncovered_ranges": "35-36, 68-70, 88, 144, 234, 266, 319-320, 479, 487, 549, 571-572, 574-576, 579"
+      "lines_total": 394,
+      "lines_covered": 374,
+      "lines_pct": 94.92,
+      "functions_total": 35,
+      "functions_covered": 34,
+      "functions_pct": 97.14,
+      "branches_total": 474,
+      "branches_covered": 402,
+      "branches_pct": 84.81,
+      "uncovered_ranges": "50-51, 83-85, 103, 159, 249, 281, 334-335, 494, 502, 564, 586-587, 589-591, 594"
     },
     {
       "file": "src/compiler/sema/SemaCoreAnalyse3.cpp",
@@ -3220,15 +3220,15 @@
       "doxy_pct": 100.0,
       "has_gcov": true,
       "lines_total": 335,
-      "lines_covered": 308,
-      "lines_pct": 91.94,
+      "lines_covered": 317,
+      "lines_pct": 94.63,
       "functions_total": 26,
       "functions_covered": 26,
       "functions_pct": 100.0,
       "branches_total": 396,
-      "branches_covered": 287,
-      "branches_pct": 72.47,
-      "uncovered_ranges": "38, 66, 141, 170-173, 175-176, 178-182, 196, 202, 212, 239-242, 251, 265, 280, 337, 341-342"
+      "branches_covered": 294,
+      "branches_pct": 74.24,
+      "uncovered_ranges": "38, 66, 141, 172-173, 196, 202, 212, 239-242, 251, 265, 280, 337, 341-342"
     },
     {
       "file": "src/compiler/sema/SemaCoreAnalyse4.cpp",
@@ -3372,15 +3372,15 @@
       "doxy_pct": 100.0,
       "has_gcov": true,
       "lines_total": 335,
-      "lines_covered": 307,
-      "lines_pct": 91.64,
+      "lines_covered": 308,
+      "lines_pct": 91.94,
       "functions_total": 30,
       "functions_covered": 29,
       "functions_pct": 96.67,
       "branches_total": 334,
-      "branches_covered": 238,
-      "branches_pct": 71.26,
-      "uncovered_ranges": "23, 188, 206, 245, 248, 255, 257, 264, 271-272, 297, 299, 303, 308, 321, 340, 345, 374, 406-408, 410, 420, 446, 453, 467, 510, 512"
+      "branches_covered": 240,
+      "branches_pct": 71.86,
+      "uncovered_ranges": "23, 188, 206, 245, 248, 255, 257, 264, 271-272, 297, 299, 303, 321, 340, 345, 374, 406-408, 410, 420, 446, 453, 467, 510, 512"
     },
     {
       "file": "src/compiler/sema/SemaCoreCall4.cpp",
@@ -3505,15 +3505,15 @@
       "doxy_pct": 100.0,
       "has_gcov": true,
       "lines_total": 334,
-      "lines_covered": 294,
-      "lines_pct": 88.02,
+      "lines_covered": 296,
+      "lines_pct": 88.62,
       "functions_total": 24,
       "functions_covered": 23,
       "functions_pct": 95.83,
       "branches_total": 348,
-      "branches_covered": 262,
-      "branches_pct": 75.29,
-      "uncovered_ranges": "171-176, 182, 184, 205, 220, 245, 263-264, 288, 291, 293, 315, 345-346, 349, 351, 357, 360-362, 364-367, 369-370, 380, 382, 392-393, 406, 415, 423, 485, 502"
+      "branches_covered": 263,
+      "branches_pct": 75.57,
+      "uncovered_ranges": "171-176, 182, 184, 205, 220, 245, 263-264, 288, 291, 293, 315, 345-346, 349, 351, 357, 360-362, 364-367, 369-370, 392-393, 406, 415, 423, 485, 502"
     },
     {
       "file": "src/compiler/sema/SemaCoreExpr1.cpp",
@@ -3549,8 +3549,8 @@
       "functions_covered": 25,
       "functions_pct": 96.15,
       "branches_total": 327,
-      "branches_covered": 247,
-      "branches_pct": 75.54,
+      "branches_covered": 249,
+      "branches_pct": 76.15,
       "uncovered_ranges": "36, 65, 123, 163-164, 194, 235, 241, 270, 305, 308-310, 312-318, 320-321, 326, 378, 380, 444, 454, 469-470"
     },
     {
@@ -4113,15 +4113,15 @@
       "doxy_pct": 100.0,
       "has_gcov": true,
       "lines_total": 483,
-      "lines_covered": 434,
-      "lines_pct": 89.86,
+      "lines_covered": 435,
+      "lines_pct": 90.06,
       "functions_total": 20,
       "functions_covered": 20,
       "functions_pct": 100.0,
       "branches_total": 300,
-      "branches_covered": 227,
-      "branches_pct": 75.67,
-      "uncovered_ranges": "32, 131, 149-151, 153-155, 194-208, 272, 293, 304, 323-324, 424-428, 438-442, 445-451, 524, 577, 582, 591"
+      "branches_covered": 228,
+      "branches_pct": 76.0,
+      "uncovered_ranges": "32, 131, 149-151, 153-155, 194-208, 293, 304, 323-324, 424-428, 438-442, 445-451, 524, 577, 582, 591"
     },
     {
       "file": "src/compiler/sema/SemaTemplateDeductGuide.cpp",
@@ -4904,7 +4904,7 @@
     }
   ],
   "conformance": {
-    "generated_utc": "2027-01-01 14:40:18 UTC",
+    "generated_utc": "2027-01-01 16:25:24 UTC",
     "ccc": "/home/jon/Documents/Code/JNUKAi/Centurion/build/ccc",
     "git_sha": "4304140",
     "manifest": {
@@ -4990,19 +4990,19 @@
     },
     "totals": {
       "evaluated": 16456,
-      "passed": 6284,
-      "xfail": 10172,
+      "passed": 6363,
+      "xfail": 10093,
       "regressions": 0,
-      "progressions": 1232,
+      "progressions": 1311,
       "crashes": 0,
       "compiler_crashes": 0,
       "runtime_crashes": 0,
       "timeouts": 1,
       "skipped": 231,
-      "pass_pct": 38.19,
+      "pass_pct": 38.67,
       "positive_evaluated": 14319,
-      "positive_passed": 5178,
-      "positive_pass_pct": 36.16,
+      "positive_passed": 5257,
+      "positive_pass_pct": 36.71,
       "negative_evaluated": 2137,
       "negative_passed": 1106,
       "negative_pass_pct": 51.75,
@@ -5021,15 +5021,15 @@
         },
         "positive_run": {
           "evaluated": 12135,
-          "passed": 4099,
-          "xfail": 8036,
+          "passed": 4178,
+          "xfail": 7957,
           "regressions": 0,
-          "progressions": 1137,
+          "progressions": 1216,
           "crashes": 0,
           "compiler_crashes": 0,
           "runtime_crashes": 0,
           "timeouts": 1,
-          "pass_pct": 33.78
+          "pass_pct": 34.43
         },
         "negative": {
           "evaluated": 2137,
@@ -6420,19 +6420,19 @@
       },
       "libcxx-stdlib[ccc]": {
         "evaluated": 6811,
-        "passed": 2135,
-        "xfail": 4676,
+        "passed": 2184,
+        "xfail": 4627,
         "regressions": 0,
-        "progressions": 883,
+        "progressions": 932,
         "crashes": 0,
         "compiler_crashes": 0,
         "runtime_crashes": 0,
         "timeouts": 1,
         "skipped": 94,
-        "pass_pct": 31.35,
+        "pass_pct": 32.07,
         "positive_evaluated": 6411,
-        "positive_passed": 1851,
-        "positive_pass_pct": 28.87,
+        "positive_passed": 1900,
+        "positive_pass_pct": 29.64,
         "negative_evaluated": 400,
         "negative_passed": 284,
         "negative_pass_pct": 71.0,
@@ -6451,15 +6451,15 @@
           },
           "positive_run": {
             "evaluated": 5922,
-            "passed": 1716,
-            "xfail": 4206,
+            "passed": 1765,
+            "xfail": 4157,
             "regressions": 0,
-            "progressions": 842,
+            "progressions": 891,
             "crashes": 0,
             "compiler_crashes": 0,
             "runtime_crashes": 0,
             "timeouts": 1,
-            "pass_pct": 28.98
+            "pass_pct": 29.8
           },
           "negative": {
             "evaluated": 400,
@@ -6477,19 +6477,19 @@
         "buckets": {
           "algorithm": {
             "evaluated": 307,
-            "passed": 11,
-            "xfail": 296,
+            "passed": 12,
+            "xfail": 295,
             "regressions": 0,
-            "progressions": 2,
+            "progressions": 3,
             "crashes": 0,
             "compiler_crashes": 0,
             "runtime_crashes": 0,
             "timeouts": 0,
             "skipped": 0,
-            "pass_pct": 3.58,
+            "pass_pct": 3.91,
             "positive_evaluated": 304,
-            "positive_passed": 8,
-            "positive_pass_pct": 2.63,
+            "positive_passed": 9,
+            "positive_pass_pct": 2.96,
             "negative_evaluated": 3,
             "negative_passed": 3,
             "negative_pass_pct": 100.0,
@@ -6508,15 +6508,15 @@
               },
               "positive_run": {
                 "evaluated": 298,
-                "passed": 8,
-                "xfail": 290,
+                "passed": 9,
+                "xfail": 289,
                 "regressions": 0,
-                "progressions": 2,
+                "progressions": 3,
                 "crashes": 0,
                 "compiler_crashes": 0,
                 "runtime_crashes": 0,
                 "timeouts": 0,
-                "pass_pct": 2.68
+                "pass_pct": 3.02
               },
               "negative": {
                 "evaluated": 3,
@@ -7674,19 +7674,19 @@
           },
           "filesystem": {
             "evaluated": 148,
-            "passed": 25,
-            "xfail": 123,
+            "passed": 26,
+            "xfail": 122,
             "regressions": 0,
-            "progressions": 4,
+            "progressions": 5,
             "crashes": 0,
             "compiler_crashes": 0,
             "runtime_crashes": 0,
             "timeouts": 0,
             "skipped": 0,
-            "pass_pct": 16.89,
+            "pass_pct": 17.57,
             "positive_evaluated": 145,
-            "positive_passed": 22,
-            "positive_pass_pct": 15.17,
+            "positive_passed": 23,
+            "positive_pass_pct": 15.86,
             "negative_evaluated": 3,
             "negative_passed": 3,
             "negative_pass_pct": 100.0,
@@ -7705,15 +7705,15 @@
               },
               "positive_run": {
                 "evaluated": 135,
-                "passed": 19,
-                "xfail": 116,
+                "passed": 20,
+                "xfail": 115,
                 "regressions": 0,
-                "progressions": 4,
+                "progressions": 5,
                 "crashes": 0,
                 "compiler_crashes": 0,
                 "runtime_crashes": 0,
                 "timeouts": 0,
-                "pass_pct": 14.07
+                "pass_pct": 14.81
               },
               "negative": {
                 "evaluated": 3,
@@ -8358,19 +8358,19 @@
           },
           "new": {
             "evaluated": 58,
-            "passed": 6,
-            "xfail": 52,
+            "passed": 18,
+            "xfail": 40,
             "regressions": 0,
-            "progressions": 0,
+            "progressions": 12,
             "crashes": 0,
             "compiler_crashes": 0,
             "runtime_crashes": 0,
             "timeouts": 0,
             "skipped": 0,
-            "pass_pct": 10.34,
+            "pass_pct": 31.03,
             "positive_evaluated": 52,
-            "positive_passed": 6,
-            "positive_pass_pct": 11.54,
+            "positive_passed": 18,
+            "positive_pass_pct": 34.62,
             "negative_evaluated": 6,
             "negative_passed": 0,
             "negative_pass_pct": 0.0,
@@ -8389,15 +8389,15 @@
               },
               "positive_run": {
                 "evaluated": 51,
-                "passed": 6,
-                "xfail": 45,
+                "passed": 18,
+                "xfail": 33,
                 "regressions": 0,
-                "progressions": 0,
+                "progressions": 12,
                 "crashes": 0,
                 "compiler_crashes": 0,
                 "runtime_crashes": 0,
                 "timeouts": 0,
-                "pass_pct": 11.76
+                "pass_pct": 35.29
               },
               "negative": {
                 "evaluated": 6,
@@ -9270,19 +9270,19 @@
           },
           "locale": {
             "evaluated": 330,
-            "passed": 140,
-            "xfail": 190,
+            "passed": 173,
+            "xfail": 157,
             "regressions": 0,
-            "progressions": 13,
+            "progressions": 46,
             "crashes": 0,
             "compiler_crashes": 0,
             "runtime_crashes": 0,
             "timeouts": 0,
             "skipped": 1,
-            "pass_pct": 42.42,
+            "pass_pct": 52.42,
             "positive_evaluated": 323,
-            "positive_passed": 133,
-            "positive_pass_pct": 41.18,
+            "positive_passed": 166,
+            "positive_pass_pct": 51.39,
             "negative_evaluated": 7,
             "negative_passed": 7,
             "negative_pass_pct": 100.0,
@@ -9301,15 +9301,15 @@
               },
               "positive_run": {
                 "evaluated": 323,
-                "passed": 133,
-                "xfail": 190,
+                "passed": 166,
+                "xfail": 157,
                 "regressions": 0,
-                "progressions": 13,
+                "progressions": 46,
                 "crashes": 0,
                 "compiler_crashes": 0,
                 "runtime_crashes": 0,
                 "timeouts": 0,
-                "pass_pct": 41.18
+                "pass_pct": 51.39
               },
               "negative": {
                 "evaluated": 7,
@@ -11151,19 +11151,19 @@
           },
           "memory": {
             "evaluated": 207,
-            "passed": 48,
-            "xfail": 159,
+            "passed": 50,
+            "xfail": 157,
             "regressions": 0,
-            "progressions": 4,
+            "progressions": 6,
             "crashes": 0,
             "compiler_crashes": 0,
             "runtime_crashes": 0,
             "timeouts": 0,
             "skipped": 1,
-            "pass_pct": 23.19,
+            "pass_pct": 24.15,
             "positive_evaluated": 185,
-            "positive_passed": 38,
-            "positive_pass_pct": 20.54,
+            "positive_passed": 40,
+            "positive_pass_pct": 21.62,
             "negative_evaluated": 22,
             "negative_passed": 10,
             "negative_pass_pct": 45.45,
@@ -11182,15 +11182,15 @@
               },
               "positive_run": {
                 "evaluated": 173,
-                "passed": 35,
-                "xfail": 138,
+                "passed": 37,
+                "xfail": 136,
                 "regressions": 0,
-                "progressions": 2,
+                "progressions": 4,
                 "crashes": 0,
                 "compiler_crashes": 0,
                 "runtime_crashes": 0,
                 "timeouts": 0,
-                "pass_pct": 20.23
+                "pass_pct": 21.39
               },
               "negative": {
                 "evaluated": 22,
@@ -11666,19 +11666,19 @@
       },
       "libcxx-stdlib[host-header-audit]": {
         "evaluated": 6811,
-        "passed": 2747,
-        "xfail": 4064,
+        "passed": 2777,
+        "xfail": 4034,
         "regressions": 0,
-        "progressions": 250,
+        "progressions": 280,
         "crashes": 0,
         "compiler_crashes": 0,
         "runtime_crashes": 0,
         "timeouts": 0,
         "skipped": 94,
-        "pass_pct": 40.33,
+        "pass_pct": 40.77,
         "positive_evaluated": 6411,
-        "positive_passed": 2417,
-        "positive_pass_pct": 37.7,
+        "positive_passed": 2447,
+        "positive_pass_pct": 38.17,
         "negative_evaluated": 400,
         "negative_passed": 330,
         "negative_pass_pct": 82.5,
@@ -11697,15 +11697,15 @@
           },
           "positive_run": {
             "evaluated": 5922,
-            "passed": 2257,
-            "xfail": 3665,
+            "passed": 2287,
+            "xfail": 3635,
             "regressions": 0,
-            "progressions": 242,
+            "progressions": 272,
             "crashes": 0,
             "compiler_crashes": 0,
             "runtime_crashes": 0,
             "timeouts": 0,
-            "pass_pct": 38.11
+            "pass_pct": 38.62
           },
           "negative": {
             "evaluated": 400,
@@ -14516,19 +14516,19 @@
           },
           "locale": {
             "evaluated": 330,
-            "passed": 150,
-            "xfail": 180,
+            "passed": 179,
+            "xfail": 151,
             "regressions": 0,
-            "progressions": 0,
+            "progressions": 29,
             "crashes": 0,
             "compiler_crashes": 0,
             "runtime_crashes": 0,
             "timeouts": 0,
             "skipped": 1,
-            "pass_pct": 45.45,
+            "pass_pct": 54.24,
             "positive_evaluated": 323,
-            "positive_passed": 145,
-            "positive_pass_pct": 44.89,
+            "positive_passed": 174,
+            "positive_pass_pct": 53.87,
             "negative_evaluated": 7,
             "negative_passed": 5,
             "negative_pass_pct": 71.43,
@@ -14547,15 +14547,15 @@
               },
               "positive_run": {
                 "evaluated": 323,
-                "passed": 145,
-                "xfail": 178,
+                "passed": 174,
+                "xfail": 149,
                 "regressions": 0,
-                "progressions": 0,
+                "progressions": 29,
                 "crashes": 0,
                 "compiler_crashes": 0,
                 "runtime_crashes": 0,
                 "timeouts": 0,
-                "pass_pct": 44.89
+                "pass_pct": 53.87
               },
               "negative": {
                 "evaluated": 7,
@@ -16397,19 +16397,19 @@
           },
           "memory": {
             "evaluated": 207,
-            "passed": 71,
-            "xfail": 136,
+            "passed": 72,
+            "xfail": 135,
             "regressions": 0,
-            "progressions": 0,
+            "progressions": 1,
             "crashes": 0,
             "compiler_crashes": 0,
             "runtime_crashes": 0,
             "timeouts": 0,
             "skipped": 1,
-            "pass_pct": 34.3,
+            "pass_pct": 34.78,
             "positive_evaluated": 185,
-            "positive_passed": 55,
-            "positive_pass_pct": 29.73,
+            "positive_passed": 56,
+            "positive_pass_pct": 30.27,
             "negative_evaluated": 22,
             "negative_passed": 16,
             "negative_pass_pct": 72.73,
@@ -16428,15 +16428,15 @@
               },
               "positive_run": {
                 "evaluated": 173,
-                "passed": 52,
-                "xfail": 121,
+                "passed": 53,
+                "xfail": 120,
                 "regressions": 0,
-                "progressions": 0,
+                "progressions": 1,
                 "crashes": 0,
                 "compiler_crashes": 0,
                 "runtime_crashes": 0,
                 "timeouts": 0,
-                "pass_pct": 30.06
+                "pass_pct": 30.64
               },
               "negative": {
                 "evaluated": 22,
@@ -16914,11 +16914,11 @@
     "iso_compliance": {
       "totals": {
         "evaluated": 15942,
-        "passed": 6279,
-        "pass_pct": 39.39,
+        "passed": 6358,
+        "pass_pct": 39.88,
         "positive_evaluated": 13965,
-        "positive_passed": 5047,
-        "positive_pass_pct": 36.14,
+        "positive_passed": 5126,
+        "positive_pass_pct": 36.71,
         "negative_evaluated": 1977,
         "negative_passed": 1232,
         "negative_pass_pct": 62.32,
@@ -16936,11 +16936,11 @@
       },
       "ccc_totals": {
         "evaluated": 9286,
-        "passed": 3572,
-        "pass_pct": 38.47,
+        "passed": 3621,
+        "pass_pct": 38.99,
         "positive_evaluated": 7651,
-        "positive_passed": 2651,
-        "positive_pass_pct": 34.65,
+        "positive_passed": 2700,
+        "positive_pass_pct": 35.29,
         "negative_evaluated": 1635,
         "negative_passed": 921,
         "negative_pass_pct": 56.33,
@@ -16999,11 +16999,11 @@
         },
         "libcxx-stdlib[ccc]": {
           "evaluated": 6656,
-          "passed": 2088,
-          "pass_pct": 31.37,
+          "passed": 2137,
+          "pass_pct": 32.11,
           "positive_evaluated": 6314,
-          "positive_passed": 1831,
-          "positive_pass_pct": 29.0,
+          "positive_passed": 1880,
+          "positive_pass_pct": 29.78,
           "negative_evaluated": 342,
           "negative_passed": 257,
           "negative_pass_pct": 75.15,
@@ -17019,11 +17019,11 @@
         },
         "libcxx-stdlib[host-header-audit]": {
           "evaluated": 6656,
-          "passed": 2707,
-          "pass_pct": 40.67,
+          "passed": 2737,
+          "pass_pct": 41.12,
           "positive_evaluated": 6314,
-          "positive_passed": 2396,
-          "positive_pass_pct": 37.95,
+          "positive_passed": 2426,
+          "positive_pass_pct": 38.42,
           "negative_evaluated": 342,
           "negative_passed": 311,
           "negative_pass_pct": 90.94,

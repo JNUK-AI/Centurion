@@ -41,8 +41,9 @@ extern "C" int __cxa_thread_atexit(void (*dtor)(void*), void* obj, void* dso)
  * @brief Allocate dynamic storage for scalar new expressions.
  * @param size Requested allocation size in bytes.
  * @return Non-null pointer to allocated storage.
+ * @satisfies REQ-CPP23-7.2-01-L10
  */
-void* operator new(unsigned long size)
+__attribute__((weak)) void* operator new(unsigned long size)
 {
     void* ptr = ::malloc(size == 0UL ? 1UL : size);
     if (ptr == nullptr) {
@@ -55,21 +56,19 @@ void* operator new(unsigned long size)
  * @brief Allocate dynamic storage for array new[] expressions.
  * @param size Requested allocation size in bytes.
  * @return Non-null pointer to allocated storage.
+ * @satisfies REQ-CPP23-7.2-01-L10
  */
-void* operator new[](unsigned long size)
+__attribute__((weak)) void* operator new[](unsigned long size)
 {
-    void* ptr = ::malloc(size == 0UL ? 1UL : size);
-    if (ptr == nullptr) {
-        ::abort();
-    }
-    return ptr;
+    return ::operator new(size);
 }
 
 /**
  * @brief Release dynamic storage allocated by scalar operator new.
  * @param ptr Pointer returned by operator new, or nullptr.
+ * @satisfies REQ-CPP23-7.2-01-L10
  */
-void operator delete(void* ptr) noexcept
+__attribute__((weak)) void operator delete(void* ptr) noexcept
 {
     if (ptr != nullptr) {
         ::free(ptr);
@@ -79,38 +78,35 @@ void operator delete(void* ptr) noexcept
 /**
  * @brief Release dynamic storage allocated by array operator new[].
  * @param ptr Pointer returned by operator new[], or nullptr.
+ * @satisfies REQ-CPP23-7.2-01-L10
  */
-void operator delete[](void* ptr) noexcept
+__attribute__((weak)) void operator delete[](void* ptr) noexcept
 {
-    if (ptr != nullptr) {
-        ::free(ptr);
-    }
+    ::operator delete(ptr);
 }
 
 /**
- * @brief Sized scalar deallocation hook delegating to libc free.
+ * @brief Sized scalar deallocation hook that selects the unsized replacement.
  * @param ptr Pointer returned by operator new, or nullptr.
  * @param size Original allocation size (unused).
+ * @satisfies REQ-CPP23-7.2-01-L10
  */
-void operator delete(void* ptr, unsigned long size) noexcept
+__attribute__((weak)) void operator delete(void* ptr, unsigned long size) noexcept
 {
     (void)size;
-    if (ptr != nullptr) {
-        ::free(ptr);
-    }
+    ::operator delete(ptr);
 }
 
 /**
- * @brief Sized array deallocation hook delegating to libc free.
+ * @brief Sized array deallocation hook that selects the unsized replacement.
  * @param ptr Pointer returned by operator new[], or nullptr.
  * @param size Original allocation size (unused).
+ * @satisfies REQ-CPP23-7.2-01-L10
  */
-void operator delete[](void* ptr, unsigned long size) noexcept
+__attribute__((weak)) void operator delete[](void* ptr, unsigned long size) noexcept
 {
     (void)size;
-    if (ptr != nullptr) {
-        ::free(ptr);
-    }
+    ::operator delete[](ptr);
 }
 
 namespace std {
@@ -168,9 +164,9 @@ static void freeAligned(void* ptr) noexcept
  * @param size Requested allocation size in bytes.
  * @param al Requested byte alignment.
  * @return Non-null aligned pointer.
- * @satisfies REQ-CPP23-7.2-01
+ * @satisfies REQ-CPP23-7.2-01-L10
  */
-void* operator new(unsigned long size, std::align_val_t al)
+__attribute__((weak)) void* operator new(unsigned long size, std::align_val_t al)
 {
     return allocateAligned(size, al);
 }
@@ -180,20 +176,20 @@ void* operator new(unsigned long size, std::align_val_t al)
  * @param size Requested allocation size in bytes.
  * @param al Requested byte alignment.
  * @return Non-null aligned pointer.
- * @satisfies REQ-CPP23-7.2-01
+ * @satisfies REQ-CPP23-7.2-01-L10
  */
-void* operator new[](unsigned long size, std::align_val_t al)
+__attribute__((weak)) void* operator new[](unsigned long size, std::align_val_t al)
 {
-    return allocateAligned(size, al);
+    return ::operator new(size, al);
 }
 
 /**
  * @brief Release over-aligned dynamic storage for scalar delete expressions.
  * @param ptr Aligned pointer, or nullptr.
  * @param al Original byte alignment (unused).
- * @satisfies REQ-CPP23-7.2-01
+ * @satisfies REQ-CPP23-7.2-01-L10
  */
-void operator delete(void* ptr, std::align_val_t al) noexcept
+__attribute__((weak)) void operator delete(void* ptr, std::align_val_t al) noexcept
 {
     (void)al;
     freeAligned(ptr);
@@ -202,41 +198,38 @@ void operator delete(void* ptr, std::align_val_t al) noexcept
 /**
  * @brief Release over-aligned dynamic storage for array delete[] expressions.
  * @param ptr Aligned pointer, or nullptr.
- * @param al Original byte alignment (unused).
- * @satisfies REQ-CPP23-7.2-01
+ * @param al Original byte alignment.
+ * @satisfies REQ-CPP23-7.2-01-L10
  */
-void operator delete[](void* ptr, std::align_val_t al) noexcept
+__attribute__((weak)) void operator delete[](void* ptr, std::align_val_t al) noexcept
 {
-    (void)al;
-    freeAligned(ptr);
+    ::operator delete(ptr, al);
 }
 
 /**
  * @brief Sized release hook for over-aligned scalar delete expressions.
  * @param ptr Aligned pointer, or nullptr.
  * @param size Original allocation size (unused).
- * @param al Original byte alignment (unused).
- * @satisfies REQ-CPP23-7.2-01
+ * @param al Original byte alignment.
+ * @satisfies REQ-CPP23-7.2-01-L10
  */
-void operator delete(void* ptr, unsigned long size, std::align_val_t al) noexcept
+__attribute__((weak)) void operator delete(void* ptr, unsigned long size, std::align_val_t al) noexcept
 {
     (void)size;
-    (void)al;
-    freeAligned(ptr);
+    ::operator delete(ptr, al);
 }
 
 /**
  * @brief Sized release hook for over-aligned array delete[] expressions.
  * @param ptr Aligned pointer, or nullptr.
  * @param size Original allocation size (unused).
- * @param al Original byte alignment (unused).
- * @satisfies REQ-CPP23-7.2-01
+ * @param al Original byte alignment.
+ * @satisfies REQ-CPP23-7.2-01-L10
  */
-void operator delete[](void* ptr, unsigned long size, std::align_val_t al) noexcept
+__attribute__((weak)) void operator delete[](void* ptr, unsigned long size, std::align_val_t al) noexcept
 {
     (void)size;
-    (void)al;
-    freeAligned(ptr);
+    ::operator delete[](ptr, al);
 }
 
 /**

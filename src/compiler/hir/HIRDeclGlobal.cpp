@@ -652,6 +652,22 @@ void emitDynamicGlobalCtor(DynInitCtx& dCtx, const compiler::parse::GlobalVarDec
     dCtx.initFn->body.push_back(compiler::hir::detail::makeDeclExprStmt(std::move(ccall)));
 }
 
+/**
+ * @brief Bind a global reference by address before applying any value conversion [dcl.init.ref].
+ * @param dCtx Dynamic initialisation context.
+ * @param gv Global declaration with an initialiser.
+ * @return Address of the referenced object or converted scalar value.
+ * @satisfies REQ-CPP23-6.9.3.2-01-L05
+ */
+std::unique_ptr<HIRExpr> lowerGlobalInitialiser(DynInitCtx& dCtx, const compiler::parse::GlobalVarDecl* gv)
+{
+    if (gv->type.isReference && gv->initializer->isLValue) {
+        return dCtx.state->adjustStructPtrConversion(
+            dCtx.state->lowerLValueAddr(gv->initializer), gv->initializer->richType, gv->type, false);
+    }
+    return dCtx.state->wrapImplicitCast(dCtx.state->lowerExpr(gv->initializer), gv->type);
+}
+
 void emitGlobalDirectInit(
     DynInitCtx& dCtx, const compiler::parse::GlobalVarDecl* gv, const compiler::parse::StructDecl* gvSd)
 {
@@ -672,7 +688,7 @@ void emitGlobalDirectInit(
     st->type      = gv->type.toTypeKind();
     st->richType  = gv->type;
     st->address   = makeGlobalAddrExpr(gv->qualifiedName, gv->isThreadLocal);
-    st->value     = dCtx.state->wrapImplicitCast(dCtx.state->lowerExpr(gv->initializer), gv->type);
+    st->value     = lowerGlobalInitialiser(dCtx, gv);
     st->sizeBytes = compiler::hir::detail::clampStoreWidth(gv->type.scalarSizeBytes());
     dCtx.initFn->body.push_back(compiler::hir::detail::makeDeclExprStmt(std::move(st)));
 }
