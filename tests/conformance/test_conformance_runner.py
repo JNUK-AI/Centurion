@@ -25,6 +25,21 @@ def import_runner():
     return run_conformance
 
 
+class CoroutineRuntimeTests(unittest.TestCase):
+    """Run the coroutine state machine under Centurion. @verifies REQ-CPP23-9.5.4-02-L05"""
+
+    def test_coroutine_runtime(self) -> None:
+        rc = import_runner()
+        for name in ("coro_control", "coro_frame", "coro_transform"):
+            with self.subTest(name=name):
+                path = pathlib.Path(__file__).resolve().with_name(name + ".cpp")
+                spec = rc.TestSpec(test_id=name, suite="centurion", bucket="coroutines", path=path,
+                                   kind="positive_run", mode="ccc")
+                result = rc.execute_single_test(spec, CCC_BIN, pathlib.Path("/usr/bin/clang++"),
+                                               ROOT_DIR / "stdlib", ROOT_DIR, 15.0)
+                self.assertEqual(result.status, "PASS", result.detail)
+
+
 class DirectiveParserTests(unittest.TestCase):
     """Unit tests for Clang, GCC, and libc++ directive parsers."""
 

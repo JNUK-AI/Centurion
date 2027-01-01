@@ -141,6 +141,67 @@ std::unique_ptr<HIRWhileStmt> buildCoroDispatchLoop(CoroCtx& ctx, uint32_t curSt
     return loop;
 }
 
+/** @brief Identify the implicit object parameter under [dcl.fct.def.coroutine].
+ * @satisfies REQ-CPP23-9.5.4-02-L09
+ */
+bool needsCoroObject(const compiler::parse::FunctionDecl& fn)
+{
+    return fn.isMemberMethod && !fn.isStatic && (fn.params.empty() || !fn.params.front().isExplicitObject);
+}
+
+/** @brief Prefer the sized usual deallocator under [dcl.fct.def.coroutine].
+ * @satisfies REQ-CPP23-9.5.4-02-L09
+ */
+const compiler::parse::FunctionDecl* coroDeallocator(const CoroCtx& ctx)
+{
+    if (ctx.promiseSd == nullptr)
+        return nullptr;
+    const compiler::parse::FunctionDecl* fallback = nullptr;
+    for (const compiler::parse::FunctionDecl* method : ctx.promiseSd->methods) {
+        if ((method == nullptr) || (method->name != "operator delete"))
+            continue;
+        if ((method->params.size() == 2u) && (method->params[1].richType == makeStmtU64Type()))
+            return method;
+        if (method->params.size() == 1u)
+            fallback = method;
+    }
+    return fallback;
+}
+
+/** @brief Match direct value parameters for promise allocation.
+ * @satisfies REQ-CPP23-9.5.4-02-L09
+ */
+bool matchesCoroArguments(
+    const compiler::parse::FunctionDecl& fn, const compiler::parse::FunctionDecl& method, size_t start)
+{
+    if (needsCoroObject(fn) || (method.params.size() != fn.params.size() + start))
+        return false;
+    for (size_t i = 0u; i < fn.params.size(); ++i) {
+        if (!(method.params[i + start].richType == fn.params[i].richType))
+            return false;
+    }
+    return true;
+}
+
+/** @brief Try the coroutine parameters before size-only allocation.
+ * @satisfies REQ-CPP23-9.5.4-02-L09
+ */
+const compiler::parse::FunctionDecl* coroAllocator(const CoroCtx& ctx)
+{
+    if (ctx.promiseSd == nullptr)
+        return nullptr;
+    const compiler::parse::FunctionDecl* fallback = nullptr;
+    for (const compiler::parse::FunctionDecl* method : ctx.promiseSd->methods) {
+        if ((method == nullptr) || (method->name != "operator new"))
+            continue;
+        if (matchesCoroArguments(*ctx.fn, *method, 1u))
+            return method;
+        if (method->params.size() == 1u)
+            fallback = method;
+    }
+    return fallback;
+}
+
 void emitCoroResumeFunction(CoroCtx& ctx)
 {
     HIRFunction resumeFn;
@@ -157,6 +218,12 @@ void emitCoroResumeFunction(CoroCtx& ctx)
     ctx.rs        = &rs;
     ctx.frameSlot = rs.declareLocal("__coro_frame", voidPtr);
     rs.enableCoroutineFrame(ctx.frameSlot, ctx.frameOffsets);
+    if (needsCoroObject(*ctx.fn)) {
+        rs.setOwnerStruct(ctx.fn->ownerStruct);
+        const uint32_t self = rs.declareLocal("this", voidPtr);
+        resumeFn.body.push_back(makeStmtExprStmt(makeAssignLocal(self,
+            makeLoadMem(makeFramePtrAt(ctx.frameSlot, ctx.frameOffsets.at("this")), voidPtr, 8u, false), voidPtr)));
+    }
     const uint32_t curStateLocal = rs.declareLocal("__cur_coro_state", makeStmtI64Type());
     const int64_t entryState     = newCoroState(ctx);
     ctx.finalSuspendState        = newCoroState(ctx);
@@ -201,7 +268,7 @@ void emitCoroDestroyFunction(CoroCtx& ctx, uint64_t frameSize)
         dtorCall->callArgABIs.push_back(SysVParamABI {});
         destroyFn.body.push_back(makeStmtExprStmt(std::move(dtorCall)));
     }
-    const compiler::parse::FunctionDecl* customDel = findCoroStructMethod(ctx.promiseSd, "operator delete");
+    const compiler::parse::FunctionDecl* customDel = coroDeallocator(ctx);
     const std::string freeSym = (customDel != nullptr) ? ctx.abi->mangleItaniumSymbol(*customDel) : "_ZdlPv";
 
     std::unique_ptr<HIRCallExpr> freeCall = makeCall(freeSym, makeVoidType());
@@ -237,13 +304,20 @@ void emitCoroFrameAllocAndInit(const CoroFailCallCtx& fc, uint64_t frameSize)
     HIRFunction& hirFn                             = *fc.hirFn;
     const CoroRetSlots& slots                      = *fc.slots;
     const compiler::parse::Type voidPtr            = makeVoidPtrType();
-    const compiler::parse::FunctionDecl* customNew = findCoroStructMethod(ctx.promiseSd, "operator new");
+    const compiler::parse::FunctionDecl* customNew = coroAllocator(ctx);
     const compiler::parse::FunctionDecl* allocFailHook
         = findCoroStructMethod(ctx.promiseSd, "get_return_object_on_allocation_failure");
     const std::string newSym = (customNew != nullptr) ? ctx.abi->mangleItaniumSymbol(*customNew) : "_Znwm";
     std::unique_ptr<HIRCallExpr> allocCall = makeCall(newSym, voidPtr);
     allocCall->args.push_back(makeI64Const(static_cast<int64_t>(frameSize)));
     allocCall->callArgABIs.push_back(SysVParamABI {});
+    if (customNew != nullptr) {
+        for (size_t i = 1u; i < customNew->params.size(); ++i) {
+            const uint32_t slot = static_cast<uint32_t>(i - 1u) + (hirFn.hasSretParam ? 1u : 0u);
+            allocCall->args.push_back(makeLocalRef(slot, hirFn.paramRichTypes[slot]));
+            allocCall->callArgABIs.push_back(hirFn.paramABIs[slot]);
+        }
+    }
     hirFn.body.push_back(makeStmtExprStmt(makeAssignLocal(slots.frameSlot, std::move(allocCall), voidPtr)));
     if (allocFailHook != nullptr) {
         emitCoroAllocFailReturn(fc, allocFailHook);
@@ -252,14 +326,6 @@ void emitCoroFrameAllocAndInit(const CoroFailCallCtx& fc, uint64_t frameSize)
     hirFn.body.push_back(makeFrameStore(slots.frameSlot, 8u, makeGlobalAddr(ctx.destroySym), 8u));
     for (uint64_t pOff = 0u; pOff < ctx.promisePadded; pOff += 8u) {
         hirFn.body.push_back(makeFrameStore(slots.frameSlot, ctx.promiseOff + pOff, makeI64Const(0), 8u));
-    }
-    const std::unordered_map<std::string, std::string>::const_iterator ctorIt
-        = ctx.module->mangledSymbols.find(ctx.fn->promiseStructName + "::__ctor#0");
-    if (ctorIt != ctx.module->mangledSymbols.end()) {
-        std::unique_ptr<HIRCallExpr> ctorCall = makeCall(ctorIt->second, makeVoidType());
-        ctorCall->args.push_back(makeFramePtrAt(slots.frameSlot, ctx.promiseOff));
-        ctorCall->callArgABIs.push_back(SysVParamABI {});
-        hirFn.body.push_back(makeStmtExprStmt(std::move(ctorCall)));
     }
     hirFn.body.push_back(makeFrameStore(slots.frameSlot, ctx.stateOff, makeI64Const(0), 8u));
 }
@@ -522,6 +588,57 @@ void emitCoroEntryParams(const CoroCtx& ctx, HIRFunction& hirFn, LoweringState& 
     }
 }
 
+/** @brief Copy the object and argument slots before constructing the promise.
+ * @satisfies REQ-CPP23-9.5.4-02-L09
+ */
+void copyCoroParams(const CoroCtx& ctx, HIRFunction& hirFn, uint32_t frameSlot, size_t paramSlotBase)
+{
+    if (needsCoroObject(*ctx.fn)) {
+        hirFn.body.push_back(makeFrameStore(frameSlot, ctx.frameOffsets.at("this"),
+            makeLocalRef(static_cast<uint32_t>(paramSlotBase), makeVoidPtrType()), 8u));
+        ++paramSlotBase;
+    }
+    for (size_t idx = 0u; idx < ctx.fn->params.size(); ++idx) {
+        const uint32_t pSlot               = static_cast<uint32_t>(idx + paramSlotBase);
+        const compiler::parse::Type& pType = hirFn.paramRichTypes[pSlot];
+        const uint8_t sz                   = static_cast<uint8_t>(std::max<uint64_t>(1u, pType.scalarSizeBytes()));
+        hirFn.body.push_back(makeFrameStore(frameSlot, ctx.paramOffsets[idx], makeLocalRef(pSlot, pType), sz));
+    }
+}
+
+/** @brief Select an exact parameter match before the default promise constructor.
+ * @satisfies REQ-CPP23-9.5.4-02-L09
+ */
+void constructCoroPromise(const CoroCtx& ctx, HIRFunction& hirFn, const CoroRetSlots& slots)
+{
+    if ((ctx.promiseSd != nullptr) && !ctx.fn->params.empty()) {
+        for (const compiler::parse::FunctionDecl* method : ctx.promiseSd->methods) {
+            if ((method == nullptr) || !method->isConstructor || !matchesCoroArguments(*ctx.fn, *method, 0u)) {
+                continue;
+            }
+            std::unique_ptr<HIRCallExpr> call
+                = makeCall(ctx.abi->mangleCtorSymbol(*method, CtorDtorVariant::Complete), makeVoidType());
+            call->args.push_back(makeFramePtrAt(slots.frameSlot, ctx.promiseOff));
+            call->callArgABIs.push_back(SysVParamABI {});
+            for (size_t i = 0u; i < method->params.size(); ++i) {
+                const uint32_t slot = static_cast<uint32_t>(i) + (hirFn.hasSretParam ? 1u : 0u);
+                call->args.push_back(makeLocalRef(slot, hirFn.paramRichTypes[slot]));
+                call->callArgABIs.push_back(hirFn.paramABIs[slot]);
+            }
+            hirFn.body.push_back(makeStmtExprStmt(std::move(call)));
+            return;
+        }
+    }
+    const std::unordered_map<std::string, std::string>::const_iterator ctorIt
+        = ctx.module->mangledSymbols.find(ctx.fn->promiseStructName + "::__ctor#0");
+    if (ctorIt != ctx.module->mangledSymbols.end()) {
+        std::unique_ptr<HIRCallExpr> ctorCall = makeCall(ctorIt->second, makeVoidType());
+        ctorCall->args.push_back(makeFramePtrAt(slots.frameSlot, ctx.promiseOff));
+        ctorCall->callArgABIs.push_back(SysVParamABI {});
+        hirFn.body.push_back(makeStmtExprStmt(std::move(ctorCall)));
+    }
+}
+
 void emitCoroEntryFunction(CoroCtx& ctx, uint64_t frameSize)
 {
     HIRFunction hirFn;
@@ -544,18 +661,20 @@ void emitCoroEntryFunction(CoroCtx& ctx, uint64_t frameSize)
         sretSlot      = es.declareLocal("__sret", makeVoidPtrType());
         paramSlotBase = 1u;
     }
+    if (needsCoroObject(*ctx.fn)) {
+        hirFn.paramTypes.push_back(compiler::parse::TypeKind::Int64);
+        hirFn.paramRichTypes.push_back(makeVoidPtrType());
+        hirFn.paramABIs.push_back(SysVParamABI {});
+        es.declareLocal("this", makeVoidPtrType());
+    }
     emitCoroEntryParams(ctx, hirFn, es);
     const uint32_t frameSlot = es.declareLocal("__coro_entry_frame", makeVoidPtrType());
     const uint32_t retSlot   = es.declareLocal("__coro_ret_obj", ctx.fn->returnRichType);
     const CoroRetSlots retSlots { frameSlot, sretSlot, retSlot };
     const CoroFailCallCtx failCtx { &ctx, &hirFn, &es, &retSlots };
     emitCoroFrameAllocAndInit(failCtx, frameSize);
-    for (size_t idx = 0u; idx < ctx.fn->params.size(); ++idx) {
-        const uint32_t pSlot               = static_cast<uint32_t>(idx + paramSlotBase);
-        const compiler::parse::Type& pType = hirFn.paramRichTypes[pSlot];
-        const uint8_t sz                   = static_cast<uint8_t>(std::max<uint64_t>(1u, pType.scalarSizeBytes()));
-        hirFn.body.push_back(makeFrameStore(frameSlot, ctx.paramOffsets[idx], makeLocalRef(pSlot, pType), sz));
-    }
+    copyCoroParams(ctx, hirFn, frameSlot, paramSlotBase);
+    constructCoroPromise(ctx, hirFn, retSlots);
     emitCoroGetReturnObject(ctx, hirFn, es, retSlots);
     emitCoroInitialSuspend(ctx, hirFn, es, frameSlot);
     std::unique_ptr<HIRReturnStmt> retStmt = std::make_unique<HIRReturnStmt>();
@@ -593,6 +712,10 @@ void lowerCoroutineFunction(const compiler::parse::FunctionDecl* fn, const compi
     ctx.promiseOff             = 16u;
     ctx.stateOff               = ctx.promiseOff + ctx.promisePadded;
     ctx.cursor                 = ctx.stateOff + 8u;
+    if (needsCoroObject(*fn)) {
+        ctx.frameOffsets["this"] = ctx.cursor;
+        ctx.cursor += 8u;
+    }
     for (const compiler::parse::ParamDecl& param : fn->params) {
         ctx.frameOffsets[param.name] = ctx.cursor;
         ctx.paramOffsets.push_back(ctx.cursor);

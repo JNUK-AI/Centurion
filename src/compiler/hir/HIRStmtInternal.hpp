@@ -234,6 +234,14 @@ SysVAggregateABI toAggABI(const SysVParamABI& param);
 
 uint64_t allocCoroSlot(CoroCtx& ctx, uint64_t sz);
 
+/** @brief Prepare coroutine frame storage. @satisfies REQ-CPP23-9.5.4-02-L05 */
+void storeStructExprToFrame(CoroCtx& ctx, std::unique_ptr<HIRExpr> srcExpr, uint64_t dstOff, uint64_t byteSize,
+    std::vector<std::unique_ptr<HIRStmt>>& out);
+/** @brief Prepare coroutine frame storage. @satisfies REQ-CPP23-9.5.4-02-L05 */
+void initCoroArrayVarDecl(CoroCtx& ctx, const compiler::parse::VarDeclStmt* vd, uint64_t slotOff, int64_t curId);
+/** @brief Prepare coroutine frame storage. @satisfies REQ-CPP23-9.5.4-02-L05 */
+void initCoroStructVarDecl(CoroCtx& ctx, const compiler::parse::VarDeclStmt* vd, uint64_t slotOff, int64_t curId);
+
 int64_t newCoroState(CoroCtx& ctx);
 
 std::string resolveCoroMethodSym(const CoroCtx& ctx, const std::string& structName, const std::string& methodName);

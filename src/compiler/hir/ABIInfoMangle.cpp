@@ -24,7 +24,7 @@ struct BaseCodePair {
     std::string_view code;
 };
 
-constexpr std::array<StringCodePair, 28u> kOperatorCodes { {
+constexpr std::array<StringCodePair, 29u> kOperatorCodes { {
     { "operator+", "pl" },
     { "operator-", "mi" },
     { "operator*", "ml" },
@@ -50,6 +50,7 @@ constexpr std::array<StringCodePair, 28u> kOperatorCodes { {
     { "operator*=", "mL" },
     { "operator/=", "dV" },
     { "operator%=", "rM" },
+    { "operator co_await", "aw" },
     { "operator new", "nw" },
     { "operator new[]", "na" },
     { "operator delete", "dl" },

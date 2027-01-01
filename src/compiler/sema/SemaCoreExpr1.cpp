@@ -2,6 +2,7 @@
  * @file SemaCoreExpr1.cpp
  * @brief Expression analysis helpers for expression analysis (part 1 of 6).
  */
+#include "SemaCoreCallInternal.hpp"
 #include "SemaCoreExprInternal.hpp"
 
 namespace compiler::sema {
@@ -196,7 +197,10 @@ template <> struct SemaAccess<SemaCoreExpr1LocalTag> {
         }
         if ((sig != nullptr) && (sig->decl != nullptr)) {
             ca->awaitTransformDecl = sig->decl;
-            awaitableType          = sig->returnType;
+            if (!detail::deduceAutoReturn(self, ca->awaitTransformDecl, true, true)) {
+                return false;
+            }
+            awaitableType = ca->awaitTransformDecl->returnRichType;
         }
         return true;
     }

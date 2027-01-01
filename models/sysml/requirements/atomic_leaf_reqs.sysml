@@ -6082,6 +6082,66 @@ package CenturionAtomicLeafRequirements {
         doc /* HIRClassABI.cpp shall satisfy REQ-CPP23-9.5.4-02 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-9.5.4-02-L07'> REQCPP2395402L07 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[over.oper]";
+            normType = "shall";
+        }
+        doc /* The parser shall recognise operator co_await as an operator function name. */
+    }
+
+    requirement def <'REQ-CPP23-9.5.4-02-L08'> REQCPP2395402L08 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[expr.await]";
+            normType = "shall";
+        }
+        doc /* Semantic analysis shall use the deduced return type of the selected promise await_transform overload. */
+    }
+
+    requirement def <'REQ-CPP23-9.5.4-02-L09'> REQCPP2395402L09 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[dcl.fct.def.coroutine]";
+            normType = "shall";
+        }
+        doc /* The compiler shall copy coroutine parameters into the frame before promise construction. */
+    }
+
+    requirement def <'REQ-CPP23-9.5.4-02-L10'> REQCPP2395402L10 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[expr.await]";
+            normType = "shall";
+        }
+        doc /* The compiler shall preserve resumed values in conditions, loop increments and assignments. */
+    }
+
+    requirement def <'REQ-CPP23-9.5.4-02-L11'> REQCPP2395402L11 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[dcl.fct.def.coroutine]";
+            normType = "shall";
+        }
+        doc /* The compiler shall retain local object state across coroutine suspension. */
+    }
+
+    requirement def <'REQ-CPP23-9.5.4-02-L12'> REQCPP2395402L12 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[over.oper]";
+            normType = "shall";
+        }
+        doc /* The compiler shall encode operator co_await with the Itanium ABI operator code aw. */
+    }
+
     requirement def <'REQ-CPP23-D-01-L01'> REQCPP23D01L01 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";

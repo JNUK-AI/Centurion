@@ -1,16 +1,16 @@
 {
-  "generated_utc": "2027-01-01 12:55:36 UTC",
+  "generated_utc": "2027-01-01 14:40:18 UTC",
   "ccc": "/home/jon/Documents/Code/JNUKAi/Centurion/build/ccc",
   "git_sha": "4304140",
-  "total_failures": 10218,
+  "total_failures": 10172,
   "totals_by_category": {
-    "sema_reject": 7559,
-    "syntax_error": 1395,
-    "missing_diag": 534,
-    "runtime_abort": 444,
+    "sema_reject": 7549,
+    "syntax_error": 1373,
+    "missing_diag": 541,
+    "runtime_abort": 431,
     "wrong_diag_line": 211,
-    "codegen_link_fail": 72,
-    "timeout": 3
+    "codegen_link_fail": 66,
+    "timeout": 1
   },
   "by_suite": {
     "clang-cxx": {
@@ -20,13 +20,12 @@
       "sema_reject": 60
     },
     "gcc-cpp23": {
-      "sema_reject": 369,
-      "syntax_error": 216,
-      "missing_diag": 215,
+      "sema_reject": 359,
+      "missing_diag": 222,
+      "syntax_error": 194,
       "wrong_diag_line": 90,
-      "runtime_abort": 31,
-      "codegen_link_fail": 23,
-      "timeout": 2
+      "runtime_abort": 18,
+      "codegen_link_fail": 17
     },
     "libcxx-stdlib[ccc]": {
       "sema_reject": 3751,
@@ -152,13 +151,12 @@
         "runtime_abort": 1
       },
       "coroutines": {
-        "sema_reject": 82,
-        "syntax_error": 33,
-        "runtime_abort": 27,
+        "sema_reject": 72,
+        "missing_diag": 22,
         "wrong_diag_line": 18,
-        "missing_diag": 15,
-        "codegen_link_fail": 13,
-        "timeout": 2
+        "runtime_abort": 14,
+        "syntax_error": 11,
+        "codegen_link_fail": 7
       },
       "cpp23": {
         "sema_reject": 55,
@@ -881,10 +879,6 @@
         "detail": "compile failed rc=1"
       },
       {
-        "test_id": "gcc-cpp23::coroutines/torture/class-07-data-member.C",
-        "detail": "compile failed rc=1"
-      },
-      {
         "test_id": "gcc-cpp23::coroutines/torture/co-await-15-return-non-triv.C",
         "detail": "compile failed rc=1"
       },
@@ -902,26 +896,6 @@
       },
       {
         "test_id": "gcc-cpp23::coroutines/torture/exceptions-test-0.C",
-        "detail": "compile failed rc=1"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/lambda-05-capture-copy-local.C",
-        "detail": "compile failed rc=1"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/lambda-08-co-ret-parm-ref.C",
-        "detail": "compile failed rc=1"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/lambda-09-init-captures.C",
-        "detail": "compile failed rc=1"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/lambda-10-mutable.C",
-        "detail": "compile failed rc=1"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/pr103953.C",
         "detail": "compile failed rc=1"
       },
       {
@@ -970,6 +944,30 @@
       },
       {
         "test_id": "libcxx-stdlib[ccc]::containers/sequences/list/list.cons/initializer_list.pass.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
+        "test_id": "libcxx-stdlib[ccc]::containers/sequences/list/list.cons/op_equal_initializer_list.pass.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
+        "test_id": "libcxx-stdlib[ccc]::input.output/filesystems/class.path/path.nonmember/swap.pass.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
+        "test_id": "libcxx-stdlib[ccc]::language.support/support.coroutines/end.to.end/generator.pass.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
+        "test_id": "libcxx-stdlib[ccc]::language.support/support.coroutines/end.to.end/multishot_func.pass.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
+        "test_id": "libcxx-stdlib[ccc]::language.support/support.coroutines/end.to.end/oneshot_func.pass.cpp",
+        "detail": "compile failed rc=1"
+      },
+      {
+        "test_id": "libcxx-stdlib[ccc]::language.support/support.dynamic/new.delete/new.delete.array/delete_align_val_t_replace.pass.cpp",
         "detail": "compile failed rc=1"
       }
     ],
@@ -1085,31 +1083,7 @@
         "detail": "runtime assert abort rc=-6"
       },
       {
-        "test_id": "gcc-cpp23::coroutines/torture/alloc-03-overload-new-1.C",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/alloc-04-overload-del-use-two-args.C",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/class-01-co-ret-parm.C",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/co-await-01-with-value.C",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/co-await-08-cascade.C",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
         "test_id": "gcc-cpp23::coroutines/torture/co-await-11-forwarding.C",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/co-await-13-return-ref.C",
         "detail": "runtime assert abort rc=-6"
       },
       {
@@ -1117,23 +1091,7 @@
         "detail": "runtime assert abort rc=-6"
       },
       {
-        "test_id": "gcc-cpp23::coroutines/torture/co-await-18-if-cond.C",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/co-await-26-for-iteration-expr.C",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
         "test_id": "gcc-cpp23::coroutines/torture/co-ret-07-void-cast-expr.C",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/co-ret-13-template-2.C",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/co-ret-16-simple-control-flow.C",
         "detail": "runtime assert abort rc=-6"
       },
       {
@@ -1141,7 +1099,15 @@
         "detail": "runtime assert abort rc=-6"
       },
       {
-        "test_id": "gcc-cpp23::coroutines/torture/co-yield-07-template-fn-param.C",
+        "test_id": "gcc-cpp23::coroutines/torture/co-yield-06-fun-parm.C",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "gcc-cpp23::coroutines/torture/co-yield-08-more-refs.C",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "gcc-cpp23::coroutines/torture/co-yield-09-more-templ-refs.C",
         "detail": "runtime assert abort rc=-6"
       },
       {
@@ -1149,15 +1115,7 @@
         "detail": "runtime assert abort rc=-6"
       },
       {
-        "test_id": "gcc-cpp23::coroutines/torture/func-params-00.C",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
         "test_id": "gcc-cpp23::coroutines/torture/func-params-04.C",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/func-params-07.C",
         "detail": "runtime assert abort rc=-6"
       },
       {
@@ -1165,15 +1123,55 @@
         "detail": "runtime assert abort rc=-6"
       },
       {
-        "test_id": "gcc-cpp23::coroutines/torture/lambda-01-co-ret-parm.C",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/lambda-02-co-yield-values.C",
-        "detail": "runtime assert abort rc=-6"
-      },
-      {
         "test_id": "gcc-cpp23::coroutines/torture/local-var-04-hiding-nested-scopes.C",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "gcc-cpp23::coroutines/torture/pr115905.C",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "gcc-cpp23::coroutines/torture/pr98704.C",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "gcc-cpp23::cpp23/static-operator-call4.C",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "gcc-cpp23::cpp2a/constexpr-117775.C",
+        "detail": "runtime exit rc=1"
+      },
+      {
+        "test_id": "gcc-cpp23::cpp2a/desig3.C",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "libcxx-stdlib[ccc]::algorithms/alg.modifying.operations/alg.random.sample/sample.stable.pass.cpp",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "libcxx-stdlib[ccc]::algorithms/alg.sorting/alg.min.max/minmax_element.pass.cpp",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "libcxx-stdlib[ccc]::atomics/atomics.types.generic/throw.pass.cpp",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "libcxx-stdlib[ccc]::containers/container.adaptors/queue/queue.cons.alloc/ctor_alloc.pass.cpp",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "libcxx-stdlib[ccc]::containers/container.adaptors/queue/queue.cons.alloc/ctor_container_alloc.pass.cpp",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "libcxx-stdlib[ccc]::containers/container.adaptors/queue/queue.cons.alloc/ctor_queue_alloc.pass.cpp",
+        "detail": "runtime assert abort rc=-6"
+      },
+      {
+        "test_id": "libcxx-stdlib[ccc]::containers/container.adaptors/queue/queue.cons.alloc/ctor_rcontainer_alloc.pass.cpp",
         "detail": "runtime assert abort rc=-6"
       }
     ],
@@ -1382,14 +1380,6 @@
       }
     ],
     "timeout": [
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/co-await-20-do-while-cond.C",
-        "detail": "timeout"
-      },
-      {
-        "test_id": "gcc-cpp23::coroutines/torture/co-await-25-for-condition.C",
-        "detail": "timeout"
-      },
       {
         "test_id": "libcxx-stdlib[ccc]::input.output/string.streams/stringstream/stringstream.members/gcount.pass.cpp",
         "detail": "timeout"

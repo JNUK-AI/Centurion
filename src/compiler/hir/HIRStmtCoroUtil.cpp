@@ -239,7 +239,7 @@ void collectCoroLocals(const compiler::parse::Stmt* stmt, const LoweringState& s
  * @brief Check if any statement in a subtree contains a ThrowExpr.
  * @param stmt Root AST statement.
  * @return True if any ThrowExpr exists in the subtree.
- * @satisfies REQ-CPP23-14-03-L04
+ * @satisfies REQ-CPP23-9.5.4-02-L11
  */
 bool stmtHasThrowExpr(const compiler::parse::Stmt* stmt)
 {
@@ -267,7 +267,7 @@ bool stmtHasThrowExpr(const compiler::parse::Stmt* stmt)
  * @brief Check if any function in a translation unit throws an exception.
  * @param tu TranslationUnit to inspect.
  * @return True if any function body contains a ThrowExpr.
- * @satisfies REQ-CPP23-14-03-L04
+ * @satisfies REQ-CPP23-9.5.4-02-L11
  */
 bool tuHasThrowExpr(const compiler::parse::TranslationUnit& tu)
 {
@@ -592,6 +592,163 @@ void emitCoroSymTransferResume(
 }
 
 /// @endcond
+
+/**
+ * @brief Copy an object into the frame in chunks of up to eight bytes.
+ * @param ctx Coroutine lowering context.
+ * @param srcPtrLocal Local index of the source pointer.
+ * @param dstOff Destination offset in bytes.
+ * @param byteSize Object size in bytes.
+ * @param out Output statement list.
+ * @satisfies REQ-CPP23-9.5.4-02-L11
+ */
+void copyPtrToFrameChunks(
+    CoroCtx& ctx, uint32_t srcPtrLocal, uint64_t dstOff, uint64_t byteSize, std::vector<std::unique_ptr<HIRStmt>>& out)
+{
+    const compiler::parse::Type voidPtr = makeVoidPtrType();
+    uint64_t off                        = 0u;
+    while (off < byteSize) {
+        const uint64_t rem = byteSize - off;
+        uint8_t chunk      = 1u;
+        if (rem >= 8u) {
+            chunk = 8u;
+        } else if (rem >= 4u) {
+            chunk = 4u;
+        } else if (rem >= 2u) {
+            chunk = 2u;
+        } else {
+            chunk = 1u;
+        }
+        std::unique_ptr<HIRExpr> loadAddr = makePtrPlusOffset(makeLocalRef(srcPtrLocal, voidPtr), off, voidPtr);
+        std::unique_ptr<HIRExpr> ld       = makeLoadMem(std::move(loadAddr), makeStmtU64Type(), chunk, false);
+        out.push_back(makeFrameStore(ctx.frameSlot, dstOff + off, std::move(ld), chunk));
+        off += chunk;
+    }
+}
+
+/**
+ * @brief Evaluate the source address once and copy its object into the frame.
+ * @param ctx Coroutine lowering context.
+ * @param srcExpr Source address expression.
+ * @param dstOff Destination offset in bytes.
+ * @param byteSize Object size in bytes.
+ * @param out Output statement list.
+ * @satisfies REQ-CPP23-9.5.4-02-L11
+ */
+void storeStructExprToFrame(CoroCtx& ctx, std::unique_ptr<HIRExpr> srcExpr, uint64_t dstOff, uint64_t byteSize,
+    std::vector<std::unique_ptr<HIRStmt>>& out)
+{
+    const compiler::parse::Type voidPtr = makeVoidPtrType();
+    const uint32_t srcPtrLocal          = ctx.rs->declareLocal("__coro_op_ptr", voidPtr);
+    out.push_back(makeStmtExprStmt(makeAssignLocal(srcPtrLocal, std::move(srcExpr), voidPtr)));
+    copyPtrToFrameChunks(ctx, srcPtrLocal, dstOff, byteSize, out);
+}
+
+/**
+ * @brief Store each explicit field value at its offset in the frame.
+ * @param ctx Coroutine lowering context.
+ * @param vSd Structure layout.
+ * @param elems Field initialisers.
+ * @param slotOff Frame slot offset in bytes.
+ * @param curId Current state index.
+ * @satisfies REQ-CPP23-9.5.4-02-L11
+ */
+void emitCoroStructFieldInits(CoroCtx& ctx, const compiler::parse::StructDecl* vSd,
+    const std::vector<compiler::parse::Expr*>& elems, uint64_t slotOff, int64_t curId)
+{
+    std::vector<std::unique_ptr<HIRStmt>>& curStmts = ctx.states[static_cast<size_t>(curId)].stmts;
+    for (size_t fi = 0u; (fi < elems.size()) && (fi < vSd->fields.size()); ++fi) {
+        std::unique_ptr<HIRExpr> eVal = ctx.rs->lowerExpr(elems[fi]);
+        if (eVal != nullptr) {
+            const uint8_t fSz = static_cast<uint8_t>(std::max<uint64_t>(1u, vSd->fields[fi].type.scalarSizeBytes()));
+            curStmts.push_back(
+                makeFrameStore(ctx.frameSlot, slotOff + vSd->fields[fi].offsetBytes, std::move(eVal), fSz));
+        }
+    }
+}
+
+/**
+ * @brief Initialise a structure in the coroutine frame.
+ * @param ctx Coroutine lowering context.
+ * @param vd Variable declaration.
+ * @param slotOff Frame slot offset in bytes.
+ * @param curId Current state index.
+ * @satisfies REQ-CPP23-9.5.4-02-L11
+ */
+void initCoroStructVarDecl(CoroCtx& ctx, const compiler::parse::VarDeclStmt* vd, uint64_t slotOff, int64_t curId)
+{
+    std::vector<std::unique_ptr<HIRStmt>>& curStmts = ctx.states[static_cast<size_t>(curId)].stmts;
+    const compiler::parse::StructDecl* vSd          = findStructDecl(*ctx.tu, vd->richType.structName);
+    const uint64_t baseSz                           = (vSd != nullptr) ? std::max<uint64_t>(8u, vSd->sizeBytes) : 8u;
+    const uint64_t vPad                             = ((baseSz + 7u) / 8u) * 8u;
+    for (uint64_t off = 0u; off < vPad; off += 8u) {
+        curStmts.push_back(makeFrameStore(ctx.frameSlot, slotOff + off, makeI64Const(0), 8u));
+    }
+    if (!vd->initValues.empty() && (vSd != nullptr)) {
+        emitCoroStructFieldInits(ctx, vSd, vd->initValues, slotOff, curId);
+        return;
+    }
+    const auto* il = dynamic_cast<const compiler::parse::InitListExpr*>(vd->initializer);
+    if ((il != nullptr) && (vSd != nullptr)) {
+        emitCoroStructFieldInits(ctx, vSd, il->elements, slotOff, curId);
+        return;
+    }
+    std::unique_ptr<HIRExpr> srcExpr = ctx.rs->lowerExpr(vd->initializer);
+    if (srcExpr != nullptr) {
+        storeStructExprToFrame(ctx, std::move(srcExpr), slotOff, vPad, curStmts);
+    }
+}
+
+/**
+ * @brief Initialise an array in the coroutine frame.
+ * @param ctx Coroutine lowering context.
+ * @param vd Variable declaration.
+ * @param slotOff Frame slot offset in bytes.
+ * @param curId Current state index.
+ * @satisfies REQ-CPP23-9.5.4-02-L11
+ */
+void initCoroArrayVarDecl(CoroCtx& ctx, const compiler::parse::VarDeclStmt* vd, uint64_t slotOff, int64_t curId)
+{
+    std::vector<std::unique_ptr<HIRStmt>>& curStmts = ctx.states[static_cast<size_t>(curId)].stmts;
+    compiler::parse::Type elemT                     = vd->richType;
+    elemT.arrayLength                               = 0u;
+    elemT.isUnboundedArray                          = false;
+    elemT.canonicalType                             = compiler::parse::QualType {};
+    const uint64_t elemSz                           = std::max<uint64_t>(1u, ctx.rs->sizeOfType(elemT));
+    const uint64_t totalSz                          = ((ctx.rs->sizeOfType(vd->richType) + 7u) / 8u) * 8u;
+    for (uint64_t off = 0u; off < totalSz; off += 8u) {
+        curStmts.push_back(makeFrameStore(ctx.frameSlot, slotOff + off, makeI64Const(0), 8u));
+    }
+    const size_t maxCount = (vd->richType.arrayLength != 0u) ? static_cast<size_t>(vd->richType.arrayLength) : SIZE_MAX;
+    const auto* strLit    = dynamic_cast<const compiler::parse::StringLiteralExpr*>(vd->initializer);
+    if ((strLit != nullptr) && (elemSz == 1u)) {
+        const size_t copyLen = std::min<size_t>(strLit->value.size(), maxCount);
+        for (size_t i = 0u; i < copyLen; ++i) {
+            const int64_t ch = static_cast<int64_t>(static_cast<unsigned char>(strLit->value[i]));
+            curStmts.push_back(makeFrameStore(ctx.frameSlot, slotOff + i, makeI64Const(ch), 1u));
+        }
+        return;
+    }
+    const auto* il = dynamic_cast<const compiler::parse::InitListExpr*>(vd->initializer);
+    if (il != nullptr) {
+        // Explicit brace-init list overrides initValues.
+    }
+    const std::vector<compiler::parse::Expr*>& vals = (il != nullptr) ? il->elements : vd->initValues;
+    const size_t count                              = std::min<size_t>(vals.size(), maxCount);
+    for (size_t idx = 0u; idx < count; ++idx) {
+        if (vals[idx] == nullptr) {
+            continue;
+        }
+        const uint64_t elemOff = slotOff + (static_cast<uint64_t>(idx) * elemSz);
+        if ((elemT.base == compiler::parse::BaseTypeKind::Struct) && !elemT.isPointer()) {
+            storeStructExprToFrame(ctx, ctx.rs->lowerExpr(vals[idx]), elemOff, elemSz, curStmts);
+        } else {
+            const uint8_t sz             = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, elemSz)));
+            std::unique_ptr<HIRExpr> val = ctx.rs->wrapImplicitCast(ctx.rs->lowerExpr(vals[idx]), elemT);
+            curStmts.push_back(makeFrameStore(ctx.frameSlot, elemOff, std::move(val), sz));
+        }
+    }
+}
 
 } // namespace detail
 

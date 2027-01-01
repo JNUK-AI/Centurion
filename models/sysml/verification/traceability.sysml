@@ -1371,7 +1371,7 @@ package CenturionTraceability {
             subsystem = "HIR";
             status = "verified";
             targetPhase = "Phase 7";
-            component = "include/compiler/parse/AST.hpp, src/compiler/sema/Sema.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp";
+            component = "include/compiler/parse/AST.hpp, src/compiler/sema/Sema.cpp, src/compiler/hir/HIRDecl.cpp, src/compiler/hir/HIRExpr.cpp, src/compiler/hir/HIRStmt.cpp, src/compiler/hir/HIRClassABI.cpp, src/compiler/parse/ParserDeclDeclarator.cpp, src/compiler/sema/SemaCoreExpr1.cpp, src/compiler/hir/HIRStmtCoroFunc.cpp, src/compiler/hir/HIRStmtCoroAwait.cpp, src/compiler/hir/HIRStmtCoroUtil.cpp, src/compiler/hir/ABIInfoMangle.cpp";
             smtProof = "";
             bmcProof = "verification/bmc/coroutine_frame_bmc.cpp";
             tlaModel = "verification/tla/CoroutineLifecycle.tla";

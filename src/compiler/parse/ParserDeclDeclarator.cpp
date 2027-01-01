@@ -21,7 +21,8 @@ namespace {
 
 struct ParserDeclDeclaratorLocalTag { };
 
-static const std::array<OpNameEntry, 37> kSimpleOperatorNames = { {
+static const std::array<OpNameEntry, 38> kSimpleOperatorNames = { {
+    OpNameEntry { .kind = compiler::lex::TokenKind::KwCoAwait, .name = "operator co_await" },
     OpNameEntry { .kind = compiler::lex::TokenKind::Arrow, .name = "operator->" },
     OpNameEntry { .kind = compiler::lex::TokenKind::PlusPlus, .name = "operator++" },
     OpNameEntry { .kind = compiler::lex::TokenKind::MinusMinus, .name = "operator--" },

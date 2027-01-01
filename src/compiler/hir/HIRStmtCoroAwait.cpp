@@ -10,39 +10,6 @@ namespace compiler::hir {
 namespace detail {
 namespace {
 
-void copyPtrToFrameChunks(
-    CoroCtx& ctx, uint32_t srcPtrLocal, uint64_t dstOff, uint64_t byteSize, std::vector<std::unique_ptr<HIRStmt>>& out)
-{
-    const compiler::parse::Type voidPtr = makeVoidPtrType();
-    uint64_t off                        = 0u;
-    while (off < byteSize) {
-        const uint64_t rem = byteSize - off;
-        uint8_t chunk      = 1u;
-        if (rem >= 8u) {
-            chunk = 8u;
-        } else if (rem >= 4u) {
-            chunk = 4u;
-        } else if (rem >= 2u) {
-            chunk = 2u;
-        } else {
-            chunk = 1u;
-        }
-        std::unique_ptr<HIRExpr> loadAddr = makePtrPlusOffset(makeLocalRef(srcPtrLocal, voidPtr), off, voidPtr);
-        std::unique_ptr<HIRExpr> ld       = makeLoadMem(std::move(loadAddr), makeStmtU64Type(), chunk, false);
-        out.push_back(makeFrameStore(ctx.frameSlot, dstOff + off, std::move(ld), chunk));
-        off += chunk;
-    }
-}
-
-void storeStructExprToFrame(CoroCtx& ctx, std::unique_ptr<HIRExpr> srcExpr, uint64_t dstOff, uint64_t byteSize,
-    std::vector<std::unique_ptr<HIRStmt>>& out)
-{
-    const compiler::parse::Type voidPtr = makeVoidPtrType();
-    const uint32_t srcPtrLocal          = ctx.rs->declareLocal("__coro_op_ptr", voidPtr);
-    out.push_back(makeStmtExprStmt(makeAssignLocal(srcPtrLocal, std::move(srcExpr), voidPtr)));
-    copyPtrToFrameChunks(ctx, srcPtrLocal, dstOff, byteSize, out);
-}
-
 void emitCoroAwaitSuspendBody(CoroCtx& ctx, const compiler::parse::FunctionDecl* suspDecl, const CoroAwaitSpec& spec,
     int64_t nextId, std::vector<std::unique_ptr<HIRStmt>>& suspOut)
 {
@@ -230,6 +197,30 @@ uint64_t emitCoroCoAwaitOpIfPresent(
     return awaiterOff;
 }
 
+/** @brief Keep frame-resident lvalue awaiters alive across repeated suspension.
+ * @satisfies REQ-CPP23-9.5.4-02-L10
+ */
+uint64_t prepareCoroOperand(
+    CoroCtx& ctx, const compiler::parse::CoAwaitExpr* ca, uint64_t innerResOff, uint64_t opSz, int64_t curId)
+{
+    if (ca->awaitTransformDecl == nullptr) {
+        if (innerResOff != UINT64_MAX)
+            return innerResOff;
+        const auto* ref = dynamic_cast<const compiler::parse::DeclRefExpr*>(ca->operand);
+        if ((ref != nullptr) && !ref->richType.isReference && ctx.rs->coroFrameOffsets().contains(ref->name)) {
+            return ctx.rs->coroFrameOffsets().at(ref->name);
+        }
+    }
+    const uint64_t opOff = allocCoroSlot(ctx, opSz);
+    const CoroAwaitOpTarget target { innerResOff, opOff, opSz, curId };
+    if (ca->awaitTransformDecl != nullptr) {
+        emitCoroAwaitTransform(ctx, ca, target);
+    } else {
+        emitCoroAwaitOperand(ctx, ca, target);
+    }
+    return opOff;
+}
+
 void lowerCoroAwaitChain(
     CoroCtx& ctx, const compiler::parse::CoAwaitExpr* rootCa, uint64_t resultSlotOff, int64_t& curId)
 {
@@ -248,15 +239,7 @@ void lowerCoroAwaitChain(
         const compiler::parse::StructDecl* opSd = findStructDecl(*ctx.tu, awaiterStruct);
         const uint64_t opSz                     = (opSd != nullptr) ? std::max<uint64_t>(8u, opSd->sizeBytes) : 8u;
 
-        const uint64_t opOff = ((innerResOff != UINT64_MAX) && !hasTransform) ? innerResOff : allocCoroSlot(ctx, opSz);
-        const CoroAwaitOpTarget opTarget { innerResOff, opOff, opSz, curId };
-        if (hasTransform) {
-            emitCoroAwaitTransform(ctx, ca, opTarget);
-        } else if (innerResOff == UINT64_MAX) {
-            emitCoroAwaitOperand(ctx, ca, opTarget);
-        } else {
-            // Inner await already populated opOff directly.
-        }
+        const uint64_t opOff      = prepareCoroOperand(ctx, ca, innerResOff, opSz, curId);
         const uint64_t awaiterOff = emitCoroCoAwaitOpIfPresent(ctx, opSd, opOff, curId, awaiterStruct);
         const uint64_t nextOutOff = (idx == 1u) ? resultSlotOff : allocCoroSlot(ctx, opSz);
         CoroAwaitSpec spec { awaiterStruct, awaiterOff, ca->richType, nextOutOff };
@@ -308,87 +291,6 @@ void lowerCoroYieldExpr(CoroCtx& ctx, const compiler::parse::CoYieldExpr* cy, ui
     emitCoroAwaitSequence(ctx, spec, curId);
 }
 
-void emitCoroStructFieldInits(CoroCtx& ctx, const compiler::parse::StructDecl* vSd,
-    const std::vector<compiler::parse::Expr*>& elems, uint64_t slotOff, int64_t curId)
-{
-    std::vector<std::unique_ptr<HIRStmt>>& curStmts = ctx.states[static_cast<size_t>(curId)].stmts;
-    for (size_t fi = 0u; (fi < elems.size()) && (fi < vSd->fields.size()); ++fi) {
-        std::unique_ptr<HIRExpr> eVal = ctx.rs->lowerExpr(elems[fi]);
-        if (eVal != nullptr) {
-            const uint8_t fSz = static_cast<uint8_t>(std::max<uint64_t>(1u, vSd->fields[fi].type.scalarSizeBytes()));
-            curStmts.push_back(
-                makeFrameStore(ctx.frameSlot, slotOff + vSd->fields[fi].offsetBytes, std::move(eVal), fSz));
-        }
-    }
-}
-
-void initCoroStructVarDecl(CoroCtx& ctx, const compiler::parse::VarDeclStmt* vd, uint64_t slotOff, int64_t curId)
-{
-    std::vector<std::unique_ptr<HIRStmt>>& curStmts = ctx.states[static_cast<size_t>(curId)].stmts;
-    const compiler::parse::StructDecl* vSd          = findStructDecl(*ctx.tu, vd->richType.structName);
-    const uint64_t baseSz                           = (vSd != nullptr) ? std::max<uint64_t>(8u, vSd->sizeBytes) : 8u;
-    const uint64_t vPad                             = ((baseSz + 7u) / 8u) * 8u;
-    for (uint64_t off = 0u; off < vPad; off += 8u) {
-        curStmts.push_back(makeFrameStore(ctx.frameSlot, slotOff + off, makeI64Const(0), 8u));
-    }
-    if (!vd->initValues.empty() && (vSd != nullptr)) {
-        emitCoroStructFieldInits(ctx, vSd, vd->initValues, slotOff, curId);
-        return;
-    }
-    const auto* il = dynamic_cast<const compiler::parse::InitListExpr*>(vd->initializer);
-    if ((il != nullptr) && (vSd != nullptr)) {
-        emitCoroStructFieldInits(ctx, vSd, il->elements, slotOff, curId);
-        return;
-    }
-    std::unique_ptr<HIRExpr> srcExpr = ctx.rs->lowerExpr(vd->initializer);
-    if (srcExpr != nullptr) {
-        storeStructExprToFrame(ctx, std::move(srcExpr), slotOff, vPad, curStmts);
-    }
-}
-
-void initCoroArrayVarDecl(CoroCtx& ctx, const compiler::parse::VarDeclStmt* vd, uint64_t slotOff, int64_t curId)
-{
-    std::vector<std::unique_ptr<HIRStmt>>& curStmts = ctx.states[static_cast<size_t>(curId)].stmts;
-    compiler::parse::Type elemT                     = vd->richType;
-    elemT.arrayLength                               = 0u;
-    elemT.isUnboundedArray                          = false;
-    elemT.canonicalType                             = compiler::parse::QualType {};
-    const uint64_t elemSz                           = std::max<uint64_t>(1u, ctx.rs->sizeOfType(elemT));
-    const uint64_t totalSz                          = ((ctx.rs->sizeOfType(vd->richType) + 7u) / 8u) * 8u;
-    for (uint64_t off = 0u; off < totalSz; off += 8u) {
-        curStmts.push_back(makeFrameStore(ctx.frameSlot, slotOff + off, makeI64Const(0), 8u));
-    }
-    const size_t maxCount = (vd->richType.arrayLength != 0u) ? static_cast<size_t>(vd->richType.arrayLength) : SIZE_MAX;
-    const auto* strLit    = dynamic_cast<const compiler::parse::StringLiteralExpr*>(vd->initializer);
-    if ((strLit != nullptr) && (elemSz == 1u)) {
-        const size_t copyLen = std::min<size_t>(strLit->value.size(), maxCount);
-        for (size_t i = 0u; i < copyLen; ++i) {
-            const int64_t ch = static_cast<int64_t>(static_cast<unsigned char>(strLit->value[i]));
-            curStmts.push_back(makeFrameStore(ctx.frameSlot, slotOff + i, makeI64Const(ch), 1u));
-        }
-        return;
-    }
-    const auto* il = dynamic_cast<const compiler::parse::InitListExpr*>(vd->initializer);
-    if (il != nullptr) {
-        // Explicit brace-init list overrides initValues.
-    }
-    const std::vector<compiler::parse::Expr*>& vals = (il != nullptr) ? il->elements : vd->initValues;
-    const size_t count                              = std::min<size_t>(vals.size(), maxCount);
-    for (size_t idx = 0u; idx < count; ++idx) {
-        if (vals[idx] == nullptr) {
-            continue;
-        }
-        const uint64_t elemOff = slotOff + (static_cast<uint64_t>(idx) * elemSz);
-        if ((elemT.base == compiler::parse::BaseTypeKind::Struct) && !elemT.isPointer()) {
-            storeStructExprToFrame(ctx, ctx.rs->lowerExpr(vals[idx]), elemOff, elemSz, curStmts);
-        } else {
-            const uint8_t sz             = static_cast<uint8_t>(std::max<uint64_t>(1u, std::min<uint64_t>(8u, elemSz)));
-            std::unique_ptr<HIRExpr> val = ctx.rs->wrapImplicitCast(ctx.rs->lowerExpr(vals[idx]), elemT);
-            curStmts.push_back(makeFrameStore(ctx.frameSlot, elemOff, std::move(val), sz));
-        }
-    }
-}
-
 void lowerCoroVarDecl(CoroCtx& ctx, const compiler::parse::VarDeclStmt* vd, int64_t& curId)
 {
     const uint64_t slotOff = getOrAllocCoroSlot(ctx, vd->name, vd->richType);
@@ -421,6 +323,59 @@ void lowerCoroVarDecl(CoroCtx& ctx, const compiler::parse::VarDeclStmt* vd, int6
         makeFrameStore(ctx.frameSlot, slotOff, ctx.rs->lowerExpr(vd->initializer), sz));
 }
 
+/** @brief Bind a resumed value to a frame slot.
+ * @satisfies REQ-CPP23-9.5.4-02-L10
+ */
+std::unique_ptr<compiler::parse::Expr> bindCoroResult(
+    CoroCtx& ctx, const compiler::parse::CoAwaitExpr* ca, int64_t& curId)
+{
+    const uint64_t off = allocCoroSlot(ctx, std::max<uint64_t>(8u, ctx.rs->sizeOfType(ca->richType)));
+    lowerCoroAwaitChain(ctx, ca, off, curId);
+    auto ref          = std::make_unique<compiler::parse::DeclRefExpr>();
+    ref->name         = "__coro_result_" + std::to_string(off);
+    ref->richType     = ca->richType;
+    ref->inferredType = ca->inferredType;
+    ref->isLValue     = true;
+    ctx.rs->setCoroFrameOffset(ref->name, off);
+    return ref;
+}
+
+/** @brief Keep temporary expression nodes alive during iterative lowering.
+ * @satisfies REQ-CPP23-9.5.4-02-L10
+ */
+std::unique_ptr<HIRExpr> lowerCoroExpression(CoroCtx& ctx, compiler::parse::Expr* expr, int64_t& curId)
+{
+    std::vector<std::unique_ptr<compiler::parse::Expr>> storage;
+    std::vector<compiler::parse::Expr**> work { &expr };
+    while (!work.empty()) {
+        compiler::parse::Expr** dest = work.back();
+        work.pop_back();
+        const auto* ca   = dynamic_cast<const compiler::parse::CoAwaitExpr*>(*dest);
+        const auto* bin  = dynamic_cast<const compiler::parse::BinaryExpr*>(*dest);
+        const auto* cast = dynamic_cast<const compiler::parse::CastExpr*>(*dest);
+        if (ca != nullptr) {
+            storage.push_back(bindCoroResult(ctx, ca, curId));
+            *dest = storage.back().get();
+            continue;
+        }
+        if ((bin != nullptr) && (bin->op != compiler::parse::BinaryOp::LogicalAnd)
+            && (bin->op != compiler::parse::BinaryOp::LogicalOr)) {
+            auto copy = std::make_unique<compiler::parse::BinaryExpr>(*bin);
+            work.push_back(&copy->lhs);
+            work.push_back(&copy->rhs);
+            storage.push_back(std::move(copy));
+        } else if (cast != nullptr) {
+            auto copy = std::make_unique<compiler::parse::CastExpr>(*cast);
+            work.push_back(&copy->expr);
+            storage.push_back(std::move(copy));
+        } else {
+            continue;
+        }
+        *dest = storage.back().get();
+    }
+    return ctx.rs->lowerExpr(expr);
+}
+
 void lowerCoroExprStmt(CoroCtx& ctx, const compiler::parse::ExprStmt* es, int64_t& curId)
 {
     const auto* cy = dynamic_cast<const compiler::parse::CoYieldExpr*>(es->expr);
@@ -433,21 +388,10 @@ void lowerCoroExprStmt(CoroCtx& ctx, const compiler::parse::ExprStmt* es, int64_
         lowerCoroAwaitChain(ctx, ca, UINT64_MAX, curId);
         return;
     }
-    const auto* bin = dynamic_cast<const compiler::parse::BinaryExpr*>(es->expr);
-    if ((bin != nullptr) && (bin->op == compiler::parse::BinaryOp::Assign)) {
-        const auto* lhsVar = dynamic_cast<const compiler::parse::DeclRefExpr*>(bin->lhs);
-        const auto* rhsCa  = dynamic_cast<const compiler::parse::CoAwaitExpr*>(bin->rhs);
-        if ((lhsVar != nullptr) && (rhsCa != nullptr)) {
-            const std::unordered_map<std::string, uint64_t>& offsets              = ctx.rs->coroFrameOffsets();
-            const std::unordered_map<std::string, uint64_t>::const_iterator found = offsets.find(lhsVar->name);
-            const uint64_t dstOff                                                 = (found != offsets.end())
-                                                                ? found->second
-                                                                : allocCoroSlot(ctx, std::max<uint64_t>(8u, rhsCa->richType.scalarSizeBytes()));
-            lowerCoroAwaitChain(ctx, rhsCa, dstOff, curId);
-            return;
-        }
+    std::unique_ptr<HIRExpr> value = lowerCoroExpression(ctx, es->expr, curId);
+    if (value != nullptr) {
+        ctx.states[static_cast<size_t>(curId)].stmts.push_back(makeStmtExprStmt(std::move(value)));
     }
-    ctx.states[static_cast<size_t>(curId)].stmts.push_back(ctx.rs->lowerStmt(es));
 }
 
 void lowerCoroReturnStmt(CoroCtx& ctx, const compiler::parse::CoReturnStmt* cr, int64_t& curId, bool& term)
@@ -475,15 +419,37 @@ void lowerCoroReturnStmt(CoroCtx& ctx, const compiler::parse::CoReturnStmt* cr, 
     term = true;
 }
 
-void emitCoroBranchIf(CoroCtx& ctx, const compiler::parse::Expr* cond, int64_t trueId, int64_t falseId, int64_t curId)
+void emitCoroBranchIf(CoroCtx& ctx, compiler::parse::Expr* cond, int64_t trueId, int64_t falseId, int64_t curId)
 {
-    std::unique_ptr<HIRIfStmt> ifNode = std::make_unique<HIRIfStmt>();
-    ifNode->condition                 = ctx.rs->lowerExpr(cond);
-    ifNode->thenStmts.push_back(makeFrameStore(ctx.frameSlot, ctx.stateOff, makeI64Const(trueId), 8u));
-    ifNode->thenStmts.push_back(std::make_unique<HIRContinueStmt>());
-    ifNode->elseStmts.push_back(makeFrameStore(ctx.frameSlot, ctx.stateOff, makeI64Const(falseId), 8u));
-    ifNode->elseStmts.push_back(std::make_unique<HIRContinueStmt>());
-    ctx.states[static_cast<size_t>(curId)].stmts.push_back(std::move(ifNode));
+    // [expr.log.and] and [expr.log.or] suspend only on the selected path.
+    struct Branch {
+        compiler::parse::Expr* test;
+        int64_t yes;
+        int64_t no;
+        int64_t state;
+    };
+    std::vector<Branch> work { { cond, trueId, falseId, curId } };
+    while (!work.empty()) {
+        Branch item = work.back();
+        work.pop_back();
+        const auto* bin = dynamic_cast<const compiler::parse::BinaryExpr*>(item.test);
+        if ((bin != nullptr) && (bin->resolvedDecl == nullptr)) {
+            const bool isAnd = bin->op == compiler::parse::BinaryOp::LogicalAnd;
+            if (isAnd || (bin->op == compiler::parse::BinaryOp::LogicalOr)) {
+                const int64_t rhs = newCoroState(ctx);
+                work.push_back({ bin->rhs, item.yes, item.no, rhs });
+                work.push_back({ bin->lhs, isAnd ? rhs : item.yes, isAnd ? item.no : rhs, item.state });
+                continue;
+            }
+        }
+        std::unique_ptr<HIRIfStmt> ifNode = std::make_unique<HIRIfStmt>();
+        ifNode->condition                 = lowerCoroExpression(ctx, item.test, item.state);
+        ifNode->thenStmts.push_back(makeFrameStore(ctx.frameSlot, ctx.stateOff, makeI64Const(item.yes), 8u));
+        ifNode->thenStmts.push_back(std::make_unique<HIRContinueStmt>());
+        ifNode->elseStmts.push_back(makeFrameStore(ctx.frameSlot, ctx.stateOff, makeI64Const(item.no), 8u));
+        ifNode->elseStmts.push_back(std::make_unique<HIRContinueStmt>());
+        ctx.states[static_cast<size_t>(item.state)].stmts.push_back(std::move(ifNode));
+    }
 }
 
 void pushCoroIfTask(CoroCtx& ctx, const compiler::parse::IfStmt* ifs, const CoroSeqTask& task,
@@ -499,13 +465,13 @@ void pushCoroIfTask(CoroCtx& ctx, const compiler::parse::IfStmt* ifs, const Coro
     curId = thenId;
 }
 
-void pushCoroWhileTask(
-    CoroCtx& ctx, const compiler::parse::WhileStmt* ws, std::vector<CoroSeqTask>& stack, int64_t& curId)
+template <typename Loop>
+void pushCoroWhileTask(CoroCtx& ctx, const Loop* ws, std::vector<CoroSeqTask>& stack, int64_t& curId)
 {
     const int64_t condId  = newCoroState(ctx);
     const int64_t bodyId  = newCoroState(ctx);
     const int64_t afterId = newCoroState(ctx);
-    emitCoroJumpState(ctx, curId, condId);
+    emitCoroJumpState(ctx, curId, std::is_same_v<Loop, compiler::parse::DoWhileStmt> ? bodyId : condId);
     emitCoroBranchIf(ctx, ws->condition, bodyId, afterId, condId);
     stack.push_back(CoroSeqTask { CoroSeqKind::WhileDone, nullptr, -1, -1, condId, afterId, -1 });
     stack.push_back(CoroSeqTask { CoroSeqKind::Stmt, ws->body, afterId, condId, -1, -1, -1 });
@@ -551,6 +517,11 @@ bool dispatchCoroControlStmt(
     const auto* ifs = dynamic_cast<const compiler::parse::IfStmt*>(task.stmt);
     if (ifs != nullptr) {
         pushCoroIfTask(ctx, ifs, task, stack, curId);
+        return true;
+    }
+    const auto* dw = dynamic_cast<const compiler::parse::DoWhileStmt*>(task.stmt);
+    if (dw != nullptr) {
+        pushCoroWhileTask(ctx, dw, stack, curId);
         return true;
     }
     const auto* ws = dynamic_cast<const compiler::parse::WhileStmt*>(task.stmt);
@@ -656,10 +627,12 @@ void processCoroForDone(CoroCtx& ctx, const CoroSeqTask& task, CoroSeqRunner& ru
         emitCoroJumpState(ctx, *run.curId, task.idB);
     }
     const auto* fs = static_cast<const compiler::parse::ForStmt*>(task.stmt);
+    int64_t incr   = task.idB;
     if ((fs != nullptr) && (fs->increment != nullptr)) {
-        ctx.states[static_cast<size_t>(task.idB)].stmts.push_back(makeStmtExprStmt(ctx.rs->lowerExpr(fs->increment)));
+        std::unique_ptr<HIRExpr> value = lowerCoroExpression(ctx, fs->increment, incr);
+        ctx.states[static_cast<size_t>(incr)].stmts.push_back(makeStmtExprStmt(std::move(value)));
     }
-    emitCoroJumpState(ctx, task.idB, task.idA);
+    emitCoroJumpState(ctx, incr, task.idA);
     *run.curId = task.idC;
     *run.term  = false;
 }
