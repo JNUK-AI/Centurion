@@ -8,6 +8,18 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 option(COMPILER_ENABLE_DOC_WARNINGS "Enable Clang documentation warnings" OFF)
 option(COMPILER_ENABLE_COVERAGE "Enable GCC gcov line and branch coverage instrumentation" OFF)
 
+# Trusted shared-workspace launcher. Keep instrumented compilation and tests local.
+if(NOT COMPILER_ENABLE_COVERAGE AND NOT "$ENV{CENTURION_WORKER_LAUNCHER}" STREQUAL "")
+    if(CMAKE_VERSION VERSION_LESS 3.29)
+        message(FATAL_ERROR "Worker test launchers require CMake 3.29 or later")
+    endif()
+    set(worker_launcher "$ENV{CENTURION_WORKER_LAUNCHER}")
+    if(NOT IS_ABSOLUTE "${worker_launcher}" OR NOT EXISTS "${worker_launcher}")
+        message(FATAL_ERROR "Set CENTURION_WORKER_LAUNCHER to an absolute launcher path")
+    endif()
+    set(CMAKE_CXX_COMPILER_LAUNCHER "${worker_launcher}")
+endif()
+
 add_library(compiler_options INTERFACE)
 target_include_directories(compiler_options INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_compile_features(compiler_options INTERFACE cxx_std_23)
@@ -644,9 +656,13 @@ add_test(
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/vanguard/vanguard.py sysml-verify ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_BINARY_DIR} --config ${CMAKE_CURRENT_SOURCE_DIR}/vanguard.toml
 )
 
+set(bootstrap_options "")
+if(COMPILER_ENABLE_COVERAGE)
+    list(APPEND bootstrap_options --coverage)
+endif()
 add_test(
     NAME selfhost.three_stage_bootstrap
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/selfhost/test_three_stage_bootstrap.py --stage1 $<TARGET_FILE:ccc> --jobs 8
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/selfhost/test_three_stage_bootstrap.py --stage1 $<TARGET_FILE:ccc> --jobs 8 ${bootstrap_options}
 )
 # Each stage already runs eight compiler workers and consumes the previous stage.
 set_tests_properties(selfhost.three_stage_bootstrap PROPERTIES RUN_SERIAL TRUE TIMEOUT 1800)
@@ -721,6 +737,15 @@ set_tests_properties(differential.clang_gcc_oracle PROPERTIES LABELS "integratio
 set_tests_properties(conformance.runner_unit PROPERTIES LABELS "system")
 set_tests_properties(clauses.iso14882_2024 PROPERTIES LABELS "resilience")
 set_tests_properties(resilience.fault_injection PROPERTIES LABELS "resilience;resilience_fault")
+
+if(worker_launcher)
+    get_property(centurion_targets DIRECTORY PROPERTY BUILDSYSTEM_TARGETS)
+    foreach(candidate IN LISTS centurion_targets)
+        if(candidate MATCHES "^test_" AND NOT candidate MATCHES "victorios")
+            set_property(TARGET ${candidate} PROPERTY TEST_LAUNCHER "${worker_launcher}")
+        endif()
+    endforeach()
+endif()
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/tools/vanguard/cmake/VanguardGates.cmake)
 vanguard_register_gates(

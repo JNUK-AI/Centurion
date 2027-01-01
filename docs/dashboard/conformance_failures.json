@@ -1,16 +1,16 @@
 {
-  "generated_utc": "2026-12-31 02:09:37 UTC",
+  "generated_utc": "2026-12-31 22:42:43 UTC",
   "ccc": "/home/jon/Documents/Code/JNUKAi/Centurion/build/ccc",
-  "git_sha": "6460d11",
-  "total_failures": 10255,
+  "git_sha": "c66b5c4",
+  "total_failures": 10235,
   "totals_by_category": {
-    "sema_reject": 7567,
-    "syntax_error": 1394,
-    "missing_diag": 558,
-    "runtime_abort": 448,
-    "wrong_diag_line": 212,
+    "sema_reject": 7563,
+    "syntax_error": 1395,
+    "missing_diag": 544,
+    "runtime_abort": 444,
+    "wrong_diag_line": 214,
     "codegen_link_fail": 72,
-    "timeout": 4
+    "timeout": 3
   },
   "by_suite": {
     "clang-cxx": {
@@ -20,11 +20,11 @@
       "sema_reject": 60
     },
     "gcc-cpp23": {
-      "sema_reject": 378,
-      "missing_diag": 238,
-      "syntax_error": 215,
-      "wrong_diag_line": 89,
-      "runtime_abort": 35,
+      "sema_reject": 373,
+      "missing_diag": 224,
+      "syntax_error": 216,
+      "wrong_diag_line": 91,
+      "runtime_abort": 31,
       "codegen_link_fail": 23,
       "timeout": 2
     },
@@ -38,13 +38,12 @@
       "timeout": 1
     },
     "libcxx-stdlib[host-header-audit]": {
-      "sema_reject": 3378,
+      "sema_reject": 3379,
       "syntax_error": 370,
       "runtime_abort": 237,
       "missing_diag": 63,
       "codegen_link_fail": 8,
-      "wrong_diag_line": 7,
-      "timeout": 1
+      "wrong_diag_line": 7
     }
   },
   "by_bucket": {
@@ -146,7 +145,7 @@
     },
     "gcc-cpp23": {
       "concepts": {
-        "missing_diag": 28,
+        "missing_diag": 27,
         "syntax_error": 16,
         "wrong_diag_line": 4,
         "sema_reject": 3,
@@ -162,15 +161,15 @@
         "timeout": 2
       },
       "cpp23": {
-        "sema_reject": 58,
-        "syntax_error": 31,
-        "missing_diag": 25,
-        "wrong_diag_line": 15,
-        "runtime_abort": 5
+        "sema_reject": 55,
+        "syntax_error": 32,
+        "wrong_diag_line": 17,
+        "missing_diag": 15,
+        "runtime_abort": 1
       },
       "cpp2a": {
-        "sema_reject": 235,
-        "missing_diag": 170,
+        "sema_reject": 233,
+        "missing_diag": 167,
         "syntax_error": 135,
         "wrong_diag_line": 52,
         "codegen_link_fail": 10,
@@ -826,10 +825,9 @@
         "syntax_error": 3
       },
       "tuple": {
-        "sema_reject": 66,
+        "sema_reject": 67,
         "missing_diag": 4,
-        "syntax_error": 3,
-        "timeout": 1
+        "syntax_error": 3
       },
       "type_traits": {
         "sema_reject": 23,
@@ -1395,10 +1393,6 @@
       },
       {
         "test_id": "libcxx-stdlib[ccc]::input.output/string.streams/stringstream/stringstream.members/gcount.pass.cpp",
-        "detail": "timeout"
-      },
-      {
-        "test_id": "libcxx-stdlib[host-header-audit]::utilities/tuple/tuple.tuple/tuple.cnstr/recursion_depth.pass.cpp",
         "detail": "timeout"
       }
     ],

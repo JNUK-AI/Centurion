@@ -1,19 +1,19 @@
 # Open-Source C++23 Conformance Scorecard (Layer 1 + Layer 2)
 
-- **Generated (UTC):** 2026-12-31 02:09:37 UTC
-- **Git SHA:** `6460d11`
+- **Generated (UTC):** 2026-12-31 22:42:43 UTC
+- **Git SHA:** `c66b5c4`
 - **Compiler:** `/home/jon/Documents/Code/JNUKAi/Centurion/build/ccc`
-- **Overall Evaluated:** 6201 / 16456 (37.68%) | Positive Pass: 5119 / 14319 (35.75%) | Negative Pass: 1082 / 2137 (50.63%) | XFAIL: 10255 | Regressions: 0 | ICEs: 0 | Runtime Crashes: 0 (Total Crashes: 0) | Skipped: 231
+- **Overall Evaluated:** 6221 / 16456 (37.80%) | Positive Pass: 5128 / 14319 (35.81%) | Negative Pass: 1093 / 2137 (51.15%) | XFAIL: 10235 | Regressions: 0 | ICEs: 0 | Runtime Crashes: 0 (Total Crashes: 0) | Skipped: 231
 
 ## Pure ISO/IEC 14882:2024 (C++23) Compliance Scorecard
 
-- **Centurion (`ccc`) Pure-ISO Summary:** 3496 / 9286 (37.65%) | Positive Pass: 2598 / 7651 (33.96%) | Negative Pass (ISO §4.1/2): 898 / 1635 (54.92%) | ICEs: 0 | Runtime Crashes: 0 | Excluded Non-ISO: 359
-- **All Suites Pure-ISO Summary:** 6203 / 15942 (38.91%) | Positive Pass: 4994 / 13965 (35.76%) | Negative Pass (ISO §4.1/2): 1209 / 1977 (61.15%) | ICEs: 0 | Runtime Crashes: 0 | Excluded Non-ISO: 514
+- **Centurion (`ccc`) Pure-ISO Summary:** 3518 / 9286 (37.88%) | Positive Pass: 2607 / 7651 (34.07%) | Negative Pass (ISO §4.1/2): 911 / 1635 (55.72%) | ICEs: 0 | Runtime Crashes: 0 | Excluded Non-ISO: 359
+- **All Suites Pure-ISO Summary:** 6225 / 15942 (39.05%) | Positive Pass: 5003 / 13965 (35.83%) | Negative Pass (ISO §4.1/2): 1222 / 1977 (61.81%) | ICEs: 0 | Runtime Crashes: 0 | Excluded Non-ISO: 514
 
 | Suite | Pure-ISO Eval | Passed | Pass % | Positive Pass | Negative Pass (ISO §4.1/2) | ICEs | Runtime Crashes | Excluded Non-ISO |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `clang-cxx` | 797 | 406 | 50.94% | 133/204 (65.20%) | 273/593 (46.04%) | 0 | 0 | 75 |
-| `gcc-cpp23` | 1833 | 1003 | 54.72% | 634/1133 (55.96%) | 369/700 (52.71%) | 0 | 0 | 129 |
+| `gcc-cpp23` | 1833 | 1025 | 55.92% | 643/1133 (56.75%) | 382/700 (54.57%) | 0 | 0 | 129 |
 | `libcxx-stdlib[ccc]` | 6656 | 2087 | 31.36% | 1831/6314 (29.00%) | 256/342 (74.85%) | 0 | 0 | 155 |
 | `libcxx-stdlib[host-header-audit]` | 6656 | 2707 | 40.67% | 2396/6314 (37.95%) | 311/342 (90.94%) | 0 | 0 | 155 |
 
@@ -22,9 +22,9 @@
 | Suite | Evaluated | Passed | Pass % | Positive Pass | Negative Pass | XFAIL | Regressions | ICEs | Runtime Crashes | Timeouts | Skipped |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `clang-cxx` | 872 | 338 | 38.76% | 152/242 (62.81%) | 186/630 (29.52%) | 534 | 0 | 0 | 0 | 0 | 22 |
-| `gcc-cpp23` | 1962 | 982 | 50.05% | 699/1255 (55.70%) | 283/707 (40.03%) | 980 | 0 | 0 | 0 | 2 | 21 |
+| `gcc-cpp23` | 1962 | 1002 | 51.07% | 708/1255 (56.41%) | 294/707 (41.58%) | 960 | 0 | 0 | 0 | 2 | 21 |
 | `libcxx-stdlib[ccc]` | 6811 | 2134 | 31.33% | 1851/6411 (28.87%) | 283/400 (70.75%) | 4677 | 0 | 0 | 0 | 1 | 94 |
-| `libcxx-stdlib[host-header-audit]` | 6811 | 2747 | 40.33% | 2417/6411 (37.70%) | 330/400 (82.50%) | 4064 | 0 | 0 | 0 | 1 | 94 |
+| `libcxx-stdlib[host-header-audit]` | 6811 | 2747 | 40.33% | 2417/6411 (37.70%) | 330/400 (82.50%) | 4064 | 0 | 0 | 0 | 0 | 94 |
 
 ## Breakdown: `clang-cxx`
 
@@ -53,10 +53,10 @@
 
 | Bucket (Clause / Header) | Evaluated | Passed | Pass % | Positive Pass | Negative Pass | XFAIL | Crashes | Skipped |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `concepts` | 142 | 90 | 63.38% | 47/55 (85.45%) | 43/87 (49.43%) | 52 | 0 | 0 |
+| `concepts` | 142 | 91 | 64.08% | 47/55 (85.45%) | 44/87 (50.57%) | 51 | 0 | 0 |
 | `coroutines` | 323 | 133 | 41.18% | 96/245 (39.18%) | 37/78 (47.44%) | 190 | 0 | 0 |
-| `cpp23` | 221 | 87 | 39.37% | 64/145 (44.14%) | 23/76 (30.26%) | 134 | 0 | 19 |
-| `cpp2a` | 1276 | 672 | 52.66% | 492/810 (60.74%) | 180/466 (38.63%) | 604 | 0 | 2 |
+| `cpp23` | 221 | 101 | 45.70% | 71/145 (48.97%) | 30/76 (39.47%) | 120 | 0 | 19 |
+| `cpp2a` | 1276 | 677 | 53.06% | 494/810 (60.99%) | 183/466 (39.27%) | 599 | 0 | 2 |
 
 ## Breakdown: `libcxx-stdlib[ccc]`
 

@@ -122,8 +122,10 @@ int testCliKernelFlagsAndDepFileEmission()
     const std::filesystem::path depPath = tmpDir / "kern_unit.d";
 
     {
+        std::ofstream macroOut(tmpDir / "inc" / "kern_macro.hpp");
+        macroOut << "#define KERN_MAGIC 42\n";
         std::ofstream hdrOut(hdrPath);
-        hdrOut << "#pragma once\ninline constexpr int kMagicVal = 42;\n";
+        hdrOut << "#pragma once\n#include \"kern_macro.hpp\"\ninline constexpr int kMagicVal = KERN_MAGIC;\n";
         std::ofstream srcOut(srcPath);
         srcOut << "#include \"kern_hdr.hpp\"\nextern \"C\" int kernEntry() { return kMagicVal; }\n";
     }
@@ -155,6 +157,7 @@ int testCliKernelFlagsAndDepFileEmission()
     COMPILER_EXPECT_TRUE(depText.find("custom_kern_unit.o:") != std::string::npos);
     COMPILER_EXPECT_TRUE(depText.find("kern_unit.cpp") != std::string::npos);
     COMPILER_EXPECT_TRUE(depText.find("kern_hdr.hpp") != std::string::npos);
+    COMPILER_EXPECT_TRUE(depText.find("kern_macro.hpp") != std::string::npos);
 
 #ifdef COMPILER_CCC_BIN_PATH
     const std::filesystem::path cliObjPath = tmpDir / "cli_kern.o";

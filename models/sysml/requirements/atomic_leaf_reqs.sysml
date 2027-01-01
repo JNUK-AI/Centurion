@@ -232,6 +232,16 @@ package CenturionAtomicLeafRequirements {
         doc /* Merge verification shall supply only the current standard CTest run as evidence for designated live smoke checks. */
     }
 
+    requirement def <'REQ-ARCH-GATES-01-L06'> REQARCHGATES01L06 {
+        @NormativeRef {
+            'standard' = "CENTURION-ARCH";
+            volume = "Pipeline";
+            clause = "1";
+            normType = "shall";
+        }
+        doc /* Bootstrap verification shall validate cached inputs and repeat both links, both smoke tests and the fixed-point comparison. */
+    }
+
     requirement def <'REQ-ARCH-DIAG-01-L01'> REQARCHDIAG01L01 {
         @NormativeRef {
             'standard' = "CENTURION-ARCH";
@@ -1630,6 +1640,16 @@ package CenturionAtomicLeafRequirements {
             normType = "shall";
         }
         doc /* Preprocessor.cpp shall satisfy REQ-CPP23-15-01 contract requirements. */
+    }
+
+    requirement def <'REQ-CPP23-15-01-L05'> REQCPP231501L05 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "15";
+            normType = "shall";
+        }
+        doc /* The preprocessor shall record every included header for dependency tracking, including headers that emit no tokens. */
     }
 
     requirement def <'REQ-CPP23-15-02-L01'> REQCPP231502L01 {

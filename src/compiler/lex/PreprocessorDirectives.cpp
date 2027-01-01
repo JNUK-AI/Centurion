@@ -496,7 +496,15 @@ bool Preprocessor::resolveInclude(std::string_view currentFile, std::string_view
     if (!findIncludePath(currentFile, headerName, isSystem, foundPath, outResolved, isIncludeNext)) {
         return false;
     }
-    return readFileText(foundPath, outContent);
+    if (!readFileText(foundPath, outContent)) {
+        return false;
+    }
+    // [cpp.include] A macro-only header can change output without a line map entry.
+    // @satisfies REQ-CPP23-15-01-L05
+    if (sourceManager_ != nullptr) {
+        static_cast<void>(sourceManager_->getOrAddVirtualFile(outResolved));
+    }
+    return true;
 }
 
 std::string_view formatVisibilityPragmaMarker(std::string_view arg)

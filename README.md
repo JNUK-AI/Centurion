@@ -103,6 +103,28 @@ Each live VictoriOS test and the compiler bootstrap run alone.
 Each bootstrap stage compiles up to eight translation units concurrently.
 The [manifest](vanguard.toml) sets separate limits for proofs, coverage, sanitisers and Doxygen.
 
+The merge runner splits the build budget between Clang and GCC when at least two workers are available.
+It also checks coding standards while Doxygen runs. The language check waits for Doxygen.
+Set `CENTURION_PARALLEL_GATES=0` to run these gates in sequence.
+
+The bootstrap stores objects in `.cache/bootstrap` after the fixed point and both smoke tests pass.
+Set `CENTURION_BOOTSTRAP_CACHE` to a trusted local directory or set it to an empty string to disable reuse.
+
+The bootstrap checks compiler, runtime, flags, input names, dependency contents and object hashes on each run.
+Missing or invalid evidence causes recompilation. Both stages always link and run their smoke tests.
+The coverage build always runs the instrumented compiler on all translation units.
+
+Run `bash tools/benchmark_gates.sh` for two local merge runs with an empty and then a populated bootstrap cache.
+The script keeps build directories and records timings, hashes and reports under `build/gate-benchmark.*`.
+
+Builds and tests run locally by default. With CMake 3.29 or later, set `CENTURION_WORKER_LAUNCHER` to an absolute executable path before configuration.
+Use only trusted workers with the same toolchain and shared paths.
+
+The launcher receives the original command and arguments. It must preserve the working directory, environment, output and exit status.
+
+It can dispatch host C++ compilation and eligible test executables. Coverage, live tests and bootstrap commands stay local.
+Unset the variable and configure again to remove the launcher.
+
 The standard CTest stage records a unique JUnit report in `build/verification`.
 The merge script passes its receipt directly to the test matrix.
 The matrix can reuse Ring 3, libc and native Centurion smoke results from that invocation.

@@ -58,6 +58,8 @@ finish() {
     echo "[timing] $tier elapsed $(( (previous - started) / 1000 )) ms (exit $status)"
 }
 trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # CTest also reads this limit in Vanguard's labelled test processes.
 export CTEST_PARALLEL_LEVEL="${CTEST_PARALLEL_LEVEL:-4}"
@@ -137,16 +139,44 @@ timing gate-3
 echo "[3/14] Verifying strict module dependency DAG..."
 python3 tools/vanguard/vanguard.py dag "$ROOT_DIR"
 
-timing gate-4
-echo "[4/14] Building and warning-checking with clang++ (C++23 + -Wdocumentation)..."
-build_clang
+# Parallel branches share a worker budget. Join both before consuming outputs.
+run_pair() {
+    "$1" &
+    local first=$!
+    "$2" &
+    local second=$!
+    local rc=0 other=0
+    wait "$first" || rc=$?
+    wait "$second" || other=$?
+    if (( rc != 0 )); then return "$rc"; fi
+    return "$other"
+}
 
+clang_gate() {
+    echo "[4/14] Building and warning-checking with clang++ (C++23 + -Wdocumentation)..."
+    build_clang
+}
 
-timing gate-5
-echo "[5/14] Building and warning-checking with g++ (C++23)..."
-cmake -S . -B build-gcc -G Ninja -DCMAKE_CXX_COMPILER=/usr/bin/g++ -DCOMPILER_ENABLE_DOC_WARNINGS=OFF
-cmake --build build-gcc
+gcc_gate() {
+    echo "[5/14] Building and warning-checking with g++ (C++23)..."
+    cmake -S . -B build-gcc -G Ninja -DCMAKE_CXX_COMPILER=/usr/bin/g++ -DCOMPILER_ENABLE_DOC_WARNINGS=OFF
+    cmake --build build-gcc
+}
 
+parallel=${CENTURION_PARALLEL_GATES:-1}
+budget=${CMAKE_BUILD_PARALLEL_LEVEL:-$CTEST_PARALLEL_LEVEL}
+if [[ $parallel == 1 && $budget =~ ^[1-9][0-9]*$ ]] && (( budget >= 2 )); then
+    timing gate-4-5
+    CMAKE_BUILD_PARALLEL_LEVEL=$((budget / 2)) run_pair clang_gate gcc_gate
+else
+    timing gate-4
+    clang_gate
+    timing gate-5
+    gcc_gate
+fi
+
+# An explicit empty value requests fresh compilation.
+export CENTURION_BOOTSTRAP_CACHE="${CENTURION_BOOTSTRAP_CACHE-$ROOT_DIR/.cache/bootstrap}"
 timing gate-6
 echo "[6/14] Running CTest suite (unit, ISO clauses, differential oracle, freestanding smoke)..."
 # Pin this invocation and keep its receipt in the invoking shell.
@@ -160,17 +190,28 @@ export VANGUARD_CTEST_SESSION
 receipt=$(python3 tools/vanguard/vanguard.py record-ctest "$ROOT_DIR" "$ROOT_DIR/build" --config "$config" \
     --exclude 'webkit_format_check|doxygen_coverage_check|ste100_style_check|host_coverage_check|sysml_verify|host_sanitisers_and_fuzz_check|module_dag_check|test_matrix_check|commit_report_check|code_standards_check')
 
-timing gate-7
-echo "[7/14] Generating Doxygen docs and UML graphs (WARN_AS_ERROR=YES)..."
-python3 tools/vanguard/vanguard.py doxygen "$ROOT_DIR" "$ROOT_DIR/build" --config "$config"
+documentation_gate() {
+    echo "[7/14] Generating Doxygen docs and UML graphs (WARN_AS_ERROR=YES)..."
+    python3 tools/vanguard/vanguard.py doxygen "$ROOT_DIR" "$ROOT_DIR/build" --config "$config"
+    if [[ $parallel != 1 ]]; then timing gate-8; fi
+    echo "[8/14] Running ASD-STE100 Issue 9 linter on Doxygen XML and diagnostics..."
+    python3 tools/vanguard/vanguard.py ste100 "$ROOT_DIR" "$ROOT_DIR/build" --doxygen-xml "$ROOT_DIR/build/docs/doxygen/xml"
+}
 
-timing gate-8
-echo "[8/14] Running ASD-STE100 Issue 9 linter on Doxygen XML and diagnostics..."
-python3 tools/vanguard/vanguard.py ste100 "$ROOT_DIR" "$ROOT_DIR/build" --doxygen-xml "$ROOT_DIR/build/docs/doxygen/xml"
+standards_gate() {
+    echo "[9/14] Running Clean Code and MISRA C++:2023 code-standards gate..."
+    python3 tools/vanguard/vanguard.py code-standards "$ROOT_DIR" "$ROOT_DIR/build"
+}
 
-timing gate-9
-echo "[9/14] Running Clean Code and MISRA C++:2023 code-standards gate..."
-python3 tools/vanguard/vanguard.py code-standards "$ROOT_DIR" "$ROOT_DIR/build"
+if [[ $parallel == 1 ]]; then
+    timing gate-7-9
+    run_pair documentation_gate standards_gate
+else
+    timing gate-7
+    documentation_gate
+    timing gate-9
+    standards_gate
+fi
 
 timing gate-10
 echo "[10/14] Collecting GCC test coverage and generating Doxygen/Coverage dashboard..."

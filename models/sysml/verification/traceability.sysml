@@ -79,7 +79,7 @@ package CenturionTraceability {
             subsystem = "Architecture";
             status = "runtime";
             targetPhase = "Phase 0";
-            component = "tools/check_gates.sh, tools/select_gate_tests.py";
+            component = "tools/check_gates.sh, tools/select_gate_tests.py, tests/selfhost/test_three_stage_bootstrap.py";
             smtProof = "";
             bmcProof = "";
             tlaModel = "";

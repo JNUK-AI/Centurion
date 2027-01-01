@@ -14,12 +14,29 @@ import concurrent.futures
 import glob
 import hashlib
 import os
+import platform
 import pathlib
 import resource
 import subprocess
 import sys
 import tempfile
 import time
+
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "vanguard"))
+from vanguard.object_evidence import ObjectEvidence
+
+
+def cache_enabled(label: str, coverage: bool) -> bool:
+    """Always collect coverage from every stage-one compilation."""
+    return bool(os.environ.get("CENTURION_BOOTSTRAP_CACHE")) and not (coverage and label == "stage2")
+
+
+def input_files(root: pathlib.Path) -> list[pathlib.Path]:
+    """Include full search trees to detect header additions and removals."""
+    return [p for name in ("src", "include", "stdlib", "runtime")
+            for p in (root / name).rglob("*") if p.is_file()]
 
 
 def parse_args() -> argparse.Namespace:
@@ -43,6 +60,7 @@ def parse_args() -> argparse.Namespace:
         default=4,
         help="Maximum number of parallel compile workers.",
     )
+    parser.add_argument("--coverage", action="store_true", help="Require fresh stage-one coverage.")
     return parser.parse_args()
 
 
@@ -88,30 +106,32 @@ def compile_stage(
     out_dir: pathlib.Path,
     jobs: int,
     label: str,
+    coverage: bool,
+    pending: list,
 ) -> list[pathlib.Path]:
     out_dir.mkdir(parents=True, exist_ok=True)
     t0 = time.monotonic()
 
-    def compile_one(src: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, int, str]:
+    flags = [
+        "--mode=hosted", "--target=x86_64-unknown-linux-gnu", "-std=c++23", "-O2",
+        f'-DCOMPILER_SOURCE_DIR="{repo_root}"', f'-DCOMPILER_RUNTIME_OBJ_PATH="{runtime_obj}"',
+        "-I", str(repo_root / "include"), "-isystem", str(repo_root / "stdlib"), "-c",
+    ]
+    evidence = None
+    if cache_enabled(label, coverage):
+        identity = [label, platform.machine(), platform.release(), sha256_file(cc), sha256_file(runtime_obj),
+                    sha256_file(pathlib.Path(__file__)), *flags]
+        evidence = ObjectEvidence(pathlib.Path(os.environ["CENTURION_BOOTSTRAP_CACHE"]), identity, input_files(repo_root))
+    hits = set()
+
+    def compile_one(src: pathlib.Path) -> tuple[pathlib.Path, pathlib.Path, int, str, bool]:
         rel = src.relative_to(repo_root).as_posix().replace("/", "_")
         obj = out_dir / (rel[:-4] + ".o")
-        cmd = [
-            str(cc),
-            "--mode=hosted",
-            "--target=x86_64-unknown-linux-gnu",
-            "-std=c++23",
-            "-O2",
-            f'-DCOMPILER_SOURCE_DIR="{repo_root}"',
-            f'-DCOMPILER_RUNTIME_OBJ_PATH="{runtime_obj}"',
-            "-I",
-            str(repo_root / "include"),
-            "-isystem",
-            str(repo_root / "stdlib"),
-            "-c",
-            str(src),
-            "-o",
-            str(obj),
-        ]
+        if evidence and evidence.restore(src, obj):
+            return src, obj, 0, "", True
+        cmd = [str(cc), *flags, str(src), "-o", str(obj)]
+        if evidence:
+            cmd.extend(["-MD", "-MF", str(obj.with_suffix(".d"))])
         res = subprocess.run(
             cmd,
             capture_output=True,
@@ -121,23 +141,28 @@ def compile_stage(
             check=False,
             preexec_fn=_raise_stack_limit,
         )
-        return (src, obj, res.returncode, res.stderr)
+        return (src, obj, res.returncode, res.stderr, False)
 
     objs: list[pathlib.Path] = []
     fails: list[tuple[pathlib.Path, int, str]] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
-        for src, obj, rc, err in ex.map(compile_one, srcs):
+        for src, obj, rc, err, reused in ex.map(compile_one, srcs):
+            if reused:
+                hits.add(src)
             if rc != 0:
                 fails.append((src, rc, err))
             else:
                 objs.append(obj)
 
     elapsed = time.monotonic() - t0
-    print(f"[{label}] compiled {len(objs)}/{len(srcs)} TUs in {elapsed:.1f}s (fails={len(fails)})", flush=True)
+    print(f"[{label}] processed {len(objs)}/{len(srcs)} TUs in {elapsed:.1f}s (fails={len(fails)})", flush=True)
     if fails:
         for src, rc, err in fails[:10]:
             print(f"  FAIL ({rc}) {src}:\n{err[:1000]}", file=sys.stderr)
         raise RuntimeError(f"{label} failed to compile {len(fails)} translation unit(s)")
+    print(f"[{label}] reused {len(hits)}/{len(srcs)} objects", flush=True)
+    if evidence:
+        pending.append((evidence, [(src, obj) for src, obj in zip(srcs, objs) if src not in hits]))
     return sorted(objs)
 
 
@@ -244,7 +269,7 @@ def run_smoke_test(cc: pathlib.Path, repo_root: pathlib.Path, work_dir: pathlib.
     print(f"[{label}] C++23 smoke test passed (rc=0)", flush=True)
 
 
-def run_bootstrap(stage1: pathlib.Path, work_dir: pathlib.Path, jobs: int) -> int:
+def run_bootstrap(stage1: pathlib.Path, work_dir: pathlib.Path, jobs: int, coverage: bool = False) -> int:
     repo_root = pathlib.Path(__file__).resolve().parents[2]
     stage1 = stage1.resolve()
     work_dir = work_dir.resolve()
@@ -259,7 +284,8 @@ def run_bootstrap(stage1: pathlib.Path, work_dir: pathlib.Path, jobs: int) -> in
     srcs = collect_sources(repo_root)
     print(f"Discovered {len(srcs)} Centurion C++23 translation units", flush=True)
 
-    s2_objs = compile_stage(stage1, repo_root, runtime_obj, srcs, work_dir / "stage2_objs", jobs, "stage2")
+    pending = []
+    s2_objs = compile_stage(stage1, repo_root, runtime_obj, srcs, work_dir / "stage2_objs", jobs, "stage2", coverage, pending)
     s2_bin = work_dir / "ccc-stage2"
     s2_hash = link_compiler(s2_objs, s2_bin, "stage2")
 
@@ -281,7 +307,7 @@ def run_bootstrap(stage1: pathlib.Path, work_dir: pathlib.Path, jobs: int) -> in
     print("[stage2 usage] passed (rc=2, clean CompileOptions teardown)", flush=True)
     run_smoke_test(s2_bin, repo_root, work_dir, "stage2")
 
-    s3_objs = compile_stage(s2_bin, repo_root, runtime_obj, srcs, work_dir / "stage3_objs", jobs, "stage3")
+    s3_objs = compile_stage(s2_bin, repo_root, runtime_obj, srcs, work_dir / "stage3_objs", jobs, "stage3", coverage, pending)
     s3_bin = work_dir / "ccc-stage3"
     s3_hash = link_compiler(s3_objs, s3_bin, "stage3")
 
@@ -298,6 +324,13 @@ def run_bootstrap(stage1: pathlib.Path, work_dir: pathlib.Path, jobs: int) -> in
 
     print(f"[FIXED-POINT PASS] SHA-256(ccc-stage2) == SHA-256(ccc-stage3) == {s2_hash}", flush=True)
     run_smoke_test(s3_bin, repo_root, work_dir, "stage3")
+    # Publish only after the fixed point and both smoke tests pass.
+    for evidence, entries in pending:
+        current = {str(p): sha256_file(p) for p in input_files(repo_root)}
+        if current != evidence.inputs:
+            raise RuntimeError("Bootstrap inputs changed during verification")
+        for src, obj in entries:
+            evidence.store(src, obj, obj.with_suffix(".d"))
     return 0
 
 
@@ -306,9 +339,9 @@ def main() -> int:
     args = parse_args()
     if args.work_dir is not None:
         args.work_dir.mkdir(parents=True, exist_ok=True)
-        return run_bootstrap(args.stage1, args.work_dir, args.jobs)
+        return run_bootstrap(args.stage1, args.work_dir, args.jobs, args.coverage)
     with tempfile.TemporaryDirectory(prefix="ccc_3stage_") as tmp:
-        return run_bootstrap(args.stage1, pathlib.Path(tmp), args.jobs)
+        return run_bootstrap(args.stage1, pathlib.Path(tmp), args.jobs, args.coverage)
 
 
 if __name__ == "__main__":

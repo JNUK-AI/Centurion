@@ -13,8 +13,20 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 
 
+class BootstrapCacheTests(unittest.TestCase):
+    def test_coverage_always_executes_instrumented_compiler(self):
+        sys.path.insert(0, str(ROOT / "tests/selfhost"))
+        import test_three_stage_bootstrap as bootstrap
+        with patch.dict(os.environ, CENTURION_BOOTSTRAP_CACHE="/tmp/example"):
+            self.assertFalse(bootstrap.cache_enabled("stage2", True))
+            self.assertTrue(bootstrap.cache_enabled("stage3", True))
+            self.assertTrue(bootstrap.cache_enabled("stage2", False))
+        with patch.dict(os.environ, CENTURION_BOOTSTRAP_CACHE=""):
+            self.assertFalse(bootstrap.cache_enabled("stage3", False))
+
+
 class GateSchedule(unittest.TestCase):
-    def run_gates(self, profile="debian", jobs=None, fail="", args=()):
+    def run_gates(self, profile="debian", jobs=None, fail="", args=(), parallel=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "tools").mkdir()
@@ -32,7 +44,8 @@ class GateSchedule(unittest.TestCase):
                 tool.chmod(0o755)
             (root / "build-cov").mkdir()
             env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}",
-                       CENTURION_TOOLCHAIN=profile, FAIL=fail)
+                       CENTURION_TOOLCHAIN=profile, FAIL=fail,
+                       CENTURION_PARALLEL_GATES="1" if parallel else "0")
             env.pop("CTEST_PARALLEL_LEVEL", None)
             if jobs is not None:
                 env["CTEST_PARALLEL_LEVEL"] = jobs
@@ -40,7 +53,7 @@ class GateSchedule(unittest.TestCase):
                                     env=env, capture_output=True, text=True)
             self.output = result.stdout
             calls = root / "calls"
-            return result.returncode, calls.read_text().splitlines() if calls.exists() else []
+            return result.returncode, calls.read_text().replace(str(root), "ROOT").splitlines() if calls.exists() else []
 
     def test_profiles(self):
         for profile, jobs in (("debian", None), ("fedora", "2")):
@@ -85,6 +98,20 @@ class GateSchedule(unittest.TestCase):
         for index in range(1, len(expected) + 1):
             status, calls = self.run_gates(args=("merge",), fail=str(index))
             self.assertEqual((status, len(calls)), (17, index))
+            self.assertNotIn("ALL ENGINEERING GATES PASSED", self.output)
+
+    def test_parallel_branches(self):
+        status, serial = self.run_gates()
+        self.assertEqual(status, 0)
+        status, concurrent = self.run_gates(parallel=True)
+        self.assertEqual(status, 0)
+        self.assertIn("gate-4-5", self.output)
+        self.assertIn("gate-7-9", self.output)
+        self.assertCountEqual(serial, concurrent)
+        for fail in ("doxygen", "ste100", "code-standards"):
+            status, calls = self.run_gates(fail=fail, parallel=True)
+            self.assertEqual(status, 17)
+            self.assertFalse(any(" test-matrix " in line for line in calls))
             self.assertNotIn("ALL ENGINEERING GATES PASSED", self.output)
 
     def test_tiers(self):

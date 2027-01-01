@@ -486,6 +486,27 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQARCHGATES01L06 {
+        doc /* Traces REQ-ARCH-GATES-01-L06 to bootstrap verification. */
+        @VerificationTrace {
+            requirementId = "REQ-ARCH-GATES-01-L06";
+            parentRequirementId = "REQ-ARCH-GATES-01";
+            subsystem = "Architecture";
+            status = "runtime";
+            targetPhase = "Phase 0";
+            component = "tests/selfhost/test_three_stage_bootstrap.py";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/verification/test_gate_schedule.py";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQARCHGATES01L06;
+        }
+    }
+
     verification def TraceREQARCHDIAG01L01 {
         doc /* Traces REQ-ARCH-DIAG-01-L01 to include/compiler/diag/Diagnostics.hpp evidence. */
         @VerificationTrace {
@@ -3423,6 +3444,27 @@ package CenturionAtomicLeafTraceability {
         }
         objective {
             verify requirement req : REQCPP231501L04;
+        }
+    }
+
+    verification def TraceREQCPP231501L05 {
+        doc /* Traces REQ-CPP23-15-01-L05 to src/compiler/lex/PreprocessorDirectives.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-15-01-L05";
+            parentRequirementId = "REQ-CPP23-15-01";
+            subsystem = "Lex";
+            status = "runtime";
+            targetPhase = "Phase 4";
+            component = "src/compiler/lex/PreprocessorDirectives.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_victorios_kernel_bringup.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP231501L05;
         }
     }
 
