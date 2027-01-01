@@ -375,6 +375,17 @@ template <> struct SemaAccess<SemaCoreBinaryExpr2LocalTag> {
         return isScalarOrPointer(t) || t.isArray() || isCanonicalArrType(self, t);
     }
 
+    /** @brief Check the operands of a built-in three-way comparison.
+     * @satisfies REQ-CPP23-12-03-L04
+     */
+    static bool invalidNullOrder(const compiler::parse::BinaryExpr& binary)
+    {
+        // [expr.spaceship] A null pointer literal has no built-in ordering.
+        return (binary.op == compiler::parse::BinaryOp::Spaceship)
+            && ((binary.lhs->richType.base == compiler::parse::BaseTypeKind::NullPtr)
+                || (binary.rhs->richType.base == compiler::parse::BaseTypeKind::NullPtr));
+    }
+
     static bool finalizeBuiltinBinary(Sema& self, compiler::parse::BinaryExpr* binary, bool isEqNe)
     {
         if (((binary->op == compiler::parse::BinaryOp::LogicalAnd)
@@ -391,7 +402,7 @@ template <> struct SemaAccess<SemaCoreBinaryExpr2LocalTag> {
             binary->inferredType = compiler::parse::TypeKind::Bool;
             return true;
         }
-        if (!isValidBinaryScalarOperand(self, binary->lhs->richType)
+        if (invalidNullOrder(*binary) || !isValidBinaryScalarOperand(self, binary->lhs->richType)
             || !isValidBinaryScalarOperand(self, binary->rhs->richType)) {
             self.diagnostics_.emitError(compiler::diag::DiagnosticId::TypeMismatch, binary->location, "binary operand");
             return false;

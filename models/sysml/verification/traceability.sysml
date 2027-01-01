@@ -1931,7 +1931,7 @@ package CenturionTraceability {
             subsystem = "Sema";
             status = "verified";
             targetPhase = "Phase 13";
-            component = "include/compiler/sema/Overload.hpp, src/compiler/sema/SemaOverload.cpp, src/compiler/sema/Sema.cpp";
+            component = "include/compiler/sema/Overload.hpp, src/compiler/sema/SemaOverload.cpp, src/compiler/sema/Sema.cpp, src/compiler/sema/SemaCoreBinaryExpr2.cpp, src/compiler/sema/SemaOverloadCompare.cpp, src/compiler/sema/SemaOverloadDefaulted.cpp, src/compiler/sema/SemaCoreAnalyse2.cpp, src/compiler/sema/SemaCoreCore3.cpp, src/compiler/sema/SemaTemplateInstantiateMembers.cpp";
             smtProof = "verification/smt/overload_ranking_proof.py";
             bmcProof = "";
             tlaModel = "";

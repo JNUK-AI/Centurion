@@ -399,7 +399,7 @@ template <> struct SemaAccess<detail::InstMembersLocalTag> {
         if (!cm->isDefaulted) {
             return;
         }
-        if ((cm->name == "operator==") || (cm->name == "operator<=>")) {
+        if ((cm->name == "operator==") || (cm->name == "operator<=>") || (cm->name == "operator!=")) {
             self.synthesizeDefaultedComparison(cm, ctx.instKey);
         }
         if ((cm->name == "operator<=>") && !hasMatchingEqualityOperator(ctx.tmplSd->methods, cm)) {
@@ -472,6 +472,10 @@ template <> struct SemaAccess<detail::InstMembersLocalTag> {
     static void registerFriendFunction(Sema& self, compiler::parse::StructDecl* instSd,
         compiler::parse::FunctionDecl* cf, std::vector<compiler::parse::Type> pTypes)
     {
+        // [class.compare.default] Determine deletion before overload resolution can select a hidden friend.
+        if (cf->isDefaulted && ((cf->name == "operator==") || (cf->name == "operator<=>"))) {
+            self.synthesizeDefaultedComparison(cf, instSd->qualifiedName);
+        }
         Sema::FunctionSignature sig {};
         sig.returnType     = cf->returnRichType;
         sig.paramTypes     = std::move(pTypes);

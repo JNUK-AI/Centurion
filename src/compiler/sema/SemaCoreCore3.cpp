@@ -418,6 +418,10 @@ template <> struct SemaAccess<SemaCoreCore3LocalTag> {
         if (func->isDefaulted && ((func->name == "operator==") || (func->name == "operator<=>"))
             && ((func->body == nullptr) || func->body->statements.empty())) {
             self.synthesizeDefaultedComparison(func, func->ownerStruct);
+            // [class.compare.default] A deleted comparison has no body to analyse.
+            if (func->isDeleted) {
+                return true;
+            }
         }
         const bool isLambdaOp = func->ownerStruct.starts_with("__lambda_");
         self.scopes_.clear();

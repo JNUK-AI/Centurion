@@ -4,6 +4,7 @@
  */
 #include "SemaOverloadInternal.hpp"
 
+#include <algorithm>
 #include <memory>
 
 namespace compiler::sema {
@@ -224,6 +225,64 @@ compiler::parse::Expr* makeCompFieldAccess(compiler::parse::TranslationUnit* tu,
     return raw;
 }
 
+/** @brief Build the logical negation of the selected equality expression.
+ * @satisfies REQ-CPP23-12-03-L06
+ */
+void synthesizeInequality(compiler::parse::TranslationUnit* tu, const DefaultedCompCtx& ctx)
+{
+    // [class.compare.secondary] Reuse the selected equality operator, including user definitions.
+    auto self                = std::make_unique<compiler::parse::ThisExpr>();
+    self->location           = ctx.fn->location;
+    auto lhs                 = std::make_unique<compiler::parse::UnaryExpr>();
+    lhs->location            = self->location;
+    lhs->op                  = compiler::parse::UnaryOp::Deref;
+    lhs->operand             = self.get();
+    auto rhs                 = std::make_unique<compiler::parse::DeclRefExpr>();
+    rhs->location            = self->location;
+    rhs->name                = ctx.rhsName;
+    auto eq                  = std::make_unique<compiler::parse::BinaryExpr>();
+    eq->location             = self->location;
+    eq->op                   = compiler::parse::BinaryOp::Eq;
+    eq->lhs                  = lhs.get();
+    eq->rhs                  = rhs.get();
+    auto negate              = std::make_unique<compiler::parse::UnaryExpr>();
+    negate->location         = self->location;
+    negate->op               = compiler::parse::UnaryOp::LogicalNot;
+    negate->operand          = eq.get();
+    auto ret                 = std::make_unique<compiler::parse::ReturnStmt>();
+    ret->location            = self->location;
+    ret->value               = negate.get();
+    ctx.fn->body->statements = { ret.get() };
+    tu->synthesizedNodes.push_back(std::move(self));
+    tu->synthesizedNodes.push_back(std::move(lhs));
+    tu->synthesizedNodes.push_back(std::move(rhs));
+    tu->synthesizedNodes.push_back(std::move(eq));
+    tu->synthesizedNodes.push_back(std::move(negate));
+    tu->synthesizedNodes.push_back(std::move(ret));
+}
+
+/** @brief Select comparisons that cannot compare all subobjects.
+ * @satisfies REQ-CPP23-12-03-L06
+ */
+bool deletedComparison(const compiler::parse::StructDecl& sd, const compiler::parse::FunctionDecl& fn)
+{
+    if (fn.name == "operator!=") {
+        return false;
+    }
+    // [class.spaceship] An arithmetic field produces a category with no Boolean or pointer conversion.
+    if ((fn.name == "operator<=>")
+        && (fn.returnRichType.isPointer() || (fn.returnType == compiler::parse::TypeKind::Bool))
+        && std::any_of(sd.fields.begin(), sd.fields.end(),
+            [](const compiler::parse::StructField& field) { return field.type.isArithmetic(); })) {
+        return true;
+    }
+    // [class.compare.default] Variant members and reference members prevent defaulted primary comparisons.
+    return (sd.isUnion && !sd.fields.empty())
+        || std::any_of(sd.fields.begin(), sd.fields.end(), [](const compiler::parse::StructField& field) {
+               return field.type.isReference || field.type.isUnboundedArray;
+           });
+}
+
 /**
  * @brief Populate body statements for a defaulted operator==.
  * @param tu Owning translation unit.
@@ -429,11 +488,20 @@ bool Sema::synthesizeDefaultedComparison(compiler::parse::FunctionDecl* fn, cons
     if ((sit == structs_.end()) || (sit->second == nullptr) || fn->params.empty()) {
         return false;
     }
+    if (deletedComparison(*sit->second, *fn)) {
+        fn->isDeleted         = true;
+        fn->isDeclarationOnly = true;
+        return true;
+    }
+    if (fn->params.back().name.empty()) {
+        fn->params.back().name = "__rhs";
+    }
     const bool isBinaryFriend = fn->isFriend && (fn->params.size() >= 2u);
-    const DefaultedCompCtx ctx { fn, sit->second, isBinaryFriend, fn->params[0].name,
-        isBinaryFriend ? fn->params[1].name : fn->params[0].name };
+    const DefaultedCompCtx ctx { fn, sit->second, isBinaryFriend, fn->params[0].name, fn->params.back().name };
     if (fn->name == "operator==") {
         synthesizeDefaultedEquality(tu_, ctx);
+    } else if (fn->name == "operator!=") {
+        synthesizeInequality(tu_, ctx);
     } else if (fn->name == "operator<=>") {
         synthesizeDefaultedSpaceship(tu_, ctx);
     } else {

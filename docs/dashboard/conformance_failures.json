@@ -1,14 +1,14 @@
 {
-  "generated_utc": "2026-12-31 22:42:43 UTC",
+  "generated_utc": "2027-01-01 12:55:36 UTC",
   "ccc": "/home/jon/Documents/Code/JNUKAi/Centurion/build/ccc",
-  "git_sha": "c66b5c4",
-  "total_failures": 10235,
+  "git_sha": "4304140",
+  "total_failures": 10218,
   "totals_by_category": {
-    "sema_reject": 7563,
+    "sema_reject": 7559,
     "syntax_error": 1395,
-    "missing_diag": 544,
+    "missing_diag": 534,
     "runtime_abort": 444,
-    "wrong_diag_line": 214,
+    "wrong_diag_line": 211,
     "codegen_link_fail": 72,
     "timeout": 3
   },
@@ -16,14 +16,14 @@
     "clang-cxx": {
       "syntax_error": 215,
       "missing_diag": 153,
-      "wrong_diag_line": 106,
+      "wrong_diag_line": 104,
       "sema_reject": 60
     },
     "gcc-cpp23": {
-      "sema_reject": 373,
-      "missing_diag": 224,
+      "sema_reject": 369,
       "syntax_error": 216,
-      "wrong_diag_line": 91,
+      "missing_diag": 215,
+      "wrong_diag_line": 90,
       "runtime_abort": 31,
       "codegen_link_fail": 23,
       "timeout": 2
@@ -32,7 +32,7 @@
       "sema_reject": 3751,
       "syntax_error": 594,
       "runtime_abort": 176,
-      "missing_diag": 104,
+      "missing_diag": 103,
       "codegen_link_fail": 41,
       "wrong_diag_line": 10,
       "timeout": 1
@@ -57,7 +57,7 @@
       "class": {
         "missing_diag": 14,
         "syntax_error": 14,
-        "wrong_diag_line": 8,
+        "wrong_diag_line": 6,
         "sema_reject": 2
       },
       "class.access": {
@@ -168,10 +168,10 @@
         "runtime_abort": 1
       },
       "cpp2a": {
-        "sema_reject": 233,
-        "missing_diag": 167,
+        "sema_reject": 229,
+        "missing_diag": 158,
         "syntax_error": 135,
-        "wrong_diag_line": 52,
+        "wrong_diag_line": 51,
         "codegen_link_fail": 10,
         "runtime_abort": 2
       }
@@ -228,7 +228,6 @@
       },
       "compare": {
         "sema_reject": 13,
-        "missing_diag": 1,
         "syntax_error": 1
       },
       "complex": {
@@ -1446,16 +1445,8 @@
         "detail": "diagnostic lines [62] missed expected [52]"
       },
       {
-        "test_id": "clang-cxx::class/class.compare/class.compare.default/p2.cpp",
-        "detail": "diagnostic lines [15] missed expected [24, 25, 26, 27, 28, 29, 30, 147, 148, 149, 150]"
-      },
-      {
         "test_id": "clang-cxx::class/class.compare/class.compare.default/p3.cpp",
         "detail": "diagnostic lines [20] missed expected [97, 98, 100, 101, 102, 103, 104, 121, 122, 124, 125, 126, 127, 128, 180, 181, 183, 184, 185, 186, 187]"
-      },
-      {
-        "test_id": "clang-cxx::class/class.compare/class.eq/p1.cpp",
-        "detail": "diagnostic lines [5] missed expected [14, 15, 16, 17, 21, 22, 23, 24]"
       },
       {
         "test_id": "clang-cxx::class/class.compare/class.eq/p2.cpp",
@@ -1496,6 +1487,14 @@
       {
         "test_id": "clang-cxx::dcl.dcl/dcl.spec/dcl.constexpr/p3.cpp",
         "detail": "diagnostic lines [111, 206] missed expected [46, 55, 90, 147, 215, 233, 247, 291, 292, 293]"
+      },
+      {
+        "test_id": "clang-cxx::dcl.dcl/dcl.spec/dcl.constexpr/p8.cpp",
+        "detail": "diagnostic lines [31] missed expected [49]"
+      },
+      {
+        "test_id": "clang-cxx::dcl.dcl/dcl.spec/dcl.type/dcl.spec.auto/p2-1z.cpp",
+        "detail": "diagnostic lines [47] missed expected [28, 44]"
       }
     ]
   }

@@ -424,6 +424,49 @@ template <> struct SemaAccess<SemaOverloadCompareTag> {
         }
     }
 
+    /** @brief Check matching inequality declarations before the compiler reverses equality.
+     * @satisfies REQ-CPP23-12-03-L05
+     */
+    static bool hasCorrespondingInequality(Sema& sema, const compiler::parse::FunctionDecl& eq)
+    {
+        // ISO/IEC 14882:2024 [over.match.oper] The inequality operator must correspond in the same scope.
+        if (!eq.qualifiedName.ends_with("operator==")) {
+            return false;
+        }
+        std::string key                          = eq.qualifiedName;
+        key[key.size() - 2u]                     = '!';
+        const decltype(sema.overloads_.end()) it = sema.overloads_.find(key);
+        if (it == sema.overloads_.end()) {
+            return false;
+        }
+        for (const Sema::FunctionSignature& sig : it->second) {
+            if ((sig.decl == nullptr) || (sig.isConstMethod != eq.isConstMethod)
+                || (sig.decl->refQualifier != eq.refQualifier) || (sig.decl->isVolatileMethod != eq.isVolatileMethod)) {
+                continue;
+            }
+            if (std::equal(eq.params.begin(), eq.params.end(), sig.paramTypes.begin(), sig.paramTypes.end(),
+                    [](const compiler::parse::ParamDecl& param, const compiler::parse::Type& type) {
+                        return param.richType == type;
+                    })) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @brief Require a Boolean result when the compiler rewrites equality.
+     * @satisfies REQ-CPP23-12-03-L05
+     */
+    static bool validRewrittenResult(const OverloadCandidate& candidate)
+    {
+        if (!candidate.isRewritten || (candidate.decl == nullptr)
+            || !isOperatorBase(candidate.decl->name, "operator==")) {
+            return true;
+        }
+        const compiler::parse::Type& result = candidate.decl->returnRichType;
+        return (result.base == compiler::parse::BaseTypeKind::Bool) && !result.isReference && !result.isPointer();
+    }
+
     static void addDirectCandidatesForOp(Sema& sema, const compiler::parse::BinaryExpr* binary,
         const std::string& opName, bool isRewritten, bool isReversed, compiler::parse::BinaryOp synthOp,
         std::vector<OverloadCandidate>& candidates)
@@ -437,6 +480,10 @@ template <> struct SemaAccess<SemaOverloadCompareTag> {
         addMemberComparisonCandidates(sema, ctx);
         addFreeComparisonCandidates(sema, ctx);
         for (OverloadCandidate& cand : localCands) {
+            if (isRewritten && (opName == "operator==") && (cand.decl != nullptr)
+                && hasCorrespondingInequality(sema, *cand.decl)) {
+                continue;
+            }
             candidates.push_back(std::move(cand));
         }
     }
@@ -549,6 +596,11 @@ int Sema::resolveBinaryComparison(compiler::parse::BinaryExpr* binary)
     }
     if (winner == nullptr) {
         return 0;
+    }
+    if (!SemaAccess<SemaOverloadCompareTag>::validRewrittenResult(*winner)) {
+        diagnostics_.emitError(
+            compiler::diag::DiagnosticId::TypeMismatch, binary->location, "rewritten equality requires bool");
+        return -1;
     }
     if (!SemaAccess<SemaOverloadCompareTag>::applyComparisonOperandConversions(*this, binary, winner)) {
         return -1;

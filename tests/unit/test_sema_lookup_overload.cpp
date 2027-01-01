@@ -460,6 +460,78 @@ int main() {
         COMPILER_EXPECT_EQ(runElf(resCmp.elfBytes, "rewritten_cmp"), 227);
     }
 
+    // ISO/IEC 14882:2024 [class.compare.default], [over.match.oper], [over.match.best].
+    {
+        const auto controls = compileHosted(R"(
+#include <compare>
+struct Item {
+    int key;
+    bool operator==(const Item& rhs) const { return (key / 10) == (rhs.key / 10); }
+    bool operator!=(const Item&) const = default;
+};
+struct Pair {
+    bool operator==(const Pair&) { return true; }
+    bool operator!=(const Pair&) { return false; }
+};
+struct Probe {
+    bool operator==(int value) const { return value == 5; }
+    bool operator!=(const Probe&) const { return true; }
+};
+struct Ref { int& slot; bool operator==(const Ref&) const = default; };
+template<class U> struct Link {
+    U target;
+    friend bool operator==(const Link&, const Link&) = default;
+};
+struct Binding {
+    int &value;
+    bool operator==(const Binding& b) const { return value == b.value; }
+    bool operator!=(const Binding&) const = default;
+};
+struct Raw { int operator==(int n) const { return n; } };
+int main() {
+    if (!((1 <=> 2) < 0)) return 6;
+    Item a{12}, b{14}, c{21};
+    if (a != b || !(b != c)) return 1;
+    Pair p, q;
+    if (!(p == q) || p != q) return 2;
+    Probe k;
+    if (!(5 == k) || !(4 != k)) return 3;
+    int left = 1;
+    int right = 2;
+    Link<int&> view{left};
+    if (view.target != 1) return 6;
+    Binding x{left}, y{right};
+    if (!(x != y) || x != x) return 5;
+    Raw r;
+    return (r == 3) == 3 ? 0 : 4;
+}
+)");
+        COMPILER_EXPECT_TRUE(controls.success);
+        COMPILER_EXPECT_EQ(runElf(controls.elfBytes, "comparison_controls"), 0);
+        for (const char* invalid : {
+                 "struct V { int n; bool operator<=>(const V&) const = default; }; bool test(V v) { return v < v; }",
+                 "struct V { int n; int* operator<=>(const V&) const = default; }; bool test(V v) { return v < v; }",
+                 "auto order = nullptr <=> nullptr;",
+                 "struct V { bool operator==(V) const = default; };",
+                 "struct V { int operator==(const V&) const = default; };",
+                 "struct V { bool operator==(const V&) const && = default; };",
+                 "struct V { bool operator==(const V&) = default; };",
+                 "struct V { int& slot; bool operator==(const V&) const = default; }; bool test(V& x) { return x == x; "
+                 "}",
+                 "template<class U> struct Link { U target; friend bool operator==(const Link&, const Link&) = "
+                 "default; };"
+                 "bool test(Link<int&>& x) { return x == x; }",
+                 "union V { int n; bool operator==(const V&) const = default; }; bool test(V& x) { return x == x; }",
+                 "struct V { int operator==(int) const { return 1; } }; bool test(V v) { return 2 == v; }",
+                 "struct V { bool operator==(int) const { return true; } bool operator!=(int) const { return false; } "
+                 "}; bool test(V v) { return 2 == v; }",
+                 "struct V { bool operator==(const V&) { return true; } }; bool test(V& a, V& b) { return a == b; }",
+             }) {
+            COMPILER_EXPECT_TRUE(
+                !compileHosted(std::string("#include <compare>\n") + invalid + " int main() { return 0; }").success);
+        }
+    }
+
     // Derived class member hiding, deleted copy ctor on ellipsis, and non-type template arg deduction.
     {
         const std::string hiddenSrc = R"(

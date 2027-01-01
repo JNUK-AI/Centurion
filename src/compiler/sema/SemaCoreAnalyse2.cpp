@@ -421,13 +421,38 @@ template <> struct SemaAccess<SemaCoreAnalyse2LocalTag> {
         return eqFn;
     }
 
+    /** @brief Validate defaulted primary and secondary member comparisons.
+     * @satisfies REQ-CPP23-12-03-L07
+     */
+    static bool validComparisonSignature(const compiler::parse::FunctionDecl& method)
+    {
+        // ISO/IEC 14882:2024 [class.compare.default], [class.eq], [class.compare.secondary].
+        if ((method.params.size() != 1u) || !method.isConstMethod || method.isVolatileMethod
+            || (method.refQualifier == compiler::parse::RefQualifier::RValue)) {
+            return false;
+        }
+        if ((method.name != "operator<=>") && (method.returnType != compiler::parse::TypeKind::Bool)) {
+            return false;
+        }
+        const compiler::parse::Type& other = method.params.front().richType;
+        return other.isReference && !other.isRvalueRef && (other.isConst || other.isPointeeConst)
+            && (other.structName == method.ownerStruct) && !other.isPointeeVolatile;
+    }
+
     static bool registerOneStructMethod(Sema& self, const compiler::parse::StructDecl* sd,
         compiler::parse::FunctionDecl* method, std::vector<compiler::parse::FunctionDecl*>& synthEqMethods)
     {
         if (!registerFunc(self, method)) {
             return false;
         }
-        if (method->isDefaulted && ((method->name == "operator==") || (method->name == "operator<=>"))) {
+        if (method->isDefaulted
+            && ((method->name == "operator==") || (method->name == "operator<=>") || (method->name == "operator!="))
+            && !method->params.empty() && !method->params.front().isExplicitObject) {
+            if (!validComparisonSignature(*method)) {
+                self.diagnostics_.emitError(
+                    compiler::diag::DiagnosticId::TypeMismatch, method->location, "defaulted comparison signature");
+                return false;
+            }
             self.synthesizeDefaultedComparison(method, sd->qualifiedName);
         }
         compiler::parse::FunctionDecl* eqFn = maybeSynthDefaultedEq(self, sd, method);

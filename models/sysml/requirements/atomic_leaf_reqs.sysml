@@ -1002,6 +1002,66 @@ package CenturionAtomicLeafRequirements {
         doc /* Sema.cpp shall satisfy REQ-CPP23-12-03 contract requirements. */
     }
 
+    requirement def <'REQ-CPP23-12-03-L04'> REQCPP231203L04 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[expr.spaceship]";
+            normType = "shall";
+        }
+        doc /* Built-in three-way comparison shall reject null pointer literals as ordered operands. */
+    }
+
+    requirement def <'REQ-CPP23-12-03-L05'> REQCPP231203L05 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[over.match.oper]";
+            normType = "shall";
+        }
+        doc /* Overload resolution shall exclude rewritten equality candidates that have a corresponding inequality operator. */
+    }
+
+    requirement def <'REQ-CPP23-12-03-L06'> REQCPP231203L06 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[class.compare.default]";
+            normType = "shall";
+        }
+        doc /* The analyser shall delete defaulted primary comparisons for classes with reference members or variant members. */
+    }
+
+    requirement def <'REQ-CPP23-12-03-L07'> REQCPP231203L07 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[class.eq]";
+            normType = "shall";
+        }
+        doc /* The analyser shall reject invalid parameter and result types for defaulted member equality operators. */
+    }
+
+    requirement def <'REQ-CPP23-12-03-L08'> REQCPP231203L08 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[class.compare.default]";
+            normType = "shall";
+        }
+        doc /* The analyser shall permit unused deleted defaulted comparisons without analysing a missing body. */
+    }
+
+    requirement def <'REQ-CPP23-12-03-L09'> REQCPP231203L09 {
+        @NormativeRef {
+            'standard' = "ISO/IEC 14882:2024";
+            volume = "Core";
+            clause = "[class.compare.default]";
+            normType = "shall";
+        }
+        doc /* The compiler shall determine deletion of defaulted friend comparisons before overload resolution for class template instances. */
+    }
+
     requirement def <'REQ-CPP23-12.2-01-L01'> REQCPP2312201L01 {
         @NormativeRef {
             'standard' = "ISO/IEC 14882:2024";

@@ -2103,6 +2103,132 @@ package CenturionAtomicLeafTraceability {
         }
     }
 
+    verification def TraceREQCPP231203L04 {
+        doc /* Traces REQ-CPP23-12-03-L04 to src/compiler/sema/SemaCoreBinaryExpr2.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-12-03-L04";
+            parentRequirementId = "REQ-CPP23-12-03";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 13";
+            component = "src/compiler/sema/SemaCoreBinaryExpr2.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP231203L04;
+        }
+    }
+
+    verification def TraceREQCPP231203L05 {
+        doc /* Traces REQ-CPP23-12-03-L05 to src/compiler/sema/SemaOverloadCompare.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-12-03-L05";
+            parentRequirementId = "REQ-CPP23-12-03";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 13";
+            component = "src/compiler/sema/SemaOverloadCompare.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP231203L05;
+        }
+    }
+
+    verification def TraceREQCPP231203L06 {
+        doc /* Traces REQ-CPP23-12-03-L06 to src/compiler/sema/SemaOverloadDefaulted.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-12-03-L06";
+            parentRequirementId = "REQ-CPP23-12-03";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 13";
+            component = "src/compiler/sema/SemaOverloadDefaulted.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP231203L06;
+        }
+    }
+
+    verification def TraceREQCPP231203L07 {
+        doc /* Traces REQ-CPP23-12-03-L07 to src/compiler/sema/SemaCoreAnalyse2.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-12-03-L07";
+            parentRequirementId = "REQ-CPP23-12-03";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 13";
+            component = "src/compiler/sema/SemaCoreAnalyse2.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP231203L07;
+        }
+    }
+
+    verification def TraceREQCPP231203L08 {
+        doc /* Traces REQ-CPP23-12-03-L08 to src/compiler/sema/SemaCoreCore3.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-12-03-L08";
+            parentRequirementId = "REQ-CPP23-12-03";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 13";
+            component = "src/compiler/sema/SemaCoreCore3.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP231203L08;
+        }
+    }
+
+    verification def TraceREQCPP231203L09 {
+        doc /* Traces REQ-CPP23-12-03-L09 to src/compiler/sema/SemaTemplateInstantiateMembers.cpp evidence. */
+        @VerificationTrace {
+            requirementId = "REQ-CPP23-12-03-L09";
+            parentRequirementId = "REQ-CPP23-12-03";
+            subsystem = "Sema";
+            status = "runtime";
+            targetPhase = "Phase 13";
+            component = "src/compiler/sema/SemaTemplateInstantiateMembers.cpp";
+            smtProof = "";
+            bmcProof = "";
+            tlaModel = "";
+            runtimeTest = "tests/unit/test_sema_lookup_overload.cpp";
+            testCategories = "unit";
+            testTargets = "unit_ctest";
+        }
+        objective {
+            verify requirement req : REQCPP231203L09;
+        }
+    }
+
     verification def TraceREQCPP2312201L01 {
         doc /* The overload test checks that copy-initialisation calls the source conversion function before using the target value. */
         @VerificationTrace {

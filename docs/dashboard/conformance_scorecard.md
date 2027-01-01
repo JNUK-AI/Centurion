@@ -1,29 +1,29 @@
 # Open-Source C++23 Conformance Scorecard (Layer 1 + Layer 2)
 
-- **Generated (UTC):** 2026-12-31 22:42:43 UTC
-- **Git SHA:** `c66b5c4`
+- **Generated (UTC):** 2027-01-01 12:55:36 UTC
+- **Git SHA:** `4304140`
 - **Compiler:** `/home/jon/Documents/Code/JNUKAi/Centurion/build/ccc`
-- **Overall Evaluated:** 6221 / 16456 (37.80%) | Positive Pass: 5128 / 14319 (35.81%) | Negative Pass: 1093 / 2137 (51.15%) | XFAIL: 10235 | Regressions: 0 | ICEs: 0 | Runtime Crashes: 0 (Total Crashes: 0) | Skipped: 231
+- **Overall Evaluated:** 6238 / 16456 (37.91%) | Positive Pass: 5132 / 14319 (35.84%) | Negative Pass: 1106 / 2137 (51.75%) | XFAIL: 10218 | Regressions: 0 | ICEs: 0 | Runtime Crashes: 0 (Total Crashes: 0) | Skipped: 231
 
 ## Pure ISO/IEC 14882:2024 (C++23) Compliance Scorecard
 
-- **Centurion (`ccc`) Pure-ISO Summary:** 3518 / 9286 (37.88%) | Positive Pass: 2607 / 7651 (34.07%) | Negative Pass (ISO §4.1/2): 911 / 1635 (55.72%) | ICEs: 0 | Runtime Crashes: 0 | Excluded Non-ISO: 359
-- **All Suites Pure-ISO Summary:** 6225 / 15942 (39.05%) | Positive Pass: 5003 / 13965 (35.83%) | Negative Pass (ISO §4.1/2): 1222 / 1977 (61.81%) | ICEs: 0 | Runtime Crashes: 0 | Excluded Non-ISO: 514
+- **Centurion (`ccc`) Pure-ISO Summary:** 3532 / 9286 (38.04%) | Positive Pass: 2611 / 7651 (34.13%) | Negative Pass (ISO §4.1/2): 921 / 1635 (56.33%) | ICEs: 0 | Runtime Crashes: 0 | Excluded Non-ISO: 359
+- **All Suites Pure-ISO Summary:** 6239 / 15942 (39.14%) | Positive Pass: 5007 / 13965 (35.85%) | Negative Pass (ISO §4.1/2): 1232 / 1977 (62.32%) | ICEs: 0 | Runtime Crashes: 0 | Excluded Non-ISO: 514
 
 | Suite | Pure-ISO Eval | Passed | Pass % | Positive Pass | Negative Pass (ISO §4.1/2) | ICEs | Runtime Crashes | Excluded Non-ISO |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `clang-cxx` | 797 | 406 | 50.94% | 133/204 (65.20%) | 273/593 (46.04%) | 0 | 0 | 75 |
-| `gcc-cpp23` | 1833 | 1025 | 55.92% | 643/1133 (56.75%) | 382/700 (54.57%) | 0 | 0 | 129 |
-| `libcxx-stdlib[ccc]` | 6656 | 2087 | 31.36% | 1831/6314 (29.00%) | 256/342 (74.85%) | 0 | 0 | 155 |
+| `gcc-cpp23` | 1833 | 1038 | 56.63% | 647/1133 (57.11%) | 391/700 (55.86%) | 0 | 0 | 129 |
+| `libcxx-stdlib[ccc]` | 6656 | 2088 | 31.37% | 1831/6314 (29.00%) | 257/342 (75.15%) | 0 | 0 | 155 |
 | `libcxx-stdlib[host-header-audit]` | 6656 | 2707 | 40.67% | 2396/6314 (37.95%) | 311/342 (90.94%) | 0 | 0 | 155 |
 
 ## Suite Summary
 
 | Suite | Evaluated | Passed | Pass % | Positive Pass | Negative Pass | XFAIL | Regressions | ICEs | Runtime Crashes | Timeouts | Skipped |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| `clang-cxx` | 872 | 338 | 38.76% | 152/242 (62.81%) | 186/630 (29.52%) | 534 | 0 | 0 | 0 | 0 | 22 |
-| `gcc-cpp23` | 1962 | 1002 | 51.07% | 708/1255 (56.41%) | 294/707 (41.58%) | 960 | 0 | 0 | 0 | 2 | 21 |
-| `libcxx-stdlib[ccc]` | 6811 | 2134 | 31.33% | 1851/6411 (28.87%) | 283/400 (70.75%) | 4677 | 0 | 0 | 0 | 1 | 94 |
+| `clang-cxx` | 872 | 340 | 38.99% | 152/242 (62.81%) | 188/630 (29.84%) | 532 | 0 | 0 | 0 | 0 | 22 |
+| `gcc-cpp23` | 1962 | 1016 | 51.78% | 712/1255 (56.73%) | 304/707 (43.00%) | 946 | 0 | 0 | 0 | 2 | 21 |
+| `libcxx-stdlib[ccc]` | 6811 | 2135 | 31.35% | 1851/6411 (28.87%) | 284/400 (71.00%) | 4676 | 0 | 0 | 0 | 1 | 94 |
 | `libcxx-stdlib[host-header-audit]` | 6811 | 2747 | 40.33% | 2417/6411 (37.70%) | 330/400 (82.50%) | 4064 | 0 | 0 | 0 | 0 | 94 |
 
 ## Breakdown: `clang-cxx`
@@ -31,7 +31,7 @@
 | Bucket (Clause / Header) | Evaluated | Passed | Pass % | Positive Pass | Negative Pass | XFAIL | Crashes | Skipped |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | `basic` | 59 | 21 | 35.59% | 9/18 (50.00%) | 12/41 (29.27%) | 38 | 0 | 3 |
-| `class` | 53 | 15 | 28.30% | 4/8 (50.00%) | 11/45 (24.44%) | 38 | 0 | 2 |
+| `class` | 53 | 17 | 32.08% | 4/8 (50.00%) | 13/45 (28.89%) | 36 | 0 | 2 |
 | `class.access` | 14 | 4 | 28.57% | 2/2 (100.00%) | 2/12 (16.67%) | 10 | 0 | 0 |
 | `class.derived` | 19 | 12 | 63.16% | 3/4 (75.00%) | 9/15 (60.00%) | 7 | 0 | 0 |
 | `conv` | 7 | 4 | 57.14% | 4/5 (80.00%) | 0/2 (0.00%) | 3 | 0 | 0 |
@@ -56,7 +56,7 @@
 | `concepts` | 142 | 91 | 64.08% | 47/55 (85.45%) | 44/87 (50.57%) | 51 | 0 | 0 |
 | `coroutines` | 323 | 133 | 41.18% | 96/245 (39.18%) | 37/78 (47.44%) | 190 | 0 | 0 |
 | `cpp23` | 221 | 101 | 45.70% | 71/145 (48.97%) | 30/76 (39.47%) | 120 | 0 | 19 |
-| `cpp2a` | 1276 | 677 | 53.06% | 494/810 (60.99%) | 183/466 (39.27%) | 599 | 0 | 2 |
+| `cpp2a` | 1276 | 691 | 54.15% | 498/810 (61.48%) | 193/466 (41.42%) | 585 | 0 | 2 |
 
 ## Breakdown: `libcxx-stdlib[ccc]`
 
@@ -79,7 +79,7 @@
 | `climits` | 1 | 1 | 100.00% | 1/1 (100.00%) | 0/0 (0.00%) | 0 | 0 | 0 |
 | `clocale` | 1 | 1 | 100.00% | 1/1 (100.00%) | 0/0 (0.00%) | 0 | 0 | 0 |
 | `cmath` | 12 | 2 | 16.67% | 1/11 (9.09%) | 1/1 (100.00%) | 10 | 0 | 0 |
-| `compare` | 16 | 1 | 6.25% | 0/14 (0.00%) | 1/2 (50.00%) | 15 | 0 | 0 |
+| `compare` | 16 | 2 | 12.50% | 0/14 (0.00%) | 2/2 (100.00%) | 14 | 0 | 0 |
 | `complex` | 91 | 32 | 35.16% | 30/86 (34.88%) | 2/5 (40.00%) | 59 | 0 | 5 |
 | `concepts` | 36 | 5 | 13.89% | 5/35 (14.29%) | 0/1 (0.00%) | 31 | 0 | 0 |
 | `condition_variable` | 30 | 9 | 30.00% | 7/26 (26.92%) | 2/4 (50.00%) | 21 | 0 | 1 |

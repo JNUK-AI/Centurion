@@ -1,8 +1,8 @@
 {
   "project": "Centurion \u2014 Sovereign C++23 x86-64 Compiler (ccc)",
   "target_triple": "x86_64-unknown-victorios",
-  "git_sha": "e616035",
-  "generated_utc": "2027-01-01 12:10:25 UTC",
+  "git_sha": "4304140",
+  "generated_utc": "2027-01-01 14:00:45 UTC",
   "summary": {
     "doxygen": {
       "total": 2935,
@@ -52,22 +52,22 @@
     },
     "coverage": {
       "gcno_count": 202,
-      "lines_total": 124510,
-      "lines_covered": 49761,
-      "lines_pct": 39.97,
-      "functions_total": 5856,
-      "functions_covered": 4283,
-      "functions_pct": 73.14,
-      "branches_total": 109992,
-      "branches_covered": 35493,
-      "branches_pct": 32.27,
+      "lines_total": 124613,
+      "lines_covered": 49866,
+      "lines_pct": 40.02,
+      "functions_total": 5865,
+      "functions_covered": 4292,
+      "functions_pct": 73.18,
+      "branches_total": 110116,
+      "branches_covered": 35598,
+      "branches_pct": 32.33,
       "branches_eh_excluded": 0
     },
     "ctest": {
       "total": 74,
       "passed": 74,
       "failed": 0,
-      "duration_s": 1578.31,
+      "duration_s": 2035.477,
       "tests": [
         {
           "name": "unit.target_and_diag",
@@ -77,147 +77,147 @@
         {
           "name": "unit.lexer_parser",
           "status": "PASS",
-          "time_s": 0.0137
+          "time_s": 0.0149
         },
         {
           "name": "unit.type_system",
           "status": "PASS",
-          "time_s": 0.0089
+          "time_s": 0.008
         },
         {
           "name": "unit.parser_cpp23",
           "status": "PASS",
-          "time_s": 0.4879
+          "time_s": 0.5375
         },
         {
           "name": "unit.preprocessor",
           "status": "PASS",
-          "time_s": 0.0073
+          "time_s": 0.0064
         },
         {
           "name": "unit.sema_hir",
           "status": "PASS",
-          "time_s": 0.0537
+          "time_s": 0.0517
         },
         {
           "name": "unit.sema_lookup_overload",
           "status": "PASS",
-          "time_s": 7.0778
+          "time_s": 7.2359
         },
         {
           "name": "unit.sema_class_model",
           "status": "PASS",
-          "time_s": 1.7237
+          "time_s": 1.063
         },
         {
           "name": "unit.sema_templates_concepts",
           "status": "PASS",
-          "time_s": 6.7211
+          "time_s": 6.1945
         },
         {
           "name": "unit.sema_consteval",
           "status": "PASS",
-          "time_s": 4.5327
+          "time_s": 3.2067
         },
         {
           "name": "unit.ssa_verifier",
           "status": "PASS",
-          "time_s": 0.0366
+          "time_s": 0.0471
         },
         {
           "name": "unit.x64_mir_elf",
           "status": "PASS",
-          "time_s": 0.0341
+          "time_s": 0.0472
         },
         {
           "name": "unit.driver",
           "status": "PASS",
-          "time_s": 0.1079
+          "time_s": 0.1162
         },
         {
           "name": "unit.phase1_frontend",
           "status": "PASS",
-          "time_s": 0.2233
+          "time_s": 0.2157
         },
         {
           "name": "unit.phase1_backend",
           "status": "PASS",
-          "time_s": 0.0479
+          "time_s": 0.0485
         },
         {
           "name": "unit.phase2_cpp23_frontend",
           "status": "PASS",
-          "time_s": 0.3278
+          "time_s": 0.3232
         },
         {
           "name": "unit.phase2_itanium_abi",
           "status": "PASS",
-          "time_s": 0.4495
+          "time_s": 0.4387
         },
         {
           "name": "unit.phase3_ssa_optimizer",
           "status": "PASS",
-          "time_s": 0.1242
+          "time_s": 0.1354
         },
         {
           "name": "unit.phase3_modules_coroutines",
           "status": "PASS",
-          "time_s": 0.1274
+          "time_s": 0.1233
         },
         {
           "name": "unit.phase3_selfhost_hosted",
           "status": "PASS",
-          "time_s": 2.3909
+          "time_s": 1.3301
         },
         {
           "name": "unit.phase4_fp_sse2",
           "status": "PASS",
-          "time_s": 0.0818
+          "time_s": 0.0996
         },
         {
           "name": "unit.phase4_core_cpp23",
           "status": "PASS",
-          "time_s": 6.8549
+          "time_s": 5.775
         },
         {
           "name": "unit.phase5_stdlib",
           "status": "PASS",
-          "time_s": 7.8242
+          "time_s": 4.9754
         },
         {
           "name": "unit.stage5_foundation",
           "status": "PASS",
-          "time_s": 0.0022
+          "time_s": 0.002
         },
         {
           "name": "unit.stage5_metaprog",
           "status": "PASS",
-          "time_s": 0.002
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_utility_tuple",
           "status": "PASS",
-          "time_s": 0.0018
+          "time_s": 0.0019
         },
         {
           "name": "unit.stage5_iterator",
           "status": "PASS",
-          "time_s": 0.0021
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_lang_support",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.0019
         },
         {
           "name": "unit.stage5_functional",
           "status": "PASS",
-          "time_s": 0.002
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_memory",
           "status": "PASS",
-          "time_s": 0.0022
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_algorithms",
@@ -227,12 +227,12 @@
         {
           "name": "unit.stage5_ranges_p1",
           "status": "PASS",
-          "time_s": 0.0016
+          "time_s": 0.0015
         },
         {
           "name": "unit.stage5_contiguous",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.0018
         },
         {
           "name": "unit.stage5_strings",
@@ -242,12 +242,12 @@
         {
           "name": "unit.stage5_vocab",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.002
         },
         {
           "name": "unit.phase8_support_concepts_diag",
           "status": "PASS",
-          "time_s": 0.002
+          "time_s": 0.0019
         },
         {
           "name": "unit.phase8_memory_traits_ratio",
@@ -257,37 +257,37 @@
         {
           "name": "unit.phase8_charconv_format_strings",
           "status": "PASS",
-          "time_s": 0.0017
+          "time_s": 0.0022
         },
         {
           "name": "unit.phase8_containers",
           "status": "PASS",
-          "time_s": 0.0019
+          "time_s": 0.0018
         },
         {
           "name": "unit.phase8_ranges_generator_numerics",
           "status": "PASS",
-          "time_s": 0.002
+          "time_s": 0.0019
         },
         {
           "name": "unit.phase9_memory_model",
           "status": "PASS",
-          "time_s": 0.074
+          "time_s": 0.0947
         },
         {
           "name": "unit.phase9_chrono_locale",
           "status": "PASS",
-          "time_s": 0.002
+          "time_s": 0.0018
         },
         {
           "name": "unit.phase9_iostreams_print_annex_d",
           "status": "PASS",
-          "time_s": 0.0021
+          "time_s": 0.0018
         },
         {
           "name": "unit.phase9_filesystem",
           "status": "PASS",
-          "time_s": 0.0026
+          "time_s": 0.0019
         },
         {
           "name": "unit.phase9_regex",
@@ -297,147 +297,147 @@
         {
           "name": "unit.phase9_concurrency",
           "status": "PASS",
-          "time_s": 0.0027
+          "time_s": 0.0019
         },
         {
           "name": "unit.phase17_stdlib_conformance",
           "status": "PASS",
-          "time_s": 0.0043
+          "time_s": 0.0042
         },
         {
           "name": "unit.phase10_selfhost_conformance",
           "status": "PASS",
-          "time_s": 4.3348
+          "time_s": 3.7757
         },
         {
           "name": "unit.coverage_boost",
           "status": "PASS",
-          "time_s": 0.1825
+          "time_s": 0.1968
         },
         {
           "name": "clauses.iso14882_2024",
           "status": "PASS",
-          "time_s": 0.3449
+          "time_s": 0.3493
         },
         {
           "name": "unit.victorios_libc_link",
           "status": "PASS",
-          "time_s": 2.1256
+          "time_s": 1.5797
         },
         {
           "name": "unit.victorios_regressions",
           "status": "PASS",
-          "time_s": 0.198
+          "time_s": 0.2199
         },
         {
           "name": "unit.victorios_kernel_bringup",
           "status": "PASS",
-          "time_s": 0.3993
+          "time_s": 0.2296
         },
         {
           "name": "unit.victorios_ring3_servers",
           "status": "PASS",
-          "time_s": 0.8515
+          "time_s": 0.4471
         },
         {
           "name": "unit.victorios_libc_loader",
           "status": "PASS",
-          "time_s": 0.0823
+          "time_s": 0.0814
         },
         {
           "name": "unit.victorios_native_ccc",
           "status": "PASS",
-          "time_s": 0.0417
+          "time_s": 0.0534
         },
         {
           "name": "resilience.fault_injection",
           "status": "PASS",
-          "time_s": 0.1628
+          "time_s": 0.1485
         },
         {
           "name": "unit.stage4_abi",
           "status": "PASS",
-          "time_s": 0.5164
+          "time_s": 0.5039
         },
         {
           "name": "unit.stage4_exceptions",
           "status": "PASS",
-          "time_s": 0.6434
+          "time_s": 0.5782
         },
         {
           "name": "unit.stage4_coroutines_modules",
           "status": "PASS",
-          "time_s": 5.9943
+          "time_s": 4.0591
         },
         {
           "name": "unit.stage4_x64_backend",
           "status": "PASS",
-          "time_s": 0.2201
+          "time_s": 0.26
         },
         {
           "name": "differential.clang_gcc_oracle",
           "status": "PASS",
-          "time_s": 52.7884
+          "time_s": 43.3725
         },
         {
           "name": "freestanding.victorios_kernel_smoke",
           "status": "PASS",
-          "time_s": 0.5076
+          "time_s": 0.4253
         },
         {
           "name": "smoke.victorios_kernel_sources",
           "status": "PASS",
-          "time_s": 0.0794
+          "time_s": 0.0863
         },
         {
           "name": "smoke.victorios_ring3_sources",
           "status": "PASS",
-          "time_s": 0.5767
+          "time_s": 0.2783
         },
         {
           "name": "smoke.victorios_libc_sources",
           "status": "PASS",
-          "time_s": 0.1814
+          "time_s": 0.1819
         },
         {
           "name": "smoke.victorios_native_ccc_plan",
           "status": "PASS",
-          "time_s": 0.0618
+          "time_s": 0.0722
         },
         {
           "name": "smoke.victorios_live_kernel",
           "status": "PASS",
-          "time_s": 46.8488
+          "time_s": 43.5602
         },
         {
           "name": "smoke.victorios_live_ring3",
           "status": "PASS",
-          "time_s": 131.009
+          "time_s": 115.511
         },
         {
           "name": "smoke.victorios_live_libc",
           "status": "PASS",
-          "time_s": 215.393
+          "time_s": 196.566
         },
         {
           "name": "smoke.victorios_live_native_ccc",
           "status": "PASS",
-          "time_s": 515.73
+          "time_s": 466.196
         },
         {
           "name": "conformance.runner_unit",
           "status": "PASS",
-          "time_s": 56.3825
+          "time_s": 45.5937
         },
         {
           "name": "selfhost.three_stage_bootstrap",
           "status": "PASS",
-          "time_s": 500.034
+          "time_s": 1077.52
         },
         {
           "name": "verification.gate_schedule",
           "status": "PASS",
-          "time_s": 3.2391
+          "time_s": 1.4956
         }
       ]
     }
@@ -497,31 +497,31 @@
       "doxy_total": 1105,
       "doxy_documented": 1105,
       "lines_total": 9352,
-      "lines_covered": 7718,
+      "lines_covered": 7720,
       "functions_total": 851,
       "functions_covered": 727,
       "branches_total": 7543,
-      "branches_covered": 5138,
+      "branches_covered": 5140,
       "doxy_pct": 100.0,
-      "lines_pct": 82.53,
+      "lines_pct": 82.55,
       "functions_pct": 85.43,
-      "branches_pct": 68.12
+      "branches_pct": 68.14
     },
     {
       "module": "sema",
       "files": 91,
       "doxy_total": 420,
       "doxy_documented": 420,
-      "lines_total": 26309,
-      "lines_covered": 22786,
-      "functions_total": 2145,
-      "functions_covered": 2043,
-      "branches_total": 25152,
-      "branches_covered": 17810,
+      "lines_total": 26412,
+      "lines_covered": 22889,
+      "functions_total": 2154,
+      "functions_covered": 2052,
+      "branches_total": 25276,
+      "branches_covered": 17913,
       "doxy_pct": 100.0,
-      "lines_pct": 86.61,
-      "functions_pct": 95.24,
-      "branches_pct": 70.81
+      "lines_pct": 86.66,
+      "functions_pct": 95.26,
+      "branches_pct": 70.87
     },
     {
       "module": "hir",
@@ -2669,15 +2669,15 @@
       "doxy_pct": 100.0,
       "has_gcov": true,
       "lines_total": 340,
-      "lines_covered": 258,
-      "lines_pct": 75.88,
+      "lines_covered": 260,
+      "lines_pct": 76.47,
       "functions_total": 24,
       "functions_covered": 24,
       "functions_pct": 100.0,
       "branches_total": 294,
-      "branches_covered": 192,
-      "branches_pct": 65.31,
-      "uncovered_ranges": "76-78, 80-84, 86-88, 90-91, 101-102, 107, 110, 113, 121-122, 125-126, 170, 179, 208-221, 230-232, 236-237, 242, 266, 275, 289, 306, 318-320, 322-326, 337, 345-346, 348, 370, 375, 392-393, 397, 401-403, 408, 412, 439, 443, 449, 460-461, 463-464, 478, 482-484, 488"
+      "branches_covered": 194,
+      "branches_pct": 65.99,
+      "uncovered_ranges": "76-78, 80-84, 86-88, 90-91, 101-102, 107, 110, 113, 121-122, 125-126, 170, 179, 208-221, 230-232, 236-237, 242, 266, 275, 289, 306, 318-320, 322-326, 337, 346, 370, 375, 392-393, 397, 401-403, 408, 412, 439, 443, 449, 460-461, 463-464, 478, 482-484, 488"
     },
     {
       "file": "src/compiler/parse/ParserTopLevel.cpp",
@@ -3200,16 +3200,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 374,
-      "lines_covered": 354,
-      "lines_pct": 94.65,
-      "functions_total": 33,
-      "functions_covered": 32,
-      "functions_pct": 96.97,
-      "branches_total": 420,
-      "branches_covered": 364,
-      "branches_pct": 86.67,
-      "uncovered_ranges": "35-36, 68-70, 88, 144, 234, 266, 319-320, 454, 462, 524, 546-547, 549-551, 554"
+      "lines_total": 389,
+      "lines_covered": 369,
+      "lines_pct": 94.86,
+      "functions_total": 34,
+      "functions_covered": 33,
+      "functions_pct": 97.06,
+      "branches_total": 456,
+      "branches_covered": 391,
+      "branches_pct": 85.75,
+      "uncovered_ranges": "35-36, 68-70, 88, 144, 234, 266, 319-320, 479, 487, 549, 571-572, 574-576, 579"
     },
     {
       "file": "src/compiler/sema/SemaCoreAnalyse3.cpp",
@@ -3264,8 +3264,8 @@
       "functions_covered": 22,
       "functions_pct": 100.0,
       "branches_total": 320,
-      "branches_covered": 272,
-      "branches_pct": 85.0,
+      "branches_covered": 274,
+      "branches_pct": 85.62,
       "uncovered_ranges": "93, 180, 216, 333, 433"
     },
     {
@@ -3314,16 +3314,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 281,
-      "lines_covered": 262,
-      "lines_pct": 93.24,
-      "functions_total": 21,
-      "functions_covered": 21,
+      "lines_total": 285,
+      "lines_covered": 268,
+      "lines_pct": 94.04,
+      "functions_total": 22,
+      "functions_covered": 22,
       "functions_pct": 100.0,
-      "branches_total": 332,
-      "branches_covered": 251,
-      "branches_pct": 75.6,
-      "uncovered_ranges": "30, 55, 77, 101-105, 120-122, 138, 173, 183, 199, 203, 233, 237, 383"
+      "branches_total": 340,
+      "branches_covered": 261,
+      "branches_pct": 76.76,
+      "uncovered_ranges": "30, 55, 77, 101-105, 120-122, 138, 173, 183, 199, 237, 394"
     },
     {
       "file": "src/compiler/sema/SemaCoreCall1.cpp",
@@ -3504,16 +3504,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 332,
-      "lines_covered": 293,
-      "lines_pct": 88.25,
+      "lines_total": 334,
+      "lines_covered": 294,
+      "lines_pct": 88.02,
       "functions_total": 24,
       "functions_covered": 23,
       "functions_pct": 95.83,
-      "branches_total": 346,
-      "branches_covered": 261,
-      "branches_pct": 75.43,
-      "uncovered_ranges": "171-176, 182, 184, 205, 220, 245, 263-264, 288, 291, 293, 315, 345-346, 349, 351, 357, 360-362, 364-367, 369-370, 380, 382, 392-393, 406, 415, 481, 498"
+      "branches_total": 348,
+      "branches_covered": 262,
+      "branches_pct": 75.29,
+      "uncovered_ranges": "171-176, 182, 184, 205, 220, 245, 263-264, 288, 291, 293, 315, 345-346, 349, 351, 357, 360-362, 364-367, 369-370, 380, 382, 392-393, 406, 415, 423, 485, 502"
     },
     {
       "file": "src/compiler/sema/SemaCoreExpr1.cpp",
@@ -3979,16 +3979,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 353,
-      "lines_covered": 283,
-      "lines_pct": 80.17,
-      "functions_total": 20,
-      "functions_covered": 20,
+      "lines_total": 384,
+      "lines_covered": 314,
+      "lines_pct": 81.77,
+      "functions_total": 23,
+      "functions_covered": 23,
       "functions_pct": 100.0,
-      "branches_total": 330,
-      "branches_covered": 215,
-      "branches_pct": 65.15,
-      "uncovered_ranges": "34-35, 88-89, 107-108, 110, 197, 268, 272, 275-276, 353-362, 364-367, 369-379, 381-393, 395-396, 398-399, 448, 459, 463-466, 473, 496-501, 532, 548, 554"
+      "branches_total": 372,
+      "branches_covered": 250,
+      "branches_pct": 67.2,
+      "uncovered_ranges": "34-35, 88-89, 107-108, 110, 197, 268, 272, 275-276, 353-362, 364-367, 369-379, 381-393, 395-396, 398-399, 445, 495, 506, 510-513, 520, 543-548, 579, 606"
     },
     {
       "file": "src/compiler/sema/SemaOverloadConvert.cpp",
@@ -4017,16 +4017,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 277,
-      "lines_covered": 265,
-      "lines_pct": 95.67,
-      "functions_total": 15,
-      "functions_covered": 15,
+      "lines_total": 326,
+      "lines_covered": 313,
+      "lines_pct": 96.01,
+      "functions_total": 19,
+      "functions_covered": 19,
       "functions_pct": 100.0,
-      "branches_total": 124,
-      "branches_covered": 87,
-      "branches_pct": 70.16,
-      "uncovered_ranges": "50, 256-261, 401, 405, 408, 426, 430"
+      "branches_total": 150,
+      "branches_covered": 109,
+      "branches_pct": 72.67,
+      "uncovered_ranges": "51, 315-320, 460, 464, 467, 485, 489, 497"
     },
     {
       "file": "src/compiler/sema/SemaOverloadICS.cpp",
@@ -4378,16 +4378,16 @@
       "doxy_documented": 1,
       "doxy_pct": 100.0,
       "has_gcov": true,
-      "lines_total": 445,
-      "lines_covered": 377,
-      "lines_pct": 84.72,
+      "lines_total": 447,
+      "lines_covered": 379,
+      "lines_pct": 84.79,
       "functions_total": 36,
       "functions_covered": 34,
       "functions_pct": 94.44,
-      "branches_total": 300,
-      "branches_covered": 216,
-      "branches_pct": 72.0,
-      "uncovered_ranges": "84, 186-191, 194, 201, 256-257, 274, 278-279, 281-288, 290-292, 294-297, 300, 303-325, 339-341, 343-346, 403, 406, 419, 439, 461-462, 526, 579"
+      "branches_total": 310,
+      "branches_covered": 222,
+      "branches_pct": 71.61,
+      "uncovered_ranges": "84, 186-191, 194, 201, 256-257, 274, 278-279, 281-288, 290-292, 294-297, 300, 303-325, 339-341, 343-346, 403, 406, 419, 439, 461-462, 530, 583"
     },
     {
       "file": "src/compiler/sema/SemaTemplateInternal.hpp",
@@ -4904,9 +4904,9 @@
     }
   ],
   "conformance": {
-    "generated_utc": "2026-12-31 22:42:43 UTC",
+    "generated_utc": "2027-01-01 12:55:36 UTC",
     "ccc": "/home/jon/Documents/Code/JNUKAi/Centurion/build/ccc",
-    "git_sha": "c66b5c4",
+    "git_sha": "4304140",
     "manifest": {
       "llvm": {
         "url": "https://github.com/llvm/llvm-project.git",
@@ -4990,80 +4990,80 @@
     },
     "totals": {
       "evaluated": 16456,
-      "passed": 6221,
-      "xfail": 10235,
+      "passed": 6238,
+      "xfail": 10218,
       "regressions": 0,
-      "progressions": 1169,
+      "progressions": 1186,
       "crashes": 0,
       "compiler_crashes": 0,
       "runtime_crashes": 0,
       "timeouts": 3,
       "skipped": 231,
-      "pass_pct": 37.8,
+      "pass_pct": 37.91,
       "positive_evaluated": 14319,
-      "positive_passed": 5128,
-      "positive_pass_pct": 35.81,
+      "positive_passed": 5132,
+      "positive_pass_pct": 35.84,
       "negative_evaluated": 2137,
-      "negative_passed": 1093,
-      "negative_pass_pct": 51.15,
+      "negative_passed": 1106,
+      "negative_pass_pct": 51.75,
       "by_kind": {
         "positive_compile": {
           "evaluated": 2184,
-          "passed": 1072,
-          "xfail": 1112,
+          "passed": 1074,
+          "xfail": 1110,
           "regressions": 0,
-          "progressions": 46,
+          "progressions": 48,
           "crashes": 0,
           "compiler_crashes": 0,
           "runtime_crashes": 0,
           "timeouts": 0,
-          "pass_pct": 49.08
+          "pass_pct": 49.18
         },
         "positive_run": {
           "evaluated": 12135,
-          "passed": 4056,
-          "xfail": 8079,
+          "passed": 4058,
+          "xfail": 8077,
           "regressions": 0,
-          "progressions": 1094,
+          "progressions": 1096,
           "crashes": 0,
           "compiler_crashes": 0,
           "runtime_crashes": 0,
           "timeouts": 3,
-          "pass_pct": 33.42
+          "pass_pct": 33.44
         },
         "negative": {
           "evaluated": 2137,
-          "passed": 1093,
-          "xfail": 1044,
+          "passed": 1106,
+          "xfail": 1031,
           "regressions": 0,
-          "progressions": 29,
+          "progressions": 42,
           "crashes": 0,
           "compiler_crashes": 0,
           "runtime_crashes": 0,
           "timeouts": 0,
-          "pass_pct": 51.15
+          "pass_pct": 51.75
         }
       }
     },
     "suites": {
       "clang-cxx": {
         "evaluated": 872,
-        "passed": 338,
-        "xfail": 534,
+        "passed": 340,
+        "xfail": 532,
         "regressions": 0,
-        "progressions": 7,
+        "progressions": 9,
         "crashes": 0,
         "compiler_crashes": 0,
         "runtime_crashes": 0,
         "timeouts": 0,
         "skipped": 22,
-        "pass_pct": 38.76,
+        "pass_pct": 38.99,
         "positive_evaluated": 242,
         "positive_passed": 152,
         "positive_pass_pct": 62.81,
         "negative_evaluated": 630,
-        "negative_passed": 186,
-        "negative_pass_pct": 29.52,
+        "negative_passed": 188,
+        "negative_pass_pct": 29.84,
         "by_kind": {
           "positive_compile": {
             "evaluated": 242,
@@ -5091,15 +5091,15 @@
           },
           "negative": {
             "evaluated": 630,
-            "passed": 186,
-            "xfail": 444,
+            "passed": 188,
+            "xfail": 442,
             "regressions": 0,
-            "progressions": 3,
+            "progressions": 5,
             "crashes": 0,
             "compiler_crashes": 0,
             "runtime_crashes": 0,
             "timeouts": 0,
-            "pass_pct": 29.52
+            "pass_pct": 29.84
           }
         },
         "buckets": {
@@ -5276,22 +5276,22 @@
           },
           "class": {
             "evaluated": 53,
-            "passed": 15,
-            "xfail": 38,
+            "passed": 17,
+            "xfail": 36,
             "regressions": 0,
-            "progressions": 0,
+            "progressions": 2,
             "crashes": 0,
             "compiler_crashes": 0,
             "runtime_crashes": 0,
             "timeouts": 0,
             "skipped": 2,
-            "pass_pct": 28.3,
+            "pass_pct": 32.08,
             "positive_evaluated": 8,
             "positive_passed": 4,
             "positive_pass_pct": 50.0,
             "negative_evaluated": 45,
-            "negative_passed": 11,
-            "negative_pass_pct": 24.44,
+            "negative_passed": 13,
+            "negative_pass_pct": 28.89,
             "by_kind": {
               "positive_compile": {
                 "evaluated": 8,
@@ -5319,15 +5319,15 @@
               },
               "negative": {
                 "evaluated": 45,
-                "passed": 11,
-                "xfail": 34,
+                "passed": 13,
+                "xfail": 32,
                 "regressions": 0,
-                "progressions": 0,
+                "progressions": 2,
                 "crashes": 0,
                 "compiler_crashes": 0,
                 "runtime_crashes": 0,
                 "timeouts": 0,
-                "pass_pct": 24.44
+                "pass_pct": 28.89
               }
             }
           },
@@ -6133,58 +6133,58 @@
       },
       "gcc-cpp23": {
         "evaluated": 1962,
-        "passed": 1002,
-        "xfail": 960,
+        "passed": 1016,
+        "xfail": 946,
         "regressions": 0,
-        "progressions": 30,
+        "progressions": 44,
         "crashes": 0,
         "compiler_crashes": 0,
         "runtime_crashes": 0,
         "timeouts": 2,
         "skipped": 21,
-        "pass_pct": 51.07,
+        "pass_pct": 51.78,
         "positive_evaluated": 1255,
-        "positive_passed": 708,
-        "positive_pass_pct": 56.41,
+        "positive_passed": 712,
+        "positive_pass_pct": 56.73,
         "negative_evaluated": 707,
-        "negative_passed": 294,
-        "negative_pass_pct": 41.58,
+        "negative_passed": 304,
+        "negative_pass_pct": 43.0,
         "by_kind": {
           "positive_compile": {
             "evaluated": 964,
-            "passed": 625,
-            "xfail": 339,
-            "regressions": 0,
-            "progressions": 9,
-            "crashes": 0,
-            "compiler_crashes": 0,
-            "runtime_crashes": 0,
-            "timeouts": 0,
-            "pass_pct": 64.83
-          },
-          "positive_run": {
-            "evaluated": 291,
-            "passed": 83,
-            "xfail": 208,
-            "regressions": 0,
-            "progressions": 10,
-            "crashes": 0,
-            "compiler_crashes": 0,
-            "runtime_crashes": 0,
-            "timeouts": 2,
-            "pass_pct": 28.52
-          },
-          "negative": {
-            "evaluated": 707,
-            "passed": 294,
-            "xfail": 413,
+            "passed": 627,
+            "xfail": 337,
             "regressions": 0,
             "progressions": 11,
             "crashes": 0,
             "compiler_crashes": 0,
             "runtime_crashes": 0,
             "timeouts": 0,
-            "pass_pct": 41.58
+            "pass_pct": 65.04
+          },
+          "positive_run": {
+            "evaluated": 291,
+            "passed": 85,
+            "xfail": 206,
+            "regressions": 0,
+            "progressions": 12,
+            "crashes": 0,
+            "compiler_crashes": 0,
+            "runtime_crashes": 0,
+            "timeouts": 2,
+            "pass_pct": 29.21
+          },
+          "negative": {
+            "evaluated": 707,
+            "passed": 304,
+            "xfail": 403,
+            "regressions": 0,
+            "progressions": 21,
+            "crashes": 0,
+            "compiler_crashes": 0,
+            "runtime_crashes": 0,
+            "timeouts": 0,
+            "pass_pct": 43.0
           }
         },
         "buckets": {
@@ -6361,58 +6361,58 @@
           },
           "cpp2a": {
             "evaluated": 1276,
-            "passed": 677,
-            "xfail": 599,
+            "passed": 691,
+            "xfail": 585,
             "regressions": 0,
-            "progressions": 11,
+            "progressions": 25,
             "crashes": 0,
             "compiler_crashes": 0,
             "runtime_crashes": 0,
             "timeouts": 0,
             "skipped": 2,
-            "pass_pct": 53.06,
+            "pass_pct": 54.15,
             "positive_evaluated": 810,
-            "positive_passed": 494,
-            "positive_pass_pct": 60.99,
+            "positive_passed": 498,
+            "positive_pass_pct": 61.48,
             "negative_evaluated": 466,
-            "negative_passed": 183,
-            "negative_pass_pct": 39.27,
+            "negative_passed": 193,
+            "negative_pass_pct": 41.42,
             "by_kind": {
               "positive_compile": {
                 "evaluated": 718,
-                "passed": 464,
-                "xfail": 254,
+                "passed": 466,
+                "xfail": 252,
                 "regressions": 0,
-                "progressions": 8,
+                "progressions": 10,
                 "crashes": 0,
                 "compiler_crashes": 0,
                 "runtime_crashes": 0,
                 "timeouts": 0,
-                "pass_pct": 64.62
+                "pass_pct": 64.9
               },
               "positive_run": {
                 "evaluated": 92,
-                "passed": 30,
-                "xfail": 62,
+                "passed": 32,
+                "xfail": 60,
                 "regressions": 0,
-                "progressions": 0,
+                "progressions": 2,
                 "crashes": 0,
                 "compiler_crashes": 0,
                 "runtime_crashes": 0,
                 "timeouts": 0,
-                "pass_pct": 32.61
+                "pass_pct": 34.78
               },
               "negative": {
                 "evaluated": 466,
-                "passed": 183,
-                "xfail": 283,
+                "passed": 193,
+                "xfail": 273,
                 "regressions": 0,
-                "progressions": 3,
+                "progressions": 13,
                 "crashes": 0,
                 "compiler_crashes": 0,
                 "runtime_crashes": 0,
                 "timeouts": 0,
-                "pass_pct": 39.27
+                "pass_pct": 41.42
               }
             }
           }
@@ -6420,22 +6420,22 @@
       },
       "libcxx-stdlib[ccc]": {
         "evaluated": 6811,
-        "passed": 2134,
-        "xfail": 4677,
+        "passed": 2135,
+        "xfail": 4676,
         "regressions": 0,
-        "progressions": 882,
+        "progressions": 883,
         "crashes": 0,
         "compiler_crashes": 0,
         "runtime_crashes": 0,
         "timeouts": 1,
         "skipped": 94,
-        "pass_pct": 31.33,
+        "pass_pct": 31.35,
         "positive_evaluated": 6411,
         "positive_passed": 1851,
         "positive_pass_pct": 28.87,
         "negative_evaluated": 400,
-        "negative_passed": 283,
-        "negative_pass_pct": 70.75,
+        "negative_passed": 284,
+        "negative_pass_pct": 71.0,
         "by_kind": {
           "positive_compile": {
             "evaluated": 489,
@@ -6463,15 +6463,15 @@
           },
           "negative": {
             "evaluated": 400,
-            "passed": 283,
-            "xfail": 117,
+            "passed": 284,
+            "xfail": 116,
             "regressions": 0,
-            "progressions": 10,
+            "progressions": 11,
             "crashes": 0,
             "compiler_crashes": 0,
             "runtime_crashes": 0,
             "timeouts": 0,
-            "pass_pct": 70.75
+            "pass_pct": 71.0
           }
         },
         "buckets": {
@@ -8187,22 +8187,22 @@
           },
           "compare": {
             "evaluated": 16,
-            "passed": 1,
-            "xfail": 15,
+            "passed": 2,
+            "xfail": 14,
             "regressions": 0,
-            "progressions": 0,
+            "progressions": 1,
             "crashes": 0,
             "compiler_crashes": 0,
             "runtime_crashes": 0,
             "timeouts": 0,
             "skipped": 0,
-            "pass_pct": 6.25,
+            "pass_pct": 12.5,
             "positive_evaluated": 14,
             "positive_passed": 0,
             "positive_pass_pct": 0.0,
             "negative_evaluated": 2,
-            "negative_passed": 1,
-            "negative_pass_pct": 50.0,
+            "negative_passed": 2,
+            "negative_pass_pct": 100.0,
             "by_kind": {
               "positive_compile": {
                 "evaluated": 3,
@@ -8230,15 +8230,15 @@
               },
               "negative": {
                 "evaluated": 2,
-                "passed": 1,
-                "xfail": 1,
+                "passed": 2,
+                "xfail": 0,
                 "regressions": 0,
-                "progressions": 0,
+                "progressions": 1,
                 "crashes": 0,
                 "compiler_crashes": 0,
                 "runtime_crashes": 0,
                 "timeouts": 0,
-                "pass_pct": 50.0
+                "pass_pct": 100.0
               }
             }
           },
@@ -16914,14 +16914,14 @@
     "iso_compliance": {
       "totals": {
         "evaluated": 15942,
-        "passed": 6225,
-        "pass_pct": 39.05,
+        "passed": 6239,
+        "pass_pct": 39.14,
         "positive_evaluated": 13965,
-        "positive_passed": 5003,
-        "positive_pass_pct": 35.83,
+        "positive_passed": 5007,
+        "positive_pass_pct": 35.85,
         "negative_evaluated": 1977,
-        "negative_passed": 1222,
-        "negative_pass_pct": 61.81,
+        "negative_passed": 1232,
+        "negative_pass_pct": 62.32,
         "compiler_crashes": 0,
         "runtime_crashes": 0,
         "excluded_non_iso": 514,
@@ -16936,14 +16936,14 @@
       },
       "ccc_totals": {
         "evaluated": 9286,
-        "passed": 3518,
-        "pass_pct": 37.88,
+        "passed": 3532,
+        "pass_pct": 38.04,
         "positive_evaluated": 7651,
-        "positive_passed": 2607,
-        "positive_pass_pct": 34.07,
+        "positive_passed": 2611,
+        "positive_pass_pct": 34.13,
         "negative_evaluated": 1635,
-        "negative_passed": 911,
-        "negative_pass_pct": 55.72,
+        "negative_passed": 921,
+        "negative_pass_pct": 56.33,
         "compiler_crashes": 0,
         "runtime_crashes": 0,
         "excluded_non_iso": 359,
@@ -16979,14 +16979,14 @@
         },
         "gcc-cpp23": {
           "evaluated": 1833,
-          "passed": 1025,
-          "pass_pct": 55.92,
+          "passed": 1038,
+          "pass_pct": 56.63,
           "positive_evaluated": 1133,
-          "positive_passed": 643,
-          "positive_pass_pct": 56.75,
+          "positive_passed": 647,
+          "positive_pass_pct": 57.11,
           "negative_evaluated": 700,
-          "negative_passed": 382,
-          "negative_pass_pct": 54.57,
+          "negative_passed": 391,
+          "negative_pass_pct": 55.86,
           "compiler_crashes": 0,
           "runtime_crashes": 0,
           "excluded_non_iso": 129,
@@ -16999,14 +16999,14 @@
         },
         "libcxx-stdlib[ccc]": {
           "evaluated": 6656,
-          "passed": 2087,
-          "pass_pct": 31.36,
+          "passed": 2088,
+          "pass_pct": 31.37,
           "positive_evaluated": 6314,
           "positive_passed": 1831,
           "positive_pass_pct": 29.0,
           "negative_evaluated": 342,
-          "negative_passed": 256,
-          "negative_pass_pct": 74.85,
+          "negative_passed": 257,
+          "negative_pass_pct": 75.15,
           "compiler_crashes": 0,
           "runtime_crashes": 0,
           "excluded_non_iso": 155,
@@ -17041,6 +17041,8 @@
     },
     "regressions": [],
     "progressions": [
+      "clang-cxx::class/class.compare/class.compare.default/p2.cpp",
+      "clang-cxx::class/class.compare/class.eq/p1.cpp",
       "clang-cxx::dcl.dcl/dcl.spec/dcl.type/dcl.spec.auto/p5-cxx14.cpp",
       "clang-cxx::dcl.decl/dcl.meaning/dcl.meaning.general/p3.cpp",
       "clang-cxx::over/over.match/over.match.best/over.ics.rank/p3-0x.cpp",
@@ -17078,19 +17080,17 @@
       "gcc-cpp23::cpp2a/constexpr-new5.C",
       "gcc-cpp23::cpp2a/constexpr-new6.C",
       "gcc-cpp23::cpp2a/nontype-class24.C",
-      "libcxx-stdlib[ccc]::algorithms/alg.sorting/alg.min.max/max_element.pass.cpp",
-      "libcxx-stdlib[ccc]::algorithms/alg.sorting/alg.min.max/min_element.pass.cpp",
-      "libcxx-stdlib[ccc]::atomics/atomics.types.generic/atomics.types.float/notify_all.pass.cpp",
-      "libcxx-stdlib[ccc]::atomics/atomics.types.generic/atomics.types.float/notify_one.pass.cpp",
-      "libcxx-stdlib[ccc]::atomics/atomics.types.generic/general.compile.pass.cpp",
-      "libcxx-stdlib[ccc]::atomics/atomics.types.generic/trivially_copyable.pass.cpp",
-      "libcxx-stdlib[ccc]::containers/associative/map/map.access/empty.pass.cpp",
-      "libcxx-stdlib[ccc]::containers/associative/map/map.access/size.pass.cpp",
-      "libcxx-stdlib[ccc]::containers/associative/map/map.cons/default_noexcept.pass.cpp",
-      "libcxx-stdlib[ccc]::containers/associative/map/map.cons/dtor_noexcept.pass.cpp",
-      "libcxx-stdlib[ccc]::containers/associative/set/empty.pass.cpp",
-      "libcxx-stdlib[ccc]::containers/associative/set/set.cons/default_noexcept.pass.cpp",
-      "libcxx-stdlib[ccc]::containers/associative/set/set.cons/dtor_noexcept.pass.cpp"
+      "gcc-cpp23::cpp2a/spaceship-eq1.C",
+      "gcc-cpp23::cpp2a/spaceship-eq15.C",
+      "gcc-cpp23::cpp2a/spaceship-eq1a.C",
+      "gcc-cpp23::cpp2a/spaceship-eq2.C",
+      "gcc-cpp23::cpp2a/spaceship-eq4.C",
+      "gcc-cpp23::cpp2a/spaceship-eq5.C",
+      "gcc-cpp23::cpp2a/spaceship-eq7.C",
+      "gcc-cpp23::cpp2a/spaceship-eq8.C",
+      "gcc-cpp23::cpp2a/spaceship-err6.C",
+      "gcc-cpp23::cpp2a/spaceship-err7.C",
+      "gcc-cpp23::cpp2a/spaceship-ref1.C"
     ],
     "crashes": [],
     "compiler_crashes": [],
