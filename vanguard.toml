@@ -243,6 +243,7 @@ bmc_unsigned_overflow_check = true
 module = "tools/centurion_verify_hooks.py"
 
 [format]
+workers = 4
 style = "file"
 forbid_using_namespace = true
 
@@ -310,6 +311,7 @@ check_doxygen_xml = true
 british_english_allowlist = ["initializer_list"]
 
 [code_standards]
+cache = true
 python_roots = [
     "tools/centurion_verify_hooks.py",
     "tools/conformance_report.py",
@@ -593,6 +595,7 @@ sources = ["tests/unit/test_phase17_stdlib_conformance.cpp"]
 libs = ["-lpthread"]
 
 [doxygen]
+cache = true
 workers = 4
 doxyfile = "Doxyfile"
 doxygen_bin = "/usr/bin/doxygen"

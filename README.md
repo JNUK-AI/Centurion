@@ -107,6 +107,12 @@ The merge runner splits the build budget between Clang and GCC when at least two
 It also checks coding standards while Doxygen runs. The language check waits for Doxygen.
 Set `CENTURION_PARALLEL_GATES=0` to run these gates in sequence.
 
+Vanguard uses four formatting workers. The code standards and Doxygen gates cache Clang analysis results.
+Clang lists active dependencies before each lookup. Vanguard checks dependency contents and the analysis settings.
+
+A failed scan triggers fresh analysis. Set `VANGUARD_NO_CACHE=1` to bypass Vanguard caches.
+The proof worker limit stays at two. Live boots and instrumented tests still run independently.
+
 The bootstrap stores objects in `.cache/bootstrap` after the fixed point and both smoke tests pass.
 Set `CENTURION_BOOTSTRAP_CACHE` to a trusted local directory or set it to an empty string to disable reuse.
 

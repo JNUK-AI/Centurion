@@ -14,6 +14,13 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class BootstrapCacheTests(unittest.TestCase):
+    def test_verified_ast_cache_settings(self):
+        config = tomllib.loads((ROOT / "vanguard.toml").read_text())
+        for gate in ("code_standards", "doxygen"):
+            self.assertTrue(config[gate].get("cache"))
+        self.assertEqual(config["format"].get("workers"), 4)
+        self.assertEqual(config["proofs"]["workers"], 2)
+
     def test_coverage_always_executes_instrumented_compiler(self):
         sys.path.insert(0, str(ROOT / "tests/selfhost"))
         import test_three_stage_bootstrap as bootstrap

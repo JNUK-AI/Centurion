@@ -189,7 +189,7 @@ package CenturionAtomicLeafRequirements {
             clause = "1";
             normType = "shall";
         }
-        doc /* The merge command shall execute all fourteen engineering gates before it reports success. */
+        doc /* The merge command shall execute all fourteen engineering gates with dependency validation for cached AST results before it reports success. */
     }
 
     requirement def <'REQ-ARCH-GATES-01-L02'> REQARCHGATES01L02 {
